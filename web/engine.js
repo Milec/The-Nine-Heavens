@@ -450,6 +450,8 @@ const apprIdx = key => { const i = D.APPEARANCES.findIndex(a => a[0] === key); r
 const genomeShape = (rootKey, physiqueKey, appearanceKey, comp, con, soul, luck, charm) =>
   ({ rootKey, physiqueKey, appearanceKey, comprehension: comp, constitution: con, soul, luck, charm });
 
+const GENOME_ATTRIBUTE_VALUES = Array.from({ length: 101 }, (_, raw) => birthTierValue(raw));
+const rollGenomeAttribute = rng => GENOME_ATTRIBUTE_VALUES[rollAttribute(rng)];
 const GENOME_ROOT_WEIGHTS = D.ROOT_TYPES.map(row => row[4]);
 const GENOME_PHYSIQUE_WEIGHTS = D.PHYSIQUES.map(row => row[7]);
 const GENOME_APPEARANCE_WEIGHTS = D.APPEARANCES.map(row => row[4]);
@@ -463,8 +465,8 @@ export function rollGenome(rng) {
   // The genome holds a soul's *birth* attributes — low on the ladder (tiers 1..3),
   // just like a freshly rolled player; a long cultivation life raises them (npcAttr).
   return genomeShape(rootKey, rng.choices(D.PHYSIQUES, GENOME_PHYSIQUE_WEIGHTS)[0], rng.choices(D.APPEARANCES, GENOME_APPEARANCE_WEIGHTS)[0],
-    birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)),
-    birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)));
+    rollGenomeAttribute(rng), rollGenomeAttribute(rng), rollGenomeAttribute(rng),
+    rollGenomeAttribute(rng), rollGenomeAttribute(rng));
 }
 // The player's own heritable genome.
 export const playerGenome = c => genomeShape(c.root ? c.root.key : "waste", c.physiqueKey || "ordinary",
@@ -798,7 +800,6 @@ function liftDemonUnrest(loc) {
 export function simulateSociety(c, rng) {
   const world = c.world;
   if (!world || !Array.isArray(world.npcs)) return [];
-  ensureNids(world);
   world.year = (world.year || 0) + 1;
   const pop = world.npcs;
   const fresh = [];
@@ -807,6 +808,9 @@ export function simulateSociety(c, rng) {
     appendAnnal(c, e);
     fresh.push(e);
   };
+  tickSectPolitics(c, rng, record);
+  ensureNids(world);
+  if (!pop.length) return fresh;
   const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
   for (let index = 0; index < pop.length; index++) {
     const n = pop[index];
@@ -831,7 +835,6 @@ export function simulateSociety(c, rng) {
     if (n.bonds.some(b => !byNid.has(b.nid))) n.bonds = n.bonds.filter(b => byNid.has(b.nid));
     for (const b of n.bonds) indexBond(n, b.nid);
   }
-  tickSectPolitics(c, rng, record);
   if (pool.length < 8) return fresh;
   const placeName = id => { const l = world.locations && world.locations[id]; return l ? l.name : "the wilds"; };
   const pickAt = () => {
@@ -2235,15 +2238,19 @@ export function sectFigures(sectKey, c) {
 /* The realm's great sects are not static: their might drifts year by year, and a
  * sect you shatter rebuilds over a decade or so — so the war map keeps shifting. */
 const sectBaseMight = s => (s[4] || 1) * 60 + 100;
+const SECT_KEYS = D.SECTS.map(s => s[0]);
 export function ensureSectWorld(c) {
   if (!c.sectWorld) c.sectWorld = {};
   const w = c.sectWorld;
-  for (const s of D.SECTS) if (!w[s[0]]) w[s[0]] = { strength: sectBaseMight(s), broken: 0 };
-  for (const s of D.SECTS) { const st = w[s[0]]; if (!st.rel) st.rel = {}; if (!st.warYears) st.warYears = {}; }
+  for (const s of D.SECTS) {
+    const st = w[s[0]] ||= { strength: sectBaseMight(s), broken: 0 };
+    st.rel ||= {};
+    st.warYears ||= {};
+  }
   // Seed the standing relations once: the orthodox sects stand together, and the
   // Blood Demon Cult stands against all of them — the realm's oldest fault line.
   if (!w._seeded) {
-    const align = k => (D.SECT_BY_KEY[k] || [])[2], keys = D.SECTS.map(s => s[0]);
+    const align = k => D.SECT_BY_KEY[k][2], keys = SECT_KEYS;
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
       const a = keys[i], b = keys[j], aa = align(a), ab = align(b);
       let rel = null;
@@ -2259,7 +2266,7 @@ export const sectRelOf = (c, a, b) => { const w = c.sectWorld; return (w && w[a]
 // The sect wars currently raging in the realm, as unique {a, b} pairs.
 export function sectWarsActive(c) {
   const w = c.sectWorld; if (!w) return [];
-  const keys = D.SECTS.map(s => s[0]), out = [];
+  const keys = SECT_KEYS, out = [];
   for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++)
     if (sectRelOf(c, keys[i], keys[j]) === "war") out.push({ a: keys[i], b: keys[j] });
   return out;
@@ -2276,7 +2283,9 @@ export function sectStanding(c, key) {
 // One year for the world's sects: the broken slowly rebuild, the rest rise and
 // fall on their own fortunes. Called from the yearly tick when you lead a sect.
 export function tickSectWorld(c, rng) {
-  const w = ensureSectWorld(c);
+  driftSectStrength(ensureSectWorld(c), rng);
+}
+function driftSectStrength(w, rng) {
   for (const s of D.SECTS) {
     const st = w[s[0]], base = sectBaseMight(s);
     if (st.broken > 0) { st.broken -= 1; if (st.broken <= 0) st.strength = base * 0.7; }   // risen from the ashes
@@ -2290,8 +2299,8 @@ export function tickSectWorld(c, rng) {
 // of whether the player leads a sect. `record` writes the turns into the Annals.
 export function tickSectPolitics(c, rng, record) {
   const w = ensureSectWorld(c);
-  tickSectWorld(c, rng);                                   // strengths drift; the broken rebuild
-  const keys = D.SECTS.map(s => s[0]).filter(k => w[k]);
+  driftSectStrength(w, rng);
+  const keys = SECT_KEYS;
   const short = k => sectShort(k) || k;
   const align = k => (D.SECT_BY_KEY[k] || [])[2];
   const relSet = (a, b, kind) => { w[a].rel[b] = kind; w[b].rel[a] = kind; };

@@ -151,7 +151,20 @@ const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 // then a union-find pass joins any stragglers so the whole realm is reachable.
 // One road hop = one travel deed, so distance becomes the cost of the journey.
 export function buildLinks(locs) {
-  for (const a of locs) a.links = locs.filter(b => b.id !== a.id).sort((p, q) => dist2(a, p) - dist2(a, q)).slice(0, 3).map(b => b.id);
+  for (const a of locs) {
+    const nearest = [], distances = [];
+    for (const b of locs) {
+      if (a.id === b.id) continue;
+      const distance = dist2(a, b);
+      let index = distances.length;
+      while (index > 0 && distance < distances[index - 1]) index--;
+      if (index >= 3) continue;
+      nearest.splice(index, 0, b.id);
+      distances.splice(index, 0, distance);
+      if (nearest.length > 3) { nearest.pop(); distances.pop(); }
+    }
+    a.links = nearest;
+  }
   for (const a of locs) for (const bid of a.links) { const b = locs[bid]; if (b && !b.links.includes(a.id)) b.links.push(a.id); }
   const parent = locs.map(l => l.id);
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
