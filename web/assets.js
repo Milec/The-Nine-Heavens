@@ -117,9 +117,9 @@ export const EVENT_SPLASH_KEYS = [
   "ev_childhood", "ev_duel", "ev_epiphany", "ev_festival", "ev_heart_demon",
   "ev_illness", "ev_marriage", "ev_romance", "ev_ruin", "ev_sect_hall",
   "ev_sect_war", "ev_spirit_spring", "ev_twilight", "ev_wandering_sage", "ev_wild_beast",
-  "saga_alchemy", "saga_beastking", "saga_bloodline", "saga_demonpath", "saga_foundling",
-  "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_soulpoison", "saga_swordtomb",
-  "saga_tragedy", "saga_tutelage",
+  "saga_alchemy", "saga_beastking", "saga_bloodline", "saga_convergence", "saga_demonpath",
+  "saga_foundling", "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing",
+  "saga_soulpoison", "saga_swordtomb", "saga_tragedy", "saga_tutelage",
 ];
 
 export const DEED_SPLASH_KEYS = [
@@ -139,7 +139,7 @@ const EVENT_SPLASH_SET = new Set(EVENT_SPLASH_KEYS);
 const DEED_SPLASH_SET = new Set(DEED_SPLASH_KEYS);
 
 export const EVENT_SPLASH_MAP = {
-  // 12 multi-year sagas (37 events)
+  // 14 multi-year sagas (43 events)
   swordtomb_start: "saga_swordtomb", swordtomb_trial: "saga_swordtomb",
   swordtomb_master: "saga_swordtomb", swordtomb_haunt: "saga_swordtomb",
   foundling_start: "saga_foundling", foundling_lost: "saga_foundling",
@@ -160,6 +160,8 @@ export const EVENT_SPLASH_MAP = {
   bloodline_climax: "saga_bloodline",
   tragedy_start: "saga_tragedy", tragedy_moot: "saga_tragedy", tragedy_crisis: "saga_tragedy",
   alchemy_start: "saga_alchemy", alchemy_trial: "saga_alchemy", alchemy_climax: "saga_alchemy",
+  severing_start: "saga_severing", severing_trial: "saga_severing", severing_climax: "saga_severing",
+  convergence_start: "saga_convergence", convergence_trial: "saga_convergence", convergence_climax: "saga_convergence",
 
   // Childhood & family
   child_bully: "ev_childhood", child_scripture: "ev_childhood", child_firstword: "ev_childhood",
@@ -185,7 +187,7 @@ export const EVENT_SPLASH_MAP = {
   // Romance & spirits
   romance: "ev_romance", youth_firstcrush: "ev_romance", lover_neglected: "ev_romance",
   harem_jealousy: "ev_romance", fated_meeting: "ev_romance", fox_spirit: "ev_romance",
-  companion_peril: "ev_romance",
+  companion_peril: "ev_romance", dlg_dao_companion_tea: "ev_romance",
 
   // Marriage, children & dynasty
   marriage: "ev_marriage", have_child: "ev_marriage", grandchild: "ev_marriage",
@@ -195,7 +197,7 @@ export const EVENT_SPLASH_MAP = {
   duel: "ev_duel", rival_disciple: "ev_duel", destined_rival: "ev_duel",
   nemesis_surge: "ev_duel", nemesis_taunt: "ev_duel", youth_competition: "ev_duel",
   youth_streetfight: "ev_duel", wandering_swordsman: "ev_duel", disciple_rivalry: "ev_duel",
-  stone_giant_toll: "ev_duel",
+  stone_giant_toll: "ev_duel", dao_domain_clash: "ev_duel", dlg_nemesis_parley: "ev_duel",
 
   // Ambushes, rogues & betrayal
   enemy_strikes: "ev_ambush", nemesis_ambush: "ev_ambush", bounty_hunter: "ev_ambush",
@@ -206,18 +208,24 @@ export const EVENT_SPLASH_MAP = {
   ruin: "ev_ruin", treasure_map: "ev_ruin", cursed_relic: "ev_ruin",
   old_battlefield: "ev_ruin", immortal_inheritance: "ev_ruin",
   youth_forbidden_book: "ev_ruin", fake_manual: "ev_ruin",
+  void_rift_bygone: "ev_ruin", inheritance_stele: "ev_ruin",
+  immortal_corpse: "ev_ruin", dlg_ancient_stele_spirit: "ev_ruin",
 
   // Spirit springs, veins & alchemy windfalls
   spirit_spring: "ev_spirit_spring", spirit_vein: "ev_spirit_spring",
   abode_bloom: "ev_spirit_spring", drought_blessing: "ev_spirit_spring",
   era_abundance_tide: "ev_spirit_spring", alchemy_windfall: "ev_spirit_spring",
-  effortless_pills: "ev_spirit_spring",
+  effortless_pills: "ev_spirit_spring", dragon_vein_arbiter: "ev_spirit_spring",
+  star_river_fishing: "ev_spirit_spring",
 
   // Epiphanies, stars & dao visions
   epiphany: "ev_epiphany", child_dream: "ev_epiphany", meteor_shower: "ev_epiphany",
   enlightenment_tree: "ev_epiphany", star_pavilion: "ev_epiphany", starlit_insight: "ev_epiphany",
   ascension_call: "ev_epiphany", era_dawn_sign: "ev_epiphany",
   prophetic_dream: "ev_epiphany", master_legacy: "ev_epiphany",
+  time_eddy: "ev_epiphany", pocket_star: "ev_epiphany",
+  heaven_will_whisper: "ev_epiphany", heaven_gate_threshold: "ev_epiphany",
+  dlg_heavenly_envoy: "ev_epiphany",
 
   // Bottlenecks & strain
   bottleneck: "ev_bottleneck", qi_deviation: "ev_bottleneck",
@@ -228,6 +236,7 @@ export const EVENT_SPLASH_MAP = {
   heart_demon_whisper: "ev_heart_demon", child_nightmare: "ev_heart_demon",
   seclusion_whisper: "ev_heart_demon", dlg_devil_bargain: "ev_heart_demon",
   karmic_reckoning: "ev_heart_demon", disciple_strays: "ev_heart_demon",
+  karma_ledger: "ev_heart_demon",
 
   // Auctions, gambling & trade
   auction: "ev_auction", auction_windfall: "ev_auction", gamble: "ev_auction",
@@ -239,6 +248,8 @@ export const EVENT_SPLASH_MAP = {
   sect_glory: "ev_sect_hall", dao_debate: "ev_sect_hall", guest_elder: "ev_sect_hall",
   mentor_junior: "ev_sect_hall", grateful_disciple: "ev_sect_hall",
   grateful_clan: "ev_sect_hall", master_trial: "ev_sect_hall",
+  emperor_tribute: "ev_sect_hall", sect_ancestor_portrait: "ev_sect_hall",
+  grand_dao_debate: "ev_sect_hall", dlg_sect_elder_summons: "ev_sect_hall",
 
   // Sect wars, raids & battles
   sect_war: "ev_sect_war", own_sect_raided: "ev_sect_war", rival_sect_challenge: "ev_sect_war",
@@ -247,7 +258,7 @@ export const EVENT_SPLASH_MAP = {
   // Calamities, storms & demon tides
   demon_invasion: "ev_calamity", tribulation_omen: "ev_calamity", spirit_storm: "ev_calamity",
   natural_disaster: "ev_calamity", era_demontide_surge: "ev_calamity",
-  era_drought_spring: "ev_calamity",
+  era_drought_spring: "ev_calamity", mahayana_rejection: "ev_calamity",
 
   // Spirit beasts & wilds
   child_creature: "ev_wild_beast", child_stray: "ev_wild_beast", save_villager: "ev_wild_beast",
@@ -259,12 +270,15 @@ export const EVENT_SPLASH_MAP = {
   wandering_monk_riddle: "ev_wandering_sage", beggar_immortal: "ev_wandering_sage",
   chess_immortal: "ev_wandering_sage", kindly_elder: "ev_wandering_sage",
   drinking_contest: "ev_wandering_sage", dlg_hermit: "ev_wandering_sage",
-  make_friend: "ev_wandering_sage",
+  make_friend: "ev_wandering_sage", prodigy_mirror: "ev_wandering_sage",
+  void_wanderer: "ev_wandering_sage",
 
   // Twilight, reunions & quiet reflection
   twilight_serenity: "ev_twilight", twilight_frailty: "ev_twilight",
   twilight_visitor: "ev_twilight", old_friend: "ev_twilight", sibling_reunion: "ev_twilight",
   rival_reconcile: "ev_twilight", abode_guest: "ev_twilight", shunned: "ev_twilight",
+  childhood_village: "ev_twilight", last_mortal_spring: "ev_twilight",
+  dlg_mortal_kin_farewell: "ev_twilight",
 };
 
 const RELATION_DEED_MAP = {
