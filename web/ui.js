@@ -1626,6 +1626,7 @@ function openWorldMap() {
       <svg class="wm-roads" viewBox="0 0 100 100" preserveAspectRatio="none">${roads}${routeLines}</svg>`;
 
     const labelLayer = el("div", "wm-labels");
+    const labelCandidates = [];
     for (const loc of locs) {
       const isHere = loc.id === c.location;
       const isDest = !!(activePath && loc.id === c.journeyTo);
@@ -1661,16 +1662,33 @@ function openWorldMap() {
       map.appendChild(node);
 
       if (isHere || isDest || isAbode || isSeat) {
-        const align = loc.x < 19 ? "align-left" : loc.x > 81 ? "align-right" : "align-mid";
-        const pos = loc.y > 80 ? "pos-above" : "pos-below";
-        const kindCls = isHere ? "lbl-here" : isDest ? "lbl-dest" : isAbode ? "lbl-abode" : "lbl-seat";
-        const lbl = el("span", `wm-label ${align} ${pos} ${kindCls}`);
-        lbl.style.left = Math.max(4, Math.min(96, loc.x)) + "%";
-        lbl.style.top = loc.y + "%";
-        const prefix = isHere ? "★ " : isDest ? "◈ " : isAbode ? "⌂ " : "";
-        lbl.textContent = prefix + loc.name;
-        labelLayer.appendChild(lbl);
+        const prio = isHere ? 4 : isDest ? 3 : isAbode ? 2 : 1;
+        labelCandidates.push({ loc, isHere, isDest, isAbode, prio });
       }
+    }
+    const placedLabels = [];
+    labelCandidates.sort((a, b) => b.prio - a.prio);
+    for (const item of labelCandidates) {
+      const { loc, isHere, isDest, isAbode, prio } = item;
+      const align = loc.x < 19 ? "align-left" : loc.x > 81 ? "align-right" : "align-mid";
+      const prefAbove = loc.y > 80;
+      const tryPos = above => ({ x: Math.max(4, Math.min(96, loc.x)), y: loc.y + (above ? -7 : 7), above });
+      const collides = pt => placedLabels.some(p => Math.abs(p.x - pt.x) < 25 && Math.abs(p.y - pt.y) < 9);
+      let chosen = tryPos(prefAbove);
+      if (collides(chosen)) {
+        const alt = tryPos(!prefAbove);
+        if (!collides(alt) && alt.y > 6 && alt.y < 94) chosen = alt;
+        else if (prio === 1) continue; // skip crowded secondary sect label rather than overlapping
+      }
+      placedLabels.push(chosen);
+      const pos = chosen.above ? "pos-above" : "pos-below";
+      const kindCls = isHere ? "lbl-here" : isDest ? "lbl-dest" : isAbode ? "lbl-abode" : "lbl-seat";
+      const lbl = el("span", `wm-label ${align} ${pos} ${kindCls}`);
+      lbl.style.left = chosen.x + "%";
+      lbl.style.top = loc.y + "%";
+      const prefix = isHere ? "★ " : isDest ? "◈ " : isAbode ? "⌂ " : "";
+      lbl.textContent = prefix + loc.name;
+      labelLayer.appendChild(lbl);
     }
     map.appendChild(labelLayer);
     body.appendChild(map);
