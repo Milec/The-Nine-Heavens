@@ -142,16 +142,39 @@ export function mingle(c, rng) {
   if (c.age >= D.ageMin("romance") && roll < 0.22 + pull / 500 && c.relationships.filter(n => n.role === "companion" && n.alive).length < D.HAREM_CAP) {
     const n = meetPerson(c, rng, "companion", { affinity: 18 + Math.floor(pull / 7) });
     c.happiness = clampN(c.happiness + 6, 0, 100);
-    return [`✦ You cross paths with ${n.name}, and a spark kindles. A new romance — court them, and a dao companion they may become.`];
+    return [`✦ ${rng.choice(MINGLE_ROMANCE)(n.name)} A new romance — court them, and a dao companion they may become.`];
   }
   if (roll < 0.65) {
     const n = meetPerson(c, rng, "friend", { affinity: 14 + Math.floor(c.charm / 9) });
     c.happiness = clampN(c.happiness + 4, 0, 100);
-    return [`You fall into easy conversation with ${n.name}; a friendship forms.`];
+    return [rng.choice(MINGLE_FRIEND)(n.name)];
   }
   const n = meetPerson(c, rng, "enemy", { affinity: -28 });
-  return [`A careless word earns you the lasting enmity of ${n.name}.`];
+  return [rng.choice(MINGLE_ENEMY)(n.name)];
 }
+// Varied prose for the people you meet while out and about.
+const MINGLE_ROMANCE = [
+  nm => `You cross paths with ${nm}, and a spark kindles.`,
+  nm => `Sheltering from a sudden shower beneath the same eave, you and ${nm} talk until long after the rain has stopped.`,
+  nm => `At a lantern festival, ${nm} reaches for the same riddle-lantern as you. Neither of you lets go first.`,
+  nm => `${nm} beats you at weiqi in a teahouse, then pays for your tea, then asks to play again tomorrow.`,
+  nm => `Your sleeves brush on a crowded bridge; you turn, and ${nm} is already turning too.`,
+];
+const MINGLE_FRIEND = [
+  nm => `You fall into easy conversation with ${nm}; a friendship forms.`,
+  nm => `You and ${nm} split the last bowl of noodles at a crowded stall and end up laughing until the cook throws you out. A friendship forms.`,
+  nm => `${nm} helps you haggle a merchant down to half price, then refuses any share. You buy them wine instead; a friendship forms.`,
+  nm => `A shared grumble about the weather with ${nm} turns into an afternoon of stories. You part promising to meet again — and mean it.`,
+  nm => `You catch ${nm} reading the same obscure sutra you love. By nightfall you have argued over every line and become fast friends.`,
+  nm => `${nm} pulls you out of the path of a runaway cart, and you insist on buying them dinner. It becomes a habit.`,
+];
+const MINGLE_ENEMY = [
+  nm => `A careless word earns you the lasting enmity of ${nm}.`,
+  nm => `You laugh at the wrong moment, and ${nm} hears it. They will not forget.`,
+  nm => `You win a wager against ${nm} a little too gracefully. They smile thinly and remember your face.`,
+  nm => `You bump ${nm}'s elbow in a crowded wine-hall and spill their cup. They take it as a mortal insult.`,
+  nm => `You correct ${nm}'s recitation of a classic in front of their friends. You are right. That only makes it worse.`,
+];
 
 function mkNpc(role, name, affinity) {
   return { name, role, affinity, power: 0, alive: true };
@@ -558,10 +581,61 @@ function npcDies(c, n, events) {
 /* ---------------------------- activities --------------------------------- */
 // Activities cost a year and shift vitals; they are the BitLife "do something".
 
+// Prose pools so the same deed reads freshly across a long life.
+const TRAIN_BODY_LINES = [
+  "You drill your body to exhaustion — stances, breathwork, iron-shirt conditioning.",
+  "You run the ridge-paths at dawn with stones lashed to your ankles until your lungs burn.",
+  "You stand beneath a freezing waterfall for hours, holding horse-stance as the torrent pounds your shoulders.",
+  "You punch a pine-trunk ten thousand times. By the end of the season, the pine has a hollow and your knuckles do not.",
+  "You carry buckets of river-stones up a thousand temple steps, and back down, and up again.",
+  "You spar with your own shadow at noon and again by moonlight, until your body moves before your mind does.",
+];
+const STUDY_LINES = {
+  founder: [
+    "You annotate Dao classics in your sect’s halls.",
+    "You lecture your sect's disciples on a difficult sutra — and learn more from their questions than they do from your answers.",
+    "You spend the season revising your sect's founding manuals in your own hand.",
+  ],
+  sect: [
+    "You bury yourself in the sect library, parsing dense Dao theory.",
+    "You bribe the library's dozing custodian with buns for access to the upper shelves.",
+    "You sit through an elder's lecture on the Five Phases twice, the second time taking notes.",
+    "You copy a faded scripture by lamplight in the library's back stacks until the oil runs out.",
+  ],
+  rogue: [
+    "You pore over borrowed scrolls and weathered classics, parsing dense dao theory.",
+    "You trade a jar of wine to an old scholar for a week's loan of his annotated sutras.",
+    "You read scripture fragments carved on a crumbling temple wall, tracing the characters with your finger.",
+    "You argue Dao theory with a wandering monk at a roadside shrine until both of you are hoarse.",
+  ],
+};
+const TEMPER_SOUL_LINES = [
+  "You sink into deep spiritual meditation, circulating qi through your sea of consciousness to hone your divine sense.",
+  "You sit in a lightless cave for forty days, listening to the silence until it begins to speak.",
+  "You meditate atop a windswept peak, letting your divine sense drift out over a hundred li of valleys.",
+  "You burn a single stick of incense and watch its smoke, unblinking, until you can follow each curl with your mind alone.",
+  "You walk the labyrinth of your own memories, setting each one in its proper place like books on a shelf.",
+];
+const PRESENCE_LINES = [
+  "You move through cultivator society — banquets and dao-debates, poetry duels and quiet courtesies — honing your bearing and your name.",
+  "You attend a sect-master's birthday banquet and spend the evening trading careful compliments with rivals.",
+  "You enter a poetry duel at a famous pavilion, and the crowd stays to hear your last couplet.",
+  "You host a tea gathering for travelling cultivators beneath the plum blossoms, and listen more than you speak.",
+  "You judge a calligraphy contest at a county festival with gravity and grace.",
+  "You debate the nature of the Dao in a crowded teahouse and leave your opponents bowing — and smiling.",
+];
+const DISCIPLE_LINES = [
+  nm => `You take ${nm} under your wing as a disciple. They kowtow three times, eyes brimming.`,
+  nm => `${nm} has knelt at your gate in the snow for three days. On the fourth, you open it. They are too frozen to bow, so they weep instead.`,
+  nm => `You find ${nm} copying your techniques from behind a rock. Rather than drive them off, you correct their stance. They are your disciple now.`,
+  nm => `${nm} offers you a cup of tea with both hands, as tradition demands. You drink it — the oldest vow of master and disciple.`,
+  nm => `You test ${nm}'s root with a fingertip to the brow and nod once. They fall to their knees so fast they bruise them.`,
+];
+
 export function trainBody(c, rng) {
   if (!c.alive) return ["You are dead."];
-  const msgs = ["You drill your body to exhaustion — stances, breathwork, iron-shirt conditioning."];
-  if (rng.random() < 0.6) { cap(c, "constitution", rng.randint(1, 3)); E.recomputeMaxHp(c); msgs.push("Your physique hardens."); }
+  const msgs = [rng.choice(TRAIN_BODY_LINES)];
+  if (rng.random() < 0.6) { cap(c, "constitution", rng.randint(1, 3)); E.recomputeMaxHp(c); msgs.push(rng.choice(["Your physique hardens.", "Your muscles knit back denser than before.", "Your bones ring a little more like iron when struck.", "Each breath reaches deeper; your body has grown sturdier."])); }
   // A bout of hard conditioning meaningfully tempers the body.
   for (const m of E.temperBody(c, rng, 3.0)) if (m[0] === "⛰") msgs.push(m);
   c.health = clampN(c.health + 4, 0, 100); c.happiness = clampN(c.happiness - 2, 0, 100);
@@ -570,10 +644,8 @@ export function trainBody(c, rng) {
 }
 export function studyScriptures(c, rng) {
   if (!c.alive) return ["You are dead."];
-  const msgs = [c.ownSect ? "You annotate Dao classics in your sect’s halls."
-    : c.sectKey ? "You bury yourself in the sect library, parsing dense Dao theory."
-    : "You pore over borrowed scrolls and weathered classics, parsing dense dao theory."];
-  if (rng.random() < 0.6) { cap(c, "comprehension", rng.randint(1, 3)); msgs.push("Insight blooms."); }
+  const msgs = [rng.choice(c.ownSect ? STUDY_LINES.founder : c.sectKey ? STUDY_LINES.sect : STUDY_LINES.rogue)];
+  if (rng.random() < 0.6) { cap(c, "comprehension", rng.randint(1, 3)); msgs.push(rng.choice(["Insight blooms.", "A passage that baffled you for months suddenly reads like plain speech.", "Two sutras you had thought contradictory click together in your mind.", "You fill a whole notebook with questions — and, by the end, a few answers."])); }
   // Diligent, talented study can draw a hidden master's eye — arming a years-long
   // tutelage arc (certain once your comprehension is truly exceptional).
   if (c.age >= D.COMING_OF_AGE && c.realm >= 1 && c.root && c.root.key !== "none"
@@ -586,8 +658,8 @@ export function studyScriptures(c, rng) {
 // meditation in your sea of consciousness sharpens the soul.
 export function temperSoul(c, rng) {
   if (!c.alive) return ["You are dead."];
-  const msgs = ["You sink into deep spiritual meditation, circulating qi through your sea of consciousness to hone your divine sense."];
-  if (rng.random() < 0.6) { cap(c, "soul", rng.randint(1, 3)); msgs.push("Your spiritual sense sharpens, your mind a stiller pool."); }
+  const msgs = [rng.choice(TEMPER_SOUL_LINES)];
+  if (rng.random() < 0.6) { cap(c, "soul", rng.randint(1, 3)); msgs.push(rng.choice(["Your spiritual sense sharpens, your mind a stiller pool.", "Your divine sense now reaches a few paces further than it did.", "The chatter of your thoughts falls quiet; what remains is clear as cold water.", "You can feel the heartbeat of a sparrow on the roof without opening your eyes."])); }
   if (c.awakened && c.root && c.root.key !== "none") { c.qi += E.qiToNext(c) * rng.uniform(0.05, 0.15); advanceStages(c); }
   c.happiness = clampN(c.happiness + 1, 0, 100);
   checkDeedHealth(c, msgs);
@@ -597,9 +669,9 @@ export function temperSoul(c, rng) {
 // wit and renown.
 export function refinePresence(c, rng) {
   if (!c.alive) return ["You are dead."];
-  const msgs = ["You move through cultivator society — banquets and dao-debates, poetry duels and quiet courtesies — honing your bearing and your name."];
-  if (rng.random() < 0.6) { cap(c, "charm", rng.randint(1, 3)); msgs.push("Your presence grows more compelling; eyes linger when you speak."); }
-  if (rng.random() < 0.5) { const r = E.gainFame(c, rng.randint(1, 2)); if (r) msgs.push(`Tongues wag of you in the right halls.`); }
+  const msgs = [rng.choice(PRESENCE_LINES)];
+  if (rng.random() < 0.6) { cap(c, "charm", rng.randint(1, 3)); msgs.push(rng.choice(["Your presence grows more compelling; eyes linger when you speak.", "Conversations drift toward you without your trying.", "You learn when to speak and, harder, when not to.", "A sect-elder's daughter quotes one of your quips back to you, not knowing it was yours."])); }
+  if (rng.random() < 0.5) { const r = E.gainFame(c, rng.randint(1, 2)); if (r) msgs.push(rng.choice(["Tongues wag of you in the right halls.", "Your name is dropped, approvingly, at a banquet you did not attend.", "A minor poet writes a couplet about you. It is not very good. It spreads anyway."])); }
   c.happiness = clampN(c.happiness + 3, 0, 100);
   checkDeedHealth(c, msgs);
   return msgs;
@@ -616,10 +688,37 @@ export function oddJobs(c, rng) {
   if (!c.alive) return ["You are dead."];
   const earn = rng.randint(3, 10) * (c.realm + 1);
   c.spiritStones += earn; c.happiness = clampN(c.happiness - 2, 0, 100);
-  const msgs = [`You take mortal commissions and odd errands, earning ${earn} spirit stones.`];
+  const jobs = c.realm >= 5 ? ODD_JOBS.high : c.realm >= 2 ? ODD_JOBS.mid : ODD_JOBS.low;
+  const msgs = [`${rng.choice(jobs)} — earning ${earn} spirit stones.`];
   checkDeedHealth(c, msgs);
   return msgs;
 }
+const ODD_JOBS = {
+  low: [
+    "You take mortal commissions and odd errands",
+    "You haul water for a teahouse and chop firewood for a widow",
+    "You hire on as a caravan guard for a week of dusty, uneventful road",
+    "You copy letters for illiterate dock-workers at a coin a page",
+    "You chase a fox out of a farmer's henhouse three nights running",
+    "You carry sedan-chairs up the temple stairs for pilgrims too grand to walk",
+  ],
+  mid: [
+    "You take mortal commissions and odd errands",
+    "You exorcise a minor ghost from a merchant's warehouse",
+    "You escort a salt-merchant's barge through bandit country",
+    "You hunt down a man-eating boar for a frightened village",
+    "You recharge the warding talismans of a county magistrate's mansion",
+    "You brew fever-tonics for a town's apothecary through the rainy season",
+  ],
+  high: [
+    "You accept a discreet commission from a mortal emperor's court",
+    "You settle a feud between two minor sects with a single look",
+    "You bless a new dynasty's foundation stones for a princely fee",
+    "You divert a flooding river for a grateful province",
+    "You appraise ancient relics for a great sect's treasury",
+    "You hunt a rogue spirit-beast that three lesser cultivators failed to kill",
+  ],
+};
 // Drill your movement art for a season, sharpening its proficiency (a deed).
 export function practiceMovement(c, rng) {
   if (!c.alive) return ["You are dead."];
@@ -1075,7 +1174,7 @@ export function takeDisciple(c, rng) {
   c.relationships.push(n);
   c.happiness = clampN(c.happiness + 4, 0, 100);
   note(c, `Took ${n.name} as a disciple.`);
-  return [`You take ${n.name} under your wing as a disciple. They kowtow three times, eyes brimming.`];
+  return [rng.choice(DISCIPLE_LINES)(n.name)];
 }
 
 /* ----------------- the wider realm: meeting its cultivators --------------- */
