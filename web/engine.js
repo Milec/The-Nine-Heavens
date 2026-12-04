@@ -435,7 +435,8 @@ export function generateCharacter(rng, name, opts = {}) {
 
   recomputeMaxAge(c);
   recomputeMaxHp(c);
-  World.ensureWorld(c, rng, true);   // born into a freshly generated realm
+  // The map's sampling budget must not shift the player's later fate rolls.
+  World.ensureWorld(c, new RNG(rng.randint(0, 0xffffffff)), true);
   note(c, `Born as ${c.name}, ${c.backgroundName}.`);
   note(c, `Spiritual root: ${c.root.display}.`);
   return c;
@@ -449,14 +450,19 @@ const apprIdx = key => { const i = D.APPEARANCES.findIndex(a => a[0] === key); r
 const genomeShape = (rootKey, physiqueKey, appearanceKey, comp, con, soul, luck, charm) =>
   ({ rootKey, physiqueKey, appearanceKey, comprehension: comp, constitution: con, soul, luck, charm });
 
+const GENOME_ROOT_WEIGHTS = D.ROOT_TYPES.map(row => row[4]);
+const GENOME_PHYSIQUE_WEIGHTS = D.PHYSIQUES.map(row => row[7]);
+const GENOME_APPEARANCE_WEIGHTS = D.APPEARANCES.map(row => row[4]);
+
 // A latent, unrevealed genome for an NPC (a spouse's heritable talent).
 export function rollGenome(rng) {
-  // talent tends to attract talent: a dao companion's root is the better of two draws.
-  const rootKey = [weightedChoice(rng, D.ROOT_TYPES, 4), weightedChoice(rng, D.ROOT_TYPES, 4)]
-    .sort((a, b) => (D.ROOT_TIER[b[0]] || 0) - (D.ROOT_TIER[a[0]] || 0))[0][0];
+  // Talent tends to attract talent: take the better of two root draws.
+  const first = rng.choices(D.ROOT_TYPES, GENOME_ROOT_WEIGHTS)[0];
+  const second = rng.choices(D.ROOT_TYPES, GENOME_ROOT_WEIGHTS)[0];
+  const rootKey = (D.ROOT_TIER[first] || 0) >= (D.ROOT_TIER[second] || 0) ? first : second;
   // The genome holds a soul's *birth* attributes — low on the ladder (tiers 1..3),
   // just like a freshly rolled player; a long cultivation life raises them (npcAttr).
-  return genomeShape(rootKey, weightedChoice(rng, D.PHYSIQUES, 7)[0], weightedChoice(rng, D.APPEARANCES, 4)[0],
+  return genomeShape(rootKey, rng.choices(D.PHYSIQUES, GENOME_PHYSIQUE_WEIGHTS)[0], rng.choices(D.APPEARANCES, GENOME_APPEARANCE_WEIGHTS)[0],
     birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)),
     birthTierValue(rollAttribute(rng)), birthTierValue(rollAttribute(rng)));
 }
@@ -570,14 +576,19 @@ export function advanceNpc(npc, rng) {
 
 /* --------------------- the realm's NPC population ------------------------ */
 // The world is peopled by a population of NPC cultivators, generated once when
-// the realm is born. They dwell in its cities, towns and villages, fill the six
+// the realm is born. They dwell in its settlements and wilds, fill the
 // great sects from Sect Master down to outer disciple, and the strongest among
 // them are crowned the era's geniuses on the Heaven Board (天骄榜). Each is a
 // full cultivator (root, realm, techniques, power) with an age and a lifespan,
 // and each climbs — and dies — on their own merits, whether or not you awaken.
 const GENIUS_TITLES = ["the Sword Prodigy", "the Jade Phoenix", "the Young Patriarch", "the Frostfire Genius",
   "the Heaven's Pride", "the Demon-Slayer", "the Cloud Walker", "the Thunder Scion", "the Peerless Maiden",
-  "the Dao Child", "the Blood Marquis", "the Azure Dragon", "the Starpicker", "the Undying Youth"];
+  "the Dao Child", "the Blood Marquis", "the Azure Dragon", "the Starpicker", "the Undying Youth",
+  "the Lantern Sage", "the Reed Flute", "the Bronze Phoenix", "the Moon Weaver", "the White Crane",
+  "the Cinder Lotus", "the Jade Astronomer", "the Frost Heron", "the Storm Reader", "the Ink Immortal",
+  "the Scarlet Comet", "the Winter Orchid", "the Quiet Blade", "the Jade Tortoise", "the River Seer",
+  "the Ash Monk", "the Silver Pilgrim", "the Hollow Mountain", "the Mirror Adept", "the Cloud Falcon",
+  "the Verdant Alchemist", "the North Star"];
 const NPC_ROOT_POOL = ["quad", "triple", "triple", "dual", "dual", "heavenly", "variant"];
 
 // One realm denizen: a full cultivator with a home (a location id) and, often, a
@@ -587,27 +598,30 @@ function makeWorldNpc(rng, opts = {}) {
   const npc = {
     name: npcName(rng), role: opts.role || "world", alive: true, affinity: 0,
     sex: opts.sex || (rng.random() < 0.5 ? "female" : "male"),
-    geno: Object.assign(rollGenome(rng), { rootKey }),
+    geno: rollGenome(rng),
     home: opts.home != null ? opts.home : null,
   };
+  npc.geno.rootKey = rootKey;
   if (opts.sectKey) { npc.sectKey = opts.sectKey; npc.sectRank = opts.sectRank || 0; }
   if (opts.title) npc.title = opts.title;
   return ensureNpcProfile(npc, rng, { realm: opts.realm, power: opts.power, age: opts.age });
 }
-// A standalone genius for the Heaven Board's rising newcomers (no fixed home).
-function makeGenius(rng, realm) {
+// A rising wanderer whose title is awarded by the Heaven Board.
+function makeGenius(rng, realm, home) {
   const rootKey = rng.choice(["triple", "dual", "dual", "heavenly", "heavenly", "variant", "quad", "chaos"]);
   const r = realm != null ? realm : rng.choices([2, 3, 4, 5, 6, 7], [24, 28, 22, 14, 8, 4]);
-  return makeWorldNpc(rng, { rootKey, realm: r, role: "genius", title: rng.choice(GENIUS_TITLES) });
+  return makeWorldNpc(rng, { rootKey, realm: r, role: "genius", home });
 }
 // Title the strongest as-yet-untitled cultivators, so the Heaven Board always
 // has named stars at its head however the population shifts over the years.
-function crownGeniuses(rng, pop) {
-  const taken = new Set(pop.filter(n => n.title).map(n => n.title));
+function crownGeniuses(pop) {
+  const taken = new Set();
+  for (const n of pop) if (n?.alive && n.title) taken.add(n.title);
   const free = GENIUS_TITLES.filter(t => !taken.has(t));
   if (!free.length) return;
-  const rising = pop.filter(n => n.alive && !n.title).sort((a, b) => (b.power || 0) - (a.power || 0));
-  for (let i = 0; i < rising.length && free.length; i++) rising[i].title = free.shift();
+  const rising = pop.filter(n => n?.alive && !n.title).sort((a, b) =>
+    Number(b.role === "genius") - Number(a.role === "genius") || (b.power || 0) - (a.power || 0));
+  for (let i = 0; i < rising.length && i < free.length; i++) rising[i].title = free[i];
 }
 // People a freshly generated world: fill its sects top to bottom, scatter rogue
 // cultivators through its settlements (the deadlier the land, the stronger they
@@ -616,10 +630,11 @@ export function generatePopulation(rng, world) {
   const pop = [];
   const locs = (world && world.locations) || [];
   const dangerIdx = loc => Math.max(0, D.REGIONS.findIndex(r => r[0] === (loc && loc.biome)));
-  // The six great sects, seated on the map, each filled from the top down.
+  const seats = new Map(locs.filter(l => l.sectKey).map(l => [l.sectKey, l]));
+  // Fill each seated sect from the top down.
   for (const sect of D.SECTS) {
     const key = sect[0];
-    const seat = locs.find(l => l.sectKey === key);
+    const seat = seats.get(key);
     if (!seat) continue;
     const tier = sect[4] || 1;                                       // 1..4 — a sect's might
     const masterRealm = Math.min(D.REALMS.length - 1, 6 + tier);
@@ -629,35 +644,40 @@ export function generatePopulation(rng, world) {
     for (let i = 0; i < elders; i++)
       pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: i === 0 ? 4 : 3, role: "elder",
         title: i === 0 ? "Grand Elder" : "Elder", realm: Math.max(4, masterRealm - rng.randint(1, 3)) }));
-    const disciples = 22 + tier * 8;
-    for (let i = 0; i < disciples; i++)
-      pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: rng.randint(0, 2), role: "disciple",
-        realm: Math.max(1, masterRealm - rng.randint(3, 6)), age: rng.randint(16, 60) }));
+    const disciples = [20 + tier * 4, 10 + tier * 3, 4 + tier];
+    for (const [rank, count] of disciples.entries()) {
+      for (let i = 0; i < count; i++)
+        pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: rank, role: "disciple",
+          realm: Math.max(1 + rank, masterRealm - rng.randint(5 - rank, 7 - rank)), age: rng.randint(16, 60) }));
+    }
   }
-  // Rogue cultivators dwelling in each settlement (the more populous the place,
-  // the denser its cultivators; the deadlier the land, the harder they run).
+  // Public academy halls and sanctum grounds have residents alongside any sect.
   for (const loc of locs) {
-    const t = World.LOC_TYPES[loc.type];
-    if (!t || !t.settle || loc.sectKey) continue;
-    const di = dangerIdx(loc), n = (t.npc || 1) * 6 + rng.randint(0, 4);
-    for (let i = 0; i < n; i++)
-      pop.push(makeWorldNpc(rng, { home: loc.id, role: "rogue",
-        realm: clamp(1 + di + rng.randint(0, 2), 0, D.REALMS.length - 1),
+    const type = World.LOC_TYPES[loc.type];
+    if (!type || loc.type === "sect") continue;
+    const di = dangerIdx(loc);
+    const count = type.settle ? 4 + type.npc * 6 + rng.randint(0, 3) : rng.randint(2, 4);
+    for (let i = 0; i < count; i++) {
+      const role = loc.type === "academy" && i % 3 !== 0 ? "scholar"
+        : (loc.type === "sanctum" || !type.settle) && i % 2 === 0 ? "recluse" : "rogue";
+      pop.push(makeWorldNpc(rng, { home: loc.id, role,
+        realm: 1 + di + rng.randint(0, 2),
         rootPool: ["waste", "quad", "quad", "triple", "triple", "dual"] }));
+    }
   }
   // Unaffiliated wanderers of real strength — the era's loose stars.
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 36; i++) {
     const loc = locs.length ? rng.choice(locs) : null;
-    pop.push(makeWorldNpc(rng, { home: loc ? loc.id : null, role: "genius",
-      realm: rng.choices([3, 4, 5, 6], [30, 30, 25, 15]) }));
+    pop.push(makeGenius(rng, null, loc?.id));
   }
-  crownGeniuses(rng, pop);
+  crownGeniuses(pop);
   return pop;
 }
 // Make sure a world carries its population (generating one for older saves).
 export function ensurePopulation(c, rng) {
   if (c.world && (!Array.isArray(c.world.npcs) || !c.world.npcs.length)) {
-    c.world.npcs = generatePopulation(rng, c.world);
+    // Keep population size and succession setup out of the player's birth rolls.
+    c.world.npcs = generatePopulation(new RNG(rng.randint(0, 0xffffffff)), c.world);
     delete c.rankboard;                                              // legacy field, now subsumed
   }
   if (c.world) ensureNids(c.world);                                  // stable ids for the bond web (also backfills old saves)
@@ -673,7 +693,8 @@ function makeReplacement(rng, dead) {
       role: dead.role, title: dead.sectRank >= 3 ? dead.title : null, realm,
       age: dead.sectRank >= 4 ? rng.randint(110, 240) : rng.randint(16, 60) });
   }
-  return makeGenius(rng, rng.randint(2, 3));
+  if (dead.role === "genius" || dead.home == null) return makeGenius(rng, rng.randint(2, 3), dead.home);
+  return makeWorldNpc(rng, { home: dead.home, role: dead.role, realm: Math.max(1, (dead.realm || 1) - 2) });
 }
 // Advance the whole population a year: each cultivator climbs their own road, and
 // any who die of old age are succeeded by a newcomer in their place. Returns a few
@@ -697,11 +718,13 @@ export function agePopulation(c, rng) {
       if (n.age > n.maxAge) {
         if ((n.title || (n.realm || 0) >= 7) && tidings.length < 4)
           tidings.push(`${n.title ? `${n.name}, ${n.title},` : n.name} has passed from the world, a lifespan spent at ${D.REALMS[n.realm][0]}.`);
-        n.alive = false; pop[i] = makeReplacement(rng, n);
+        n.alive = false;
+        if (n.demonic) liftDemonUnrest(c.world.locations?.[n.home]);
+        pop[i] = makeReplacement(rng, n);
       }
     }
   }
-  crownGeniuses(rng, pop);
+  crownGeniuses(pop);
   return tidings;
 }
 
@@ -759,6 +782,18 @@ const FEUD_REASONS = ["a contested fortune", "a slight at a grand banquet", "a s
 const DEMON_PREFIX = ["the Blood", "the Fallen", "the Devil", "the Shattered", "the Abyssal", "the Crimson"];
 const DEMON_SUFFIX = ["Sovereign", "Fiend", "Heretic", "Reaver", "Ghost", "Tyrant"];
 
+function appendAnnal(c, entry) {
+  const chronicle = c.world.chronicle ||= [];
+  chronicle.push(entry);
+  // The mortal chronicle keeps its original depth until the player awakens.
+  const limit = c.awakened === false ? 80 : 120;
+  if (chronicle.length > limit) chronicle.splice(0, chronicle.length - limit);
+}
+
+function liftDemonUnrest(loc) {
+  if (loc) loc.unrest = Math.max(0, (loc.unrest || 0) - 2);
+}
+
 // One year of the living world. Returns the fresh Chronicle entries.
 export function simulateSociety(c, rng) {
   const world = c.world;
@@ -766,23 +801,35 @@ export function simulateSociety(c, rng) {
   ensureNids(world);
   world.year = (world.year || 0) + 1;
   const pop = world.npcs;
-  const chronicle = world.chronicle = world.chronicle || [];
   const fresh = [];
   const record = (kind, text, glyph) => {
     const e = { y: c.age, kind, text, glyph: glyph || "scroll" };
-    chronicle.push(e);
-    if (chronicle.length > 80) chronicle.splice(0, chronicle.length - 80);
+    appendAnnal(c, e);
     fresh.push(e);
   };
-  const pool = [], byNid = new Map(), homes = {};
-  for (const n of pop) {
+  const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
+  for (let index = 0; index < pop.length; index++) {
+    const n = pop[index];
     if (!n || !n.alive) continue;
+    slots.set(n.nid, pool.length);
+    popIndices.push(index);
     pool.push(n);
     byNid.set(n.nid, n);
     if (n.home != null) (homes[n.home] ||= []).push(n);
   }
+  const indexBond = (n, target) => {
+    if (!incoming.has(target)) incoming.set(target, new Set());
+    incoming.get(target).add(n);
+    bonded.add(n);
+  };
+  const bond = (a, b, kind, year) => {
+    addBond(a, b, kind, year);
+    indexBond(a, b.nid);
+  };
   for (const n of pool) {
-    if (n.bonds?.some(b => !byNid.has(b.nid))) n.bonds = n.bonds.filter(b => byNid.has(b.nid));
+    if (!n.bonds?.length) continue;
+    if (n.bonds.some(b => !byNid.has(b.nid))) n.bonds = n.bonds.filter(b => byNid.has(b.nid));
+    for (const b of n.bonds) indexBond(n, b.nid);
   }
   tickSectPolitics(c, rng, record);
   if (pool.length < 8) return fresh;
@@ -808,29 +855,31 @@ export function simulateSociety(c, rng) {
   // Kill an NPC and seat their successor; the dead's sworn kin & lovers may vow
   // vengeance on the slayer, threading feuds across the years.
   const slay = (dead, killer, year) => {
-    const deadNid = dead.nid, idx = pop.indexOf(dead);
-    for (const n of pool) {
-      if (n === dead || !n.alive) continue;
-      const bonds = n.bonds || [];
-      const tie = bonds.find(x => x.nid === deadNid && ["sworn", "spouse", "lover", "master", "disciple"].includes(x.kind));
-      if (bonds.some(x => x.nid === deadNid)) n.bonds = bonds.filter(x => x.nid !== deadNid);
+    const deadNid = dead.nid;
+    const slot = slots.get(deadNid);
+    for (const n of incoming.get(deadNid) || []) {
+      if (!n.alive || n === dead) continue;
+      const tie = n.bonds?.some(b => b.nid === deadNid && ["sworn", "spouse", "lover", "master", "disciple"].includes(b.kind));
+      dropBond(n, dead);
       if (tie && killer && killer.alive && rng.random() < 0.7) {
-        addBond(n, killer, "nemesis", year);
+        bond(n, killer, "nemesis", year);
         record("feud", `${n.name} swears vengeance upon ${killer.name} for the death of ${dead.name}.`, "flame");
       }
     }
     dead.alive = false;
     byNid.delete(deadNid);
-    const slot = pool.indexOf(dead);
+    slots.delete(deadNid);
+    bonded.delete(dead);
+    incoming.delete(deadNid);
     const roster = homes[dead.home];
     if (roster) roster.splice(roster.indexOf(dead), 1);
-    if (idx >= 0) {
-      const successor = makeReplacement(rng, dead);
-      successor.nid = world._nid++;
-      pop[idx] = pool[slot] = successor;
-      byNid.set(successor.nid, successor);
-      if (successor.home != null) (homes[successor.home] ||= []).push(successor);
-    } else pool.splice(slot, 1);
+    if (dead.demonic) liftDemonUnrest(world.locations?.[dead.home]);
+    const successor = makeReplacement(rng, dead);
+    successor.nid = world._nid++;
+    pop[popIndices[slot]] = pool[slot] = successor;
+    slots.set(successor.nid, slot);
+    byNid.set(successor.nid, successor);
+    if (successor.home != null) (homes[successor.home] ||= []).push(successor);
   };
   // A duel between two cultivators. ferocity raises the odds it ends in blood.
   const duel = (a, b, year, ferocity, ctx) => {
@@ -851,7 +900,63 @@ export function simulateSociety(c, rng) {
   };
 
   /* --- the weighted roster of what a year in the realm may bring --- */
+  const locations = world.locations || [];
+  const ruins = locations.filter(l => l.type === "ruin");
+  const migrate = () => {
+    const wanderers = pool.filter(n => locations[n.home]?.links?.length &&
+      (n.demonic || ["world", "rogue", "genius", "scholar", "recluse"].includes(n.role)));
+    if (!wanderers.length) return false;
+    const n = rng.choice(wanderers), from = locations[n.home];
+    const to = locations[rng.choice(from.links)];
+    if (!to) return false;
+    const roster = homes[from.id];
+    roster.splice(roster.indexOf(n), 1);
+    n.home = to.id;
+    (homes[to.id] ||= []).push(n);
+    if (n.demonic) {
+      liftDemonUnrest(from);
+      to.unrest = (to.unrest || 0) + 2;
+      record("demon", `${n.title || n.name} has left ${from.name}; dread now gathers at ${to.name}.`, "flame");
+    } else {
+      const pilgrimage = to.type === "sanctum" || to.type === "academy";
+      record("migration", `${n.name} left ${from.name} for ${to.name}${pilgrimage ? " on a Dao pilgrimage" : ""}.`, "region");
+    }
+    return true;
+  };
   const events = [
+    { w: 19, go: migrate },
+    // Expeditions draw cultivators from the ruins and the roads leading there.
+    { w: 13, go: () => {
+      if (!ruins.length) return false;
+      const ruin = rng.choice(ruins);
+      const party = [ruin.id, ...(ruin.links || [])].flatMap(id => homes[id] || []).filter(n => n.realm >= 2);
+      if (!party.length) return false;
+      const n = rng.choice(party);
+      const danger = Math.max(1, D.REGIONS.findIndex(r => r[0] === ruin.biome));
+      if (rng.random() < clamp(0.25 + (danger - n.realm) * 0.06, 0.08, 0.50)) {
+        record("expedition", `${n.name} entered the sealed vaults of ${ruin.name} and never returned.`, "ruin");
+        slay(n, null, c.age);
+      } else {
+        n.relics = (n.relics || 0) + 1;
+        n.power = Math.round((n.power || npcPower(n)) * 1.08);
+        gainRenown(n, 5 + danger);
+        record("expedition", `${n.name} returned from ${ruin.name} with an ancient relic and a name worth telling.`, "key");
+      }
+      return true;
+    } },
+    { w: 2, go: () => {
+      const contenders = pool.filter(n => n.realm >= 9);
+      if (!contenders.length) return false;
+      const n = rng.choice(contenders);
+      if (rng.random() < (n.realm >= 10 ? 0.7 : 0.25)) {
+        record("ascension", `${n.name} survived the heavenly tribulation above ${placeName(n.home)} and ascended beyond the realm.`, "dao");
+        slay(n, null, c.age);
+      } else {
+        n.power = Math.max(2, Math.round((n.power || npcPower(n)) * 0.9));
+        record("ascension", `${n.name} challenged the heavenly tribulation above ${placeName(n.home)} and withdrew wounded.`, "dao");
+      }
+      return true;
+    } },
     // Rivalry kindles between two co-located, contentious souls.
     { w: 14, go: () => {
       const at = pickAt(); if (!at) return false;
@@ -860,13 +965,13 @@ export function simulateSociety(c, rng) {
       if (hasBond(a, b) || hasBond(b, a)) return false;
       if ((tmpr(a).aggression + tmpr(a).ambition + tmpr(b).aggression) / 3 < 0.5) return false;
       const year = c.age;
-      addBond(a, b, "rival", year); addBond(b, a, "rival", year);
+      bond(a, b, "rival", year); bond(b, a, "rival", year);
       record("rivalry", `${a.name} and ${b.name} of ${placeName(at.home)} have fallen to bitter rivalry over ${rng.choice(FEUD_REASONS)}.`, "fist");
       return true;
     } },
     // Old rivals come at last to blows.
     { w: 16, go: () => {
-      const haveRivals = pool.filter(n => anyBondKind(n, "rival").some(x => byNid.get(x.nid)));
+      const haveRivals = [...bonded].filter(n => n.bonds.some(x => x.kind === "rival" && byNid.has(x.nid)));
       if (!haveRivals.length) return false;
       const a = rng.choice(haveRivals);
       const rb = anyBondKind(a, "rival").map(x => byNid.get(x.nid)).filter(Boolean);
@@ -876,7 +981,7 @@ export function simulateSociety(c, rng) {
     } },
     // A pursued blood-feud (nemesis) is finally answered.
     { w: 12, go: () => {
-      const avengers = pool.filter(n => anyBondKind(n, "nemesis").some(x => byNid.get(x.nid)));
+      const avengers = [...bonded].filter(n => n.bonds.some(x => x.kind === "nemesis" && byNid.has(x.nid)));
       if (!avengers.length) return false;
       const a = rng.choice(avengers);
       const targets = anyBondKind(a, "nemesis").map(x => byNid.get(x.nid)).filter(Boolean);
@@ -894,7 +999,7 @@ export function simulateSociety(c, rng) {
       if (hasBond(a, b)) return false;
       if ((tmpr(a).sociability + tmpr(b).sociability) / 2 < 0.6) return false;
       const year = c.age;
-      addBond(a, b, "sworn", year); addBond(b, a, "sworn", year);
+      bond(a, b, "sworn", year); bond(b, a, "sworn", year);
       gainRenown(a, 1); gainRenown(b, 1);
       record("bond", `${a.name} and ${b.name} have sworn themselves brother-in-arms beneath the ${placeName(at.home)} sky.`, "couple");
       return true;
@@ -908,11 +1013,11 @@ export function simulateSociety(c, rng) {
       const year = c.age;
       if (hasBond(a, b, "lover")) {
         dropBond(a, b, "lover"); dropBond(b, a, "lover");
-        addBond(a, b, "spouse", year); addBond(b, a, "spouse", year);
+        bond(a, b, "spouse", year); bond(b, a, "spouse", year);
         record("love", `${a.name} and ${b.name} are wed, two Daos entwined as one.`, "heart");
       } else {
         if (hasBond(a, b)) return false;
-        addBond(a, b, "lover", year); addBond(b, a, "lover", year);
+        bond(a, b, "lover", year); bond(b, a, "lover", year);
         record("love", `${a.name} and ${b.name} have become dao-companions, hearts turned to one another.`, "heart");
       }
       return true;
@@ -926,14 +1031,14 @@ export function simulateSociety(c, rng) {
       const m = rng.choice(masters), d = rng.choice(youths);
       if (m === d || hasBond(m, d)) return false;
       const year = c.age;
-      addBond(m, d, "disciple", year); addBond(d, m, "master", year);
+      bond(m, d, "disciple", year); bond(d, m, "master", year);
       d.cultProgress = (d.cultProgress || 0) + 0.6;            // a master quickens the road
       record("bond", `${m.name} has taken ${d.name} as a personal disciple, and the realm watches a star rise.`, "lotus");
       return true;
     } },
     // A faithless schemer betrays a sworn ally for power.
     { w: 7, go: () => {
-      const traitors = pool.filter(n => tmpr(n).honor <= 0.25 && anyBondKind(n, "sworn").some(x => byNid.get(x.nid)));
+      const traitors = [...bonded].filter(n => n.bonds.some(x => x.kind === "sworn" && byNid.has(x.nid)) && tmpr(n).honor <= 0.25);
       if (!traitors.length) return false;
       const a = rng.choice(traitors);
       const allies = anyBondKind(a, "sworn").map(x => byNid.get(x.nid)).filter(Boolean);
@@ -941,7 +1046,7 @@ export function simulateSociety(c, rng) {
       const b = rng.choice(allies);
       const year = c.age;
       dropBond(a, b, "sworn"); dropBond(b, a, "sworn");
-      addBond(b, a, "nemesis", year);
+      bond(b, a, "nemesis", year);
       a.power = Math.round((a.power || npcPower(a)) * rng.uniform(1.05, 1.18));   // ill-gotten gain
       gainRenown(a, 3);
       record("feud", `${a.name} has betrayed sworn brother ${b.name}, seizing their fortune and leaving a blood-feud in the dust.`, "mask");
@@ -986,8 +1091,6 @@ export function simulateSociety(c, rng) {
       bumpDeed(win, "wins"); bumpDeed(lose, "losses");
       if (win === h) {                                          // the demon is purged
         bumpDeed(h, "kills"); gainRenown(h, 14);
-        const loc = world.locations && world.locations[d.home];
-        if (loc) loc.unrest = Math.max(0, (loc.unrest || 0) - 2);
         record("hero", `${h.name} has slain the demon ${d.title || d.name}, and ${placeName(d.home)} breathes again.`, "lotus");
         slay(d, h, c.age);
       } else {                                                  // the demon prevails, and worsens
@@ -1016,29 +1119,22 @@ export function simulateSociety(c, rng) {
     } },
   ];
   const totalW = events.reduce((s, e) => s + e.w, 0);
-  const rounds = 3 + (rng.random() < 0.5 ? 1 : 0) + (pool.length > 220 ? 1 : 0);
+  // Political turns and vengeance may add related entries around the main events.
+  const rounds = rng.randint(3, 5);
   for (let r = 0; r < rounds; r++) {
-    for (let attempt = 0; attempt < 4; attempt++) {
+    let happened = false;
+    for (let attempt = 0; attempt < 5 && !happened; attempt++) {
       let roll = rng.random() * totalW, pick = events[0];
       for (const e of events) { if (roll < e.w) { pick = e; break; } roll -= e.w; }
-      if (pick.go()) break;
+      happened = pick.go();
+    }
+    if (!happened && !migrate()) {
+      const n = rng.choice(pool);
+      gainRenown(n, 1);
+      record("fortune", `${n.name} earned a small name teaching their art in ${placeName(n.home)}.`, "scroll");
     }
   }
-  // A few restless souls wander the roads — outcasts, the demon-touched, the free.
-  if (world.locations && rng.random() < 0.5) {
-    const wanderers = pool.filter(n => (n.role === "world" || n.role === "rogue" || n.role === "genius" || n.demonic) && n.home != null);
-    if (wanderers.length) {
-      const n = rng.choice(wanderers), loc = world.locations[n.home];
-      if (loc && loc.links && loc.links.length) {
-        const dest = loc.links[rng.randint(0, loc.links.length - 1)];
-        if (world.locations[dest]) {
-          n.home = dest;
-          if (n.demonic) { const dl = world.locations[dest]; dl.unrest = (dl.unrest || 0) + 1; }
-        }
-      }
-    }
-  }
-  crownGeniuses(rng, pop);
+  crownGeniuses(pop);
   return fresh;
 }
 // The demonic menace (if any) lairing where the player now stands — the
@@ -1059,11 +1155,8 @@ export function slayDemon(c, demon, rng) {
   demon.alive = false;
   if (idx >= 0) pop[idx] = makeReplacement(rng, demon);
   if (where) where.unrest = Math.max(0, (where.unrest || 0) - 3);
-  if (c.world) {
-    const chron = c.world.chronicle = c.world.chronicle || [];
-    chron.push({ y: c.age, kind: "hero", glyph: "lotus", text: `${c.name} cut down the demon ${demon.title || demon.name}, and ${where ? where.name : "the realm"} breathes again.` });
-    if (chron.length > 80) chron.splice(0, chron.length - 80);
-  }
+  if (c.world) appendAnnal(c, { y: c.age, kind: "hero", glyph: "lotus",
+    text: `${c.name} cut down the demon ${demon.title || demon.name}, and ${where ? where.name : "the realm"} breathes again.` });
 }
 // The Heaven Board: the realm's foremost living cultivators by raw power, plus
 // you. Returns { ranked, rank, total } for the board, and { worldRank, worldTotal }
@@ -2481,7 +2574,9 @@ export function tournament(c, rng) {
   let placement = 16, won = 0;
   for (let r = 1; r <= rounds; r++) {
     const remaining = 16 / Math.pow(2, r - 1);
-    const opp = basePower(c) * rng.uniform(0.75, 1.05) * (1 + r * 0.10);
+    // Match the tactical bracket's rise from ordinary disciples to the champion.
+    const factor = r === rounds ? 1.4 : 0.85 + r * 0.10;
+    const opp = basePower(c) * rng.uniform(0.75, 1.05) * factor;
     const you = power(c) * rng.uniform(0.85, 1.25) * (1 + c.luck / 350);
     const label = { 16: "Round of 16", 8: "Quarter-final", 4: "Semi-final", 2: "Final" }[remaining] || `Round ${r}`;
     if (you >= opp) { won++; placement = remaining / 2; msgs.push(`  ${label}: victory! You advance.`); }
