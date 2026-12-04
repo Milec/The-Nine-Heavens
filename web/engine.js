@@ -675,14 +675,32 @@ export function generatePopulation(rng, world) {
   crownGeniuses(pop);
   return pop;
 }
-// Make sure a world carries its population (generating one for older saves).
+// Seed the population at birth, then materialize it when the world is first
+// read or serialized. Births that never enter play avoid allocating a full realm.
 export function ensurePopulation(c, rng) {
-  if (c.world && (!Array.isArray(c.world.npcs) || !c.world.npcs.length)) {
-    // Keep population size and succession setup out of the player's birth rolls.
-    c.world.npcs = generatePopulation(new RNG(rng.randint(0, 0xffffffff)), c.world);
-    delete c.rankboard;                                              // legacy field, now subsumed
+  const world = c.world;
+  if (!world) return;
+  const population = Object.getOwnPropertyDescriptor(world, "npcs");
+  if (population?.get) return;
+  if (!Array.isArray(world.npcs) || !world.npcs.length) {
+    const seed = rng.randint(0, 0xffffffff);
+    const setPopulation = npcs => {
+      Object.defineProperty(world, "npcs", { value: npcs, configurable: true, enumerable: true, writable: true });
+    };
+    Object.defineProperty(world, "npcs", {
+      configurable: true, enumerable: true,
+      get() {
+        const npcs = generatePopulation(new RNG(seed), world);
+        setPopulation(npcs);
+        ensureNids(world);
+        return npcs;
+      },
+      set: setPopulation,
+    });
+    delete c.rankboard; // Legacy field, now subsumed.
+  } else {
+    ensureNids(world); // Backfill stable IDs when loading a legacy population.
   }
-  if (c.world) ensureNids(c.world);                                  // stable ids for the bond web (also backfills old saves)
 }
 // Succeed a fallen denizen: a sect figure is replaced within their own ranks; a
 // free cultivator gives way to a rising young star.
