@@ -84,7 +84,7 @@ body {
 /* ============================ ink-wash atmosphere ===================== */
 /* A fixed scene that lives behind everything: a hung moon, slow clouds, three
  * receding mountain ranges dissolving into mist. Pointer-transparent; retints
- * with karma through the --peak-*/--moon vars. */
+ * with karma through the peak and moon colour variables. */
 #sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; transition: opacity .8s ease; }
 .sky-peaks { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 80%; opacity: 1; }
 .sky-moon {
@@ -127,7 +127,6 @@ body {
   color: var(--accent); transition: transform .15s ease, border-color .5s ease, color .5s ease;
 }
 .pf-avatar:active { transform: scale(.94); }
-.pf-avatar .av { width: 30px; height: 30px; }
 .pf-id { flex: 1; min-width: 0; }
 #pf-name { font-weight: 700; color: var(--accent); font-size: 1.1rem; letter-spacing: .005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .5s ease; }
 .pf-sub { color: var(--jade); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .88; margin-top: 1px; }
@@ -178,8 +177,6 @@ body {
 /* the combined deeds chip: three budgets (☯/⚔/❤) side by side */
 .deeds-chip { gap: 8px; padding: 4px 10px; }
 .deeds-chip .dg { display: inline-flex; align-items: center; gap: 3px; }
-.deeds-chip .dp { font-size: .6rem; letter-spacing: .5px; color: var(--jade); }
-.deeds-chip.warn .dp { color: var(--accent); }
 .chip b { color: var(--ink); font-weight: 700; letter-spacing: .02em; }
 .chip.warn { border-color: var(--accent2); color: var(--accent); background: var(--aura); }
 .chip.warn .chip-ic { color: var(--accent); }
@@ -465,7 +462,7 @@ body {
 @keyframes milepop { 0% { opacity: 0; transform: translateY(7px) scale(.97); } 55% { opacity: 1; transform: scale(1.015); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .collapse-body, .collapse-body > .collapse-inner, .section-h.collapsible::before { transition: none; }
-  .collapse-inner.revealing > *, #overlay:not(.hidden), .event-card,
+  .collapse-inner.revealing > *, #overlay:not(.hidden), #overlay-card, .event-card,
   .line.stat.up, .line.stat.down, .banner { animation: none; }
 }
 /* Expand / collapse-all control, sitting top-right of a foldable screen. */
@@ -796,3 +793,93 @@ body::after {
   filter: url(#inkedge);
 }
 .scene-cap { z-index: 3; }
+
+/* Illustrated profile, menus and battle cards */
+.game-art {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.item-art[class*="grade-"] { border: 2px solid var(--item-grade); }
+.grade-mortal { --item-grade: #a2aaa9; }
+.grade-spirit { --item-grade: #65c9a4; }
+.grade-earth { --item-grade: #84aefa; }
+.grade-heaven { --item-grade: #c7a0ef; }
+.grade-immortal { --item-grade: #f3cb73; }
+
+#profile { padding: calc(var(--safe-t) + 8px) 12px 8px; }
+.pf-avatar { overflow: hidden; padding: 0; }
+.pf-bars { gap: 10px; margin-top: 6px; }
+.vbar .vb-label { margin-bottom: 2px; }
+.pf-attrs { gap: 4px; margin-top: 6px; }
+.attr-tile {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: center;
+  gap: 2px 4px;
+  padding: 3px;
+}
+.attr-tile .ic { grid-row: span 2; }
+.attr-tile .at-name, .attr-tile .at-num { line-height: 1; }
+.attr-tile .at-num { font-size: .7rem; color: var(--ink); }
+.pf-chips { gap: 4px; }
+.pf-chips .chip { min-height: 24px; padding: 3px 7px; }
+.chip .chip-art { width: 15px; height: 15px; }
+.deeds-chip b { display: inline-flex; gap: 4px; }
+
+.menu-section + .menu-section { margin-top: 14px; }
+.menu-section > .section-h { margin: 8px 0 6px; }
+.game-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 8px 0 12px; }
+.game-seg button {
+  min-height: 42px;
+  padding: 5px;
+  border-radius: 999px;
+  font: 700 .82rem var(--font-body);
+}
+.pursuits-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  background: var(--aura);
+  border: 1px solid var(--accent2);
+  border-radius: var(--r-sm);
+}
+.location-name { min-width: 0; color: var(--accent); font-size: 1.05rem; }
+.location-name small { display: block; color: var(--ink2); font-size: .78rem; text-transform: capitalize; }
+.pursuits-location .mbtn { flex: none; margin: 0; }
+.ev-emblem, .lr-ava { overflow: hidden; }
+.dossier-art { width: 72px; height: 72px; margin: 0 auto 12px; border-radius: var(--r-sm); }
+.hierarchy-art { width: 30px; height: 30px; border-radius: 5px; }
+.ds-icon, .tc-icon { display: block; border-radius: 5px; }
+.ds-icon { width: 29px; height: 29px; }
+.tc-icon { width: clamp(26px, 9vw, 42px); aspect-ratio: 1; }
+.sc-icon { width: 38px; height: 38px; border-radius: 5px; }
+
+.gc-foe-name, .cbt-skill .cs-name, .gc-item { display: flex; align-items: center; gap: 6px; }
+.gc-foe-name .game-art, .cs-name .game-art, .gc-item .game-art {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 4px;
+}
+.gc-warning {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 9px;
+  margin: 4px 0 6px;
+  color: #ffd2c6;
+  background: #4b242c;
+  border: 1px solid #a75b55;
+  border-radius: var(--r-sm);
+  font-size: .82rem;
+}
+.gc-legend { margin: 4px 0 7px; font-size: .72rem; color: var(--ink2); }
+
+.preview-art { width: 30px; height: 30px; border-radius: 5px; flex: none; }
