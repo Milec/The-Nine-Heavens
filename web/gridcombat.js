@@ -104,8 +104,8 @@ function buildPlayerUnit(c, S, startHpFrac) {
     element: S.element, rootElements: S.rootElements, attune: S.attune,
     equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce,
     healBonus: S.healBonus, vsDemon: S.vsDemon, burnImmune: S.burnImmune,
-    mentalResist: S.mentalResist,
-    move: clampN(3 + (E.hopsPerDeed(c) - 1) + Math.round(E.movementDodge(c) * 3), 3, 7),
+    mentalResist: S.mentalResist, daoMods: S.daoMods,
+    move: clampN(3 + (E.hopsPerDeed(c) - 1) + Math.round(E.movementDodge(c) * 3), 3, 7) + S.daoMods.moveBonus,
   };
   if (S.daoShieldFrac) u.shield += u.maxHp * S.daoShieldFrac;
   if (S.daoRegen) u.statuses.push({ type: "regen", turns: 99, value: S.daoRegen });
@@ -148,7 +148,8 @@ function buildCompanionUnit(c, enemyDef) {
     atk: base, mitig: 0.1, crit: 0.12, dodge: 0.08,
     element: a.element || null, rootElements: a.element ? [a.element] : [], attune: 0.12,
     move: 4, ai: "companion",
-    kit: { basic: { name: "Strike", dmg: 0.46, element: a.element }, moves: [{ w: 2, m: { name: "Flurry", dmg: 0.28, hits: 2, element: a.element } }] },
+    kit: { support: { name: "Spirit Ward", range: 3, qi: 12, heal: 0.12, shield: 0.10 },
+      basic: { name: "Strike", dmg: 0.46, element: a.element }, moves: [{ w: 2, m: { name: "Flurry", dmg: 0.28, hits: 2, element: a.element } }] },
   };
 }
 // One enemy stat-block (from combat.makeEnemy / makeEnemyFromNpc) → a grid unit.
@@ -164,7 +165,7 @@ function buildEnemyUnit(def, daoMods, tribulation) {
     element: def.element || null, rootElements: def.element ? [def.element] : [], attune: 0.08,
     move: def.kind === "beast" ? 4 : 3, ai: "enemy", boss: !!def.boss, reward: def.reward || 0,
     kit: def.kit || { basic: { name: "Strike", dmg: 0.44 }, moves: [] },
-    ranged: def.ranged || 0, phase: 1, ultName: def.ultName, ultElement: def.ultElement, _charging: false,
+    ranged: def.ranged || 0, burnImmune: !!def.burnImmune, phase: 1, ultName: def.ultName, ultElement: def.ultElement, _charging: false,
   };
   if (daoMods.enemyWeaken) addStatus(u, "weaken", 99, clampN(daoMods.enemyWeaken, 0, 0.4));
   if (daoMods.enemyCritDown) u.crit = clampN(u.crit - daoMods.enemyCritDown, 0, 1);
@@ -180,39 +181,40 @@ export const GRID_META = {
   talisman: { range: 3, shape: "single" },
   guard: { range: 0, shape: "self" }, vajra_body: { range: 0, shape: "self" }, cloudmist_veil: { range: 0, shape: "self" },
   mirror_parry: { range: 0, shape: "self" }, moon_mirror: { range: 0, shape: "self" },
-  strike: { range: 1, shape: "single" }, five_beasts: { range: 1, shape: "single" }, frost_lotus: { range: 1, shape: "single" },
-  azure_cloud: { range: 2, shape: "single" }, blood_refine: { range: 2, shape: "single" }, tide_palm: { range: 2, shape: "single" },
+  strike: { range: 1, shape: "single" }, five_beasts: { push: 1, range: 1, shape: "single" }, frost_lotus: { range: 1, shape: "single" },
+  azure_cloud: { range: 2, shape: "single" }, blood_refine: { range: 2, shape: "single" }, tide_palm: { push: 1, range: 2, shape: "single" },
   samsara_palm: { range: 2, shape: "single" }, flowing_light: { range: 2, shape: "single" }, fiveelem_cycle: { range: 2, shape: "single" },
   spirit_bind: { range: 3, shape: "single" }, soul_reap: { range: 1, shape: "single" }, spiritbeast_primal: { range: 1, shape: "single" },
   sword_rain: { range: 4, shape: "blast", radius: 1 }, azure_formation: { range: 4, shape: "blast", radius: 1 },
-  mountain_seal: { range: 2, shape: "blast", radius: 1 }, mountain_render: { range: 1, shape: "blast", radius: 1 },
+  mountain_seal: { push: 2, range: 2, shape: "blast", radius: 1 }, mountain_render: { push: 1, range: 1, shape: "blast", radius: 1 },
   bloodcult_sea: { range: 3, shape: "blast", radius: 1 }, heavensword_myriad: { range: 5, shape: "blast", radius: 2 },
-  great_void: { range: 5, shape: "line" }, nine_yang: { range: 3, shape: "line" }, heaven_slash: { range: 1, shape: "line", len: 3 },
+  great_void: { range: 5, shape: "line" }, nine_yang: { range: 3, shape: "line" }, heaven_slash: { push: 2, range: 1, shape: "line", len: 3 },
   thunder_step: { range: 3, shape: "single", dash: true },
 };
 export function shapeOf(skill) {
-  const o = GRID_META[skill.tech] || GRID_META[skill.id] || {};
-  const isSelf = skill.type === "defend" || skill.type === "heal" || skill.type === "buff";
-  let range = o.range != null ? o.range : isSelf ? 0 : (skill.hits > 1 ? 3 : skill.pierce ? 2 : 1);
-  let shape = o.shape || (isSelf ? "self" : skill.hits > 1 ? "blast" : skill.pierce ? "line" : "single");
-  const radius = o.radius != null ? o.radius : (shape === "blast" ? 1 : 0);
-  const len = o.len != null ? o.len : range;
-  return { range, shape, radius, len, dash: !!o.dash, self: shape === "self" };
+  const meta = { ...GRID_META[skill.id], ...GRID_META[skill.tech] };
+  const support = ["defend", "heal", "buff"].includes(skill.type);
+  const shape = skill.shape ?? meta.shape ?? (support ? "self" : skill.hits > 1 ? "blast" : skill.pierce ? "line" : "single");
+  const self = shape === "self";
+  const range = skill.range ?? meta.range ?? (self ? 0 : skill.hits > 1 ? 3 : skill.pierce ? 2 : 1);
+  const radius = skill.radius ?? meta.radius ?? (shape === "blast" ? 1 : 0);
+  const len = skill.len ?? meta.len ?? range;
+  return { range, shape, radius, len, dash: !!(skill.dash ?? meta.dash), push: skill.push ?? meta.push ?? 0, self };
 }
 
 // Bresenham-ish line of cells from a→b (exclusive of a), stopping at a wall.
 function lineCells(B, ax, ay, bx, by, len) {
   const out = []; let x = ax, y = ay;
+  if (ax === bx && ay === by) return out;
   const dx = Math.abs(bx - ax), dy = Math.abs(by - ay), sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1;
   let err = dx - dy, steps = 0;
-  while (steps++ < (len || GW)) {
+  while (steps++ < len) {
     const e2 = 2 * err;
     if (e2 > -dy) { err -= dy; x += sx; }
     if (e2 < dx) { err += dx; y += sy; }
     if (!inb(x, y)) break;
     out.push([x, y]);
     if (!terr(B, x, y).los) break;        // a wall stops the line
-    if (x === bx && y === by) break;
   }
   return out;
 }
@@ -236,7 +238,11 @@ export function targetCells(B, caster, skill, tx, ty) {
   if (sh.shape === "self") return [[caster.x, caster.y]];
   if (sh.shape === "single") return [[tx, ty]];
   if (sh.shape === "blast") { const out = []; for (let dy = -sh.radius; dy <= sh.radius; dy++) for (let dx = -sh.radius; dx <= sh.radius; dx++) { const x = tx + dx, y = ty + dy; if (inb(x, y)) out.push([x, y]); } return out; }
-  if (sh.shape === "line") return lineCells(B, caster.x, caster.y, tx, ty, sh.len);
+  if (sh.shape === "line") {
+    const extendsPastAim = skill.len != null || GRID_META[skill.tech]?.len != null || GRID_META[skill.id]?.len != null;
+    const len = extendsPastAim ? sh.len : Math.min(sh.len + (caster.daoMods?.rangeBonus || 0), cheb(caster, { x: tx, y: ty }));
+    return lineCells(B, caster.x, caster.y, tx, ty, len);
+  }
   return [[tx, ty]];
 }
 
@@ -253,6 +259,7 @@ function reachCells(B, u, range) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = cur.x + dx, ny = cur.y + dy;
       if (!passable(B, nx, ny)) continue;
+      if (u.side !== "player" && !u.burnImmune && terr(B, nx, ny).hazard) continue;
       if (unitAt(B, nx, ny)) continue;            // cannot move through the occupied
       const nc = cur.c + terr(B, nx, ny).cost;
       if (nc > range) continue;
@@ -264,17 +271,21 @@ function reachCells(B, u, range) {
   return dist;
 }
 export function reachable(B) { const u = B.cur; return u && u.side === "player" ? reachCells(B, u, u.move) : new Map(); }
+const artRange = (u, sh) => sh.range + (u.daoMods?.rangeBonus || 0);
+function aimOrigin(B, u, sh, x, y) {
+  if (!inb(x, y)) return null;
+  if (sh.self) return u;
+  if (cheb(u, { x, y }) > artRange(u, sh) || !hasLoS(B, u.x, u.y, x, y)) return null;
+  return sh.dash ? dashLanding(B, u, x, y, artRange(u, sh)) : u;
+}
+
 // Valid target cells for a skill from the player's position (range + sight).
 export function skillTargets(B, skill) {
   const u = B.cur, sh = shapeOf(skill), out = [];
   if (!u || u.side !== "player" || B.over) return [];
   if (sh.self) return [key(u.x, u.y)];
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
-    if (cheb({ x, y }, u) > sh.range) continue;
-    if ((Math.abs(x - u.x) + Math.abs(y - u.y)) > sh.range && sh.shape !== "blast") continue;
-    if (!hasLoS(B, u.x, u.y, x, y)) continue;
-    if (sh.dash && !dashLanding(B, u, x, y, sh.range)) continue;
-    out.push(key(x, y));
+    if (aimOrigin(B, u, sh, x, y)) out.push(key(x, y));
   }
   return out;
 }
@@ -296,6 +307,108 @@ function dashLanding(B, u, tx, ty, range) {
 const coverDodge = (B, u) => terr(B, u.x, u.y).cover || 0;
 const demonFoe = u => u.element === "Dark" || /demon|corpse|blood|ghost|devil|fiend|abyss|wraith/i.test(u.name || "");
 const sentenceName = u => u.name.replace(/^the /i, "The ");
+function battleEvent(B, type, unit, { fromX = unit.x, fromY = unit.y, amount = 0, element = null, label = "" } = {}) {
+  (B.lastEvents ||= []).push({ type, x: unit.x, y: unit.y, fromX, fromY, amount, element, label });
+}
+
+function reposition(B, unit, x, y, type, label) {
+  if (x === unit.x && y === unit.y) return;
+  const { x: fromX, y: fromY } = unit;
+  unit.x = x;
+  unit.y = y;
+  battleEvent(B, type, unit, { fromX, fromY, label });
+}
+
+function isFlanked(B, att, def, actor = att) {
+  return cheb(att, def) === 1 && B.units.some(u =>
+    u !== actor && u.alive && u.hp > 0 && !hostile(att, u) && cheb(u, def) === 1);
+}
+
+function elementalEffect(B, att, def, element) {
+  const terrain = B.cells[att.y * GW + att.x];
+  const burning = hasStatus(def, "burn");
+  const fanned = element === "Fire" && burning;
+  const conduit = ["Lightning", "Thunder"].includes(element) && (def.element === "Water" || hasStatus(def, "weaken"));
+  const springFed = ["Water", "Ice"].includes(element) && terrain === "spring";
+  const rooted = ["Wood", "Earth"].includes(element) && terrain === "thicket";
+  const vsBurn = burning ? att.daoMods?.vsBurn || 0 : 0;
+  const matchup = C.elementMult(element, def.element);
+  const mult = matchup * (1 + vsBurn) * (fanned || conduit || springFed ? 1.15 : rooted ? 1.12 : 1);
+  const terrainLabel = conduit ? " (conduit)" : springFed ? " (spring-fed)" : rooted ? " (rooted)" : "";
+  const label = (fanned || vsBurn ? " (fanned)" : "") + terrainLabel;
+  return { matchup, mult, label };
+}
+
+// Trace a push before applying any damage. A flame crossed en route scorches
+// once, even if the defender is pushed out of it by the same attack.
+function pushPath(B, att, def, steps, occupant = (x, y) => B.units.find(u => u.alive && u.hp > 0 && u.x === x && u.y === y)) {
+  let { x, y } = def;
+  const dx = Math.sign(x - att.x), dy = Math.sign(y - att.y);
+  let collision = null, flame = null;
+  for (let i = 0; i < steps && (dx || dy); i++) {
+    const nx = x + dx, ny = y + dy;
+    if (!inb(nx, ny) || occupant(nx, ny) || !passable(B, nx, ny)) {
+      collision = inb(nx, ny) && B.cells[ny * GW + nx] === "chasm" ? "chasm" : "slam";
+      break;
+    }
+    x = nx;
+    y = ny;
+    if (!def.burnImmune && terr(B, x, y).hazard) flame ||= { x, y };
+  }
+  return { x, y, collision, flame };
+}
+
+function applyPush(B, att, def, skill, steps, lines) {
+  const { x, y, collision, flame } = pushPath(B, att, def, steps);
+  reposition(B, def, x, y, "push", skill.name);
+  const impact = (type, damage, phrase, cell = def, element = skill.element || att.element) => {
+    const amount = Math.round(damage);
+    def.hp -= amount;
+    battleEvent(B, type, cell, { fromX: att.x, fromY: att.y, amount, element, label: phrase });
+    lines.push(`   ${def.name} ${phrase} for ${amount} damage!`);
+  };
+  if (flame) {
+    impact("scorch", def.maxHp * terr(B, flame.x, flame.y).hazard, "is scorched by spirit-flame", flame, "Fire");
+    if (def.hp > 0) addStatus(def, "burn", 3, 0.04);
+  }
+  if (collision === "slam") {
+    impact("slam", att.atk * 0.12, "slams into an obstacle");
+    if (def.hp > 0) addStatus(def, "sunder", 2, 0.10);
+  } else if (collision === "chasm" && !B.tribulation) {
+    impact("brink", att.atk * 0.18, "takes brink-fall damage at the chasm edge");
+  }
+}
+
+// Predict the footprint and positional effects of a landed art without rolling
+// damage, changing the board, or consuming qi.
+export function previewSkill(B, skill, tx, ty) {
+  const actor = B.cur;
+  const sh = shapeOf(skill), result = { cells: [], targets: [], self: sh.self };
+  if (!actor || B.over) return result;
+  const origin = aimOrigin(B, actor, sh, tx, ty);
+  if (!sh.self && !origin) return result;
+  const att = origin === actor || !origin ? actor : { ...actor, ...origin };
+  result.cells = targetCells(B, att, skill, tx, ty);
+  if (sh.self) return result;
+  const positions = new Map();
+  const occupant = (x, y) => B.units.find(u => {
+    const at = positions.get(u) || (u === actor ? att : u);
+    return u.alive && u.hp > 0 && at.x === x && at.y === y;
+  });
+  const targets = result.cells.map(([x, y]) => occupant(x, y)).filter(u => u && hostile(att, u));
+  for (const unit of targets) {
+    const push = sh.push ? pushPath(B, att, unit, sh.push, occupant) : null;
+    if (push) positions.set(unit, push);
+    result.targets.push({
+      unit, flank: isFlanked(B, att, unit, actor),
+      elementMult: elementalEffect(B, att, unit, skill.element || att.element).mult,
+      pushTo: push ? { x: push.x, y: push.y } : null,
+      pushHit: push?.collision || (push?.flame ? "flame" : null),
+    });
+  }
+  return result;
+}
+
 function dealHit(B, att, def, skill, lines) {
   const rng = B.rng;
   const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1;
@@ -305,57 +418,73 @@ function dealHit(B, att, def, skill, lines) {
   let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * (attuned ? 1 + att.attune : 1);
   const executes = skill.execute && def.hp <= def.maxHp * 0.30;
   if (executes) base *= skill.execute;
-  const mult = C.elementMult(skEl, def.element);
+  const { matchup, mult, label } = elementalEffect(B, att, def, skEl);
+  const flank = isFlanked(B, att, def);
   const crit = rng.random() < (att.crit || 0);
-  base *= mult * (crit ? 2 : 1) * rng.uniform(0.9, 1.1);
-  if (rng.random() < clampN((def.dodge || 0) + coverDodge(B, def), 0, 0.85)) { lines.push(`${sentenceName(def)} slips aside, evading ${att.name}'s ${skill.name}!`); return 0; }
+  base *= mult * (flank ? 1.20 : 1) * (crit ? 2 + (att.daoMods?.critDmg || 0) : 1) * rng.uniform(0.9, 1.1);
+  if (rng.random() < clampN((def.dodge || 0) + coverDodge(B, def), 0, 0.85)) {
+    lines.push(`${sentenceName(def)} slips aside, evading ${att.name}'s ${skill.name}!`);
+    battleEvent(B, "dodge", def, { fromX: att.x, fromY: att.y, element: skEl, label: skill.name });
+    C.dreamCounter(def, att, lines);
+    return false;
+  }
   const effMitig = Math.max(0, (def.mitig || 0) - sunderAmt(def));
   let dmg = base * (1 - effMitig * (1 - clampN((skill.pierce || 0) + (att.daoPierce || 0), 0, 0.9)));
   if (skEl && def.rootElements && def.rootElements.includes(skEl)) dmg *= (1 - (def.attune || 0) * 0.5);
   if (def.shield > 0) { const a = Math.min(def.shield, dmg); def.shield -= a; dmg -= a; }
   dmg = Math.max(0, Math.round(dmg)); if (!isFinite(dmg)) dmg = 0;    // never let a bad stat make a foe immortal
   def.hp -= dmg;
-  lines.push(`${sentenceName(att)}'s ${skill.name} hits ${def.name} — ${dmg}${crit ? " CRIT" : ""}${attuned ? " (attuned)" : ""}${executes ? " (execute)" : ""}${mult > 1.05 ? " (advantage)" : mult < 0.95 ? " (resisted)" : ""}.`);
+  battleEvent(B, "hit", def, { fromX: att.x, fromY: att.y, amount: dmg, element: skEl, label: skill.name });
+  lines.push(`${sentenceName(att)}'s ${skill.name} hits ${def.name} — ${dmg}${crit ? " CRIT" : ""}${attuned ? " (attuned)" : ""}${executes ? " (execute)" : ""}${matchup > 1.05 ? " (advantage)" : matchup < 0.95 ? " (resisted)" : ""}${flank ? " (flanked)" : ""}${label}.`);
   const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0);
   if (lifeFrac && dmg > 0) { att.hp = Math.min(att.maxHp, att.hp + dmg * lifeFrac); }
   const cs = def.statuses.find(s => s.type === "counter");
   if (cs && dmg > 0) { const refl = Math.round(dmg * cs.value); att.hp -= refl; def.statuses = def.statuses.filter(s => s !== cs); lines.push(`   ${def.name} reflects ${refl} back!`); }
-  return dmg;
+  return true;
 }
 function applyStatusTo(B, att, def, t, lines) {
   if (!t || def.hp <= 0 || (t.type === "burn" && def.burnImmune)) return;
   if (t.chance != null && B.rng.random() >= t.chance) return;
   if (def.side === "player" && (t.type === "stun" || t.type === "weaken") && B.rng.random() < (def.mentalResist || 0)) { lines.push(`   ${def.name}'s dao heart holds — shrugs off the ${t.type}!`); return; }
-  addStatus(def, t.type, t.turns + 1, t.value); lines.push(`   ${def.name} is afflicted: ${t.type}!`);
+  addStatus(def, t.type, t.turns + 1, t.value);
+  battleEvent(B, "status", def, { fromX: att.x, fromY: att.y, amount: t.value, label: t.type });
+  lines.push(`   ${def.name} is afflicted: ${t.type}!`);
 }
-// Resolve an art used by `att` against the cell (tx,ty). Returns the dead foes.
+// Resolve an art used by `att` against the cell (tx,ty).
 function resolveArt(B, att, skill, tx, ty, lines) {
-  const rng = B.rng;
   if (skill.qiRestore && att.maxQi) att.qi = Math.min(att.maxQi, att.qi + att.maxQi * skill.qiRestore);
-  if (skill.type === "defend") { att.shield += att.maxHp * skill.shield * (att.ref ? C.masteryMultiplier(att.ref, skill) : 1); if (skill.counter) addStatus(att, "counter", 2, skill.counter); if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value); lines.push(`${att.name} — ${skill.name}.`); return; }
-  if (skill.type === "heal") { const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1; const heal = (att.maxHp * skill.heal + (att.ref ? att.ref.soul * 0.6 : 0)) * mm * (1 + (att.healBonus || 0)); att.hp = Math.min(att.maxHp, att.hp + heal); if (skill.cleanse) att.statuses = att.statuses.filter(s => !["burn", "bleed", "weaken"].includes(s.type)); lines.push(`${att.name} — ${skill.name}: +${Math.round(heal)} HP.`); return; }
+  if (skill.type === "defend") { grantShield(B, att, att.maxHp * skill.shield * (att.ref ? C.masteryMultiplier(att.ref, skill) : 1), skill.name); if (skill.counter) addStatus(att, "counter", 2, skill.counter); if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value); lines.push(`${att.name} — ${skill.name}.`); return; }
+  if (skill.type === "heal") { const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1; const heal = (att.maxHp * skill.heal + (att.ref ? att.ref.soul * 0.6 : 0)) * mm * (1 + (att.healBonus || 0)); restoreHp(B, att, heal, skill.name); if (skill.cleanse) att.statuses = att.statuses.filter(s => !["burn", "bleed", "weaken"].includes(s.type)); lines.push(`${att.name} — ${skill.name}: +${Math.round(heal)} HP.`); return; }
   if (skill.type === "buff") { if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value); lines.push(`${att.name} — ${skill.name}.`); return; }
   if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value);
   if (skill.karma && att.ref) att.ref.karma += skill.karma;
   const cells = targetCells(B, att, skill, tx, ty);
-  const seen = new Set(), hits = skill.hits || 1;
-  for (const [cx, cy] of cells) {
-    const def = unitAt(B, cx, cy);
-    if (!def || !hostile(att, def) || seen.has(def)) continue;
-    seen.add(def);
-    for (let h = 0; h < hits && def.hp > 0; h++) dealHit(B, att, def, skill, lines);
+  const targets = cells.map(([x, y]) => unitAt(B, x, y)).filter(u => u && hostile(att, u));
+  const hits = skill.hits || 1, { push } = shapeOf(skill);
+  for (const def of targets) {
+    let landed = false;
+    for (let h = 0; h < hits && def.hp > 0; h++) {
+      if (dealHit(B, att, def, skill, lines)) landed = true;
+    }
     applyStatusTo(B, att, def, skill.target, lines);
     applyStatusTo(B, att, def, skill.target2, lines);
+    if (landed) C.applyDaoProcs(att, t => applyStatusTo(B, att, def, t, lines));
+    if (landed && push && def.hp > 0) applyPush(B, att, def, skill, push, lines);
     if (skill.sunder && def.hp > 0) { addStatus(def, "sunder", skill.sunder.turns + 1, skill.sunder.value); lines.push(`   ${def.name}'s guard is sundered!`); }
   }
-  if (!seen.size) lines.push(`${att.name}'s ${skill.name} strikes only empty ground.`);
+  if (!targets.length) lines.push(`${att.name}'s ${skill.name} strikes only empty ground.`);
 }
 
 /* ------------------------------ unit turns ------------------------------- */
 function tickStart(B, u, lines) {
   for (const s of u.statuses) {
     if (s.type === "burn" && u.burnImmune) continue;
-    if (s.type === "burn" || s.type === "bleed") { const d = Math.round(u.maxHp * s.value); u.hp -= d; lines.push(`${u.name} suffers ${d} ${s.type} damage.`); }
+    if (s.type === "burn" || s.type === "bleed") {
+      const amount = Math.round(u.maxHp * s.value);
+      u.hp -= amount;
+      battleEvent(B, s.type, u, { amount, element: s.type === "burn" ? "Fire" : null, label: s.type });
+      lines.push(`${u.name} suffers ${amount} ${s.type} damage.`);
+    }
     if (s.type === "regen") u.hp = Math.min(u.maxHp, u.hp + u.maxHp * s.value);
   }
   const stunned = u.statuses.some(s => s.type === "stun" && s.turns > 1);
@@ -363,48 +492,87 @@ function tickStart(B, u, lines) {
   u.statuses = u.statuses.filter(s => s.turns > 0);
   // Standing terrain bites or blesses.
   const t = terr(B, u.x, u.y);
-  if (t.hazard && !(u.burnImmune)) { const d = Math.round(u.maxHp * t.hazard); u.hp -= d; lines.push(`${u.name} is scorched by spirit-flame for ${d} damage.`); }
+  if (t.hazard && !u.burnImmune) {
+    const amount = Math.round(u.maxHp * t.hazard);
+    u.hp -= amount;
+    battleEvent(B, "scorch", u, { amount, element: "Fire", label: "Spirit-Flame" });
+    lines.push(`${u.name} is scorched by spirit-flame for ${amount} damage.`);
+  }
   if (t.qi && u.maxQi) { u.qi = Math.min(u.maxQi, u.qi + u.maxQi * t.qi); }
-  if (u.maxQi && u.side !== "enemy") u.qi = Math.min(u.maxQi, u.qi + u.maxQi * 0.08 + (u.ref ? u.ref.soul * 0.04 : 2));
+  if (u.maxQi && u.side !== "enemy") u.qi = Math.min(u.maxQi, u.qi + u.maxQi * (0.08 + (u.daoMods?.qiRegen || 0)) + (u.ref ? u.ref.soul * 0.04 : 2));
   return stunned;
 }
 
 // ---- enemy / ally AI ----
-// Best cell a unit could aim `skill` at to hit the most foes (within range+LoS).
-function bestAimCell(B, u, skill, foes) {
-  const sh = shapeOf(skill); if (sh.self) return null;
+// Prefer catching several targets and, among equivalent aims, a flank.
+function bestAimCell(B, u, skill, foes, actor = u) {
+  const sh = shapeOf(skill);
   let best = null;
   for (const f of foes) {
-    if (cheb(u, f) > sh.range) continue;
-    if (sh.shape !== "blast" && Math.abs(u.x - f.x) + Math.abs(u.y - f.y) > sh.range) continue;
-    if (!hasLoS(B, u.x, u.y, f.x, f.y)) continue;
-    const cells = targetCells(B, u, skill, f.x, f.y);
-    let count = 0; for (const [cx, cy] of cells) { const t = unitAt(B, cx, cy); if (t && hostile(u, t)) count++; }
-    const score = count * 100 + (skill.dmg || 0) * 20;
-    if (!best || score > best.score) best = { x: f.x, y: f.y, score, count };
+    const origin = aimOrigin(B, u, sh, f.x, f.y);
+    if (!origin) continue;
+    const cells = targetCells(B, origin, skill, f.x, f.y);
+    const targets = cells.map(([x, y]) => unitAt(B, x, y)).filter(t => t && hostile(u, t));
+    if (!targets.length) continue;
+    const flanks = targets.filter(t => isFlanked(B, origin, t, actor)).length;
+    const score = targets.length * 100 + flanks * 20;
+    if (!best || score > best.score) best = { x: f.x, y: f.y, origin, score, flanks };
   }
   return best;
 }
-function stepToward(B, u, target) {
-  const reach = reachCells(B, u, u.move);
-  const distance = (x, y) => Math.abs(target.x - x) + Math.abs(target.y - y);
-  let best = { x: u.x, y: u.y, d: distance(u.x, u.y) };
-  for (const k of reach.keys()) { const [x, y] = k.split(",").map(Number); const d = distance(x, y); if (d < best.d) best = { x, y, d }; }
-  u.x = best.x; u.y = best.y;
+
+function positionForAttack(B, u, foes, kit, options) {
+  const attacks = kit.map(({ m }) => m).filter(m => !shapeOf(m).self);
+  const ranged = attacks.filter(m => shapeOf(m).range > 1 && !shapeOf(m).dash);
+  if (options.some(p => !shapeOf(p.m).self) && !ranged.length && u.side !== "ally") return false;
+  // Ranged units stay back if they can still land a shot. Melee allies seek a
+  // square next to a foe already engaged by someone on their side.
+  const score = pos => {
+    const distance = Math.min(...foes.map(f => cheb(pos, f)));
+    const aimedRanged = ranged.some(m => bestAimCell(B, pos, m, foes, u));
+    const flank = u.side === "ally" && foes.some(f => isFlanked(B, pos, f, u));
+    const attack = aimedRanged || attacks.some(m => bestAimCell(B, pos, m, foes, u));
+    if (aimedRanged) return 120 + Math.min(distance, 4) * 4 + coverDodge(B, pos) * 150;
+    if (attack) return 100 + (flank ? 20 : 0);
+    return -Math.min(...foes.map(f => Math.abs(pos.x - f.x) + Math.abs(pos.y - f.y)));
+  };
+  let best = u, bestScore = score(u);
+  for (const [cell, cost] of reachCells(B, u, u.move)) {
+    const [x, y] = cell.split(",").map(Number);
+    const pos = { ...u, x, y };
+    const value = score(pos) - cost * 0.1;
+    if (value > bestScore) { best = pos; bestScore = value; }
+  }
+  if (best === u) return false;
+  reposition(B, u, best.x, best.y, "move", u.name);
+  return true;
 }
+
+function restoreHp(B, unit, value, label, source = unit) {
+  const amount = Math.min(value, unit.maxHp - unit.hp);
+  unit.hp += amount;
+  battleEvent(B, "heal", unit, { fromX: source.x, fromY: source.y, amount, label });
+  return amount;
+}
+
+function grantShield(B, unit, amount, label, source = unit) {
+  unit.shield += amount;
+  battleEvent(B, "shield", unit, { fromX: source.x, fromY: source.y, amount, label });
+}
+
 function bossMove(B, u, lines) {
   if (!u.boss || B.tribulation) return null;
   const fraction = u.hp / u.maxHp;
   if (fraction < 0.50 && u.phase === 1) {
     u.phase = 2;
-    u.shield += u.maxHp * 0.22;
+    grantShield(B, u, u.maxHp * 0.22, "Second phase");
     addStatus(u, "empower", 99, 0.18);
     lines.push(`✦ ${sentenceName(u)} sheds all restraint and enters its second phase!`);
   }
   if (u._charging) {
     u._charging = false;
     lines.push(`⚡ ${sentenceName(u)} unleashes ${u.ultName}!`);
-    return { id: "boss_ultimate", name: u.ultName, dmg: 1.05, element: u.ultElement || u.element, pierce: 0.25 };
+    return C.bossUltimate(u);
   }
   if (fraction < 0.30 && !u._enraged) {
     u._enraged = true;
@@ -428,26 +596,32 @@ function aiTurn(B, u, lines) {
   const player = B.player;
   if (u.trait === "vigilant" && player.hp < player.maxHp * 0.60 && B.rng.random() < 0.30) {
     const shield = Math.round(player.maxHp * 0.10);
-    player.shield += shield;
+    grantShield(B, player, shield, "Vigilant guard", u);
     lines.push(`🛡 ${u.name} wheels to guard you (+${shield} shield).`);
   }
-  const { basic, moves = [] } = u.kit;
+  const { basic, moves = [], support } = u.kit;
+  if (support && player.hp < player.maxHp * 0.55 && u.qi >= support.qi
+    && cheb(u, player) <= support.range && hasLoS(B, u.x, u.y, player.x, player.y)) {
+    u.qi -= support.qi;
+    const heal = restoreHp(B, player, player.maxHp * support.heal, support.name, u);
+    grantShield(B, player, player.maxHp * support.shield, support.name, u);
+    lines.push(`${u.name} casts ${support.name} on you (+${Math.round(heal)} HP and +${Math.round(player.maxHp * support.shield)} shield).`);
+    return;
+  }
   const kit = special ? [{ m: special, w: 1 }] : [
     { m: basic, w: moves.reduce((sum, move) => sum + move.w, 0) || 1 },
     ...moves,
   ];
   const plans = () => kit.flatMap(({ m, w }) => {
     const aim = shapeOf(m).self ? u : bestAimCell(B, u, m, foes);
-    return aim ? [{ m, w, aim }] : [];
+    const prefersRange = !shapeOf(m).self && !shapeOf(m).dash && cheb(u, aim || u) > 1;
+    return aim ? [{ m, w: w * (prefersRange || aim.flanks ? 2 : 1), aim }] : [];
   });
   let options = plans();
-  // Even a unit with a defensive art should close if it has no attack in reach.
-  if (!options.some(({ m }) => !shapeOf(m).self)) {
-    stepToward(B, u, foes[0]);
-    options = plans();
-  }
+  if (positionForAttack(B, u, foes, kit, options)) options = plans();
   if (options.length) {
     const { m, aim } = B.rng.choices(options, options.map(p => p.w));
+    if (shapeOf(m).dash) reposition(B, u, aim.origin.x, aim.origin.y, "dash", m.name);
     resolveArt(B, u, m, aim.x, aim.y, lines);
   } else if (special) {
     lines.push("You slip beyond the ultimate's reach.");
@@ -462,7 +636,7 @@ function aiTurn(B, u, lines) {
 // spec: { enemies:[enemyDef...], danger, title, nonLethal, tribulation }
 export function createGridBattle(c, spec, rng) {
   const cells = genMap(rng, spec);
-  const B = { cells, rng, units: [], round: 1, over: false, outcome: null, feed: [], opts: spec, ref: c, def: spec,
+  const B = { cells, rng, units: [], round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
     tribulation: !!spec.tribulation, nonLethal: !!spec.nonLethal, noSpoils: !!spec.noSpoils,
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
@@ -493,8 +667,8 @@ export function createGridBattle(c, spec, rng) {
   placeRow(B.units.filter(u => u.side !== "enemy"), [GH - 1, GH - 2]);
   placeRow(B.units.filter(u => u.side === "enemy"), [0, 1]);
   // Initiative: 轻功/realm/luck quicken you; fixed for the battle.
-  const speed = u => (u.side === "player" ? (c.realm * 2 + (c.luck || 0) / 10 + u.move * 3) : (u.move * 3 + (u.boss ? 4 : 0)));
-  B.units.sort((a, b) => speed(b) - speed(a) + (a === player ? 0.01 : 0));
+  const speed = u => (u.side === "player" ? (c.realm * 2 + (c.luck || 0) / 10 + u.move * 3 + (u.daoMods?.initBonus || 0)) : (u.move * 3 + (u.boss ? 4 : 0)));
+  B.units.sort((a, b) => speed(b) - speed(a) || Number(b === player) - Number(a === player));
   B.order = B.units.slice();
   B.idx = -1;
   B.cur = null;
@@ -580,6 +754,7 @@ function completePlayerAction(B, lines) {
 
 // Use an art; tx,ty are ignored for self arts.
 export function playerAct(B, skill, tx, ty) {
+  B.lastEvents = [];
   if (!activePlayer(B) || !skill?.id) return { lines: [] };
   const u = B.player;
   if (!shapeOf(skill).self && !skillTargets(B, skill).includes(key(tx, ty))) return { lines: ["That cell is out of reach."] };
@@ -592,10 +767,9 @@ export function playerAct(B, skill, tx, ty) {
   }
   const shape = shapeOf(skill);
   if (shape.dash) {
-    const landing = dashLanding(B, u, tx, ty, shape.range);
+    const landing = aimOrigin(B, u, shape, tx, ty);
     if (!landing) return { lines: ["There is nowhere to land."] };
-    u.x = landing.x;
-    u.y = landing.y;
+    reposition(B, u, landing.x, landing.y, "dash", skill.name);
     u.moved = true;
   }
   u.qi -= skill.qi || 0;
@@ -610,11 +784,12 @@ export function playerAct(B, skill, tx, ty) {
   return completePlayerAction(B, lines);
 }
 export function playerPill(B) {
+  B.lastEvents = [];
   if (!activePlayer(B)) return { lines: [] };
   const u = B.player, c = u.ref;
   if (!(c.healingPills > 0)) return { lines: ["No healing pills."] };
   c.healingPills--;
-  u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.4);
+  restoreHp(B, u, u.maxHp * 0.4, "Spirit Healing Pill");
   return completePlayerAction(B, ["💊 You swallow a Spirit Healing Pill (+40% HP)."]);
 }
 export function talismanTargets(B, id) {
@@ -626,6 +801,7 @@ export function talismanTargets(B, id) {
   return livingEnemies(B).map(foe => key(foe.x, foe.y)).filter(cell => cells.has(cell));
 }
 export function playerTalisman(B, id, tx, ty) {
+  B.lastEvents = [];
   const targets = talismanTargets(B, id);
   if (!targets.length) return { lines: [] };
   const t = D.TALISMANS[id], u = B.player;
@@ -639,9 +815,14 @@ export function playerTalisman(B, id, tx, ty) {
       resolveArt(B, u, { id: "talisman", name: t.name, dmg: t.value, element: t.element,
         target: id === "frost" ? { type: "stun", turns: 1, value: 0, chance: 0.4 } : null }, tx, ty, lines);
       break;
-    case "bind": addStatus(unitAt(B, tx, ty), "stun", t.value + 1, 0); break;
-    case "shield": u.shield += u.maxHp * t.value; break;
-    case "heal": u.hp = Math.min(u.maxHp, u.hp + u.maxHp * t.value); break;
+    case "bind": {
+      const target = unitAt(B, tx, ty);
+      addStatus(target, "stun", t.value + 1, 0);
+      battleEvent(B, "status", target, { fromX: u.x, fromY: u.y, label: "stun" });
+      break;
+    }
+    case "shield": grantShield(B, u, u.maxHp * t.value, t.name); break;
+    case "heal": restoreHp(B, u, u.maxHp * t.value, t.name); break;
     case "escape": B.over = true; B.outcome = "flee"; break;
   }
   return completePlayerAction(B, lines);
@@ -661,6 +842,7 @@ export function playerWithdraw(B) {
 }
 // End the player's turn and run the queue until the next player turn or the end.
 export function endPlayerTurn(B) {
+  B.lastEvents = [];
   if (B.over) return { over: true };
   return advance(B);
 }

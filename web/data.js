@@ -536,12 +536,12 @@ export const daoTierName = lvl => DAO_TIERS[daoTierClamp(lvl)][0];
  * Consummation (tier 4). The label shows on a Dao's card; the numbers live in
  * one place, engine.daoBattleMods, so combat just reads the aggregate. */
 export const DAO_MANIFEST = {
-  sword:     "Sword-heart — a keener edge: +crit in battle.",
-  flame:     "Burning law — searing strikes: +crit.",
-  thunder:   "Heaven's wrath — punishing blows: +crit and armour-pierce.",
-  space:     "Folded space — your form blurs: +dodge.",
-  dream:     "Illusion — the foe's eyes deceive them: +dodge.",
-  time:      "Stretched moments: +dodge in battle, faster cultivation.",
+  sword:     "Sword-heart increases critical chance and critical damage.",
+  flame:     "Burning law can ignite foes on a landed attack and deals more damage to burning foes.",
+  thunder:   "Heaven's wrath increases critical chance and armour penetration. Landed attacks can sunder armour.",
+  space:     "Folded space grants evasion and one extra grid movement point. Consummation extends grid targeting range by one.",
+  dream:     "Illusion grants evasion and mental resistance. Foes you dodge are weakened for two turns.",
+  time:      "Stretched moments grant evasion, qi recovery, earlier grid initiative, and faster cultivation.",
   vitality:  "Life unending: +battle HP and steady regeneration.",
   void:      "Void edge: your strikes pierce more of the foe's defense.",
   devour:    "Ravenous law: passive lifesteal on every blow.",
