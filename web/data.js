@@ -1,4 +1,4 @@
-/* The Nine Heavens -- static game data (mirror of the Python nine_heavens/data.py).
+/* The Nine Heavens — static game data (mirror of the Python nine_heavens/data.py).
  * Pure data plus a couple of tiny lookup helpers; no game logic here. */
 
 import { icon } from "./icons.js";
@@ -32,11 +32,11 @@ export const VARIANT_ELEMENTS =
 // [key, display, multiplier, comprehensionBonus, weight, blurb]
 export const ROOT_TYPES = [
   ["none", "Mortal Veins (无灵根)", 0.15, -5, 60,
-    "No spiritual root at all. The heavens have shut their door -- only the brutal path of body tempering remains open to you."],
+    "No spiritual root at all. The heavens have shut their door — only the brutal path of body tempering remains open to you."],
   ["waste", "False Five Root (伪灵根)", 0.45, -2, 120,
     "All five elements muddied together. Sneered at as a 'waste root', your cultivation will crawl where others fly."],
   ["quad", "Quad Root (四灵根)", 0.70, 0, 150,
-    "Four elements. Serviceable, common, unremarkable -- the lot of most outer-sect disciples."],
+    "Four elements. Serviceable, common, unremarkable — the lot of most outer-sect disciples."],
   ["triple", "Triple Root (三灵根)", 1.00, 2, 110,
     "Three elements in balance. A respectable foundation a diligent disciple can ride to the Golden Core."],
   ["dual", "Dual Root (双灵根)", 1.55, 5, 70,
@@ -75,21 +75,21 @@ export const PHYSIQUES = [
 
 // [key, display, blurb, reputation, spiritStones, items, weight]
 export const BACKGROUNDS = [
-  ["slave", "Bond-Slave (奴籍)", "You were born property in a cultivator's household. You own nothing -- not even your name.", -20, 0, [], 70],
+  ["slave", "Bond-Slave (奴籍)", "You were born property in a cultivator's household. You own nothing — not even your name.", -20, 0, [], 70],
   ["beggar", "Gutter Orphan (孤儿)", "Abandoned in a mortal city's slums, you survived on scraps and spite.", -10, 1, [], 110],
   ["peasant", "Peasant Child (农户)", "A farming family's child, far from any sect, ignorant of cultivation.", 0, 3, [], 200],
   ["hunter", "Hunter's Child (猎户)", "Raised in a mountain hamlet on game and old martial drills.", 0, 6, ["Coarse Iron Saber"], 150],
   ["merchant", "Merchant Family (商贾)", "Born to traders with coin enough to buy a cultivating child a foothold.", 8, 30, ["Spirit-Gathering Charm"], 120],
   ["martial", "Martial Clan (武宗)", "A clan of body-cultivators with drills, weapons and old grudges.", 12, 18, ["Tiger-Bone Manual"], 90],
-  ["scholar", "Scholar House (书香门第)", "A learned family -- ink, classics, and a quiet talent for comprehension.", 10, 22, ["Annotated Dao Classic"], 80],
+  ["scholar", "Scholar House (书香门第)", "A learned family — ink, classics, and a quiet talent for comprehension.", 10, 22, ["Annotated Dao Classic"], 80],
   ["sect", "Cultivation Sect Disciple (宗门弟子)", "Born within a proper sect's walls, expected to cultivate from the cradle.", 25, 60, ["Outer-Sect Robes", "Qi-Gathering Pill"], 70],
   ["noble", "Noble Cultivation Clan (世家)", "An ancient family of golden cores and ancestral techniques.", 40, 150, ["Clan Spirit Sword", "Foundation Pill"], 35],
   ["royal", "Imperial Bloodline (皇族)", "A child of an immortal-blooded dynasty that rules ten thousand li.", 60, 400, ["Dragon-Pattern Jade", "Imperial Body Lotion"], 14],
-  ["demon", "Demonic Sect Scion (魔道传人)", "Heir to a hunted devil-path lineage -- feared, powerful, and alone.", -5, 120, ["Blood Refining Manual", "Soul-Eating Talisman"], 25],
+  ["demon", "Demonic Sect Scion (魔道传人)", "Heir to a hunted devil-path lineage — feared, powerful, and alone.", -5, 120, ["Blood Refining Manual", "Soul-Eating Talisman"], 25],
   ["hermit", "Hidden Master's Heir (隐世传人)", "Found and raised by a reclusive ancient who saw something in you.", 5, 40, ["Mysterious Jade Slip", "Spirit Herb Bundle"], 18],
   ["fallen", "Fallen Noble (没落世家)", "Your once-great clan crumbled before you were grown; you carry an old name, old debts, and one heirloom blade.", 5, 20, ["Clan Spirit Sword"], 55],
-  ["corsair", "Sea-Raider's Child (海寇遗孤)", "Raised on a reaver fleet among salt, blood and stolen relics, you learned the knife before the brush.", -8, 24, ["Coarse Iron Saber"], 45],
-  ["temple", "Temple Foundling (古刹弃儿)", "Left at a mountain monastery's gate and raised on sutras and cold gruel; the bells still ring in your dreams.", 6, 4, ["Annotated Dao Classic"], 60],
+  ["corsair", "Sea-Raider's Child (海寇遗孤)", "Raised on a reaver fleet among salt, blood and stolen relics, you learned the knife before the brush.", -8, 24, ["Salt-Stained Cutlass"], 45],
+  ["temple", "Temple Foundling (古刹弃儿)", "Left at a mountain monastery's gate and raised on sutras and cold gruel; the bells still ring in your dreams.", 6, 4, ["Worn Monastery Sutra"], 60],
   ["physician", "Physician's Child (杏林之家)", "Raised among herbs and silver needles, you could tell a poppy from a poison blindfold before you could read.", 8, 18, ["Spirit Herb Bundle"], 55],
   ["nomad", "Steppe Nomad (草原牧民)", "Born to the horse-clans under open sky — hardy, far-wandering, and a stranger to every sect.", 0, 8, [], 70],
 ];
@@ -101,7 +101,7 @@ export const BIRTH_OMENS = [
   ["A white crane circled the roof three times and flew east.", 0, 0, 0, 2, 35],
   ["Lightning split a clear sky the moment you drew breath.", 1, 1, 0, 1, 25],
   ["A wandering fortune-teller fled the village, babbling of a 'star out of place'.", 1, 0, 1, -1, 30],
-  ["You were born under a blood moon -- the elders made warding signs.", 0, 1, 0, -2, 28],
+  ["You were born under a blood moon — the elders made warding signs.", 0, 1, 0, -2, 28],
   ["Nothing unusual happened at all. The heavens did not deign to notice.", 0, 0, 0, 0, 220],
   ["A spring bubbled up in the dry courtyard and ran sweet for a day.", 0, 0, 1, 2, 22],
   ["Crows gathered by the hundred and would not be driven off.", 0, 0, 1, -3, 18],
@@ -124,10 +124,10 @@ export const GIVEN_SECOND = ["feng","long","yu","xue","er","ming","yan","shan","
 
 // key -> [display, tier, qiMultBonus, atkBonus, blurb]
 export const TECHNIQUES = {
-  basic_breathing: ["Mortal Breathing Art", 0, 0.00, 0, "The crudest method of drawing qi -- better than nothing."],
+  basic_breathing: ["Mortal Breathing Art", 0, 0.00, 0, "The crudest method of drawing qi — better than nothing."],
   azure_cloud: ["Azure Cloud Scripture", 1, 0.15, 4, "A clean, orthodox circulation art favoured by righteous sects."],
   five_beasts: ["Five Beasts Body Sutra", 1, 0.05, 10, "Hardens flesh and bone through animal forms."],
-  blood_refine: ["Blood Refining Manual", 2, 0.25, 14, "A demonic art -- swift, potent, and a little hungry for life."],
+  blood_refine: ["Blood Refining Manual", 2, 0.25, 14, "A demonic art — swift, potent, and a little hungry for life."],
   nine_yang: ["Nine-Yang Profound Art", 2, 0.30, 12, "A blazing yang scripture that pairs perfectly with a yang body."],
   moon_mirror: ["Moon-Mirror Heart Sutra", 2, 0.28, 8, "Stills the mind to a silver pool, sharpening the soul."],
   great_void: ["Great Void Immortal Canon", 3, 0.55, 22, "A near-mythical immortal canon said to lead all the way to ascension."],
@@ -170,12 +170,12 @@ export const APPEARANCES = [
   ["hideous", "Hideous (丑陋)", -25, "Scarred and misshapen; strangers flinch and look away.", 35],
   ["weathered", "Weathered (沧桑)", -3, "A hard, careworn face that has seen too much too young — but there's a flinty appeal in it.", 120],
   ["plain", "Plain (相貌平平)", -8, "An utterly forgettable face in any crowd.", 180],
-  ["ordinary", "Ordinary (寻常)", 0, "Neither handsome nor homely -- simply unremarkable.", 320],
+  ["ordinary", "Ordinary (寻常)", 0, "Neither handsome nor homely — simply unremarkable.", 320],
   ["comely", "Comely (清秀)", 10, "Pleasant to look upon, with clear bright eyes.", 200],
   ["roguish", "Roguish (风流)", 16, "A wicked, careless handsomeness that charms even as it warns.", 95],
   ["striking", "Striking (俊美)", 22, "Strikingly handsome; heads turn when you pass.", 110],
   ["ethereal", "Ethereal Fairness (空灵之美)", 30, "A delicate, otherworldly fairness, as though you were not quite made for this world.", 50],
-  ["peerless", "Peerless Beauty (倾国倾城)", 38, "A face from a master's painting -- a beauty to topple cities.", 35],
+  ["peerless", "Peerless Beauty (倾国倾城)", 38, "A face from a master's painting — a beauty to topple cities.", 35],
   ["immortal", "Immortal Grace (谪仙之姿)", 55, "An otherworldly presence that stills a room the moment you enter.", 12],
 ];
 
@@ -470,7 +470,7 @@ export const SPIRIT_BEASTS = [
 
 // [key, name, herbCost, baseSuccess, blurb]
 export const PILL_RECIPES = [
-  ["qi", "Qi-Gathering Pill", 2, 0.88, "The alchemist's bread and butter; speeds a year of cultivation."],
+  ["qi", "Qi-Gathering Pill", 2, 0.88, "The alchemist's staple. It multiplies the qi drawn in a cultivation deed."],
   ["heal", "Spirit Healing Pill", 3, 0.78, "Knits wounds and meridians; auto-used when battle turns against you."],
   ["body", "Marrow-Cleansing Pill", 5, 0.55, "Tempers the flesh, permanently raising Constitution."],
   ["soul", "Soul-Nourishing Pill", 5, 0.55, "Refines the spirit, permanently raising Soul Sense."],
@@ -479,7 +479,7 @@ export const PILL_RECIPES = [
   ["charm", "Jade-Countenance Pill", 4, 0.58, "Refines the flesh to an immortal's grace; permanently raises Charm."],
   ["daoheart", "Heart-Calming Pill", 5, 0.52, "Stills the turbid heart; permanently steels your Dao Heart against demons."],
   ["fortune", "Heaven-Fortune Pill", 9, 0.32, "A near-mythical pill said to coax the threads of fate; permanently nudges Fortune."],
-  ["longevity", "Nine-Turn Longevity Pill", 12, 0.30, "The grandmaster's art -- adds precious years to your lifespan."],
+  ["longevity", "Nine-Turn Longevity Pill", 12, 0.30, "The grandmaster's art — adds precious years to your lifespan."],
 ];
 export const PILL_BY_KEY = Object.fromEntries(PILL_RECIPES.map(p => [p[0], p]));
 
@@ -503,7 +503,7 @@ export const DAOS = [
   ["sword", "Dao of the Sword (剑道)", 0.18, 0.03, "All things may be cut; your every strike sharpens toward the one true edge."],
   ["flame", "Dao of Flame (火道)", 0.16, 0.03, "The burning law of transformation and ruin."],
   ["space", "Dao of Space (空间)", 0.14, 0.05, "Fold distance; step a thousand li, and let blows find only afterimages."],
-  ["time", "Dao of Time (时间)", 0.12, 0.06, "The rarest law -- moments stretch and your cultivation quickens."],
+  ["time", "Dao of Time (时间)", 0.12, 0.06, "The rarest law — moments stretch and your cultivation quickens."],
   ["vitality", "Dao of Vitality (生机)", 0.10, 0.04, "The law of life unending; the years bow and your lifespan lengthens."],
   ["slaughter", "Dao of Slaughter (杀戮)", 0.22, 0.02, "A blood-soaked law of killing intent that terrifies the heavens."],
   ["karma", "Dao of Karma (因果)", 0.12, 0.07, "Perceive the threads of cause and effect; tribulation reads you kindly."],
@@ -616,6 +616,8 @@ export const PARENTHOOD_AGE = 18;   // old enough to raise children of your own
 // Descriptions for free-form sundry items that land in c.inventory.
 // Keys are the exact string pushed into the array.
 export const SUNDRY_DESCRIPTIONS = {
+  "Salt-Stained Cutlass": { icon: "🗡️", desc: "A curved iron blade pitted by ocean spray, taken from a merchant galley before you could walk." },
+  "Worn Monastery Sutra": { icon: "📖", desc: "A dog-eared scripture copied by candlelight. The chants of stillness conceal the rudiments of breath refinement." },
   // Hunter's Child
   "Coarse Iron Saber":      { icon: "🗡️", desc: "A heavy iron saber, rough-forged but battle-proven. Your family hunted mountain spirits with it for generations. No qi refinement — pure edge and weight." },
   // Martial Clan
@@ -624,7 +626,7 @@ export const SUNDRY_DESCRIPTIONS = {
   "Annotated Dao Classic":  { icon: "📖", desc: "A well-thumbed copy of the Dao De Jing annotated in your grandfather's hand. Each marginal note hints at a cultivation insight beyond the plain text." },
   // Sect Disciple
   "Outer-Sect Robes":       { icon: "🥋", desc: "Plain grey robes marked with your sect's outer-ring sigil. Ordinary cloth — no qi refinement — but wearing them marks you as a cultivator of record." },
-  "Qi-Gathering Pill":      { icon: "⚗️", desc: "A pale-green spirit pill issued to new outer disciples. One dose — taken at a breakthrough moment — floods the meridians with ambient qi to ease the crossing." },
+  "Qi-Gathering Pill":      { icon: "⚗️", desc: "A pale-green spirit pill issued to new outer disciples. Take one during a cultivation deed to draw more ambient qi into your meridians." },
   // Noble Clan
   "Clan Spirit Sword":      { icon: "⚔️", desc: "A spirit-grade flying sword passed down your cultivation clan's ancestral line. Its qi pathways are worn smooth from generations of use — still keenly sharp." },
   "Foundation Pill":        { icon: "💊", desc: "A rare crimson pill refined from ten-year spirit herbs. Swallowing it at the right cultivation stage fortifies the meridians and all but guarantees Foundation establishment." },
@@ -662,6 +664,11 @@ export const oldEnoughFor = (c, key) => (c.age || 0) >= ageMin(key);
 // What your parents do, and roughly how cultivated they are, by birth standing.
 // [father_occupation, mother_occupation, parent_realm_index]
 export const PARENT_PROFILE = {
+  fallen: ["a deposed clan elder", "a proud clan lady", 2],
+  corsair: ["a sea-reaver captain", "a fleet quartermaster", 1],
+  temple: ["unknown", "unknown", 0],
+  physician: ["a spirit-physician", "an apothecary", 1],
+  nomad: ["a steppe horse-lord", "a herd-keeper", 1],
   slave:    ["a bond-servant", "a kitchen maid", 0],
   beggar:   ["unknown", "unknown", 0],
   peasant:  ["a rice farmer", "a weaver", 0],
@@ -759,7 +766,7 @@ export function masteryNext(points) {
   return null;
 }
 
-/* World standing (声望) -- how the cultivation world regards your name. */
+/* World standing (声望) — how the cultivation world regards your name. */
 export function standingLabel(rep) {
   if (rep <= -40) return "Notorious";
   if (rep <= -12) return "Disreputable";
@@ -770,7 +777,7 @@ export function standingLabel(rep) {
   return "Legendary";
 }
 
-/* Regions of the world (地域) -- travel scales danger and reward. */
+/* Regions of the world (地域) — travel scales danger and reward. */
 // [key, name, cn, dangerFactor, blurb]
 export const REGIONS = [
   ["azuredomain", "Azure Heartlands", "青云腹地", 0.85, "Tranquil orthodox heartlands; gentle foes, modest spoils. A safe place to begin."],
@@ -902,8 +909,8 @@ export const BODY_REALMS = [
 export const bodyRealmAt = i => BODY_REALMS[Math.max(0, Math.min(BODY_REALMS.length - 1, i || 0))];
 export const bodyRealmName = i => bodyRealmAt(i)[0];
 // Your physique is your destiny on the body axis: it caps how far you may temper.
-// Only the legendary Undying Golden Body can ever become a true God-Body.
-export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7 };
+// Only the Undying Golden, Earth-Titan and True Dragon physiques can reach God-Body.
+export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7 };
 
 /* Ongoing physique (体质) effects, beyond the birth-stat multipliers. These bite
  * throughout life — cultivation speed, breakthroughs, Dao insight, and combat. */
@@ -947,3 +954,9 @@ export const TEMPERAMENTS = {
 };
 export const TEMPERAMENT_KEYS = Object.keys(TEMPERAMENTS);
 export const temperamentOf = key => TEMPERAMENTS[key] || TEMPERAMENTS.reclusive;
+
+export const stripThe = s => s.replace(/^the\s+/i, "");
+export function withIndef(s) {
+  const name = stripThe(s);
+  return (/^[aeiou]/i.test(name) ? "an " : "a ") + name;
+}

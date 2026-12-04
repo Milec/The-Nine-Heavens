@@ -29,7 +29,7 @@ export function elementMult(att, def) {
 const ELEMENT_ICON = { Metal: "⚔️", Wood: "🌿", Water: "💧", Fire: "🔥", Earth: "⛰️", Ice: "❄️", Lightning: "⚡", Thunder: "⚡", Dark: "🌑", Light: "✨", Wind: "🌪️", Void: "🕳️", Chaos: "☯️" };
 export const elementIcon = e => ELEMENT_ICON[e] || "✊";
 // A high-rank beast's elemental bite: [statusType, turns, value].
-const BEAST_BITE = { Fire: ["burn", 3, 0.05], Ice: ["stun", 1, 0], Wood: ["bleed", 3, 0.05], Lightning: ["weaken", 2, 0.2], Dark: ["bleed", 3, 0.06], Metal: ["weaken", 2, 0.18], Water: ["weaken", 2, 0.18], Wind: ["weaken", 1, 0.15] };
+export const BEAST_BITE = { Fire: ["burn", 3, 0.05], Ice: ["stun", 1, 0], Wood: ["bleed", 3, 0.05], Lightning: ["weaken", 2, 0.2], Dark: ["bleed", 3, 0.06], Metal: ["weaken", 2, 0.18], Water: ["weaken", 2, 0.18], Wind: ["weaken", 1, 0.15] };
 
 /* --------------------------- skill definitions --------------------------- */
 // dmg values are a FRACTION of the attacker's power (so they scale at any realm).
@@ -536,6 +536,16 @@ function takeRound(B, actionId) {
 // Settle a Heavenly Tribulation once the battle ends — survival steels the dao
 // heart; failure kills unless fortune (or undying flesh) intervenes. Shared by
 // the classic battle and the tactical grid.
+export function recoverFromFatalBlow(c, hpFraction) {
+  c.hp = c.maxHp * hpFraction;
+  c.health = Math.max(5, (c.health ?? 60) - 10);
+  if (D.physEffect(c).deathSave > 0) {
+    const physique = (c.physiqueName || "undying physique").split(" (")[0];
+    return `⚡ The fatal blow should have ended you — yet your ${physique} refuses to yield, dragging you back from the brink!`;
+  }
+  return "⚡ Death brushed your throat — yet a hair's-breadth of fortune twists the fatal strike aside and drags you back alive!";
+}
+
 export function resolveTribulationOutcome(c, outcome, frac, rng) {
   const lines = [];
   if (outcome === "win") {
@@ -544,10 +554,10 @@ export function resolveTribulationOutcome(c, outcome, frac, rng) {
     c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + rng.randint(2, 5));   // crossing the heavens steels the heart
     lines.push("⚡ You weather the Heavenly Tribulation! The clouds disperse and your new realm settles, unshakable.");
   } else {
-    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { c.hp = c.maxHp * 0.1; lines.push("⚡ The final bolt should have ended you — but your undying flesh drags you back from oblivion!"); }
+    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
   }
-  E.recomputeMaxHp(c);
+  if (c.alive) E.recomputeMaxHp(c);
   return lines;
 }
 
@@ -574,8 +584,8 @@ function finishBattle(B) {
       // A slain boss always yields a treasure, themed to the foe's own element.
       lines.push(...E.acquireArtifact(c, E.randomArtifact(c, rng, rng.random() < 0.4 ? "Heaven" : null, { element: En.element || null })));
       c.pills += rng.randint(1, 3); c.herbs += rng.randint(3, 8);
-      const title = `Slayer of the ${En.name}`;
-      if (!c.titles.includes(title)) { c.titles.push(title); c.log.push([c.age, `Slew the ${En.name}.`]); }
+      const title = `Slayer of the ${D.stripThe(En.name)}`;
+      if (!c.titles.includes(title)) { c.titles.push(title); c.log.push([c.age, `Slew the ${D.stripThe(En.name)}.`]); }
       lines.push(`✦ You earn renown as the ${title}!`);
       lines.push(...E.maybeAwardEpithet(c, rng, { base: 0.35 }));
     } else if (rng.random() < 0.16 + c.luck / 900) {
@@ -592,9 +602,9 @@ function finishBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { c.hp = c.maxHp * 0.12; lines.push("At death's door, fortune (or undying flesh) lets you crawl away alive!"); }
-    else { c.alive = false; c.causeOfDeath = `slain by a ${En.name}`; c.hp = 0; c.log.push([c.age, `Killed in battle by a ${En.name}.`]); lines.push(`☠ The ${En.name} strikes you down. Your journey ends here.`); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.12)); }
+    else { c.alive = false; c.causeOfDeath = `slain by ${D.withIndef(En.name)}`; c.hp = 0; c.log.push([c.age, `Killed in battle by ${D.withIndef(En.name)}.`]); lines.push(`☠ The ${D.stripThe(En.name)} strikes you down. Your journey ends here.`); }
   }
-  E.recomputeMaxHp(c);
+  if (c.alive) E.recomputeMaxHp(c);
   return lines;
 }
