@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 /* Smoke and invariant tests for the web (PWA) build of The Nine Heavens.
  *
  * The terminal/Python build has tests/test_game.py; this is its counterpart for
@@ -16,6 +16,7 @@ import * as D from "../web/data.js";
 import * as C from "../web/combat.js";
 import * as G from "../web/gridcombat.js";
 import * as Ev from "../web/events.js";
+import * as Assets from "../web/assets.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -1405,6 +1406,55 @@ function testHighRealmEventWoundsNotLethal() {
   }
 }
 
+function testSplashCardCoverage() {
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const eventSet = new Set(Assets.EVENT_SPLASH_KEYS);
+  const deedSet = new Set(Assets.DEED_SPLASH_KEYS);
+
+  // Every event splash card and deed splash card must exist on disk and be precached in sw.js.
+  for (const key of Assets.EVENT_SPLASH_KEYS) {
+    const fileUrl = new URL(`../web/assets/events/${key}.webp`, import.meta.url);
+    assert(existsSync(fileUrl), `event splash file missing: ${key}.webp`);
+    assert(swText.includes(`./assets/events/${key}.webp`), `sw.js missing event splash: ${key}.webp`);
+  }
+  for (const key of Assets.DEED_SPLASH_KEYS) {
+    const fileUrl = new URL(`../web/assets/deeds/${key}.webp`, import.meta.url);
+    assert(existsSync(fileUrl), `deed splash file missing: ${key}.webp`);
+    assert(swText.includes(`./assets/deeds/${key}.webp`), `sw.js missing deed splash: ${key}.webp`);
+  }
+  for (const scene of ["birth", "tribulation", "ascend", "death"]) {
+    const fileUrl = new URL(`../web/assets/scenes/${scene}.jpg`, import.meta.url);
+    assert(existsSync(fileUrl), `milestone scene missing: ${scene}.jpg`);
+    assert(swText.includes(`./assets/scenes/${scene}.jpg`), `sw.js missing milestone scene: ${scene}.jpg`);
+  }
+
+  // Every single scripted event in web/events.js must explicitly map to a valid event splash card.
+  for (const ev of EVENTS) {
+    const mapped = Assets.EVENT_SPLASH_MAP[ev.id];
+    assert(mapped && eventSet.has(mapped), `Event ${ev.id} has no valid EVENT_SPLASH_MAP entry (got ${mapped})`);
+    assert(Assets.eventSplashKey(ev) === mapped, `eventSplashKey(${ev.id}) matches mapped card`);
+    assert(Assets.eventSplashHtml(ev).includes(`${mapped}.webp`), `eventSplashHtml(${ev.id}) renders ${mapped}.webp`);
+  }
+
+  // Every multi-year saga in ARC_META must map to its dedicated saga_<id> card.
+  for (const arcId of Object.keys(Ev.ARC_META)) {
+    assert(Assets.eventSplashKey(arcId) === `saga_${arcId}`, `Saga ${arcId} resolves to saga_${arcId}`);
+  }
+
+  // Every relationship and denizen deed action resolves to a valid deed splash card.
+  const relIds = [
+    "talk", "gift", "court", "propose", "dual", "trychild", "reconcile",
+    "teach", "seekteaching", "guide", "mguidance", "guidance", "mission",
+    "bestow", "askmaster", "askhelp", "spar", "duel", "invite", "sendaway",
+    "taunt", "harsh", "insult", "breakup", "expel", "acquaint", "recruit", "challenge",
+  ];
+  for (const id of relIds) {
+    const key = Assets.deedSplashKey(id);
+    assert(deedSet.has(key), `Social deed ${id} resolves to valid deed splash (${key})`);
+    assert(Assets.deedSplashBgHtml(id).includes(`${key}.webp`), `deedSplashBgHtml(${id}) renders ${key}.webp`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1440,6 +1490,7 @@ try {
   test("deeds do not age the character", testDeedsDoNotAge);
   test("legacy saves migrate without losing state", testSaveMigration);
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
+  test("every event, saga, and available deed maps to an illustrated splash card cached in sw.js", testSplashCardCoverage);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
