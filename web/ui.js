@@ -1466,6 +1466,7 @@ function openAbode() {
         ["Spirit herbs / year", `+${Math.round((cur[5] + tenders.length * Math.max(1, Math.round(cur[5] * 0.3)) + (c.beast && c.beast.alive ? 1 + Math.floor(c.abode / 2) : 0)) * danger)} 🌿`],
         ["Spirit stones / year", `+${Math.round((cur[6] + (c.beast && c.beast.alive ? Math.floor(c.abode) : 0)) * danger)} 💎`],
         ["Guardian array", (c.abode >= 3 ? `active (−${Math.round(Math.min(0.55, c.abode * 0.05 + (c.beast && c.beast.alive ? 0.12 : 0) + tenders.length * 0.08) * 100)}% raid threat)` : "none (tier 3+)")],
+        ["Breakthrough array", (E.abodeBreakBonus(c) > 0 ? `+${(E.abodeBreakBonus(c) * 100).toFixed(1)}% breakthrough chance` : "none (tier 3+)")],
         ["Seclusion boost", `+${Math.round((cur[7] / 0.15 - 1) * 100)}% vs Focused Cultivation${mate ? " · ×1.15 dual" : ""}`],
       ]));
       const who = [mate && `${mate.name} (companion)`, tenders.length && `${tenders.length} disciple${tenders.length > 1 ? "s" : ""}`, c.beast && c.beast.alive && `${c.beast.name} the ${c.beast.species}`].filter(Boolean);
@@ -3340,23 +3341,61 @@ function renderGridBattle(B, onDone) {
     // --- the grid ---
     const reach = (!B.over && B.cur && B.cur.side === "player" && B.ui.phase === "choose" && !B.cur.moved) ? GC.reachable(B) : new Map();
     const targets = new Set(selectedGridTargets(B));
-    const previewSkill = (B.ui.phase === "target" && B.ui.skill && !B.ui.talisman && ["blast", "line"].includes(GC.shapeOf(B.ui.skill).shape)) ? B.ui.skill : null;
+    const activeSkill = (B.ui.phase === "target" && B.ui.skill && !B.ui.talisman) ? B.ui.skill : null;
     const grid = el("div", `gc-grid gc-map-${mapKey}`);
     grid.style.gridTemplateColumns = `repeat(${GC.GW}, 1fr)`;
     const cellMap = new Map();
+    const previewBar = activeSkill ? el("div", "gc-preview-bar hidden") : null;
     let previewed = [];
     const clearAoePreview = () => {
-      for (const node of previewed) node.classList.remove("aoe-preview");
+      for (const node of previewed) node.classList.remove("aoe-preview", "push-preview", "push-hazard");
       previewed = [];
+      if (previewBar) { previewBar.textContent = ""; previewBar.classList.add("hidden"); }
     };
     const showAoePreview = (tx, ty) => {
       clearAoePreview();
-      if (!previewSkill || !B.cur) return;
-      for (const [cx, cy] of GC.targetCells(B, B.cur, previewSkill, tx, ty)) {
+      if (!activeSkill || !B.cur) return;
+      const pv = GC.previewSkill(B, activeSkill, tx, ty);
+      for (const [cx, cy] of pv.cells) {
         const node = cellMap.get(cx + "," + cy);
         if (node) { node.classList.add("aoe-preview"); previewed.push(node); }
       }
+      const notes = [];
+      for (const t of pv.targets) {
+        const tags = [];
+        if (t.flank) tags.push("Flanked +20%");
+        if (t.elementMult > 1.05) tags.push(`×${t.elementMult.toFixed(2)}`);
+        else if (t.elementMult < 0.95) tags.push("Resisted");
+        if (t.pushTo) {
+          const pnode = cellMap.get(t.pushTo.x + "," + t.pushTo.y);
+          if (pnode) {
+            pnode.classList.add("push-preview");
+            if (t.pushHit) pnode.classList.add("push-hazard");
+            previewed.push(pnode);
+          }
+          tags.push(t.pushHit === "slam" ? "Push → Wall Slam" : t.pushHit === "flame" ? "Push → Flame Scorch" : t.pushHit === "chasm" ? "Push → Chasm Brink" : "Knockback");
+        }
+        notes.push(`${t.unit.name}${tags.length ? ` (${tags.join(" · ")})` : ""}`);
+      }
+      if (previewBar && notes.length) {
+        previewBar.textContent = `Preview: ${notes.join(" · ")}`;
+        previewBar.classList.remove("hidden");
+      }
     };
+    const turnEvents = Array.isArray(B.ui.turnEvents) ? B.ui.turnEvents : [];
+    B.ui.turnEvents = [];
+    const fxByCell = new Map();
+    for (const ev of turnEvents) {
+      if (ev.x == null || ev.y == null) continue;
+      const k = ev.x + "," + ev.y;
+      let text = null, cls = "fx-hit";
+      if (ev.type === "hit" && ev.amount > 0) { text = `-${ev.amount}`; cls = "fx-hit"; }
+      else if (ev.type === "slam" || ev.type === "scorch" || ev.type === "brink") { text = `${ev.type === "slam" ? "SLAM" : ev.type === "scorch" ? "BURN" : "BRINK"} -${ev.amount}`; cls = "fx-hazard"; }
+      else if (ev.type === "dodge") { text = "EVADE"; cls = "fx-dodge"; }
+      else if (ev.type === "heal" && ev.amount > 0) { text = `+${ev.amount}`; cls = "fx-heal"; }
+      else if (ev.type === "shield" && ev.amount > 0) { text = `🛡+${ev.amount}`; cls = "fx-shield"; }
+      if (text) fxByCell.set(k, { text, cls });
+    }
     for (let y = 0; y < GC.GH; y++) for (let x = 0; x < GC.GW; x++) {
       const t = GC.terrainAt(B, x, y), u = GC.unitAtCell(B, x, y), k = x + "," + y;
       const isReach = reach.has(k), isTarget = targets.has(k);
@@ -3372,13 +3411,17 @@ function renderGridBattle(B, onDone) {
           + `<div class="gc-thp"><i class="gc-thp-fill" style="width:${hpPct}%"></i>${shPct > 0 ? `<i class="gc-tshield-fill" style="width:${shPct}%"></i>` : ""}</div>`;
         cell.appendChild(tok);
       }
+      if (fxByCell.has(k)) {
+        const fx = fxByCell.get(k);
+        cell.appendChild(el("span", `gc-fx ${fx.cls}`, escapeHtml(fx.text)));
+      }
       if (isReach || isTarget) {
         cell.tabIndex = 0;
         cell.setAttribute("role", "button");
         cell.setAttribute("aria-label", isTarget ? `Target cell ${x + 1}, ${y + 1}${u ? ` (${u.name})` : ""}` : `Move to ${x + 1}, ${y + 1}`);
         cell.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCellTap(B, x, y, onDone); } };
       }
-      if (isTarget && previewSkill) {
+      if (isTarget && activeSkill) {
         cell.addEventListener("mouseenter", () => showAoePreview(x, y));
         cell.addEventListener("focus", () => showAoePreview(x, y));
         cell.addEventListener("mouseleave", clearAoePreview);
@@ -3389,6 +3432,7 @@ function renderGridBattle(B, onDone) {
     }
     grid.addEventListener("mouseleave", clearAoePreview);
     body.appendChild(grid);
+    if (previewBar) body.appendChild(previewBar);
     const terrain = { wall: "wall", rubble: "slow", flame: "burns", chasm: "impassable", thicket: "cover", spring: "restores Qi" };
     const present = [...new Set(B.cells)];
     const legendItems = present.filter(key => TERRAIN_SVG[key]).map(key => `<span class="gc-leg-item"><span class="gc-leg-ico">${TERRAIN_SVG[key]}</span>${terrain[key]}</span>`);
@@ -3422,7 +3466,7 @@ function renderGridBattle(B, onDone) {
     } else if (B.cur && B.cur.side === "player") {
       if (B.ui.phase === "target") {
         const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.skill.name;
-        const hint = previewSkill ? `Choose a highlighted square for ${name} — hover a tile to preview its footprint.` : `Choose a highlighted square for ${name}.`;
+        const hint = activeSkill ? `Choose a highlighted square for ${name} — hover a tile to preview impact, flank, and knockback.` : `Choose a highlighted square for ${name}.`;
         body.appendChild(el("p", "note", escapeHtml(hint)));
         const cancel = el("button", "mbtn full"); cancel.innerHTML = "← Cancel"; cancel.onclick = () => { clearGridTarget(B); renderGridBattle(B, onDone); };
         body.appendChild(cancel);
@@ -3434,7 +3478,8 @@ function renderGridBattle(B, onDone) {
         const acts = el("div", "cbt-actions gc-acts");
         for (const s of GC.playerSkills(c)) {
           const sh = GC.shapeOf(s), disabled = B.cur.acted || (B.player.qi || 0) < (s.qi || 0);
-          const tag = sh.self ? "self" : sh.shape === "blast" ? `blast r${sh.range}` : sh.shape === "line" ? `line ${sh.range}` : sh.range > 1 ? `ranged ${sh.range}` : "melee";
+          const baseTag = sh.self ? "self" : sh.shape === "blast" ? `blast r${sh.range}` : sh.shape === "line" ? `line ${sh.range}` : sh.range > 1 ? `ranged ${sh.range}` : "melee";
+          const tag = sh.push ? `${baseTag} · push ${sh.push}` : baseTag;
           let matchup = "";
           if (clearFoeEl && (s.dmg || 0) > 0 && !sh.self) {
             const skEl = s.element || B.player.element;
@@ -3470,7 +3515,7 @@ function renderGridBattle(B, onDone) {
         }
         if ((c.healingPills || 0) > 0 && !B.cur.acted) { const pb = el("button", "mbtn"); pb.classList.add("gc-item"); pb.innerHTML = `${itemIconHtml("pill", "heal")} Healing pill ×${c.healingPills}`; pb.onclick = () => { GC.playerPill(B); afterPlayer(B, onDone); }; row.appendChild(pb); }
         if (B.canFlee) { const wb = el("button", "mbtn"); wb.innerHTML = "Withdraw"; wb.onclick = () => { const r = GC.playerWithdraw(B); if (r.fled) renderGridBattle(B, onDone); else afterPlayer(B, onDone); }; row.appendChild(wb); }
-        const eb = el("button", "mbtn primary"); eb.innerHTML = "End Turn"; eb.onclick = () => afterPlayer(B, onDone); row.appendChild(eb);
+        const eb = el("button", "mbtn primary"); eb.innerHTML = "End Turn"; eb.onclick = () => afterPlayer(B, onDone, false); row.appendChild(eb);
         body.appendChild(row);
       }
     }
@@ -3503,8 +3548,10 @@ function onSkillPick(B, skill, onDone) {
   else { B.ui.phase = "target"; B.ui.skill = skill; renderGridBattle(B, onDone); }
 }
 // After the player has acted (or ended their turn), run the AI to the next turn.
-function afterPlayer(B, onDone) {
+function afterPlayer(B, onDone, hadAction = true) {
+  const playerEvents = hadAction && Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
   if (!B.over) GC.endPlayerTurn(B);
+  B.ui.turnEvents = playerEvents.concat(Array.isArray(B.lastEvents) ? B.lastEvents : []);
   clearGridTarget(B);
   renderGridBattle(B, onDone);
 }

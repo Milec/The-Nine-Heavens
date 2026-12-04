@@ -1455,6 +1455,147 @@ function testSplashCardCoverage() {
   }
 }
 
+function testGridTacticsAndPreview() {
+  const rng = new E.RNG(91);
+  const c = L.bornCharacter(rng, "Tactician", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 4; c.age = 50; c.techniques = ["mountain_render", "tide_palm", "nine_yang", "thunder_step"];
+  // 1) Knockback into wall -> slam damage + sunder + previewSkill parity + lastEvents.
+  {
+    const foe = C.makeEnemy(c, rng, { name: "Masked Rogue", kind: "rogue", factor: 1.0, element: "Metal" });
+    const B = G.createGridBattle(c, { enemies: [foe], map: "ring", noAllies: true }, new E.RNG(92));
+    B.cells.fill("floor");
+    B.cells[2 * G.GW + 4] = "wall";
+    B.player.x = 2; B.player.y = 2; B.player.qi = B.player.maxQi;
+    const enemy = B.units.find(u => u.side === "enemy");
+    enemy.x = 3; enemy.y = 2; enemy.dodge = 0; enemy.hp = enemy.maxHp * 3; enemy.maxHp = enemy.hp;
+    B.cur = B.player; B.player.acted = false; B.player.moved = false;
+    const skill = C.SKILLS.mountain_render;
+    const pv = G.previewSkill(B, skill, 3, 2);
+    assert(pv.targets.length === 1 && pv.targets[0].pushHit === "slam", "previewSkill predicts wall slam on knockback");
+    const res = G.playerAct(B, skill, 3, 2);
+    assert(res.lines.some(l => /slams into an obstacle/i.test(l)), "knockback against a wall triggers wall-slam damage");
+    assert(B.lastEvents.some(e => e.type === "slam"), "B.lastEvents records slam event");
+  }
+  // 2) Knockback into spirit-flame -> scorch + burn.
+  {
+    const foe = C.makeEnemy(c, rng, { name: "Masked Rogue", kind: "rogue", factor: 1.0, element: "Wood" });
+    const B = G.createGridBattle(c, { enemies: [foe], map: "ring", noAllies: true }, new E.RNG(93));
+    B.cells.fill("floor");
+    B.cells[2 * G.GW + 4] = "flame";
+    B.player.x = 2; B.player.y = 2; B.player.qi = B.player.maxQi;
+    const enemy = B.units.find(u => u.side === "enemy");
+    enemy.x = 3; enemy.y = 2; enemy.dodge = 0; enemy.hp = enemy.maxHp * 3; enemy.maxHp = enemy.hp;
+    B.cur = B.player; B.player.acted = false; B.player.moved = false;
+    const pv = G.previewSkill(B, C.SKILLS.tide_palm, 3, 2);
+    assert(pv.targets[0].pushHit === "flame", "previewSkill predicts flame push hazard");
+    const res = G.playerAct(B, C.SKILLS.tide_palm, 3, 2);
+    assert(enemy.x === 4 && enemy.y === 2, "knockback moves target onto the flame cell");
+    assert(res.lines.some(l => /scorched by spirit-flame/i.test(l)), "knockback into flame scorches immediately");
+  }
+  // 3) Flanking bonus when an ally is adjacent to the melee target.
+  {
+    const foe = C.makeEnemy(c, rng, { name: "Iron-Fang Wolf", kind: "beast", factor: 1.0, element: "Metal" });
+    c.beast = { name: "Jade Hound", species: "Hound", element: "Wood", rank: 2, bond: 60, power: E.basePower(c) * 0.4, alive: true, trait: "ferocious" };
+    const B = G.createGridBattle(c, { enemies: [foe], map: "ring" }, new E.RNG(94));
+    B.cells.fill("floor");
+    const enemy = B.units.find(u => u.side === "enemy");
+    const ally = B.units.find(u => u.side === "ally");
+    assert(ally, "ally unit spawns on grid");
+    B.player.x = 2; B.player.y = 2; enemy.x = 3; enemy.y = 2; ally.x = 4; ally.y = 2; enemy.dodge = 0;
+    B.cur = B.player; B.player.acted = false; B.player.moved = false;
+    const pv = G.previewSkill(B, C.SKILLS.strike, 3, 2);
+    assert(pv.targets[0].flank === true, "previewSkill detects melee flanking with adjacent ally");
+    const res = G.playerAct(B, C.SKILLS.strike, 3, 2);
+    assert(res.lines.some(l => l.includes("(flanked)")), "flanked melee strike tags (flanked)");
+  }
+  // 4) Heavenly Tribulation strikes across distance 5 rather than crawling into melee.
+  {
+    const trib = C.makeTribulation(c, rng);
+    const B = G.createGridBattle(c, { enemies: [trib], map: "tribulation", tribulation: true, noAllies: true }, new E.RNG(95));
+    B.cells.fill("floor");
+    const cloud = B.units.find(u => u.side === "enemy");
+    B.player.x = 3; B.player.y = 5; cloud.x = 3; cloud.y = 0; B.player.dodge = 0;
+    const hpBefore = B.player.hp;
+    G.advance(B);
+    if (B.cur === B.player) G.endPlayerTurn(B);
+    assert(G.shapeOf(cloud.kit.basic).range >= 5, "Heavenly Tribulation basic bolt has long range");
+    assert(B.player.hp < hpBefore || B.feed.some(l => /Heavenly Bolt|Forked Lightning|TRIBULATION THUNDER|Heart-Demon Surge/i.test(l)),
+      "Heavenly Tribulation attacks across the field from distance 5");
+  }
+}
+
+function testDistinctDaosAndBreakthrough() {
+  const rng = new E.RNG(96);
+  const c = L.bornCharacter(rng, "Daoist", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120;
+  const sigs = new Set();
+  for (const [k] of D.DAOS) {
+    c.daos = [k]; c.daoLevels = { [k]: 4 };
+    const m = E.daoBattleMods(c);
+    const active = Object.entries(m).filter(([, v]) => v > 0).map(([key, v]) => `${key}:${v.toFixed(2)}`).sort().join(",");
+    assert(active.length > 0, `Dao ${k} manifests non-zero battle mods at Consummation`);
+    assert(!sigs.has(active), `Dao ${k} has a unique battle signature (duplicate: ${active})`);
+    sigs.add(active);
+  }
+  // Spot check previously cloned Daos: flame, space, dream, time.
+  c.daos = ["flame"]; c.daoLevels = { flame: 3 };
+  assert(E.daoBattleMods(c).burnProc > 0 && E.daoBattleMods(c).vsBurn > 0, "Flame Dao grants burnProc and vsBurn");
+  c.daos = ["space"]; c.daoLevels = { space: 4 };
+  assert(E.daoBattleMods(c).moveBonus >= 1 && E.daoBattleMods(c).rangeBonus >= 1, "Space Dao grants moveBonus and Consummation rangeBonus");
+  c.daos = ["dream"]; c.daoLevels = { dream: 3 };
+  assert(E.daoBattleMods(c).mentalResist > 0 && E.daoBattleMods(c).dreamCounter > 0, "Dream Dao grants mentalResist and dreamCounter");
+  c.daos = ["time"]; c.daoLevels = { time: 3 };
+  assert(E.daoBattleMods(c).qiRegen > 0 && E.daoBattleMods(c).initBonus > 0, "Time Dao grants qiRegen and initBonus");
+  // Forged art grid footprint + legacy migration.
+  const legacyRuin = E.forgedSkill({ id: "custom_old", name: "Old Ruin", dmg: 0.9, pierce: 0.4, element: "Metal" });
+  assert(legacyRuin.shape === "line" && legacyRuin.push === 1, "forgedSkill upgrades legacy ruin skill with line + push");
+  // Abode breakthrough scaling.
+  c.abode = 0; const b0 = E.abodeBreakBonus(c);
+  c.abode = 6; const b6 = E.abodeBreakBonus(c);
+  assert(b0 === 0 && Math.abs(b6 - 0.06) < 1e-9, `abodeBreakBonus scales 0 -> 0.06 (got ${b0}, ${b6})`);
+}
+
+function testLateGameNarrativeAndDialogues() {
+  const highRealm = EVENTS.filter(e => (e.minRealm || 0) >= 6);
+  assert(highRealm.length >= 18, `expected >= 18 high-realm events (minRealm >= 6), got ${highRealm.length}`);
+  const dlgs = EVENTS.filter(e => e.id.startsWith("dlg_"));
+  assert(dlgs.length >= 10, `expected >= 10 branching dialogues, got ${dlgs.length}`);
+  assert(Ev.ARC_META.severing && Ev.ARC_META.convergence, "late-game sagas severing and convergence registered in ARC_META");
+
+  // Drive both new sagas cleanly through their stages to completion (stage 99).
+  for (const arcId of ["severing", "convergence"]) {
+    const rng = new E.RNG(arcId === "severing" ? 101 : 102);
+    const c = L.bornCharacter(rng, "Sovereign", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 7; c.age = 260; c.spiritStones = 5000; c.sectKey = "azure";
+    const startEv = EVENTS.find(e => e.id === `${arcId}_start`);
+    assert(startEv && startEv.choices && startEv.choices.length >= 2, `${arcId}_start has choices`);
+    const A = {
+      happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+      heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 80) + n)); },
+      wound: () => {}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+      herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+      karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+      fight: () => ["Victory."], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+      meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+      kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+      makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+      marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+    };
+    startEv.choices[0].result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 1, `${arcId} enters stage 1`);
+    c.age += 6;
+    const trialEv = EVENTS.find(e => e.id === `${arcId}_trial`);
+    assert(trialEv && trialEv.cond(c), `${arcId}_trial becomes eligible after years`);
+    trialEv.choices[0].result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 2, `${arcId} enters stage 2`);
+    c.age += 6;
+    const climaxEv = EVENTS.find(e => e.id === `${arcId}_climax`);
+    assert(climaxEv && climaxEv.cond(c), `${arcId}_climax becomes eligible after years`);
+    climaxEv.choices[0].result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves cleanly to stage 99`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1491,6 +1632,9 @@ try {
   test("legacy saves migrate without losing state", testSaveMigration);
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
   test("every event, saga, and available deed maps to an illustrated splash card cached in sw.js", testSplashCardCoverage);
+  test("grid tactics: knockback hazards, flanking, ranged tribulation, previewSkill and lastEvents", testGridTacticsAndPreview);
+  test("all 11 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
+  test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
