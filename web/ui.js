@@ -631,24 +631,213 @@ function openCultivate(tab = "Cultivate") {
     }
   });
 }
+// Reusable compact filter pill bar with accessible aria-pressed toggles.
+// options: [{ key, label, count?, disabled? }]. Returns { wrap, update(activeKey, counts?) }.
+function pillBar(parent, ariaLabel, options, activeKey, onSelect) {
+  const wrap = el("div", "filter-pills");
+  wrap.setAttribute("role", "group");
+  wrap.setAttribute("aria-label", ariaLabel);
+  const btns = new Map();
+  for (const opt of options) {
+    const b = el("button", "filter-pill" + (opt.key === activeKey ? " on" : ""));
+    b.type = "button";
+    b.disabled = !!opt.disabled;
+    b.setAttribute("aria-pressed", String(opt.key === activeKey));
+    const countHtml = opt.count != null ? ` <span class="fp-count">${opt.count}</span>` : "";
+    b.innerHTML = `${escapeHtml(opt.label)}${countHtml}`;
+    b.onclick = () => { if (!b.disabled) onSelect(opt.key); };
+    wrap.appendChild(b);
+    btns.set(opt.key, { btn: b, opt });
+  }
+  parent.appendChild(wrap);
+  return {
+    wrap,
+    update(nextKey, nextCounts) {
+      for (const [k, { btn, opt }] of btns) {
+        const on = k === nextKey;
+        btn.classList.toggle("on", on);
+        btn.setAttribute("aria-pressed", String(on));
+        if (nextCounts && nextCounts[k] != null) {
+          btn.innerHTML = `${escapeHtml(opt.label)} <span class="fp-count">${nextCounts[k]}</span>`;
+        }
+      }
+    },
+  };
+}
+// Reusable lightweight search box that keeps focus across list re-renders.
+function searchBox(parent, placeholder, onInput, initialValue = "") {
+  const wrap = el("div", "ui-search-wrap");
+  const inp = el("input", "txtfield ui-search");
+  inp.type = "search";
+  inp.placeholder = placeholder;
+  inp.value = initialValue;
+  inp.setAttribute("aria-label", placeholder);
+  const clr = el("button", "ui-search-clear" + (initialValue ? "" : " hidden"), "×");
+  clr.type = "button";
+  clr.setAttribute("aria-label", "Clear search");
+  const emit = () => {
+    clr.classList.toggle("hidden", !inp.value);
+    onInput(inp.value);
+  };
+  inp.oninput = emit;
+  clr.onclick = () => { inp.value = ""; emit(); inp.focus(); };
+  wrap.append(inp, clr);
+  parent.appendChild(wrap);
+  return { wrap, input: inp };
+}
+// Safely resolve a location specialty trait from W.LOC_TRAITS with clean fallback.
+function locTraitMeta(key) {
+  if (!key) return null;
+  if (typeof key === "object") {
+    return {
+      label: key.label || key.name || "Notable Site",
+      blurb: key.blurb || key.desc || "",
+      icon: key.icon || "lotus",
+    };
+  }
+  const raw = W.LOC_TRAITS?.[key];
+  const fallback = String(key).replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase());
+  if (raw && typeof raw === "object") {
+    return {
+      label: raw.label || raw.name || fallback,
+      blurb: raw.blurb || raw.desc || "",
+      icon: raw.icon || "lotus",
+    };
+  }
+  if (typeof raw === "string") return { label: raw, blurb: "", icon: "lotus" };
+  return { label: fallback, blurb: "", icon: "lotus" };
+}
 function openRankboard() {
   const c = state.c;
   E.ensurePopulation(c, state.rng);
   openOverlay("Heaven Board 天骄榜", body => {
-    const { ranked, rank, total, worldRank, worldTotal } = E.rankboardStanding(c);
-    const onBoard = rank < total;
-    const standing = `Among the realm's <b>${worldTotal}</b> living cultivators you stand <b>#${worldRank}</b>` +
-      (onBoard ? `, and <b>#${rank}</b> on the board itself` : " — not yet among the board's elite");
-    body.appendChild(el("p", "note", `Cultivators ranked by power. ${standing}. Challenge anyone up to four places above you to earn fame.`));
-    ranked.forEach((x, i) => {
-      const row = el("div", "listrow" + (x.you ? " bound" : ""));
-      // You may challenge anyone ranked above you, within reach (the next 4 places up).
-      const canChallenge = !x.you && i < rank - 1 && i >= rank - 5;
-      const sub = x.you ? "— you —" : `${x.title} · ${D.REALMS[x.realm][0]}${x.age != null ? ` · age ${x.age}` : ""} · power ${Math.floor(x.power)}`;
-      row.innerHTML = `<div class="lr-ava ${i === 0 ? "tint-gold" : x.you ? "tint-jade" : ""}">${portraitHtml(x.you ? portraitUrlForPlayer(c) : portraitUrlForNpc(x.ref || x))}</div><div class="lr-main"><div class="lr-title">#${i + 1} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
-      if (canChallenge) { applySplashRow(row, "deed_rankboard"); row.onclick = () => challengeGenius(x.ref); }
-      body.appendChild(row);
+    const BOARD_SIZE = 25;
+    const PAGE_SIZE = 25;
+    const { ranked: boardRanked, rank: boardRank, total: boardTotal, worldRank, worldTotal } = E.rankboardStanding(c, BOARD_SIZE);
+    const pop = ((c.world && c.world.npcs) || []).filter(n => n && n.alive);
+    const myPower = E.power(c);
+    const allEntries = [
+      ...pop.map(g => ({
+        name: g.name, power: g.power || E.npcPower(g), realm: g.realm,
+        title: g.title || DENIZEN_ROLE_LABEL[g.role] || "Cultivator",
+        age: g.age, home: g.home, sectKey: g.sectKey || null, ref: g,
+      })),
+      { name: c.name, you: true, power: myPower, realm: c.realm, title: "you", age: c.age, home: c.location, sectKey: c.sectKey || null },
+    ].sort((a, b) => b.power - a.power);
+    allEntries.forEach((e, idx) => { e.globalRank = idx + 1; });
+
+    // Challengeable targets: anyone ranked up to 4 places above you on the Top 25 board.
+    const challengeableRefs = new Set();
+    boardRanked.forEach((x, i) => {
+      if (!x.you && i < boardRank - 1 && i >= boardRank - 5 && x.ref) challengeableRefs.add(x.ref);
     });
+    const globalRankByRef = new Map();
+    for (const e of allEntries) if (e.ref) globalRankByRef.set(e.ref, e.globalRank);
+
+    const onBoard = worldRank <= BOARD_SIZE;
+    const pct = worldTotal > 1 ? Math.max(1, Math.round((worldRank / worldTotal) * 100)) : 1;
+    const census = el("div", "realm-census hb-census");
+    census.innerHTML = `<div class="rc-stat"><span class="rc-val">#${worldRank}<small>/${worldTotal}</small></span><span class="rc-lbl">World Rank</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${Math.floor(myPower)}</span><span class="rc-lbl">Your Power</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${onBoard ? `Top ${BOARD_SIZE}` : `Top ${pct}%`}</span><span class="rc-lbl">Standing</span></div>`;
+    body.appendChild(census);
+
+    const standing = `Among the realm's <b>${worldTotal}</b> living cultivators you stand <b>#${worldRank}</b>` +
+      (onBoard ? ` — seated among the Heaven Board's Top ${BOARD_SIZE}` : ` (rank #${boardRank} on the Top ${BOARD_SIZE} challenge ladder)`);
+    body.appendChild(el("p", "note", `Cultivators ranked by combat power. ${standing}. Challenge anyone up to four places above you on the board to earn fame.`));
+
+    const hereLoc = W.currentLoc(c);
+    const sameLocCount = allEntries.filter(e => e.you || e.home === c.location).length;
+    const sameSectCount = c.sectKey ? allEntries.filter(e => e.you || e.sectKey === c.sectKey).length : 0;
+
+    let filter = "top25";
+    let query = "";
+    let shown = PAGE_SIZE;
+
+    const pills = pillBar(body, "Filter Heaven Board", [
+      { key: "top25", label: `Top ${BOARD_SIZE}` },
+      { key: "loc", label: "Same Location", count: sameLocCount },
+      { key: "sect", label: "Same Sect", count: c.sectKey ? sameSectCount : undefined, disabled: !c.sectKey },
+    ], filter, next => {
+      filter = next;
+      shown = PAGE_SIZE;
+      pills.update(filter);
+      renderList();
+    });
+    searchBox(body, "Search cultivators by name, title, sect…", val => {
+      query = val.trim().toLowerCase();
+      shown = PAGE_SIZE;
+      renderList();
+    });
+
+    const summaryEl = el("div", "ui-filter-meta");
+    const listWrap = el("div", "ui-list-wrap");
+    body.append(summaryEl, listWrap);
+
+    const renderList = () => {
+      listWrap.innerHTML = "";
+      let items;
+      if (filter === "top25" && !query) {
+        items = boardRanked.map((x, idx) => ({
+          ...x,
+          home: x.you ? c.location : x.ref?.home,
+          sectKey: x.you ? c.sectKey : x.ref?.sectKey,
+          globalRank: x.you ? worldRank : (globalRankByRef.get(x.ref) || idx + 1),
+          boardPos: idx + 1,
+        }));
+      } else {
+        items = allEntries.filter(e => {
+          if (filter === "loc" && !e.you && e.home !== c.location) return false;
+          if (filter === "sect" && (!c.sectKey || (!e.you && e.sectKey !== c.sectKey))) return false;
+          if (!query) return true;
+          const sectName = e.sectKey && D.SECT_BY_KEY[e.sectKey] ? D.SECT_BY_KEY[e.sectKey][1] : "";
+          const locName = e.home != null ? (W.locById(c, e.home)?.name || "") : "";
+          const realmName = (D.REALMS[e.realm] && D.REALMS[e.realm][0]) || "";
+          const hay = `${e.name} ${e.title || ""} ${sectName} ${locName} ${realmName}`.toLowerCase();
+          return hay.includes(query);
+        });
+      }
+
+      const modeLabel = query
+        ? `Matching “${query}”`
+        : filter === "loc" ? (hereLoc ? `At ${hereLoc.name}` : "Same Location")
+        : filter === "sect" ? (c.sectKey && D.SECT_BY_KEY[c.sectKey] ? D.SECT_BY_KEY[c.sectKey][1].split(" (")[0] : "Same Sect")
+        : `Top ${BOARD_SIZE} of ${worldTotal}`;
+      summaryEl.textContent = `${modeLabel} · ${items.length} cultivator${items.length === 1 ? "" : "s"}`;
+
+      if (!items.length) {
+        listWrap.appendChild(el("p", "note", query
+          ? "No living cultivators match that search."
+          : "No cultivators found for this filter."));
+        return;
+      }
+
+      const slice = items.slice(0, shown);
+      for (const x of slice) {
+        const displayRank = x.globalRank || x.boardPos || 1;
+        const row = el("div", "listrow" + (x.you ? " bound" : ""));
+        const canChallenge = !x.you && x.ref && challengeableRefs.has(x.ref);
+        const sectShort = x.sectKey && D.SECT_BY_KEY[x.sectKey] ? D.SECT_BY_KEY[x.sectKey][1].split(" (")[0] : "";
+        const placeName = x.home != null ? (W.locById(c, x.home)?.name || "") : "";
+        const wherePart = [sectShort, placeName].filter(Boolean).join(" · ");
+        const sub = x.you
+          ? `— you — · ${D.REALMS[x.realm][0]} · power ${Math.floor(x.power)}`
+          : `${x.title} · ${D.REALMS[x.realm][0]}${x.age != null ? ` · age ${x.age}` : ""} · power ${Math.floor(x.power)}${wherePart ? ` · ${wherePart}` : ""}`;
+        row.innerHTML = `<div class="lr-ava ${displayRank === 1 ? "tint-gold" : x.you ? "tint-jade" : ""}">${portraitHtml(x.you ? portraitUrlForPlayer(c) : portraitUrlForNpc(x.ref || x))}</div><div class="lr-main"><div class="lr-title">#${displayRank} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
+        if (canChallenge) { applySplashRow(row, "deed_rankboard"); row.onclick = () => challengeGenius(x.ref); }
+        else if (!x.you && x.ref) row.onclick = () => openDenizen(x.ref);
+        listWrap.appendChild(row);
+      }
+
+      if (items.length > shown) {
+        const rem = items.length - shown;
+        const more = el("button", "mbtn full ui-more-btn");
+        more.innerHTML = `Show More<small>${Math.min(PAGE_SIZE, rem)} more · ${rem} remaining</small>`;
+        more.onclick = () => { shown += PAGE_SIZE; renderList(); };
+        listWrap.appendChild(more);
+      }
+    };
+    renderList();
     sheetBack(actWorld);
   });
 }
@@ -1064,39 +1253,95 @@ function renderDaos(body) {
   }
 }
 
+// Compute crisp stage progress for a saga from Ev.ARC_META safely.
+function sagaProgress(s) {
+  const stages = Ev.ARC_META?.[s.id]?.stages || {};
+  const keys = Object.keys(stages).map(Number).filter(n => Number.isFinite(n) && n > 0 && n < 99);
+  const linear = keys.filter(n => n < 10);
+  const maxActive = linear.length ? Math.max(...linear) : 1;
+  const total = maxActive + 1;
+  const isBranch = (s.stage || 1) >= 10;
+  const cur = isBranch ? Math.min(maxActive, 2) : Math.max(1, Math.min(maxActive, s.stage || 1));
+  return { cur, total, pct: Math.round((cur / total) * 100), isBranch };
+}
+
 // The Sagas screen: the multi-year storylines you are living through, where each
 // stands, and the sagas you have already brought to a close in this life.
 function openSagas() {
   const c = state.c;
   openOverlay("Sagas 机缘", body => {
     const active = Ev.activeSagas(c), resolved = Ev.resolvedSagas(c);
+    const totalSagas = Object.keys(Ev.ARC_META || {}).length || (active.length + resolved.length);
+    const touched = active.length + resolved.length;
+
+    const census = el("div", "realm-census saga-census");
+    census.innerHTML = `<div class="rc-stat"><span class="rc-val">${active.length}</span><span class="rc-lbl">Active</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${resolved.length}</span><span class="rc-lbl">Resolved</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${touched}<small>/${totalSagas}</small></span><span class="rc-lbl">Threads</span></div>`;
+    body.appendChild(census);
+
     body.appendChild(el("p", "note", "The great threads of your fate — sagas that play out over years. Some find you when the time is right; others your own deeds set in motion. Each unfolds beat by beat, and the choices you make turn them."));
     if (!active.length && !resolved.length) {
       body.appendChild(el("p", "note", "No saga has yet taken hold of your life. Walk the world, win and lose, love and cultivate — and the threads of fate will find you in time."));
       return;
     }
-    if (active.length) {
-      body.appendChild(el("div", "section-h", `Unfolding (${active.length})`));
-      for (const s of active) {
-        const r = el("div", "saga-card");
-        r.innerHTML = `${eventSplashHtml(s.id, "", "saga-splash")}<div class="saga-body">
-          <div class="lr-title">${escapeHtml(s.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(s.cn)}</span></div>
-          <div class="lr-sub">${escapeHtml(s.text)}</div>
-          <div class="lr-sub" style="opacity:.7">${s.years === 0 ? "begun this year" : `${s.years} year${s.years === 1 ? "" : "s"} along this thread`}</div></div>`;
-        body.appendChild(r);
-      }
-    }
-    if (resolved.length) {
-      collapsibleSection(body, "Resolved", "sagas.resolved", w => {
-        for (const s of resolved) {
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava" style="opacity:.6">✓</div><div class="lr-main">
-            <div class="lr-title" style="opacity:.75">${escapeHtml(s.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(s.cn)}</span></div>
-            <div class="lr-sub">A saga brought to its close.</div></div>`;
-          w.appendChild(r);
+
+    let filter = "all";
+    const listWrap = el("div", "ui-list-wrap");
+    const renderSagas = () => {
+      listWrap.innerHTML = "";
+      const showActive = filter === "all" || filter === "active";
+      const showResolved = filter === "all" || filter === "resolved";
+      if (showActive && active.length) {
+        listWrap.appendChild(el("div", "section-h", `Unfolding (${active.length})`));
+        for (const s of active) {
+          const p = sagaProgress(s);
+          const badgeTxt = `Stage ${p.cur}/${p.total}${p.isBranch ? " · Branch" : ""}`;
+          const r = el("div", "saga-card");
+          r.innerHTML = `${eventSplashHtml(s.id, "", "saga-splash")}<div class="saga-body">
+            <div class="saga-head">
+              <div class="lr-title">${escapeHtml(s.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(s.cn)}</span></div>
+              <span class="saga-stage-badge">${escapeHtml(badgeTxt)}</span>
+            </div>
+            <div class="lr-sub">${escapeHtml(s.text)}</div>
+            <div class="saga-prog-row">
+              <div class="saga-prog-track"><div class="saga-prog-fill" style="width:${p.pct}%"></div></div>
+              <span class="saga-years">${s.years === 0 ? "begun this year" : `${s.years}y along`}</span>
+            </div></div>`;
+          listWrap.appendChild(r);
         }
-      }, { count: resolved.length, startCollapsed: true });
+      }
+      if (showResolved && resolved.length) {
+        const renderResolvedRows = w => {
+          for (const s of resolved) {
+            const r = el("div", "listrow saga-resolved-row");
+            r.innerHTML = `<div class="lr-ava tint-gold" style="opacity:.75">✓</div><div class="lr-main">
+              <div class="saga-head">
+                <div class="lr-title" style="opacity:.82">${escapeHtml(s.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(s.cn)}</span></div>
+                <span class="saga-stage-badge done">Resolved</span>
+              </div>
+              <div class="lr-sub">A saga brought to its close.</div></div>`;
+            w.appendChild(r);
+          }
+        };
+        if (filter === "resolved") {
+          listWrap.appendChild(el("div", "section-h", `Resolved (${resolved.length})`));
+          renderResolvedRows(listWrap);
+        } else {
+          collapsibleSection(listWrap, "Resolved", "sagas.resolved", renderResolvedRows, { count: resolved.length, startCollapsed: active.length > 0 });
+        }
+      }
+    };
+
+    if (active.length && resolved.length) {
+      const pills = pillBar(body, "Filter sagas", [
+        { key: "all", label: "All", count: touched },
+        { key: "active", label: "Unfolding", count: active.length },
+        { key: "resolved", label: "Resolved", count: resolved.length },
+      ], filter, next => { filter = next; pills.update(filter); renderSagas(); });
     }
+    body.appendChild(listWrap);
+    renderSagas();
   });
 }
 
@@ -1256,7 +1501,8 @@ function actWorld() {
     const nAnnals = (c.world && c.world.chronicle && c.world.chronicle.length) || 0;
     g.mk("Annals of the Realm 风云录", nAnnals ? `the unfolding deeds of ${nAnnals} recorded turns` : "the realm's history, as it is written", openAnnals, { full: true });
     const wars = E.sectWarsActive(c).length;
-    g.mk("Sects of the Realm 宗门录", wars ? `the six great sects · ${wars} war${wars > 1 ? "s" : ""} raging` : "the six great sects & their feuds", openSectsRealm, { full: true });
+    const nSects = D.SECTS.length;
+    g.mk("Sects of the Realm 宗门录", wars ? `the ${nSects} great sects · ${wars} war${wars > 1 ? "s" : ""} raging` : `the ${nSects} great sects & their feuds`, openSectsRealm, { full: true });
     g.mk("Achievements & Legacy", "feats across all your lives", () => openAchievements(actWorld), { full: true });
     sheetBack(openActivities);
   });
@@ -1264,65 +1510,181 @@ function actWorld() {
 // The Annals (风云录): the living realm writes its own history — feuds, oaths,
 // duels, betrayals, demonic falls and the heroes who answer them. Newest first.
 const ANNAL_KIND = {
-  rivalry: { glyph: "fist", tint: "" }, duel: { glyph: "blade", tint: "tint-jade" },
-  feud: { glyph: "flame", tint: "tint-jade" }, bond: { glyph: "couple", tint: "tint-gold" },
-  love: { glyph: "heart", tint: "tint-gold" }, demon: { glyph: "flame", tint: "tint-jade" },
-  hero: { glyph: "lotus", tint: "tint-gold" }, fortune: { glyph: "key", tint: "tint-gold" },
-  sect: { glyph: "sect", tint: "" }, sectwar: { glyph: "blade", tint: "tint-jade" },
+  rivalry: { glyph: "fist", tint: "", cat: "duels", tag: "Rivalry" },
+  duel: { glyph: "blade", tint: "tint-jade", cat: "duels", tag: "Duel" },
+  feud: { glyph: "flame", tint: "tint-jade", cat: "duels", tag: "Feud" },
+  betrayal: { glyph: "mask", tint: "tint-jade", cat: "duels", tag: "Betrayal" },
+  bond: { glyph: "couple", tint: "tint-gold", cat: "bonds", tag: "Bond" },
+  love: { glyph: "heart", tint: "tint-gold", cat: "bonds", tag: "Bond" },
+  hero: { glyph: "lotus", tint: "tint-gold", cat: "bonds", tag: "Legend" },
+  fortune: { glyph: "key", tint: "tint-gold", cat: "bonds", tag: "Fortune" },
+  ascension: { glyph: "dao", tint: "tint-gold", cat: "bonds", tag: "Ascension" },
+  ascend: { glyph: "dao", tint: "tint-gold", cat: "bonds", tag: "Ascension" },
+  legend: { glyph: "crown", tint: "tint-gold", cat: "bonds", tag: "Legend" },
+  breakthrough: { glyph: "dao", tint: "tint-gold", cat: "bonds", tag: "Legend" },
+  sect: { glyph: "sect", tint: "", cat: "sects", tag: "Sect" },
+  sectwar: { glyph: "blade", tint: "tint-jade", cat: "sects", tag: "Sect War" },
+  war: { glyph: "blade", tint: "tint-jade", cat: "sects", tag: "Sect War" },
+  alliance: { glyph: "sect", tint: "tint-gold", cat: "sects", tag: "Alliance" },
+  demon: { glyph: "flame", tint: "tint-jade", cat: "world", tag: "Demon" },
+  migration: { glyph: "compass", tint: "", cat: "world", tag: "Migration" },
+  pilgrimage: { glyph: "compass", tint: "", cat: "world", tag: "Pilgrimage" },
+  travel: { glyph: "compass", tint: "", cat: "world", tag: "Migration" },
+  ruin: { glyph: "ruin", tint: "tint-gold", cat: "world", tag: "Expedition" },
+  expedition: { glyph: "ruin", tint: "tint-gold", cat: "world", tag: "Expedition" },
+  delve: { glyph: "ruin", tint: "tint-gold", cat: "world", tag: "Expedition" },
+  world: { glyph: "globe", tint: "", cat: "world", tag: "World" },
+  era: { glyph: "globe", tint: "tint-gold", cat: "world", tag: "Era" },
 };
+function annalMeta(e) {
+  const m = ANNAL_KIND[e && e.kind];
+  if (m) return m;
+  return { glyph: (e && e.glyph) || "scroll", tint: "", cat: "world", tag: "World" };
+}
 function openAnnals() {
   const c = state.c;
   openOverlay("Annals of the Realm 风云录", body => {
-    const log = ((c.world && c.world.chronicle) || []).slice();
+    const log = ((c.world && c.world.chronicle) || []).slice().reverse();
     if (!log.length) {
       body.appendChild(el("p", "note", "The realm's history is yet unwritten. As the years turn, its cultivators will feud, swear brotherhood, duel, rise and fall — and their deeds will be set down here for you to follow."));
       sheetBack(actWorld); return;
     }
-    // A demonic-menace tally, so the player feels the realm's unrest.
     const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
-    body.appendChild(el("p", "note", `The realm writes its own history while you cultivate. ${log.length} turns recorded${demons.length ? ` — and ${demons.length} demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`));
+    body.appendChild(el("p", "note", `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`));
     if (demons.length) {
-      body.appendChild(el("div", "section-h", "Demonic Menaces"));
-      demons.sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 5).forEach(n => body.appendChild(denizenRow(n)));
+      collapsibleSection(body, "Demonic Menaces", "annals.demons", w => {
+        demons.sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 6).forEach(n => w.appendChild(denizenRow(n)));
+      }, { count: demons.length, startCollapsed: demons.length > 3 });
     }
+
+    const counts = { all: log.length, sects: 0, duels: 0, bonds: 0, world: 0 };
+    for (const e of log) counts[annalMeta(e).cat] = (counts[annalMeta(e).cat] || 0) + 1;
+
     body.appendChild(el("div", "section-h", "The Chronicle"));
-    for (let i = log.length - 1; i >= 0; i--) {
-      const e = log[i], meta = ANNAL_KIND[e.kind] || { glyph: e.glyph || "scroll", tint: "" };
-      const row = el("div", "listrow");
-      row.innerHTML = `<div class="lr-ava ${meta.tint}">${icon(meta.glyph, { size: 20 })}</div><div class="lr-main">
-        <div class="lr-sub" style="opacity:.7">when you were ${e.y}</div><div class="lr-title" style="font-weight:500">${escapeHtml(e.text)}</div></div>`;
-      body.appendChild(row);
-    }
+    let cat = "all";
+    const PAGE_SIZE = 30;
+    let shown = PAGE_SIZE;
+
+    const pills = pillBar(body, "Filter chronicle entries", [
+      { key: "all", label: "All", count: counts.all },
+      { key: "sects", label: "Sects & Wars", count: counts.sects },
+      { key: "duels", label: "Duels & Feuds", count: counts.duels },
+      { key: "bonds", label: "Bonds & Legends", count: counts.bonds },
+      { key: "world", label: "Demons & World", count: counts.world },
+    ], cat, next => {
+      cat = next;
+      shown = PAGE_SIZE;
+      pills.update(cat);
+      renderChronicle();
+    });
+
+    const listWrap = el("div", "ui-list-wrap annal-list");
+    body.appendChild(listWrap);
+
+    const renderChronicle = () => {
+      listWrap.innerHTML = "";
+      const filtered = cat === "all" ? log : log.filter(e => annalMeta(e).cat === cat);
+      if (!filtered.length) {
+        listWrap.appendChild(el("p", "note", "No entries recorded in this category yet."));
+        return;
+      }
+      for (const e of filtered.slice(0, shown)) {
+        const meta = annalMeta(e);
+        const row = el("div", `listrow annal-row annal-${meta.cat}`);
+        row.innerHTML = `<div class="lr-ava ${meta.tint}">${icon(meta.glyph, { size: 18 })}</div><div class="lr-main">
+          <div class="annal-meta"><span class="annal-yr">Age ${escapeHtml(e.y)}</span><span class="annal-tag">${escapeHtml(meta.tag)}</span></div>
+          <div class="lr-title annal-text">${escapeHtml(e.text)}</div></div>`;
+        listWrap.appendChild(row);
+      }
+      if (filtered.length > shown) {
+        const rem = filtered.length - shown;
+        const more = el("button", "mbtn full ui-more-btn");
+        more.innerHTML = `Show More Entries<small>${Math.min(PAGE_SIZE, rem)} more · ${rem} remaining</small>`;
+        more.onclick = () => { shown += PAGE_SIZE; renderChronicle(); };
+        listWrap.appendChild(more);
+      }
+    };
+    renderChronicle();
     sheetBack(actWorld);
   });
 }
-// Sects of the Realm (宗门录): the six great sects as living institutions — their
-// standing, their masters, and the web of alliance, rivalry and war between them.
+// Sects of the Realm (宗门录): all great sects as living institutions — their
+// standing, their masters, member counts, and the web of alliance, rivalry and war.
 const SECT_ALIGN_LABEL = { righteous: "Orthodox 正道", neutral: "Neutral 中立", demonic: "Demonic 魔道" };
 const SECT_REL_TAG = { ally: "🤝 allied", rival: "● rival", war: "⚔ AT WAR" };
+function sectMemberCounts(c) {
+  const counts = new Map();
+  for (const n of (c.world && c.world.npcs) || []) {
+    if (n && n.alive && n.sectKey) counts.set(n.sectKey, (counts.get(n.sectKey) || 0) + 1);
+  }
+  if (c.sectKey) counts.set(c.sectKey, (counts.get(c.sectKey) || 0) + 1);
+  return counts;
+}
 function openSectsRealm() {
   const c = state.c;
   E.ensurePopulation(c, state.rng);
   E.ensureSectWorld(c);
   openOverlay("Sects of the Realm 宗门录", body => {
     const wars = E.sectWarsActive(c);
-    body.appendChild(el("p", "note", `The six great sects are living powers, rising and falling on their own fortunes — forging alliances, nursing rivalries, and waging wars that shatter the loser for a generation.${wars.length ? ` <b style="color:var(--jade2)">${wars.length} war${wars.length > 1 ? "s" : ""} now rage${wars.length > 1 ? "" : "s"} across the realm.</b>` : ""}`));
-    const ranked = D.SECTS.map(s => s[0]).sort((a, b) => E.sectStanding(c, b).ratio - E.sectStanding(c, a).ratio);
-    for (const key of ranked) {
-      const s = D.SECT_BY_KEY[key], st = E.sectStanding(c, key), fig = E.sectFigures(key, c);
-      const mine = c.sectKey === key || (c.ownSect && c.ownSect.key === key);
-      const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral")
-        .map(o => `${SECT_REL_TAG[E.sectRelOf(c, key, o)]} ${D.SECT_BY_KEY[o][1].split(" (")[0]}`);
-      const row = el("div", "listrow" + (mine ? " bound" : ""));
-      const master = fig && fig.master ? `${fig.master.name} · ${D.REALMS[fig.master.realm][0]}` : "—";
-      const tint = s[2] === "demonic" ? "tint-jade" : st.broken ? "" : "tint-gold";
-      row.innerHTML = `<div class="lr-ava ${tint}">${icon(st.broken ? "ruin" : "sect", { size: 22 })}</div><div class="lr-main">
-        <div class="lr-title">${escapeHtml(s[1].split(" (")[0])}${mine ? " · your sect" : ""} <span class="sh-count">${st.broken ? `In Ruins (${st.broken}y)` : st.label}</span></div>
-        <div class="lr-sub">${SECT_ALIGN_LABEL[s[2]] || s[2]} · Master ${escapeHtml(master)}</div>
-        ${rels.length ? `<div class="lr-sub">${rels.map(escapeHtml).join(" · ")}</div>` : ""}</div>`;
-      row.onclick = () => openSectDossier(key);
-      body.appendChild(row);
+    const nSects = D.SECTS.length;
+    const memberCounts = sectMemberCounts(c);
+    const warCountBySect = new Map();
+    for (const w of wars) {
+      warCountBySect.set(w.a, (warCountBySect.get(w.a) || 0) + 1);
+      warCountBySect.set(w.b, (warCountBySect.get(w.b) || 0) + 1);
     }
+
+    body.appendChild(el("p", "note", `The ${nSects} great sects are living powers, rising and falling on their own fortunes — forging alliances, nursing rivalries, and waging wars that shatter the loser for a generation.${wars.length ? ` <b style="color:var(--red)">${wars.length} war${wars.length > 1 ? "s" : ""} now rage${wars.length > 1 ? "" : "s"} across the realm.</b>` : ""}`));
+
+    const ranked = D.SECTS.map(s => s[0]).sort((a, b) => E.sectStanding(c, b).ratio - E.sectStanding(c, a).ratio);
+    const alignCounts = { all: ranked.length, righteous: 0, neutral: 0, demonic: 0 };
+    for (const key of ranked) {
+      const a = D.SECT_BY_KEY[key]?.[2];
+      if (a && alignCounts[a] != null) alignCounts[a]++;
+    }
+
+    let align = "all";
+    const pills = pillBar(body, "Filter sects by alignment", [
+      { key: "all", label: "All", count: alignCounts.all },
+      { key: "righteous", label: "Righteous", count: alignCounts.righteous },
+      { key: "neutral", label: "Neutral", count: alignCounts.neutral },
+      { key: "demonic", label: "Demonic", count: alignCounts.demonic },
+    ], align, next => {
+      align = next;
+      pills.update(align);
+      renderSects();
+    });
+
+    const listWrap = el("div", "ui-list-wrap");
+    body.appendChild(listWrap);
+
+    const renderSects = () => {
+      listWrap.innerHTML = "";
+      const keys = align === "all" ? ranked : ranked.filter(k => D.SECT_BY_KEY[k]?.[2] === align);
+      if (!keys.length) {
+        listWrap.appendChild(el("p", "note", "No great sects of this alignment walk the realm."));
+        return;
+      }
+      for (const key of keys) {
+        const s = D.SECT_BY_KEY[key], st = E.sectStanding(c, key), fig = E.sectFigures(key, c);
+        const mine = c.sectKey === key || (c.ownSect && c.ownSect.key === key);
+        const members = memberCounts.get(key) || 0;
+        const warN = warCountBySect.get(key) || 0;
+        const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral")
+          .map(o => `${SECT_REL_TAG[E.sectRelOf(c, key, o)]} ${D.SECT_BY_KEY[o][1].split(" (")[0]}`);
+        const row = el("div", "listrow" + (mine ? " bound" : "") + (warN ? " sect-at-war" : ""));
+        const master = fig && fig.master ? `${fig.master.name} · ${D.REALMS[fig.master.realm][0]}` : "—";
+        const tint = s[2] === "demonic" ? "tint-jade" : st.broken ? "" : "tint-gold";
+        const warBadge = warN ? ` <span class="sect-war-badge">⚔ ${warN > 1 ? `${warN} WARS` : "AT WAR"}</span>` : "";
+        row.innerHTML = `<div class="lr-ava ${tint}">${icon(st.broken ? "ruin" : "sect", { size: 22 })}</div><div class="lr-main">
+          <div class="lr-title">${escapeHtml(s[1].split(" (")[0])}${mine ? " · your sect" : ""} <span class="sh-count">${escapeHtml(st.broken ? `In Ruins (${st.broken}y)` : st.label)}</span>${warBadge}</div>
+          <div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${members} cultivator${members === 1 ? "" : "s"} · Master ${escapeHtml(master)}</div>
+          ${rels.length ? `<div class="lr-sub">${rels.map(escapeHtml).join(" · ")}</div>` : ""}</div>`;
+        row.onclick = () => openSectDossier(key);
+        listWrap.appendChild(row);
+      }
+    };
+    renderSects();
     sheetBack(actWorld);
   });
 }
@@ -1345,9 +1707,11 @@ function openSectDossier(key) {
   openOverlay(s[1].split(" (")[0], body => {
     const st = E.sectStanding(c, key), fig = E.sectFigures(key, c);
     const seat = W.sectSeat ? W.sectSeat(c, key) : null;
+    const members = sectMemberCounts(c).get(key) || 0;
     body.appendChild(infoRows([
       ["Nature", SECT_ALIGN_LABEL[s[2]] || s[2]],
       ["Standing", st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Cultivators", `${members} living`],
       ...(seat ? [["Seat", seat.name]] : []),
     ]));
     body.appendChild(el("p", "note", s[9] || s[s.length - 1]));
@@ -1554,11 +1918,35 @@ const loc2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 function openWorldMap() {
   const c = state.c;
   if (!c.world) W.ensureWorld(c, state.rng);
+  E.ensurePopulation(c, state.rng);
   openOverlay("The Realm 寰宇", body => {
     const locs = c.world.locations, here = W.currentLoc(c);
+    const isDense = locs.length > 22;
+    const livingNpcs = (c.world?.npcs || []).filter(n => n && n.alive);
+    const denizenCounts = new Map();
+    const demonLocs = new Map();
+    for (const n of livingNpcs) {
+      if (n.home != null) {
+        denizenCounts.set(n.home, (denizenCounts.get(n.home) || 0) + 1);
+        if (n.demonic) demonLocs.set(n.home, n);
+      }
+    }
+    const activeWars = E.sectWarsActive(c);
+    const warSects = new Set();
+    for (const w of activeWars) { warSects.add(w.a); warSects.add(w.b); }
+    const ownThreat = !!(c.ownSect && c.ownSect.threat);
+
+    // ---- compact Realm Census banner ----
+    const census = el("div", "realm-census");
+    census.innerHTML = `<div class="rc-stat"><span class="rc-val">${locs.length}</span><span class="rc-lbl">Places</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${livingNpcs.length}</span><span class="rc-lbl">Cultivators</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${D.SECTS.length}</span><span class="rc-lbl">Great Sects</span></div>`
+      + `<div class="rc-stat${activeWars.length ? " rc-alert" : ""}"><span class="rc-val">${activeWars.length}</span><span class="rc-lbl">Active Wars</span></div>`;
+    body.appendChild(census);
+
     const art = E.bestMovementArt(c), perDeed = E.hopsPerDeed(c), bd = Math.round(E.movementDodge(c) * 100);
-    const speedTxt = `You cover <b>${perDeed} stage${perDeed > 1 ? "s" : ""}</b> of road per travel deed${art ? ` — ${D.MOVEMENT_BY_KEY[art][1]} (${E.moveRankName(E.moveFraction(c, art))})` : ""}.${bd > 0 ? ` Your light-body skill also lends <b>+${bd}% dodge</b> in battle.` : ""}`;
-    body.appendChild(el("p", "note", `You stand at <b>${escapeHtml(here ? here.name : "—")}</b>${here && here.cn ? ` (${escapeHtml(here.cn)})` : ""} — ${W.typeOf(here).label}. ${speedTxt} Distant places take more than a year's travel — you rest at waystations along the road.`));
+    const speedTxt = `You cover <b>${perDeed} stage${perDeed > 1 ? "s" : ""}</b> of road per travel deed${art ? ` — ${escapeHtml(D.MOVEMENT_BY_KEY[art][1])} (${escapeHtml(E.moveRankName(E.moveFraction(c, art)))})` : ""}.${bd > 0 ? ` Your light-body skill also lends <b>+${bd}% dodge</b> in battle.` : ""}`;
+    body.appendChild(el("p", "note", `You stand at <b>${escapeHtml(here ? here.name : "—")}</b>${here && here.cn ? ` (${escapeHtml(here.cn)})` : ""} — ${escapeHtml(W.typeOf(here).label)}. ${speedTxt} Distant places take more than a year's travel — you rest at waystations along the road.`));
 
     // A journey already underway: offer to ride on toward the remembered goal.
     if (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo)) {
@@ -1573,7 +1961,7 @@ function openWorldMap() {
     }
 
     // ---- visual map: ink-wash cartography + roads + route + key pins ----
-    const map = el("div", "worldmap");
+    const map = el("div", "worldmap" + (isDense ? " dense" : ""));
     const activePath = (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo))
       ? W.path(c, c.location, c.journeyTo) : null;
     const routeEdges = new Set();
@@ -1596,13 +1984,6 @@ function openWorldMap() {
       if (routeEdges.has(key)) continue;
       const b = locs[bid]; if (b) roads += `<line class="wm-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
     }
-    const demonLocs = new Map();
-    for (const n of (c.world && c.world.npcs) || []) {
-      if (n.alive && n.demonic && n.home != null) demonLocs.set(n.home, n);
-    }
-    const warSects = new Set();
-    for (const w of E.sectWarsActive(c)) { warSects.add(w.a); warSects.add(w.b); }
-    const ownThreat = !!(c.ownSect && c.ownSect.threat);
 
     map.innerHTML = `<svg class="wm-rings" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <circle cx="50" cy="50" r="60" class="wm-ring r4"/>
@@ -1627,6 +2008,9 @@ function openWorldMap() {
 
     const labelLayer = el("div", "wm-labels");
     const labelCandidates = [];
+    const nodeById = new Map();
+    const labelById = new Map();
+    const nodeIconSize = isDense ? 11 : 13;
     for (const loc of locs) {
       const isHere = loc.id === c.location;
       const isDest = !!(activePath && loc.id === c.journeyTo);
@@ -1645,11 +2029,12 @@ function openWorldMap() {
         atWar ? "at-war" : "",
       ].filter(Boolean).join(" ");
       const node = el("button", cls);
+      node.type = "button";
       node.style.left = loc.x + "%"; node.style.top = loc.y + "%";
       let badges = "";
       if (hasDemon) badges += `<span class="wm-badge wm-badge-demon" aria-hidden="true">☄</span>`;
       if (atWar) badges += `<span class="wm-badge wm-badge-war" aria-hidden="true">⚔</span>`;
-      node.innerHTML = icon(W.typeOf(loc).icon, { size: 13 }) + badges;
+      node.innerHTML = icon(W.typeOf(loc).icon, { size: nodeIconSize }) + badges;
       const ariaExtra = [
         isHere ? "current location" : "",
         isDest ? "active destination" : "",
@@ -1660,6 +2045,7 @@ function openWorldMap() {
       node.setAttribute("aria-label", ariaExtra ? `${loc.name} (${ariaExtra})` : loc.name);
       node.onclick = () => openLocationCard(loc.id);
       map.appendChild(node);
+      nodeById.set(loc.id, node);
 
       if (isHere || isDest || isAbode || isSeat) {
         const prio = isHere ? 4 : isDest ? 3 : isAbode ? 2 : 1;
@@ -1667,13 +2053,14 @@ function openWorldMap() {
       }
     }
     const placedLabels = [];
+    const colX = isDense ? 21 : 25, colY = isDense ? 8 : 9;
     labelCandidates.sort((a, b) => b.prio - a.prio);
     for (const item of labelCandidates) {
       const { loc, isHere, isDest, isAbode, prio } = item;
       const align = loc.x < 19 ? "align-left" : loc.x > 81 ? "align-right" : "align-mid";
       const prefAbove = loc.y > 80;
       const tryPos = above => ({ x: Math.max(4, Math.min(96, loc.x)), y: loc.y + (above ? -7 : 7), above });
-      const collides = pt => placedLabels.some(p => Math.abs(p.x - pt.x) < 25 && Math.abs(p.y - pt.y) < 9);
+      const collides = pt => placedLabels.some(p => Math.abs(p.x - pt.x) < colX && Math.abs(p.y - pt.y) < colY);
       let chosen = tryPos(prefAbove);
       if (collides(chosen)) {
         const alt = tryPos(!prefAbove);
@@ -1689,6 +2076,7 @@ function openWorldMap() {
       const prefix = isHere ? "★ " : isDest ? "◈ " : isAbode ? "⌂ " : "";
       lbl.textContent = prefix + loc.name;
       labelLayer.appendChild(lbl);
+      labelById.set(loc.id, lbl);
     }
     map.appendChild(labelLayer);
     body.appendChild(map);
@@ -1706,39 +2094,127 @@ function openWorldMap() {
     legend.innerHTML = `<div class="wm-leg-row">${biomesHtml}</div><div class="wm-leg-row wm-leg-marks">${marksHtml}</div>`;
     body.appendChild(legend);
 
-    body.appendChild(el("div", "section-h", "Places of the Realm"));
+    // ---- filter pills + search above Places of the Realm ----
     const ordered = locs.slice().sort((a, b) => (a.id === c.location ? -1 : b.id === c.location ? 1 : loc2(here, a) - loc2(here, b)));
-    for (const loc of ordered) {
-      const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1;
-      const cost = loc.id === c.location ? 0 : E.travelDeeds(c, loc.id);
-      const hasDemon = demonLocs.has(loc.id);
-      const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id);
-      const tags = [W.typeOf(loc).label,
-        loc.sectKey ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
-        c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
-        hasDemon ? "☄ Demon" : null,
-        atWar ? "⚔ At War" : null].filter(Boolean);
-      const dist = loc.id === c.location ? "here" : `${cost} deed${cost > 1 ? "s" : ""} away`;
-      const row = el("div", "listrow" + (loc.id === c.location ? " bound" : ""));
-      row.innerHTML = `<div class="lr-ava biome-${biomeIdx(loc.biome)}">${icon(W.typeOf(loc).icon, { size: 18 })}</div><div class="lr-main"><div class="lr-title">${loc.id === c.location ? "★ " : ""}${escapeHtml(loc.name)} <span class="lr-sub" style="display:inline">· ${dist}</span></div><div class="lr-sub">${escapeHtml(tags.join(" · "))} · ${reg ? reg[1] : ""} (${DANGER_TIER(danger)})</div></div>`;
-      row.onclick = () => openLocationCard(loc.id);
-      body.appendChild(row);
-    }
+    const isThreatLoc = loc => demonLocs.has(loc.id) || (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id) || (loc.unrest || 0) > 0;
+    const matchesCategory = (loc, f) => {
+      if (f === "all") return true;
+      const t = W.typeOf(loc);
+      if (f === "settlements") return !loc.sectKey && (["city", "town", "village", "academy"].includes(loc.type) || (t.settle && t.market));
+      if (f === "sects") return !!loc.sectKey || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
+      if (f === "wilds") return ["wild", "ruin", "frontier", "sanctum"].includes(loc.type) || (!t.market && (t.hunt > 0 || t.delve > 0));
+      if (f === "threats") return isThreatLoc(loc);
+      return true;
+    };
+    const catCounts = {
+      all: ordered.length,
+      settlements: ordered.filter(l => matchesCategory(l, "settlements")).length,
+      sects: ordered.filter(l => matchesCategory(l, "sects")).length,
+      wilds: ordered.filter(l => matchesCategory(l, "wilds")).length,
+      threats: ordered.filter(l => matchesCategory(l, "threats")).length,
+    };
+
+    let activeFilter = "all";
+    let searchQuery = "";
+    const pills = pillBar(body, "Filter places of the realm", [
+      { key: "all", label: "All", count: catCounts.all },
+      { key: "settlements", label: "Settlements", count: catCounts.settlements },
+      { key: "sects", label: "Sects", count: catCounts.sects },
+      { key: "wilds", label: "Wilds & Ruins", count: catCounts.wilds },
+      { key: "threats", label: "Threats", count: catCounts.threats },
+    ], activeFilter, next => {
+      activeFilter = next;
+      pills.update(activeFilter);
+      renderPlaces();
+    });
+    searchBox(body, "Search places, sects, biomes, traits…", val => {
+      searchQuery = val.trim().toLowerCase();
+      renderPlaces();
+    });
+
+    const placesHead = el("div", "section-h");
+    const placesWrap = el("div", "ui-list-wrap");
+    body.append(placesHead, placesWrap);
+
+    const matchesPlace = loc => {
+      if (!matchesCategory(loc, activeFilter)) return false;
+      if (!searchQuery) return true;
+      const reg = D.REGION_BY_KEY[loc.biome];
+      const sectName = loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? D.SECT_BY_KEY[loc.sectKey][1] : "";
+      const trait = loc.trait ? locTraitMeta(loc.trait) : null;
+      const hay = `${loc.name} ${loc.cn || ""} ${W.typeOf(loc).label} ${reg ? reg[1] : ""} ${sectName} ${trait ? trait.label : ""}`.toLowerCase();
+      return hay.includes(searchQuery);
+    };
+
+    const renderPlaces = () => {
+      const filtering = activeFilter !== "all" || searchQuery.length > 0;
+      const matched = ordered.filter(matchesPlace);
+      const matchIds = new Set(matched.map(l => l.id));
+
+      for (const loc of locs) {
+        const node = nodeById.get(loc.id);
+        const lbl = labelById.get(loc.id);
+        const hit = matchIds.has(loc.id);
+        if (node) {
+          node.classList.toggle("wm-dim", filtering && !hit);
+          node.classList.toggle("wm-match", filtering && hit);
+        }
+        if (lbl) lbl.classList.toggle("wm-dim", filtering && !hit);
+      }
+
+      placesHead.innerHTML = `<span>Places of the Realm</span><span class="sh-count">${filtering ? `${matched.length}/${ordered.length}` : ordered.length}</span>`;
+      placesWrap.innerHTML = "";
+      if (!matched.length) {
+        placesWrap.appendChild(el("p", "note", activeFilter === "threats" && !searchQuery
+          ? "Peace holds across the realm — no demons, sect wars, or unrest threaten the map right now."
+          : "No places match your filter or search."));
+        return;
+      }
+      for (const loc of matched) {
+        const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1;
+        const cost = loc.id === c.location ? 0 : E.travelDeeds(c, loc.id);
+        const hasDemon = demonLocs.has(loc.id);
+        const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id);
+        const trait = loc.trait ? locTraitMeta(loc.trait) : null;
+        const nHere = denizenCounts.get(loc.id) || 0;
+        const tags = [W.typeOf(loc).label,
+          loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
+          trait ? "✦ " + trait.label : null,
+          c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
+          hasDemon ? "☄ Demon" : null,
+          atWar ? "⚔ At War" : null,
+          nHere > 0 ? `${nHere} cultivators` : null].filter(Boolean);
+        const dist = loc.id === c.location ? "here" : `${cost} deed${cost > 1 ? "s" : ""} away`;
+        const row = el("div", "listrow" + (loc.id === c.location ? " bound" : ""));
+        row.innerHTML = `<div class="lr-ava biome-${biomeIdx(loc.biome)}">${icon(W.typeOf(loc).icon, { size: 18 })}</div><div class="lr-main"><div class="lr-title">${loc.id === c.location ? "★ " : ""}${escapeHtml(loc.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(dist)}</span></div><div class="lr-sub">${escapeHtml(tags.join(" · "))} · ${escapeHtml(reg ? reg[1] : "")} (${escapeHtml(DANGER_TIER(danger))})</div></div>`;
+        row.onclick = () => openLocationCard(loc.id);
+        placesWrap.appendChild(row);
+      }
+    };
+    renderPlaces();
     sheetBack(actAdventure);
   });
 }
 function openLocationCard(id) {
   const c = state.c, loc = W.locById(c, id);
   if (!loc) return;
+  E.ensurePopulation(c, state.rng);
   const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1, t = W.typeOf(loc);
   openOverlay(loc.name, body => {
-    body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${t.label} of the ${reg ? reg[1] : ""}${reg ? ` (${reg[2]})` : ""}.`));
+    body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
     body.appendChild(el("p", "note", escapeHtml(t.blurb)));
+    const trait = loc.trait ? locTraitMeta(loc.trait) : null;
+    if (trait) {
+      const card = el("div", "loc-trait-card");
+      card.innerHTML = `<div class="lt-badge">${icon(trait.icon, { size: 14 })}<span>${escapeHtml(trait.label)}</span></div>`
+        + (trait.blurb ? `<div class="lt-blurb">${escapeHtml(trait.blurb)}</div>` : "");
+      body.appendChild(card);
+    }
     const rows = [
       ["Region", `${reg ? reg[1] : ""} · ${DANGER_TIER(danger)} (×${danger})`, "region"],
       ["Market", t.market ? "yes — buy & sell here" : "none (the wilds)"],
     ];
-    if (loc.sectKey) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
+    if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
     body.appendChild(infoRows(rows));
@@ -1755,10 +2231,80 @@ function openLocationCard(id) {
     const denizens = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.home === id)
       .sort((a, b) => (b.power || 0) - (a.power || 0));
     if (denizens.length) {
-      const hdr = loc.sectKey ? `The ${D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0]} · ${denizens.length}` : `Cultivators Dwelling Here · ${denizens.length}`;
+      const hdr = loc.sectKey && D.SECT_BY_KEY[loc.sectKey]
+        ? `The ${D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0]} · ${denizens.length}`
+        : `Cultivators Dwelling Here · ${denizens.length}`;
       body.appendChild(el("div", "section-h", hdr));
-      denizens.slice(0, 12).forEach(n => body.appendChild(denizenRow(n)));
-      if (denizens.length > 12) body.appendChild(el("p", "note", `…and ${denizens.length - 12} more ${loc.sectKey ? "disciples throng its halls" : "make their home here"}.`));
+
+      const GENIUS_ROOTS = new Set(["heavenly", "swordroot", "variant", "thunderroot", "iceroot", "voidroot", "chaos"]);
+      const isHighRealm = n => (n.realm || 0) >= 4 || n.role === "sectmaster" || n.role === "elder" || (n.sectRank || 0) >= 3;
+      const isGenius = n => n.role === "genius" || (n.title && !["Sect Master", "Grand Elder", "Elder"].includes(n.title)) || (n.geno && GENIUS_ROOTS.has(n.geno.rootKey));
+      const isLocal = n => n.role === "rogue" || n.role === "world" || n.role === "disciple" || (!n.demonic && !isHighRealm(n) && !isGenius(n));
+
+      const matchTier = (n, f) => {
+        if (f === "all") return true;
+        if (f === "high") return isHighRealm(n);
+        if (f === "geniuses") return isGenius(n);
+        if (f === "locals") return isLocal(n);
+        return true;
+      };
+
+      const counts = {
+        all: denizens.length,
+        high: denizens.filter(isHighRealm).length,
+        geniuses: denizens.filter(isGenius).length,
+        locals: denizens.filter(isLocal).length,
+      };
+      const PAGE_SIZE = 20;
+      let tier = "all";
+      let q = "";
+      let shown = PAGE_SIZE;
+
+      const pills = pillBar(body, "Filter cultivators dwelling here", [
+        { key: "all", label: "All", count: counts.all },
+        { key: "high", label: "High Realm", count: counts.high },
+        { key: "geniuses", label: "Geniuses", count: counts.geniuses },
+        { key: "locals", label: "Locals", count: counts.locals },
+      ], tier, next => {
+        tier = next;
+        shown = PAGE_SIZE;
+        pills.update(tier);
+        renderDenizens();
+      });
+
+      if (denizens.length > 15) {
+        searchBox(body, "Search denizens by name, title, realm…", val => {
+          q = val.trim().toLowerCase();
+          shown = PAGE_SIZE;
+          renderDenizens();
+        });
+      }
+
+      const denizenWrap = el("div", "ui-list-wrap");
+      body.appendChild(denizenWrap);
+
+      const renderDenizens = () => {
+        denizenWrap.innerHTML = "";
+        const filtered = denizens.filter(n => {
+          if (!matchTier(n, tier)) return false;
+          if (!q) return true;
+          const hay = `${n.name} ${n.title || ""} ${DENIZEN_ROLE_LABEL[n.role] || ""} ${E.npcRealmName(n)}`.toLowerCase();
+          return hay.includes(q);
+        });
+        if (!filtered.length) {
+          denizenWrap.appendChild(el("p", "note", "No cultivators here match that filter."));
+          return;
+        }
+        filtered.slice(0, shown).forEach(n => denizenWrap.appendChild(denizenRow(n)));
+        if (filtered.length > shown) {
+          const rem = filtered.length - shown;
+          const more = el("button", "mbtn full ui-more-btn");
+          more.innerHTML = `Show More<small>${Math.min(PAGE_SIZE, rem)} more · ${rem} remaining</small>`;
+          more.onclick = () => { shown += PAGE_SIZE; renderDenizens(); };
+          denizenWrap.appendChild(more);
+        }
+      };
+      renderDenizens();
     }
     if (id === c.location) {
       body.appendChild(el("p", "note", "✦ You are here."));
