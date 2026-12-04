@@ -1988,7 +1988,14 @@ export function enrollInSect(c, sectKey, rank = 0, opts = {}) {
   c.sectMissions = opts.missions ?? grade[5];
   c.sectJoinedAge = c.age;
   c.reputation += sect[8];
-  if (recommended) { c._scouted = false; delete c._scoutedSect; }
+  if (recommended) {
+    c._scouted = false;
+    delete c._scoutedSect;
+    if (Array.isArray(c.inventory)) {
+      const idx = c.inventory.indexOf("Jade Recommendation Token");
+      if (idx >= 0) c.inventory.splice(idx, 1);
+    }
+  }
   note(c, `Joined the ${sect[1]} as ${D.withIndef(grade[0])}.`);
   return true;
 }

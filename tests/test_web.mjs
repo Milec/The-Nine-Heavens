@@ -1358,6 +1358,53 @@ function testSaveMigration() {
   assert(JSON.stringify(c) === serialized && rng.s === state, "migration can be safely repeated");
 }
 
+function testHighRealmEventWoundsNotLethal() {
+  // Regression T-1: saga/event health penalties must stay on the 0-100 health scale,
+  // never subtracting combat maxHp (hundreds/thousands) from c.health.
+  assert(Ev.ARC_META.rebornbond, "rebornbond must be registered in ARC_META");
+  const rng = new E.RNG(909);
+  for (const ev of EVENTS) {
+    if (!ev.choices) continue;
+    for (let ci = 0; ci < ev.choices.length; ci++) {
+      const c = L.bornCharacter(rng, "RealmSix", "male", { rootKey: "heavenly", physiqueKey: "dragon" });
+      c.awakened = true; c.age = 80; c.realm = 6; c.stage = 3; c.health = 100; c.happiness = 75;
+      c.spiritStones = 2000; c.herbs = 50; c.daoHeart = 50; c.sectKey = "azure"; c.sectRank = 2;
+      c.ownSect = { name: "Cloud Peak Sect", prestige: 80, members: 40, founded: 50, alignment: "righteous", library: [] };
+      c.rebornBond = { name: "Lin Xue", kind: "love", sex: "female" };
+      c.beast = E.normalizeBeast({ name: "Azure", species: "Frost Wolf", rank: 3, bond: 80, power: 200, alive: true });
+      c.relationships.push({ name: "Lin Mei", role: "companion", married: true, kin: "Wife", sex: "female", affinity: 80, alive: true, power: 100 });
+      c.relationships.push({ name: "Gu Yan", role: "friend", kin: "Foundling Ward", arcTag: "foundling", affinity: 60, alive: true, power: 50 });
+      E.recomputeMaxHp(c); E.recomputeMaxAge(c);
+      assert(c.maxHp > 200, "high-realm fixture must have combat maxHp > 200");
+      const A = {
+        happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 0) + n)); },
+        heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 0) + n)); },
+        wound: frac => { c.hp = Math.max(1, c.hp - c.maxHp * frac); },
+        stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+        herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
+        karma: n => { c.karma += n; },
+        qi: () => {}, note: () => {}, power: () => E.power(c),
+        fight: () => ["You clash and prevail."],
+        giveArtifact: () => ["Found a relic."],
+        learnTech: () => "Azure Cloud Scripture",
+        meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 20, alive: true, power: 10 }, opts); c.relationships.push(n); return n; },
+        kin: () => c.relationships[0] || null, kinAdjust: () => {},
+        makeNemesis: () => ({ name: "Rival", role: "nemesis", alive: true, power: 100 }),
+        nemesis: () => ({ name: "Rival", role: "nemesis", alive: true, power: 100 }),
+        marry: () => ["Wed."], spouses: () => c.relationships.filter(n => n.married && n.alive), lovers: () => c.relationships.filter(n => n.role === "companion" && n.alive),
+      };
+      const ch = ev.choices[ci];
+      if (ch.cond && !ch.cond(c)) continue;
+      const out = ch.result(c, rng, A);
+      const txt = Array.isArray(out) ? out.join(" ") : (typeof out === "string" ? out : "");
+      assert(c.health > 0, `Event ${ev.id} choice ${ci} dropped Realm-6 health to ${c.health}`);
+      if (!txt.includes("☠") && !c.causeOfDeath) {
+        assert(c.alive, `Event ${ev.id} choice ${ci} unexpectedly killed healthy Realm-6 character`);
+      }
+    }
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1392,6 +1439,7 @@ try {
   test("grid AI uses weighted basic, attack and support moves", testGridAIWeights);
   test("deeds do not age the character", testDeedsDoNotAge);
   test("legacy saves migrate without losing state", testSaveMigration);
+  test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

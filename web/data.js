@@ -641,8 +641,9 @@ export const SUNDRY_DESCRIPTIONS = {
   "Spirit Herb Bundle":     { icon: "🌿", desc: "Rare spirit herbs wrapped in oil-paper, still fragrant with earth-qi. Enough to start an alchemy session, or barter for spirit stones at any market." },
   // Merchant Family
   "Spirit-Gathering Charm": { icon: "🔮", desc: "A paper charm inscribed with qi-condensing arrays. Hang it in your cultivation chamber to thin the veil between your meridians and ambient spirit-qi." },
-  // Loot drop
+  // Loot drop & recommendation
   "Spirit Jade Shard":      { icon: "💠", desc: "A fragment of pure spirit jade dense with latent qi. Accepted as currency by most cultivators, useful as a talisman anchor, or readily sold at market." },
+  "Jade Recommendation Token": { icon: "🪪", desc: "A sect envoy's jade seal pressed into your hand in youth. Present it at the sect's mountain gate for +25% admission odds and a head-start in contribution." },
 };
 
 // Canonical minimum ages for the game's endeavours — the single source of
