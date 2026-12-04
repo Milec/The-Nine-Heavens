@@ -62,6 +62,9 @@ export const SKILLS = {
   azure_formation: { id: "azure_array", tech: "azure_formation", name: "Azure Sword Formation", qi: 30, dmg: 0.34, hits: 3, element: "Metal", desc: "A formation of azure flying swords: three elemental strikes." },
   heavensword_myriad: { id: "myriad_return", tech: "heavensword_myriad", name: "Ten-Thousand Swords Return", qi: 38, dmg: 1.05, pierce: 0.5, element: "Metal", desc: "Every blade under heaven descends at once — a realm-shaking cut." },
   bloodcult_sea: { id: "blood_sea", tech: "bloodcult_sea", name: "Boundless Blood Sea", qi: 30, dmg: 0.66, element: "Dark", lifesteal: 0.6, karma: -2, desc: "A tide of blood that drowns the foe and heals you deeply. It stains the soul." },
+  pillpavilion_flame: { id: "pillpavilion_flame", tech: "pillpavilion_flame", name: "Nine-Cauldron Spirit Fire", qi: 29, dmg: 0.62, element: "Fire", range: 4, shape: "blast", radius: 1, target: { type: "burn", turns: 3, value: 0.06 }, desc: "Refining flames engulf an area and burn for 3 turns." },
+  frostpalace_domain: { id: "frostpalace_domain", tech: "frostpalace_domain", name: "Ten-Thousand Mile Frost", qi: 34, dmg: 0.55, element: "Ice", range: 3, shape: "blast", radius: 2, target: { type: "stun", turns: 1, value: 0 }, desc: "Flash-freeze a wide area, stunning enemies for one turn." },
+  starforge_descent: { id: "starforge_descent", tech: "starforge_descent", name: "Astral Starfall Array", qi: 38, dmg: 0.88, element: "Void", range: 5, shape: "blast", radius: 2, pierce: 0.45, desc: "Bring down distant stars in a blast that pierces 45% of defense." },
 };
 const SKILL_BY_TECH = {};
 for (const k in SKILLS) if (SKILLS[k].tech) SKILL_BY_TECH[SKILLS[k].tech] = SKILLS[k];
@@ -144,7 +147,7 @@ function npcKit(npc) {
   const moves = [];
   for (const t of (npc.techniques || [])) {
     const s = SKILL_BY_TECH[t]; if (!s || !s.dmg) continue;
-    moves.push({ w: 3, m: { tech: s.tech, name: s.name, dmg: s.dmg * 0.9, element: s.element, target: s.target, hits: s.hits, lifesteal: s.lifesteal, pierce: s.pierce } });
+    moves.push({ w: 3, m: { tech: s.tech, name: s.name, dmg: s.dmg * 0.9, element: s.element, target: s.target, hits: s.hits, lifesteal: s.lifesteal, pierce: s.pierce, range: s.range, shape: s.shape, radius: s.radius } });
   }
   return moves.length ? { basic: { name: "Qi Strike", dmg: 0.42 }, moves } : buildKit("rogue", "");
 }

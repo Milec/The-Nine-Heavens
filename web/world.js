@@ -15,98 +15,132 @@ export const LOC_TYPES = {
   city:     { label: "City",        icon: "city",   market: true,  settle: true,  npc: 3, hunt: 0,   delve: 0, blurb: "A great walled city of cultivators — markets, sects, and a thousand schemes." },
   town:     { label: "Town",        icon: "town",   market: true,  settle: true,  npc: 2, hunt: 0,   delve: 0, blurb: "A bustling market town where rogue cultivators trade and gossip." },
   village:  { label: "Village",     icon: "town",   market: true,  settle: true,  npc: 1, hunt: 0.1, delve: 0, blurb: "A modest spirit-farming village clinging to the foot of the mountains." },
+  academy:  { label: "Dao Academy", icon: "scroll", market: true, settle: true, npc: 3, hunt: 0, delve: 0, blurb: "Open lecture halls where scholars copy manuals and debate the Dao." },
+  sanctum:  { label: "Spirit Sanctum", icon: "wild", market: false, settle: true, npc: 1, hunt: 0.2, delve: 0.5, blurb: "A retreat built around a spirit spring, where pilgrims leave offerings at sealed grottoes." },
   sect:     { label: "Sect Seat",   icon: "sect",   market: true,  settle: true,  npc: 2, hunt: 0,   delve: 0, blurb: "The mountain seat of a cultivation sect, its halls heavy with incense and ambition." },
   wild:     { label: "Wilds",       icon: "wild",   market: false, settle: false, npc: 0, hunt: 0.3, delve: 0, blurb: "Trackless wilderness thick with spirit-beasts and untouched herbs." },
   ruin:     { label: "Ruins",       icon: "ruin",   market: false, settle: false, npc: 0, hunt: 0.1, delve: 1, blurb: "The bones of a fallen immortal domain, its sealed depths heavy with peril and fortune." },
   frontier: { label: "Frontier",    icon: "region", market: false, settle: false, npc: 1, hunt: 0.2, delve: 0.5, blurb: "A lawless edge of the map where the strong take all and the weak feed the earth." },
 };
 
-const NAME_PRE = ["Azure", "Cloudreach", "Jade", "Thunderfall", "Crimson", "Frostfall", "Golden", "Misty", "Ninefold", "Silent", "Verdant", "Scarlet", "Profound", "Heavenspan", "Cangling", "Vast", "Stonewind", "Moonset", "Sunfall", "Greywild", "Ironvein", "Whisperwood", "Brightpeak", "Hollowmere", "Duskwater", "Highcloud"];
-const SUF = {
-  city: ["City", "Capital", "Citadel"],
-  town: ["Town", "Market", "Crossing", "Haven", "Hold"],
-  village: ["Village", "Hamlet", "Rest"],
-  sect: ["Peak", "Palace", "Sanctum", "Court", "Pavilion"],
-  wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor"],
-  ruin: ["Ruins", "Tombs", "Remnant", "Barrows", "Wreck"],
-  frontier: ["Frontier", "Reach", "Verge", "Wastes", "Edge"],
+export const LOC_TRAITS = {
+  pill_hub: { label: "Pill Hub", blurb: "Refiners fill the lanes with the scent of medicinal smoke." },
+  sword_forge: { label: "Sword Forge", blurb: "Swordsmiths quench spirit steel in mountain springs." },
+  spirit_vein: { label: "Spirit Vein", blurb: "A vein of qi wells up through cracks in the bedrock." },
+  ancient_battlefield: { label: "Ancient Battlefield", blurb: "Broken banners and burial mounds mark an ancient war." },
+  trade_crossroads: { label: "Trade Crossroads", blurb: "Competing caravans keep market prices low.", priceMult: 0.94 },
+  beast_nest: { label: "Beast Nest", blurb: "Spirit beasts return here each season to rear their young." },
+  scholar_haven: { label: "Scholar Haven", blurb: "Traveling scholars gather to compare jade slips and teach their findings." },
+  forbidden_mist: { label: "Forbidden Mist", blurb: "The mist swallows familiar landmarks within a few steps." },
 };
-const CN_PRE = ["青", "云", "玄", "雷", "赤", "寒", "金", "幽", "九", "寂", "苍", "朱", "天", "石", "月", "日", "灵", "碧", "紫", "玉"];
-const CN_SUF = { city: ["城", "都"], town: ["镇", "坊", "市"], village: ["村", "乡"], sect: ["峰", "宫", "殿", "阁"], wild: ["林", "泽", "原", "野"], ruin: ["墟", "陵", "冢"], frontier: ["关", "界", "荒"] };
 
-// Biome (= REGION) by how far a place lies from the safe heartland at the centre.
-// REGIONS run azuredomain(safe) -> starfall(deadly), so distance maps to danger.
-function biomeForRadius(r) {
-  const idx = r < 20 ? 0 : r < 33 ? 1 : r < 47 ? 2 : r < 60 ? 3 : 4;
-  return D.REGIONS[idx][0];
-}
+const NAME_PRE = ["Azure", "Cloudreach", "Jade", "Thunderfall", "Crimson", "Frostfall", "Golden", "Misty", "Ninefold", "Silent", "Verdant", "Scarlet", "Profound", "Heavenspan", "Cangling", "Vast", "Stonewind", "Moonset", "Sunfall", "Greywild", "Ironvein", "Whisperwood", "Brightpeak", "Hollowmere", "Duskwater", "Highcloud", "Inkstone", "Winterbell", "Silverreed", "Redwillow", "Falling Lantern", "Broken Spear", "White Heron", "Hidden Crane", "Starlit", "Black Salt", "Emberwake", "Pineveil"];
+const NAME_SUF = {
+  city: ["City", "Capital", "Citadel", "Prefecture"],
+  town: ["Town", "Market", "Crossing", "Haven", "Hold", "Landing"],
+  village: ["Village", "Hamlet", "Rest", "Terraces"],
+  academy: ["Academy", "Athenaeum", "Archive", "Seminary"],
+  sanctum: ["Sanctum", "Retreat", "Grotto", "Shrine"],
+  sect: ["Peak", "Palace", "Court", "Pavilion", "Monastery", "Spire"],
+  wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor", "Thicket"],
+  ruin: ["Ruins", "Tombs", "Remnant", "Barrows", "Wreck", "Necropolis"],
+  frontier: ["Frontier", "Reach", "Verge", "Wastes", "Edge", "Borderlands"],
+};
+const CN_PRE = ["青", "云", "玄", "雷", "赤", "寒", "金", "幽", "九", "寂", "苍", "朱", "天", "石", "月", "日", "灵", "碧", "紫", "玉", "墨", "霜", "鹤", "松", "烛", "镜", "星", "雪", "银", "竹", "渊", "霞"];
+const CN_SUF = {
+  city: ["城", "都", "府"], town: ["镇", "坊", "市", "渡"], village: ["村", "乡", "庄"],
+  academy: ["书院", "学宫", "藏经楼"], sanctum: ["灵境", "洞府", "幽谷"],
+  sect: ["峰", "宫", "殿", "阁", "观"], wild: ["林", "泽", "原", "野", "岭"],
+  ruin: ["墟", "陵", "冢", "遗址"], frontier: ["关", "界", "荒", "塞"],
+};
+
+// Biomes grow more dangerous with distance from the central city.
 const biomeIndex = key => Math.max(0, D.REGIONS.findIndex(r => r[0] === key));
+const BAND_EDGES = [0, 20, 33, 47, 60, 67];
 
-// Sect alignments prefer certain biomes for their mountain seats.
-const SECT_BIOME = { cloudmist: 0, fiveelem: 1, spiritbeast: 2, azure: 0, heavensword: 2, bloodcult: 3 };
+// A seated academy and sanctum serve two roles, as does Starfall's wild frontier.
+const SECT_BIOME = { cloudmist: 0, fiveelem: 1, spiritbeast: 2, azure: 0, heavensword: 2, bloodcult: 3, pillpavilion: 1, frostpalace: 2, starforge: 4 };
+const SEAT_TYPES = { pillpavilion: "academy", frostpalace: "sanctum" };
+const PLACE_TYPES = [
+  ["town", "village", "academy"],
+  ["city", "town", "village", "wild"],
+  ["city", "town", "village", "wild", "ruin"],
+  ["town", "wild", "wild", "ruin", "frontier"],
+  ["frontier", "ruin", "sanctum"],
+];
+const SEAT_TRAITS = { pillpavilion: "pill_hub", heavensword: "sword_forge", frostpalace: "spirit_vein", starforge: "scholar_haven" };
+const TYPE_TRAITS = {
+  city: "trade_crossroads", town: "trade_crossroads", wild: "beast_nest", ruin: "ancient_battlefield",
+  frontier: "forbidden_mist", village: "spirit_vein", academy: "scholar_haven", sanctum: "spirit_vein",
+};
 
-function placeName(rng, type) {
-  const pre = rng.choice(NAME_PRE), suf = rng.choice(SUF[type] || SUF.town);
-  const cn = rng.choice(CN_PRE) + rng.choice(CN_SUF[type] || CN_SUF.town);
-  return { name: `${pre} ${suf}`, cn };
+// Offsets from the central city, used if random packing cannot fill a band.
+// Reflections and quarter turns keep these positions in their original biomes.
+const FALLBACK_POINTS = [
+  [[-10, -14], [-8, 17], [-12, 1], [8, 10], [11, -7]],
+  [[-28, -3], [7, 24], [10, -19], [-22, 11], [20, 20], [22, 0]],
+  [[-20, 31], [-37, -11], [-38, 22], [41, -8], [-23, -30], [26, -33], [34, 18], [-43, -1]],
+  [[45, 30], [-34, -35], [37, -35], [-19, 46], [29, 43], [-20, -46]],
+  [[46, -46], [44, 45], [-44, 46], [-45, -45]],
+];
+
+function uniqueName(rng, prefixes, suffixes, separator, used) {
+  const size = prefixes.length * suffixes.length;
+  const start = rng.randint(0, size - 1);
+  for (let offset = 0; offset < size; offset++) {
+    const i = (start + offset) % size;
+    const name = prefixes[Math.floor(i / suffixes.length)] + separator + suffixes[i % suffixes.length];
+    if (!used.has(name)) { used.add(name); return name; }
+  }
+  throw new Error("Location name pool exhausted");
 }
 
-// Generate the realm: a connected scatter of ~13 places around a heartland city,
-// each given a biome by distance and a type by biome, with the six sect seats
-// forced into fitting biomes. Returns { locations:[...], start:id }.
-function retype(loc, type, rng) { const nm = placeName(rng, type); loc.type = type; loc.name = nm.name; loc.cn = nm.cn; }
+function placeCoordinates(rng, bands) {
+  const placed = [{ x: 50, y: 50 }];
+  const points = bands.map(() => []);
+  for (let band = bands.length - 1; band >= 0; band--) {
+    for (let tries = 0; tries < 1500 && points[band].length < bands[band].length; tries++) {
+      const point = { x: rng.randint(4, 96), y: rng.randint(4, 96) };
+      const radius = Math.hypot(point.x - 50, point.y - 50);
+      if (radius < BAND_EDGES[band] || radius >= BAND_EDGES[band + 1]) continue;
+      if (placed.some(other => dist2(point, other) < 7.8 ** 2)) continue;
+      points[band].push(point);
+      placed.push(point);
+    }
+    if (points[band].length < bands[band].length) {
+      const sx = rng.choice([-1, 1]), sy = rng.choice([-1, 1]), swap = rng.random() < 0.5;
+      return FALLBACK_POINTS.map(row => row.map(([x, y]) => ({ x: 50 + sx * (swap ? y : x), y: 50 + sy * (swap ? x : y) })));
+    }
+  }
+  return points;
+}
 
 export function generateWorld(rng) {
-  const N = 17;
-  const locs = [];
-  const farEnough = (x, y) => locs.every(l => (l.x - x) ** 2 + (l.y - y) ** 2 > 11 * 11);
-  // The heartland city at the centre — the player's cradle.
-  const start = placeName(rng, "city");
-  locs.push({ id: 0, x: 50, y: 50, biome: D.REGIONS[0][0], type: "city", name: start.name, cn: start.cn, sectKey: null });
-  // Scatter the rest at growing radii (and so growing danger).
-  let guard = 0;
-  while (locs.length < N && guard++ < 6000) {
-    const ang = rng.random() * Math.PI * 2;
-    const rad = 13 + rng.random() * 61;
-    const x = 50 + Math.cos(ang) * rad, y = 50 + Math.sin(ang) * rad;
-    if (x < 6 || x > 94 || y < 6 || y > 94 || !farEnough(x, y)) continue;
-    const biome = biomeForRadius(rad), bi = biomeIndex(biome);
-    // Type leans on the biome: safe lands hold settlements, the marches hold wilds/ruins.
-    const roll = rng.random();
-    let type;
-    if (bi <= 1) type = roll < 0.34 ? "town" : roll < 0.5 ? "village" : roll < 0.74 ? "wild" : roll < 0.92 ? "ruin" : "city";
-    else if (bi === 2) type = roll < 0.26 ? "town" : roll < 0.58 ? "wild" : roll < 0.86 ? "ruin" : "village";
-    else if (bi === 3) type = roll < 0.42 ? "wild" : roll < 0.7 ? "ruin" : roll < 0.9 ? "frontier" : "town";
-    else type = roll < 0.42 ? "frontier" : roll < 0.74 ? "ruin" : "wild";
-    const nm = placeName(rng, type);
-    locs.push({ id: locs.length, x: Math.round(x), y: Math.round(y), biome, type, name: nm.name, cn: nm.cn, sectKey: null });
-  }
-  // Seat the six sects: find (or make) a fitting settlement in each one's biome.
-  for (const sect of D.SECTS) {
-    const key = sect[0], wantBi = SECT_BIOME[key] != null ? SECT_BIOME[key] : 0;
-    let cand = locs.filter(l => !l.sectKey && l.id !== 0 && LOC_TYPES[l.type].settle && biomeIndex(l.biome) === wantBi);
-    if (!cand.length) cand = locs.filter(l => !l.sectKey && l.id !== 0 && biomeIndex(l.biome) === wantBi);
-    if (!cand.length) cand = locs.filter(l => !l.sectKey && l.id !== 0 && Math.abs(biomeIndex(l.biome) - wantBi) <= 1);
-    if (!cand.length) cand = locs.filter(l => !l.sectKey && l.id !== 0);
-    if (!cand.length) break;
-    const loc = rng.choice(cand);
-    loc.sectKey = key;
-    if (loc.type !== "sect") retype(loc, "sect", rng);
-  }
-  // Guarantee a varied realm: enough wilds to hunt, ruins to delve, and a deadly
-  // frontier — converting spare non-seat places in the outer lands if short.
-  const free = () => locs.filter(l => l.id !== 0 && !l.sectKey);
-  const count = t => locs.filter(l => l.type === t).length;
-  const convertToward = (type, want, minBi) => {
-    while (count(type) < want) {
-      const pool = free().filter(l => l.type !== type && biomeIndex(l.biome) >= minBi).sort((a, b) => biomeIndex(b.biome) - biomeIndex(a.biome));
-      if (!pool.length) break;
-      retype(pool[0], type, rng);
-    }
+  const bands = PLACE_TYPES.map((types, band) => [
+    ...types.map(type => ({ type })),
+    ...D.SECTS.filter(([key]) => SECT_BIOME[key] === band)
+      .map(([sectKey]) => ({ type: SEAT_TYPES[sectKey] || "sect", sectKey })),
+  ]);
+  const points = placeCoordinates(rng, bands);
+  const locs = [], names = new Set(), cnNames = new Set();
+  const addPlace = ({ type, sectKey = null }, point, band) => {
+    const wildFrontier = type === "frontier" && band === 4;
+    const trait = SEAT_TRAITS[sectKey] || TYPE_TRAITS[type] || "spirit_vein";
+    locs.push({
+      id: locs.length, ...point, biome: D.REGIONS[band][0], type, sectKey, trait,
+      ...(wildFrontier ? { secondaryType: "wild" } : {}),
+      name: uniqueName(rng, NAME_PRE, NAME_SUF[type], " ", names),
+      cn: uniqueName(rng, CN_PRE, CN_SUF[type], "", cnNames),
+    });
   };
-  convertToward("wild", 3, 1);
-  convertToward("ruin", 2, 1);
-  if (!count("frontier")) { const outer = free().filter(l => biomeIndex(l.biome) >= 3).sort((a, b) => biomeIndex(b.biome) - biomeIndex(a.biome)); if (outer.length) retype(outer[0], "frontier", rng); }
+  addPlace({ type: "city" }, { x: 50, y: 50 }, 0);
+  for (let band = 0; band < bands.length; band++) {
+    const available = points[band].slice();
+    for (const place of bands[band]) {
+      const [point] = available.splice(rng.randint(0, available.length - 1), 1);
+      addPlace(place, point, band);
+    }
+  }
   buildLinks(locs);
   return { locations: locs, start: 0 };
 }
@@ -117,7 +151,20 @@ const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 // then a union-find pass joins any stragglers so the whole realm is reachable.
 // One road hop = one travel deed, so distance becomes the cost of the journey.
 export function buildLinks(locs) {
-  for (const a of locs) a.links = locs.filter(b => b.id !== a.id).sort((p, q) => dist2(a, p) - dist2(a, q)).slice(0, 3).map(b => b.id);
+  for (const a of locs) {
+    const nearest = [], distances = [];
+    for (const b of locs) {
+      if (a.id === b.id) continue;
+      const distance = dist2(a, b);
+      let index = distances.length;
+      while (index > 0 && distance < distances[index - 1]) index--;
+      if (index >= 3) continue;
+      nearest.splice(index, 0, b.id);
+      distances.splice(index, 0, distance);
+      if (nearest.length > 3) { nearest.pop(); distances.pop(); }
+    }
+    a.links = nearest;
+  }
   for (const a of locs) for (const bid of a.links) { const b = locs[bid]; if (b && !b.links.includes(a.id)) b.links.push(a.id); }
   const parent = locs.map(l => l.id);
   const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
@@ -159,13 +206,22 @@ export function travelHops(c, toId) { const p = path(c, c.location, toId); retur
 /* ----------------------------- helpers ---------------------------------- */
 export const locById = (c, id) => (c.world && c.world.locations[id]) || null;
 export const currentLoc = c => locById(c, c.location || 0);
-export const typeOf = loc => (loc && LOC_TYPES[loc.type]) || LOC_TYPES.town;
+export function typeOf(loc) {
+  const type = LOC_TYPES[loc?.type] || LOC_TYPES.town;
+  const secondary = LOC_TYPES[loc?.secondaryType];
+  const trait = LOC_TRAITS[loc?.trait];
+  if (!secondary && !trait) return type;
+  const label = [type.label, secondary?.label, loc.sectKey && loc.type !== "sect" ? LOC_TYPES.sect.label : null].filter(Boolean).join(" · ");
+  const blurb = trait ? `${type.blurb} ${trait.blurb}` : type.blurb;
+  return { ...type, label, blurb, hunt: Math.max(type.hunt, secondary?.hunt || 0) };
+}
 export const biomeKeyOf = loc => (loc && loc.biome) || "azuredomain";
 export const hasMarket = c => { const l = currentLoc(c); return !!(l && typeOf(l).market); };
 export const canDelveHere = c => { const l = currentLoc(c); return !!(l && typeOf(l).delve > 0); };
 export const sectSeat = (c, key) => c.world ? c.world.locations.find(l => l.sectKey === key) : null;
 // A market in a richer, safer place trades a touch cheaper than a far-flung one.
-export const locPriceMult = c => { const l = currentLoc(c); return l ? [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] : 1; };
+const priceAt = l => [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] * (LOC_TRAITS[l.trait]?.priceMult || 1);
+export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l) : 1; };
 // Straight-line distance, in (rough) years of travel: near is 1, the far edge ~3.
 export function travelYears(c, toId) {
   const a = currentLoc(c), b = locById(c, toId);
@@ -179,6 +235,24 @@ export function travelYears(c, toId) {
 export function syncLocation(c) {
   const l = currentLoc(c);
   if (l) { c.region = l.biome; c.priceMult = locPriceMult(c); }
+}
+
+// Set the known starting location immediately and draw the map on its first
+// read. Creating a lineage profile alone does not need to allocate roads.
+export function seedWorld(c, rng) {
+  const start = { biome: D.REGIONS[0][0], trait: TYPE_TRAITS.city };
+  c.location = 0;
+  c.journeyTo = null;
+  c.region = start.biome;
+  c.priceMult = priceAt(start);
+  const setWorld = world => {
+    Object.defineProperty(c, "world", { value: world, configurable: true, enumerable: true, writable: true });
+  };
+  Object.defineProperty(c, "world", {
+    configurable: true, enumerable: true,
+    get() { const world = generateWorld(rng); setWorld(world); return world; },
+    set: setWorld,
+  });
 }
 
 // Drop a freshly born / loaded / reincarnated soul into a world, generating one
