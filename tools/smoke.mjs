@@ -7,8 +7,10 @@
 //
 // Exits 0 when the run is clean, 1 if any error surfaced.
 import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createServer } from 'http';
-import { readFile } from 'fs/promises';
+import { readFile, readdir } from 'fs/promises';
 import { extname, join, normalize, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -16,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const YEARS = Math.max(1, Number(process.argv[2]) || 35);
 const TYPES = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css',
   '.json':'application/json', '.webmanifest':'application/manifest+json',
-  '.png':'image/png', '.svg':'image/svg+xml', '.jpg':'image/jpeg', '.woff2':'font/woff2' };
+  '.webp':'image/webp', '.png':'image/png', '.svg':'image/svg+xml', '.jpg':'image/jpeg', '.woff2':'font/woff2' };
 
 const server = createServer(async (req, res) => {
   try {
@@ -31,89 +33,84 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, r));
 const port = server.address().port;
 
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 414, height: 896 } });
+let browser;
+try {
+  browser = await chromium.launch();
+} catch (error) {
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
+  const entries = await readdir(cache).catch(() => []);
+  const executablePath = entries.filter(name => name.startsWith('chromium_headless_shell-'))
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+    .flatMap(name => ['chrome-linux/headless_shell', 'chrome-headless-shell-linux64/chrome-headless-shell']
+      .map(path => join(cache, name, path)))
+    .find(path => existsSync(path));
+  if (!executablePath) throw error;
+  browser = await chromium.launch({ executablePath });
+}
+const page = await browser.newPage({ viewport: { width: 414, height: 896 }, reducedMotion: "reduce" });
+page.setDefaultTimeout(12000);
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', e => errors.push(String(e)));
 
-await page.goto(`http://localhost:${port}/web/`, { waitUntil: 'networkidle' });
-await page.getByText('Roll a Soul', { exact: false }).first().click();
-await page.waitForTimeout(500);
+// The tour exercises physical taps. Dispatch clicks here so a long smoke run
+// can drive the UI at the pace of its synchronous updates.
+const click = locator => locator.first().dispatchEvent('click');
+const overlay = page.locator('#overlay:not(.hidden)');
+const ageChip = page.locator('#pf-chips .chip').first();
+const tab = name => page.locator(`#tabbar .tab[data-tab="${name}"]`);
 
-// Resolve whatever overlay is open: battles get played (a skill + target, or
-// End Turn, or Continue), event cards get their first choice, everything else
-// is closed. Recurses until the overlay is gone or a battle awaits more turns.
-// Closable sheets are closed rather than button-mashed: repeatable deed
-// actions now resolve in place (the sheet stays open, feedback as a toast),
-// so clicking them would never converge on a closed overlay.
-async function resolveOverlay(depth = 0) {
-  if (depth > 60) return;
-  if (!await page.locator('#overlay:not(.hidden)').count()) return;
-  const cont = page.locator('#overlay-body .mbtn.primary', { hasText: 'Continue' });
-  if (await cont.count()) { await cont.first().click().catch(()=>{}); await page.waitForTimeout(250); return resolveOverlay(depth+1); }
-  const endTurn = page.locator('#overlay-body .gc-btnrow .mbtn.primary', { hasText: 'End Turn' });
-  if (await endTurn.count()) {
-    const skills = page.locator('#overlay-body .cbt-skill:not(.off)');
-    if (await skills.count() && Math.random() < 0.6) {
-      await skills.first().click().catch(()=>{});
-      await page.waitForTimeout(150);
-      const tgt = page.locator('#overlay-body .gc-cell.target');
-      if (await tgt.count()) await tgt.first().click().catch(()=>{});
-      await page.waitForTimeout(150);
+async function resolveOverlay() {
+  for (let step = 0; await overlay.count(); step++) {
+    if (step >= 120) throw new Error('Overlay did not resolve after 120 actions');
+    const close = overlay.locator('#overlay-close:visible');
+    const end = overlay.getByRole('button', { name: 'End Turn' });
+    const target = overlay.locator('.gc-cell.target');
+    const choice = overlay.locator('#overlay-body > .mbtn.full:not([disabled])');
+
+    if (await close.count()) await click(close);
+    else if (await target.count()) await click(target);
+    else if (await end.count()) {
+      const skill = overlay.locator('.cbt-skill:not([disabled])');
+      await click(step % 2 === 0 && await skill.count() ? skill : end);
+    } else if (await choice.count()) await click(choice);
+    else throw new Error(`No action available on ${await overlay.locator('h2').textContent()}`);
+  }
+}
+
+try {
+  await page.goto(`http://localhost:${port}/web/`, { waitUntil: 'networkidle' });
+  await click(page.getByRole('button', { name: /Roll a Soul/ }));
+  await ageChip.waitFor();
+
+  for (let i = 0; i < YEARS; i++) {
+    if (i % 4 === 2) {
+      await click(tab('cultivate'));
+      const focus = overlay.getByRole('button', { name: /Focused Cultivation/ });
+      if (await focus.count()) await click(focus);
+      await resolveOverlay();
     }
-    const et = page.locator('#overlay-body .gc-btnrow .mbtn.primary', { hasText: 'End Turn' });
-    if (await et.count()) await et.first().click().catch(()=>{});
-    await page.waitForTimeout(200);
-    return resolveOverlay(depth+1);
-  }
-  const closeBtn = page.locator('#overlay-close:visible');
-  if (await closeBtn.count()) { await closeBtn.first().click().catch(()=>{}); await page.waitForTimeout(150); return; }
-  // No close button: a forced screen (event card, dialogue, death) — take the
-  // first choice and continue resolving.
-  const choice = page.locator('#overlay-body > .mbtn.full');
-  if (await choice.count()) { await choice.first().click().catch(()=>{}); await page.waitForTimeout(250); return resolveOverlay(depth+1); }
-  const any = page.locator('#overlay-body button:not([disabled])');
-  if (await any.count()) { await any.first().click().catch(()=>{}); await page.waitForTimeout(250); return resolveOverlay(depth+1); }
-}
-
-for (let i = 0; i < YEARS; i++) {
-  // A death screen offers Reincarnate — take it and play on.
-  if (await page.locator('#overlay:not(.hidden)').count()
-      && await page.locator('#overlay-body', { hasText: 'Reincarnate' }).count()) {
-    await page.getByText('Reincarnate', { exact: false }).first().click().catch(()=>{});
-    await page.waitForTimeout(300);
-  }
-  await resolveOverlay();
-  // Spend a cultivation deed now and then; visit Relationships once.
-  if (i % 4 === 2) {
-    await page.locator('#tabbar .tab[data-tab="cultivate"]').click().catch(()=>{});
-    await page.waitForTimeout(300);
-    const btn = page.locator('#overlay-body .mbtn', { hasText: 'Focused Cultivation' });
-    if (await btn.count()) await btn.first().click().catch(()=>{});
-    await page.waitForTimeout(200);
+    if (i === 10) {
+      await click(tab('people'));
+      const row = overlay.locator('.listrow');
+      if (await row.count()) await click(row);
+      await resolveOverlay();
+    }
+    const before = await ageChip.textContent();
+    await click(tab('age'));
+    if (await overlay.locator('.event-card').count()) await overlay.locator('.event-card .portrait-art').waitFor();
     await resolveOverlay();
+    if (await ageChip.textContent() === before) throw new Error(`Age did not change on click ${i + 1}`);
   }
-  if (i === 10) {
-    await page.locator('#tabbar .tab[data-tab="people"]').click().catch(()=>{});
-    await page.waitForTimeout(300);
-    const row = page.locator('#overlay-body .listrow');
-    if (await row.count()) { await row.first().click().catch(()=>{}); await page.waitForTimeout(250); }
-    await resolveOverlay();
-  }
-  await page.locator('#tabbar .tab[data-tab="age"]').click().catch(()=>{});
-  await page.waitForTimeout(350);
+
+  await click(page.locator('#pf-more'));
   await resolveOverlay();
+  const name = await page.locator('#pf-name').textContent();
+  const sub = await page.locator('#pf-sub').textContent();
+  console.log(`Played ${YEARS} age-up clicks. Character: ${name.trim()} — ${sub.trim()}`);
+} finally {
+  console.log('CONSOLE/PAGE ERRORS:', errors.length ? '\n  ' + errors.join('\n  ') : 'none');
+  await browser.close();
+  server.close();
 }
-
-await page.locator('#pf-more').click().catch(()=>{});
-await page.waitForTimeout(300);
-await resolveOverlay();
-
-const name = await page.locator('#pf-name').textContent();
-const sub = await page.locator('#pf-sub').textContent();
-console.log(`Played ${YEARS} age-up clicks. Character: ${name.trim()} — ${sub.trim()}`);
-console.log('CONSOLE/PAGE ERRORS:', errors.length ? '\n  ' + errors.join('\n  ') : 'none');
-await browser.close();
-server.close();
-process.exit(errors.length ? 1 : 0);
+process.exitCode = errors.length ? 1 : 0;

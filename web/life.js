@@ -1,4 +1,4 @@
-/* The Nine Heavens -- BitLife-style life layer: birth into a family, the
+/* The Nine Heavens — BitLife-style life layer: birth into a family, the
  * year-by-year "age up" loop with narrative events, the spiritual-root
  * awakening, vitals (health & happiness), activities and relationships. */
 
@@ -11,17 +11,17 @@ const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
 function note(c, t) { c.log.push([c.age, t]); }
 
-// Karma slowly becomes Fortune: deep merit draws the heavens' favour (+Luck) over
-// the years; a black tide of evil karma sours it (−Luck). Returns a feed line or null.
+// Karma slowly becomes Fortune: deep merit draws the heavens' favour over
+// the years; a black tide of evil karma sours it. Returns a feed line or null.
 function karmaFortune(c, rng) {
   const k = c.karma || 0;
   if (k >= 30 && (c.luck || 0) < 160 && rng.random() < Math.min(0.5, 0.05 + k / 700)) {
-    cap(c, "luck", 1); note(c, "Accumulated merit ripened into fortune (+Luck).");
-    return "☯ The merit you have gathered ripens into fortune — the heavens look kindlier on you. (+Luck)";
+    cap(c, "luck", 1); note(c, "Accumulated merit ripened into fortune.");
+    return "☯ The merit you have gathered ripens into fortune — the heavens look kindlier on you.";
   }
   if (k <= -30 && (c.luck || 0) > 1 && rng.random() < Math.min(0.5, 0.05 + (-k) / 700)) {
-    c.luck = Math.max(1, (c.luck || 1) - 1); note(c, "Ill karma soured your fortune (−Luck).");
-    return "☯ The weight of your ill karma sours your fortune; luck turns its face from you. (−Luck)";
+    c.luck = Math.max(1, (c.luck || 1) - 1); note(c, "Ill karma soured your fortune.");
+    return "☯ The weight of your ill karma sours your fortune; luck turns its face from you.";
   }
   return null;
 }
@@ -75,16 +75,16 @@ export function reincarnateLife(old, rng, name) {
   const c = E.reincarnate(old, rng, name);
   augment(c, rng);
   // The arts you passed to students and kin echo across the wheel of rebirth.
-  const inherited = old.relationships.reduce((a, n) => a + ((n.learned && n.learned.length) || 0), 0);
+  const inherited = (old.relationships || []).reduce((a, n) => a + ((n.learned && n.learned.length) || 0), 0);
   if (inherited) {
     c.comprehension = Math.min(160, c.comprehension + Math.min(20, inherited * 2));
-    note(c, `The arts you passed to ${inherited} student(s) in a former life sharpen your innate insight. (+Comprehension)`);
+    note(c, `${inherited === 1 ? "An art you passed down in a former life sharpens" : `The ${inherited} arts you passed down in a former life sharpen`} your innate insight.`);
   }
   carryLegacySect(c, old, rng);
   c.era = old.era; c.eraYears = old.eraYears;   // the world keeps turning across rebirth
   // A soul you were bound to most fiercely may be reborn into this turning of the
   // wheel too — a lost dao companion or a sworn nemesis. Seeds the Reborn Bond arc.
-  const lostLove = (old.relationships || []).filter(n => n.role === "companion" && !n.alive && (n.affinity || 0) >= 70)
+  const lostLove = (old.relationships || []).filter(n => n.role === "companion" && (n.affinity || 0) >= 70)
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0))[0];
   const oldNemesis = (old.relationships || []).filter(n => n.role === "nemesis").sort((a, b) => (b.power || 0) - (a.power || 0))[0];
   if (lostLove && rng.random() < 0.5) c.rebornBond = { name: lostLove.name, kind: "love", sex: lostLove.sex };
@@ -167,15 +167,23 @@ function generateFamily(c, rng) {
     return n;
   };
   if (c.backgroundKey === "beggar") {
-    // An orphan of the gutter -- no known parents, but a fellow stray.
+    // An orphan of the gutter — no known parents, but a fellow stray.
     c.relationships.push(Object.assign(E.ensureNpcProfile(mkNpc("friend", `${E.givenName(rng)}`, 30), rng, { realm: 0 }), { kin: "Fellow Orphan" }));
+  } else if (c.backgroundKey === "temple") {
+    const abbot = E.ensureNpcProfile(mkNpc("friend", E.npcName(rng), 65), rng, { realm: 1 });
+    c.relationships.push(Object.assign(abbot, { kin: "Abbot-Guardian", occupation: "a mountain temple monk" }));
+  } else if (c.backgroundKey === "corsair") {
+    const father = rng.random() < 0.5;
+    c.relationships.push(newKin(father ? "Father" : "Mother", prof[father ? 0 : 1], prof[2], 70));
+    const deckmate = E.ensureNpcProfile(mkNpc("friend", E.npcName(rng), 35), rng, { realm: 0 });
+    c.relationships.push(Object.assign(deckmate, { kin: "Deckmate" }));
   } else if (c.backgroundKey === "slave") {
     c.relationships.push(newKin("Mother", prof[1], 0, rng.randint(65, 85)));
   } else {
     c.relationships.push(newKin("Father", prof[0], prof[2], rng.randint(55, 80)));
     c.relationships.push(newKin("Mother", prof[1], Math.max(0, prof[2] - 1), rng.randint(60, 85)));
   }
-  if (rng.random() < 0.45) {
+  if (c.backgroundKey !== "temple" && c.backgroundKey !== "beggar" && rng.random() < 0.45) {
     const sib = newKin(rng.random() < 0.5 ? "Brother" : "Sister", null, 0, rng.randint(40, 70));
     c.relationships.push(sib);
   }
@@ -241,7 +249,7 @@ export function marry(c, npc, rng) {
   if (n >= 3) { c.titles = c.titles.filter(t => !/^Harem of/.test(t)); c.titles.push(`Harem of ${n}`); }
   note(c, `Wed ${npc.name}${n > 1 ? ` (now ${n} dao companions)` : ""}.`);
   const others = n > 1 ? ` Your other ${n - 1} dao companion${n - 1 > 1 ? "s" : ""} look on — some glowing with joy, some with a flicker of jealousy.` : "";
-  const out = [`✦ Beneath a blood-red moon, you and ${npc.name} pledge to walk the long road to immortality together — wed at last, ${npc.kin.toLowerCase()} and spouse.${others}`];
+  const out = [`✦ Beneath a silver full moon, you and ${npc.name} pledge to walk the long road to immortality together — bound as Dao Companions.${others}`];
   // The heavens are jealous of a love too deep; a great bond can invite a love
   // tribulation. Arms the Star-Crossed Love arc (only from Foundation up).
   if (c.realm >= 2 && E.armArc(c, "tragedy", rng, 0.25))
@@ -327,8 +335,9 @@ export function tryForChild(c, npc, rng) {
     child.geno = E.inheritGenome(E.playerGenome(c), npc.geno, rng);   // inherits from both parents
     npc.affinity = clampN(npc.affinity + 6, -100, 100);
     c.happiness = clampN(c.happiness + 12, 0, 100);
-    note(c, `${npc.name} bore you a ${son ? "son" : "daughter"}, ${child.name}.`);
-    return [`✦ Joy fills your household: ${npc.name} gives you a ${son ? "son" : "daughter"} — ${child.name}. A new spark of your bloodline enters the world.`];
+    const birth = `You and ${npc.name} welcome a ${son ? "son" : "daughter"} — ${child.name}.`;
+    note(c, birth);
+    return [`✦ ${birth} A new spark of your bloodline enters the world.`];
   }
   c.happiness = clampN(c.happiness + 3, 0, 100);
   return [`A tender season with ${npc.name}, though no child comes of it just yet.`];
@@ -338,6 +347,7 @@ function makeApi(c, rng) {
   return {
     happy: n => { c.happiness = clampN((c.happiness || 0) + n, 0, 100); },
     heal: n => { c.health = clampN((c.health || 0) + n, 0, 100); },
+    wound: frac => { c.hp = Math.max(1, c.hp - c.maxHp * clampN(frac, 0, 1)); },
     stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
     herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
     karma: n => { c.karma += n; },
@@ -361,27 +371,43 @@ function makeApi(c, rng) {
 }
 
 /* --------------------------- the awakening ------------------------------- */
-function awakeningInstance(c, rng, A) {
+const AWAKEN_SETTING = {
+  beggar:    "At the city's public testing-pillar, a bored sect clerk presses a cold jade stone to your grubby palm.",
+  temple:    "Before the monastery's bronze incense-burner, the old abbot lays a cool jade testing-stone against your palm.",
+  slave:     "In your master's outer courtyard, the steward tests the household's bond-children one by one with a cold jade stone.",
+  royal:     "In the Imperial Ancestral Hall, the Grand Preceptor sets a dragon-carved testing-jade upon your palm before the assembled court.",
+  noble:     "Beneath the clan's ancestral tablets, the First Elder presses a luminous testing-stone to your palm while your kinsmen hold their breath.",
+  sect:      "At the sect's Spirit-Testing Terrace, a grey-robed elder lays the cold jade stone against your palm.",
+  demon:     "In a torchlit crimson hall, a dark-robed elder cuts a drop of blood onto the obsidian testing-stone and watches what answers.",
+  hermit:    "On a cloud-wrapped ledge, your silent guardian places a weathered river-jade against your wrist and listens to your meridians.",
+  fallen:    "In the crumbling ancestral hall of your diminished house, your elders bring out the clan's last cracked testing-jade.",
+  corsair:   "On the rolling deck of the flagship, a one-eyed sea-cultivator presses a salt-crusted spirit jade to your palm.",
+  nomad:     "Beneath the wide steppe sky, a visiting shaman lifts a sky-blue testing-stone against your brow while the horse-clans gather.",
+  physician: "In the herb-scented courtyard, a travelling Daoist checks your meridians with a clear jade testing-stone.",
+};
+
+function awakeningInstance(c, A) {
   c.awakened = true;
   if (!c.firedEvents.includes("awakening")) c.firedEvents.push("awakening");
   const tier = D.ROOT_TIER[c.root.key] || 0;
   const lines = [
-    `The Spiritual Root Awakening (测灵根). At age ${c.age}, the village elder presses a cold jade testing-stone to your palm before the whole gathered clan.`,
+    `The Spiritual Root Awakening (测灵根), age ${c.age}.`,
+    AWAKEN_SETTING[c.backgroundKey] || "An elder presses a cold jade testing-stone to your palm.",
   ];
   if (c.root.key === "none") {
     lines.push(`The stone stays dull and grey. You have no spiritual root — the gate of qi is shut to you.`);
     A.happy(-20); A.kinAdjust("father", -6); A.kinAdjust("mother", -4);
-    lines.push("Your parents' faces fall; whispers of pity follow you home. But the road of qi is not the only road — there is yet the path of the body. Temper your flesh, and defy the heavens that spurned you. (See Cultivation.)");
+    lines.push("The road of the body still lies open. Temper your mortal flesh until iron yields and immortals take notice. (Open the Cultivate tab.)");
   } else if (tier <= 1) {
-    lines.push(`A faint, muddy glow: ${c.root.display}. A poor foundation. No recruiter will come for this — but the door, at least, is not shut.`);
+    lines.push(`A faint, muddy glow: ${c.root.display}. A humble root, with a narrow door onto the endless road.`);
     A.happy(-4);
   } else if (tier <= 3) {
-    lines.push(`The stone shines clean and bright: ${c.root.display}! A genuine talent. The clan buzzes; perhaps a sect will take notice.`);
+    lines.push(`The stone shines clean and bright: ${c.root.display}! A genuine talent. Murmurs ripple through the onlookers.`);
     A.happy(10); c.reputation += 4; A.kinAdjust("father", 6); A.kinAdjust("mother", 6);
   } else {
     lines.push(`The stone BLAZES like a captured sun: ${c.root.display}!! Gasps ripple through the crowd. A child of destiny, born once in a generation.`);
     A.happy(20); c.reputation += 15; A.kinAdjust("father", 10); A.kinAdjust("mother", 10);
-    lines.push("By nightfall, envoys from three sects are racing toward your village.");
+    lines.push("Word of this day will travel far.");
   }
   return { id: "awakening", auto: true, text: lines, milestone: true };
 }
@@ -490,7 +516,7 @@ export function ageUp(c, rng) {
   else c.health = clampN(c.health + rng.randint(-1, 2), 0, 100);
 
   // Milestone: the spiritual-root awakening.
-  if (!c.awakened && c.age >= D.AWAKENING_AGE) events.push(awakeningInstance(c, rng, A));
+  if (!c.awakened && c.age >= D.AWAKENING_AGE) events.push(awakeningInstance(c, A));
 
   // Random life events.
   for (const ev of rollYearEvents(c, rng, A)) events.push(ev);
@@ -534,75 +560,71 @@ function npcDies(c, n, events) {
 
 export function trainBody(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
-  const msgs = ["You spend the year drilling your body to exhaustion — forms, stances, iron-shirt conditioning."];
-  if (rng.random() < 0.6) { cap(c, "constitution", rng.randint(1, 3)); E.recomputeMaxHp(c); msgs.push("Your physique hardens. (+Constitution)"); }
-  // A full year of hard conditioning meaningfully tempers the body.
+  const msgs = ["You drill your body to exhaustion — stances, breathwork, iron-shirt conditioning."];
+  if (rng.random() < 0.6) { cap(c, "constitution", rng.randint(1, 3)); E.recomputeMaxHp(c); msgs.push("Your physique hardens."); }
+  // A bout of hard conditioning meaningfully tempers the body.
   for (const m of E.temperBody(c, rng, 3.0)) if (m[0] === "⛰") msgs.push(m);
   c.health = clampN(c.health + 4, 0, 100); c.happiness = clampN(c.happiness - 2, 0, 100);
-  finishYear(c, rng, msgs);
+  checkDeedHealth(c, msgs);
   return msgs;
 }
 export function studyScriptures(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
-  const msgs = ["You bury yourself in the sect library / borrowed scrolls, parsing dense dao theory."];
-  if (rng.random() < 0.6) { cap(c, "comprehension", rng.randint(1, 3)); msgs.push("Insight blooms. (+Comprehension)"); }
+  const msgs = [c.ownSect ? "You annotate Dao classics in your sect’s halls."
+    : c.sectKey ? "You bury yourself in the sect library, parsing dense Dao theory."
+    : "You pore over borrowed scrolls and weathered classics, parsing dense dao theory."];
+  if (rng.random() < 0.6) { cap(c, "comprehension", rng.randint(1, 3)); msgs.push("Insight blooms."); }
   // Diligent, talented study can draw a hidden master's eye — arming a years-long
   // tutelage arc (certain once your comprehension is truly exceptional).
   if (c.age >= D.COMING_OF_AGE && c.realm >= 1 && c.root && c.root.key !== "none"
       && E.armArc(c, "tutelage", rng, c.comprehension >= 130 ? 1 : 0.04 + c.comprehension / 1600))
     msgs.push("A stranger has been watching you read, three days running now, and saying nothing.");
-  finishYear(c, rng, msgs);
+  checkDeedHealth(c, msgs);
   return msgs;
 }
-// Temper the SPIRIT, the counterpart to tempering the body: a year of deep
-// meditation in your sea of consciousness sharpens the soul (+Soul).
+// Temper the SPIRIT, the counterpart to tempering the body: a session of deep
+// meditation in your sea of consciousness sharpens the soul.
 export function temperSoul(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
-  const msgs = ["You pass the year in deep spiritual meditation, circulating qi through your sea of consciousness to hone your divine sense."];
-  if (rng.random() < 0.6) { cap(c, "soul", rng.randint(1, 3)); msgs.push("Your spiritual sense sharpens, your mind a stiller pool. (+Soul)"); }
+  const msgs = ["You sink into deep spiritual meditation, circulating qi through your sea of consciousness to hone your divine sense."];
+  if (rng.random() < 0.6) { cap(c, "soul", rng.randint(1, 3)); msgs.push("Your spiritual sense sharpens, your mind a stiller pool."); }
   if (c.awakened && c.root && c.root.key !== "none") { c.qi += E.qiToNext(c) * rng.uniform(0.05, 0.15); advanceStages(c); }
   c.happiness = clampN(c.happiness + 1, 0, 100);
-  finishYear(c, rng, msgs);
+  checkDeedHealth(c, msgs);
   return msgs;
 }
-// Refine your PRESENCE: a year moving in cultivator society, sharpening bearing,
-// wit and renown (+Charm, and a little fame).
+// Refine your PRESENCE: time spent in cultivator society, sharpening bearing,
+// wit and renown.
 export function refinePresence(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
-  const msgs = ["You spend the year amid cultivator society — banquets and dao-debates, poetry duels and quiet courtesies — honing your bearing and your name."];
-  if (rng.random() < 0.6) { cap(c, "charm", rng.randint(1, 3)); msgs.push("Your presence grows more compelling; eyes linger when you speak. (+Charm)"); }
-  if (rng.random() < 0.5) { const r = E.gainFame(c, rng.randint(1, 2)); if (r) msgs.push(`Tongues wag of you in the right halls. (+${r} fame)`); }
+  const msgs = ["You move through cultivator society — banquets and dao-debates, poetry duels and quiet courtesies — honing your bearing and your name."];
+  if (rng.random() < 0.6) { cap(c, "charm", rng.randint(1, 3)); msgs.push("Your presence grows more compelling; eyes linger when you speak."); }
+  if (rng.random() < 0.5) { const r = E.gainFame(c, rng.randint(1, 2)); if (r) msgs.push(`Tongues wag of you in the right halls.`); }
   c.happiness = clampN(c.happiness + 3, 0, 100);
-  finishYear(c, rng, msgs);
+  checkDeedHealth(c, msgs);
   return msgs;
 }
 export function restAndRecover(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
   c.health = clampN(c.health + 14, 0, 100); c.happiness = clampN(c.happiness + 10, 0, 100);
   if (c.hp < c.maxHp) c.hp = c.maxHp;
-  const msgs = ["You take a year of rest — hot springs, good food, easy days. Body and mind mend."];
-  finishYear(c, rng, msgs);
+  const msgs = ["You rest in hot springs and take warm food. Body and spirit mend."];
+  checkDeedHealth(c, msgs);
   return msgs;
 }
 export function oddJobs(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
   const earn = rng.randint(3, 10) * (c.realm + 1);
   c.spiritStones += earn; c.happiness = clampN(c.happiness - 2, 0, 100);
-  const msgs = [`You take mortal work and odd errands for a year, scraping together ${earn} spirit stones.`];
-  finishYear(c, rng, msgs);
+  const msgs = [`You take mortal commissions and odd errands, earning ${earn} spirit stones.`];
+  checkDeedHealth(c, msgs);
   return msgs;
 }
 // Drill your movement art for a season, sharpening its proficiency (a deed).
 export function practiceMovement(c, rng) {
   if (!c.alive) return ["You are dead."];
   const key = E.bestMovementArt(c);
-  if (!key) return ["You know no movement art to drill. Seek a 轻功 manual at a market."];
+  if (!key) return ["You know no movement art to drill. Seek a movement art (轻功) manual at a market."];
   const m = D.MOVEMENT_BY_KEY[key];
   const gain = rng.randint(20, 36) + Math.floor((c.soul || 0) / 12) + Math.floor((c.comprehension || 0) / 15);
   const before = E.moveRankName(E.moveFraction(c, key));
@@ -616,22 +638,20 @@ export function practiceMovement(c, rng) {
 export function trainTechnique(c, rng, techKey) {
   if (!c.alive) return ["You are dead."];
   if (!c.mastery) c.mastery = {};
-  c.age += 1;
   const gain = rng.randint(6, 12) + Math.floor(c.comprehension / 12);
   const before = D.masteryRank(c.mastery[techKey] || 0)[0];
   c.mastery[techKey] = (c.mastery[techKey] || 0) + gain;
   c.happiness = clampN(c.happiness - 2, 0, 100);
   const name = E.techName(c, techKey);   // standard or self-forged
   const rank = D.masteryRank(c.mastery[techKey]);
-  const msgs = [`You drill ${name} relentlessly for a year. (+${gain} mastery)`];
+  const msgs = [`You drill ${name} until the forms bite deeper. (+${gain} mastery)`];
   if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
-  finishYear(c, rng, msgs);
+  checkDeedHealth(c, msgs);
   return msgs;
 }
 
-function finishYear(c, rng, msgs) {
+function checkDeedHealth(c, msgs) {
   if (c.health <= 0 && c.alive) { c.alive = false; c.causeOfDeath = "failing health"; msgs.push("☠ Your health gives out entirely. You die."); note(c, "Died of failing health."); return; }
-  if (c.age > c.maxAge && c.alive) { c.alive = false; c.causeOfDeath = "old age, lifespan exhausted"; msgs.push(`☠ Your lifespan ends at ${c.age}.`); note(c, "Died of old age."); }
 }
 
 /* --------------------- free relationship interactions -------------------- */
@@ -641,6 +661,7 @@ const teachableTechs = c => c.techniques.filter(t => t !== "basic_breathing");
 // The arts a master could still pass to you: only those they themselves know and
 // you do not. A finite well — once drawn dry, there is nothing left to teach.
 const masterTeachable = (c, npc) => (npc.techniques || []).filter(t => t !== "basic_breathing" && !c.techniques.includes(t));
+export const MAX_DISCIPLES = 3;
 export const getDisciples = c => c.relationships.filter(n => n.role === "disciple" && n.alive);
 
 export function relationActions(c, npc) {
@@ -660,7 +681,7 @@ export function relationActions(c, npc) {
     acts.push({ id: "spar", label: "Spar" });
     if ((c.abode || 0) > 0) acts.push(npc.resides ? { id: "sendaway", label: "Have them leave your abode" } : { id: "invite", label: "Invite to live at your abode" });
     acts.push({ id: "harsh", label: "Rebuke harshly" });
-    if (npc.affinity <= -25) acts.push({ id: "expel", label: "Expel from the sect" });
+    if (npc.affinity <= -25) acts.push({ id: "expel", label: c.ownSect ? "Expel from the sect" : "Cast out as disciple" });
     return acts;
   }
   const acts = [];
@@ -672,7 +693,7 @@ export function relationActions(c, npc) {
     if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
     acts.push({ id: "mguidance", label: "Seek their guidance" });
     acts.push({ id: "spar", label: "Spar (a lesson in arms)" });
-    acts.push({ id: "askmaster", label: "Beg a parting gift" });
+    acts.push({ id: "askmaster", label: "Ask for cultivation supplies" });
   }
   if (npc.role === "family" && (npc.realm || 0) >= 2) acts.push({ id: "guidance", label: "Seek their guidance" });
   if (npc.role === "family" && (c.backgroundKey === "noble" || c.backgroundKey === "royal")) acts.push({ id: "askhelp", label: "Ask for resources" });
@@ -680,7 +701,7 @@ export function relationActions(c, npc) {
   if (npc.role === "companion") {
     if (!npc.married) {
       acts.push({ id: "court", label: "Woo them with sweet words" });
-      if (npc.affinity >= 55) acts.push({ id: "propose", label: "Propose marriage 💍" });
+      if (npc.affinity >= 55) acts.push({ id: "propose", label: "Propose marriage" });
     } else {
       acts.push({ id: "dual", label: "Dual cultivate" });
       if (c.age >= 18 && childrenOf(c).length < 10) acts.push({ id: "trychild", label: "Try for a child" });
@@ -700,6 +721,39 @@ export function relationActions(c, npc) {
 // (UI button, a stray event, or an inherited bond) — enforced here, not just in
 // the interface, so the rule holds across every system.
 const ROMANCE_ACTIONS = { court: 1, propose: 1, dual: 1, trychild: 1 };
+function talkLines(npc) {
+  const n = npc.name;
+  switch (npc.role) {
+    case "family":
+      if (["Son", "Daughter"].includes(npc.kin)) return [
+        `You watch ${n} practise stances in the courtyard and offer encouragement.`,
+        `You spend an afternoon with ${n}, trading riddles and stories of distant peaks.`,
+      ];
+      return [
+        `You share tea and quiet news with ${n}, letting the noise of the cultivation world fade.`,
+        `You sit by ${n}'s hearth and listen as they recall the old household.`,
+      ];
+    case "companion": return [
+      `You and ${n} linger beneath the eaves watching the clouds drift.`,
+      `You share mountain tea with ${n} and talk about where to go next.`,
+      `${n} leans close to trade quiet laughter and plans for the years ahead.`,
+    ];
+    case "disciple": return [
+      `You inspect ${n}'s forms and ask after their meridians.`,
+      `You walk the terrace with ${n}, answering their halting questions about the Dao.`,
+    ];
+    case "master": return [
+      `You pour tea for ${n} and listen to stories of cultivators long turned to dust.`,
+      `${n} remarks on a tiny flaw in your stance that you had never noticed.`,
+    ];
+    default: return [
+      `You share a hot meal with ${n} and trade rumours from the road.`,
+      `You pass a lively hour with ${n}, trading barbs and hard-won lessons.`,
+      `${n} points out the safest route through a pass you both know.`,
+    ];
+  }
+}
+
 export function doRelationAction(c, npc, action, rng) {
   if (ROMANCE_ACTIONS[action] && c.age < D.ageMin("romance"))
     return ["You are too young yet for matters of the heart — such bonds must wait until you come of age."];
@@ -707,21 +761,25 @@ export function doRelationAction(c, npc, action, rng) {
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
   switch (action) {
     case "taunt": adj(-rng.randint(2, 6)); happy(rng.random() < 0.5 ? 2 : -2); return [`You and ${npc.name} trade venomous barbs over your old grudge (${npc.grudge}). The rivalry sharpens.`];
-    case "talk": adj(rng.randint(3, 8)); happy(2); return [`You spend a warm while with ${npc.name}. (${E.npcStatus(npc)})`];
+    case "talk": adj(rng.randint(3, 8)); happy(2); return [rng.choice(talkLines(npc))];
     case "gift":
       if (c.spiritStones < 5) return ["You cannot spare even 5 spirit stones."];
       c.spiritStones -= 5; adj(rng.randint(6, 12)); happy(2);
-      return [`You gift ${npc.name} spirit stones. They are touched. (${E.npcStatus(npc)})`];
+      return [rng.choice([
+        `You leave a pouch of spirit stones with ${npc.name}, who promises to put them to good use.`,
+        `${npc.name} accepts your gift of spirit stones and bows warmly.`,
+        `You press five spirit stones into ${npc.name}'s palm. Their surprised smile stays with you.`,
+      ])];
     case "guidance": {
       adj(2);
-      if (rng.random() < 0.5) { cap(c, "comprehension", 1); return [`${npc.name} shares hard-won cultivation wisdom. (+Comprehension)`]; }
+      if (rng.random() < 0.5) { cap(c, "comprehension", 1); return [`${npc.name} shares hard-won cultivation wisdom.`]; }
       return [`${npc.name} tells old stories of the family's cultivators.`];
     }
     // ---- with your master ----
     case "seekteaching": {
       E.ensureNpcProfile(npc, rng);   // a master must have their own repertoire to teach from
       const teachable = masterTeachable(c, npc);
-      if (!teachable.length) { adj(1); cap(c, "comprehension", 1); return [`${npc.name} has passed on every art they know — there is nothing left to teach, though they offer a subtle pointer. (+Comprehension)`]; }
+      if (!teachable.length) { adj(1); cap(c, "comprehension", 1); return [`${npc.name} has passed on every art they know — there is nothing left to teach, though they offer a subtle pointer.`]; }
       if (rng.random() < 0.4 + npc.affinity / 250 + c.comprehension / 400) {
         const t = rng.choice(teachable); c.techniques.push(t); adj(3); happy(3);
         note(c, `${npc.name} taught you ${D.TECHNIQUES[t][0]}.`);
@@ -732,9 +790,9 @@ export function doRelationAction(c, npc, action, rng) {
     }
     case "mguidance": {
       adj(rng.randint(2, 4));
-      if (rng.random() < 0.5) { cap(c, "comprehension", rng.randint(1, 2)); return [`${npc.name} unravels a knot in your understanding of the dao. (+Comprehension)`]; }
+      if (rng.random() < 0.5) { cap(c, "comprehension", rng.randint(1, 2)); return [`${npc.name} unravels a knot in your understanding of the dao.`]; }
       if (c.awakened && c.root.key !== "none") { c.qi += E.qiToNext(c) * 0.15; advanceStages(c); return [`${npc.name} corrects your qi-circulation; your cultivation settles and deepens.`]; }
-      cap(c, "soul", 1); return [`${npc.name} speaks of their own master, long ago. The lineage's weight steadies your heart. (+Soul)`];
+      cap(c, "soul", 1); return [`${npc.name} speaks of their own master, long ago. The lineage's weight steadies your heart.`];
     }
     case "askmaster": {
       if (rng.random() < 0.4 + npc.affinity / 300) {
@@ -764,7 +822,7 @@ export function doRelationAction(c, npc, action, rng) {
       if (c.refinement) delete c.refinement[spare];
       npc.power = (npc.power || 1) * 1.25 + 10; adj(rng.randint(8, 15)); happy(4); c.karma += 2;
       note(c, `Bestowed the ${D.ARTIFACT_BY_KEY[spare][1]} upon ${npc.name}.`);
-      return [`You bestow the ${D.ARTIFACT_BY_KEY[spare][1]} upon ${npc.name}. They kowtow, overcome, and grow markedly stronger. (+Karma)`];
+      return [`You bestow the ${D.ARTIFACT_BY_KEY[spare][1]} upon ${npc.name}. They kowtow, overcome, and grow markedly stronger.`];
     }
     case "askhelp":
       if (rng.random() < 0.6) { const g = rng.randint(20, 80); c.spiritStones += g; adj(-2); return [`Your influential family sends ${g} spirit stones — with a lecture about responsibility.`]; }
@@ -774,10 +832,24 @@ export function doRelationAction(c, npc, action, rng) {
       adj(win ? rng.randint(2, 6) : rng.randint(-3, 2)); happy(1);
       return [win ? `You best ${npc.name} in a friendly bout; they respect you for it.` : `${npc.name} gets the better of you. Humbling, but instructive.`];
     }
-    case "dual": adj(rng.randint(3, 7)); happy(4); return [`You and ${npc.name} share a tender, quiet hour of dual cultivation. Your bond deepens. (${E.npcStatus(npc)})`];
+    case "dual": {
+      adj(rng.randint(3, 7)); happy(4);
+      if (!c.awakened || !c.root || c.root.key === "none") return [rng.choice(talkLines(npc))];
+      c.qi += E.qiToNext(c) * 0.06;
+      advanceStages(c);
+      return [rng.choice([
+        `You and ${npc.name} sit palm to palm, breathing as one as qi coils through your meridians.`,
+        `In quiet harmony, your qi and ${npc.name}'s answer each other like twin strings on a guqin.`,
+        `Hours pass in shared meditation. When you open your eyes, ${npc.name} smiles.`,
+      ])];
+    }
     case "court": {
       const g = rng.randint(4, 9) + Math.floor(c.charm / 25); adj(g); happy(3);
-      const lines = [`You court ${npc.name} with sweet words, moonlit walks and small gifts of the heart. (${E.npcStatus(npc)})`];
+      const lines = [rng.choice([
+        `You walk beneath the plum blossoms with ${npc.name}, speaking softly of futures that might be shared.`,
+        `You bring ${npc.name} a pressed mountain blossom and a verse you polished half the night.`,
+        `You and ${npc.name} trade unguarded truths by lantern-light. Their gaze lingers as you part.`,
+      ])];
       if (npc.affinity >= 55 && !npc.married) lines.push(`${npc.name}'s eyes shine when they meet yours — they would say yes, were you to ask.`);
       return lines;
     }
@@ -791,7 +863,11 @@ export function doRelationAction(c, npc, action, rng) {
     case "insult": adj(-rng.randint(4, 10)); happy(1); return [`You hurl threats at ${npc.name}. The feud festers.`];
     case "harsh": {
       adj(-rng.randint(7, 15)); happy(-rng.randint(1, 3));
-      const lines = [`You speak harshly to ${npc.name}; the words land like cold iron and the warmth between you cools. (${E.npcStatus(npc)})`];
+      const lines = [rng.choice([
+        `Your words cut deep. ${npc.name} sets down their tea and goes still.`,
+        `You rebuke ${npc.name} before they can explain. Their answer is a stiff bow.`,
+        `${npc.name} stops arguing and turns away in cold silence.`,
+      ])];
       // A light bond driven deep into resentment curdles into open enmity; blood,
       // marriage vows and a master's standing endure a sharp tongue without breaking.
       const canSour = npc.role === "friend" || npc.role === "rival" || (npc.role === "companion" && !npc.married);
@@ -811,7 +887,7 @@ export function doRelationAction(c, npc, action, rng) {
     case "expel": {
       if (npc.role !== "disciple") return ["They are not your disciple to expel."];
       npc.role = "enemy"; npc.resides = false; delete npc.kin; adj(-rng.randint(15, 30)); happy(-2);
-      note(c, `Expelled ${npc.name} from the sect.`);
+      note(c, `Severed master–disciple ties with ${npc.name}.`);
       return [`You strike ${npc.name}'s name from the rolls and cast them out. A disgraced disciple seldom forgives — you have made an enemy.`];
     }
     case "reconcile":
@@ -831,7 +907,7 @@ export function doRelationAction(c, npc, action, rng) {
 // Take a disciple to carry your arts onward (free; Golden Core and up).
 export function takeDisciple(c, rng) {
   if (c.realm < 4) return ["You must reach the Golden Core before any youth will kneel to you as master."];
-  if (getDisciples(c).length >= 3) return ["You already shepherd three disciples — enough for any master."];
+  if (getDisciples(c).length >= MAX_DISCIPLES) return ["You already shepherd three disciples — enough for any master."];
   const n = mkNpc("disciple", E.npcName(rng), 55);
   n.kin = "Disciple"; n.learned = [];
   E.ensureNpcProfile(n, rng, { realm: Math.max(0, c.realm - rng.randint(2, 4)) });
@@ -922,7 +998,7 @@ export function defeatDenizen(c, npc, rng) {
   const fame = E.gainFame(c, 4 + (npc.realm || 0));   // a public victory; your presence spreads it
   c.happiness = clampN(c.happiness + 4, 0, 100);
   note(c, `Bested ${npc.name} in a duel.`);
-  return [`✦ You best ${npc.name} before the watching realm; your name carries the further for it. (+${fame} fame)`];
+  return [`✦ You best ${npc.name} before the watching realm; your name carries the further for it.`];
 }
 
 // Pass one of your techniques to a child / disciple / dao companion (free).
@@ -936,7 +1012,7 @@ export function teachTo(c, npc, techKey) {
   c.happiness = clampN(c.happiness + 5, 0, 100);
   c.karma += 1;
   note(c, `Taught ${name} to ${npc.name}.`);
-  return [`You pass on ${name} to ${npc.name}. They train day and night to honour the gift. (+Happiness, +Karma)`];
+  return [`You pass on ${name} to ${npc.name}. They train day and night to honour the gift.`];
 }
 
 /* ----------------------------- cave abode -------------------------------- */
@@ -1097,7 +1173,7 @@ export function holdRecruitment(c, rng) {
   const drew = Math.min(room, rng.randint(5, 15) + Math.floor(Math.max(0, c.reputation) / 20));
   s.members += drew; s.prestige += 3 + drew * 0.2;
   const msgs = [`You throw open the gates of the ${s.name}. ${drew} hopefuls flock to your banner. (${s.members}/${cap} members)`];
-  if (c.realm >= 4 && getDisciples(c).length < 4 && rng.random() < 0.45) {
+  if (c.realm >= 4 && getDisciples(c).length < MAX_DISCIPLES && rng.random() < 0.45) {
     const n = mkNpc("disciple", E.npcName(rng), 55);
     n.kin = "Disciple"; n.learned = []; n.resides = true;
     E.ensureNpcProfile(n, rng, { realm: Math.max(0, c.realm - rng.randint(2, 4)) });

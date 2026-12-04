@@ -1,4 +1,4 @@
-/* The Nine Heavens -- game engine (JS port of the Python nine_heavens package).
+/* The Nine Heavens — game engine (JS port of the Python nine_heavens package).
  * Pure logic: every action takes the character + rng and returns an array of
  * message strings, mutating the character. The UI layer renders those messages. */
 
@@ -326,7 +326,7 @@ function rollRoot(rng, forcedKey) {
 
 function newCharacter() {
   return {
-    name: "Nameless", age: 0, root: null,
+    saveVersion: 2, name: "Nameless", age: 0, root: null,
     physiqueKey: "ordinary", physiqueName: "", physiqueBlurb: "",
     backgroundKey: "peasant", backgroundName: "", backgroundBlurb: "",
     omen: "", appearanceKey: "ordinary", appearanceName: "", appearanceBlurb: "",
@@ -342,6 +342,44 @@ function newCharacter() {
     mastery: {},
     hp: 50, maxHp: 50, alive: true, causeOfDeath: "", log: [],
   };
+}
+
+export function migrateSave(c, rng = new RNG()) {
+  const legacy = (c.saveVersion || 0) < 2;
+  if (legacy) {
+    c.daoHeart ??= Math.round((c.soul || 30) * 0.25);
+    const defaults = newCharacter();
+    for (const [field, value] of Object.entries(defaults)) {
+      if (c[field] === undefined || (typeof value === "number" && !Number.isFinite(c[field]))) c[field] = value;
+    }
+    c.root ??= rollRoot(rng, "none");
+    c.happiness ??= 55;
+    c.health ??= 60;
+    c.awakened ??= true;
+    c.firedEvents ??= [];
+    c.eventCooldowns ??= {};
+    if (!Array.isArray(c.arcTriggers)) c.arcTriggers = [];
+    if (!c.arcs || typeof c.arcs !== "object") c.arcs = {};
+    c.talismans ??= {};
+    c.generation ??= 1;
+    c.sex ??= "male";
+    if (c.sectKey && c.sectJoinedAge == null) c.sectJoinedAge = c.age;
+    c.era ??= D.eraAt(c.era)[0];
+    c.eraYears ??= 30;
+    if (c.beast) {
+      if (!Number.isFinite(c.beast.power)) c.beast.power = 1;
+      if (c.beast.alive && !c.beast.trait) c.beast.trait = rollBeastTrait(rng);
+      normalizeBeast(c.beast);
+    }
+    if (c.ownSect) c.ownSect.library ??= [];
+    c.region ??= "azuredomain";
+  }
+  ensureEquipment(c);
+  ensureDaos(c);
+  World.ensureWorld(c, rng);
+  ensurePopulation(c, rng);
+  if (legacy) c.saveVersion = 2;
+  return c;
 }
 
 // `opts` may force any birth choice: { rootKey, physiqueKey, backgroundKey,
@@ -678,7 +716,7 @@ export function agePopulation(c, rng) {
 // A stable per-NPC id, so bonds survive the array churn of death & succession.
 function ensureNids(world) {
   if (!world || !Array.isArray(world.npcs)) return;
-  if (world._nid == null) world._nid = 0;
+  if (world._nid == null) world._nid = world.npcs.reduce((next, n) => Math.max(next, (n?.nid ?? -1) + 1), 0);
   for (const n of world.npcs) if (n && n.nid == null) n.nid = world._nid++;
 }
 export const npcByNid = (c, nid) => ((c.world && c.world.npcs) || []).find(n => n && n.alive && n.nid === nid) || null;
@@ -734,14 +772,20 @@ export function simulateSociety(c, rng) {
     if (chronicle.length > 80) chronicle.splice(0, chronicle.length - 80);
     fresh.push(e);
   };
-  const living = () => pop.filter(n => n && n.alive);
-  const pool = living();
-  tickSectPolitics(c, rng, record);            // the great sects ally, feud and war among themselves
+  const pool = [], byNid = new Map(), homes = {};
+  for (const n of pop) {
+    if (!n || !n.alive) continue;
+    pool.push(n);
+    byNid.set(n.nid, n);
+    if (n.home != null) (homes[n.home] ||= []).push(n);
+  }
+  for (const n of pool) {
+    if (n.bonds?.some(b => !byNid.has(b.nid))) n.bonds = n.bonds.filter(b => byNid.has(b.nid));
+  }
+  tickSectPolitics(c, rng, record);
   if (pool.length < 8) return fresh;
   const placeName = id => { const l = world.locations && world.locations[id]; return l ? l.name : "the wilds"; };
-  const pickAt = () => {                       // a random inhabited settlement's roster
-    const homes = {};
-    for (const n of living()) if (n.home != null) (homes[n.home] = homes[n.home] || []).push(n);
+  const pickAt = () => {
     const ids = Object.keys(homes).filter(h => homes[h].length >= 2);
     if (!ids.length) return null;
     const h = ids[rng.randint(0, ids.length - 1)];
@@ -765,14 +809,26 @@ export function simulateSociety(c, rng) {
     const deadNid = dead.nid, idx = pop.indexOf(dead);
     for (const n of pool) {
       if (n === dead || !n.alive) continue;
-      const tie = (n.bonds || []).find(x => x.nid === deadNid && (x.kind === "sworn" || x.kind === "spouse" || x.kind === "lover" || x.kind === "master" || x.kind === "disciple"));
+      const bonds = n.bonds || [];
+      const tie = bonds.find(x => x.nid === deadNid && ["sworn", "spouse", "lover", "master", "disciple"].includes(x.kind));
+      if (bonds.some(x => x.nid === deadNid)) n.bonds = bonds.filter(x => x.nid !== deadNid);
       if (tie && killer && killer.alive && rng.random() < 0.7) {
         addBond(n, killer, "nemesis", year);
         record("feud", `${n.name} swears vengeance upon ${killer.name} for the death of ${dead.name}.`, "flame");
       }
     }
     dead.alive = false;
-    if (idx >= 0) pop[idx] = makeReplacement(rng, dead);
+    byNid.delete(deadNid);
+    const slot = pool.indexOf(dead);
+    const roster = homes[dead.home];
+    if (roster) roster.splice(roster.indexOf(dead), 1);
+    if (idx >= 0) {
+      const successor = makeReplacement(rng, dead);
+      successor.nid = world._nid++;
+      pop[idx] = pool[slot] = successor;
+      byNid.set(successor.nid, successor);
+      if (successor.home != null) (homes[successor.home] ||= []).push(successor);
+    } else pool.splice(slot, 1);
   };
   // A duel between two cultivators. ferocity raises the odds it ends in blood.
   const duel = (a, b, year, ferocity, ctx) => {
@@ -808,20 +864,20 @@ export function simulateSociety(c, rng) {
     } },
     // Old rivals come at last to blows.
     { w: 16, go: () => {
-      const haveRivals = living().filter(n => anyBondKind(n, "rival").some(x => npcByNid(c, x.nid)));
+      const haveRivals = pool.filter(n => anyBondKind(n, "rival").some(x => byNid.get(x.nid)));
       if (!haveRivals.length) return false;
       const a = rng.choice(haveRivals);
-      const rb = anyBondKind(a, "rival").map(x => npcByNid(c, x.nid)).filter(Boolean);
+      const rb = anyBondKind(a, "rival").map(x => byNid.get(x.nid)).filter(Boolean);
       if (!rb.length) return false;
       const b = rng.choice(rb);
       return duel(a, b, c.age, 0.1, "in a long-awaited reckoning") || true;
     } },
     // A pursued blood-feud (nemesis) is finally answered.
     { w: 12, go: () => {
-      const avengers = living().filter(n => anyBondKind(n, "nemesis").some(x => npcByNid(c, x.nid)));
+      const avengers = pool.filter(n => anyBondKind(n, "nemesis").some(x => byNid.get(x.nid)));
       if (!avengers.length) return false;
       const a = rng.choice(avengers);
-      const targets = anyBondKind(a, "nemesis").map(x => npcByNid(c, x.nid)).filter(Boolean);
+      const targets = anyBondKind(a, "nemesis").map(x => byNid.get(x.nid)).filter(Boolean);
       if (!targets.length) return false;
       const b = rng.choice(targets);
       const slain = duel(a, b, c.age, 0.4, "to settle a blood-debt");
@@ -875,10 +931,10 @@ export function simulateSociety(c, rng) {
     } },
     // A faithless schemer betrays a sworn ally for power.
     { w: 7, go: () => {
-      const traitors = living().filter(n => tmpr(n).honor <= 0.25 && anyBondKind(n, "sworn").some(x => npcByNid(c, x.nid)));
+      const traitors = pool.filter(n => tmpr(n).honor <= 0.25 && anyBondKind(n, "sworn").some(x => byNid.get(x.nid)));
       if (!traitors.length) return false;
       const a = rng.choice(traitors);
-      const allies = anyBondKind(a, "sworn").map(x => npcByNid(c, x.nid)).filter(Boolean);
+      const allies = anyBondKind(a, "sworn").map(x => byNid.get(x.nid)).filter(Boolean);
       if (!allies.length) return false;
       const b = rng.choice(allies);
       const year = c.age;
@@ -895,7 +951,7 @@ export function simulateSociety(c, rng) {
       const wars = sectWarsActive(c);
       if (!wars.length) return false;
       const { a, b } = rng.choice(wars);
-      const da = living().filter(n => n.sectKey === a), db = living().filter(n => n.sectKey === b);
+      const da = pool.filter(n => n.sectKey === a), db = pool.filter(n => n.sectKey === b);
       if (!da.length || !db.length) return false;
       const x = rng.choice(da), y = rng.choice(db);
       return duel(x, y, c.age, 0.25, `as the ${sectShort(a)} and ${sectShort(b)} clash`) || true;
@@ -903,8 +959,8 @@ export function simulateSociety(c, rng) {
     // An ambitious, merciless cultivator strays onto the demon path. Demons stay
     // rare and dreadful: no more than a handful may stalk the realm at once.
     { w: 5, go: () => {
-      if (living().filter(n => n.demonic).length >= Math.max(2, Math.round(pool.length / 60))) return false;
-      const cand = living().filter(n => !n.demonic && (n.realm || 0) >= 4 && tmpr(n).honor <= 0.3 && tmpr(n).ambition >= 0.6);
+      if (pool.filter(n => n.demonic).length >= Math.max(2, Math.round(pool.length / 60))) return false;
+      const cand = pool.filter(n => !n.demonic && (n.realm || 0) >= 4 && tmpr(n).honor <= 0.3 && tmpr(n).ambition >= 0.6);
       if (!cand.length) return false;
       const n = rng.choice(cand);
       n.demonic = true;
@@ -918,10 +974,10 @@ export function simulateSociety(c, rng) {
     } },
     // A righteous hero rises to hunt a demon down.
     { w: 8, go: () => {
-      const demons = living().filter(n => n.demonic);
+      const demons = pool.filter(n => n.demonic);
       if (!demons.length) return false;
       const d = rng.choice(demons);
-      const heroes = living().filter(n => !n.demonic && (n.realm || 0) >= (d.realm || 0) - 1 && tmpr(n).honor >= 0.6 && tmpr(n).aggression >= 0.4);
+      const heroes = pool.filter(n => !n.demonic && (n.realm || 0) >= (d.realm || 0) - 1 && tmpr(n).honor >= 0.6 && tmpr(n).aggression >= 0.4);
       if (!heroes.length) return false;
       const h = rng.choice(heroes);
       const [win, lose] = winnerOf(h, d);
@@ -941,7 +997,7 @@ export function simulateSociety(c, rng) {
     } },
     // A cultivator stumbles upon a fortune and surges in power.
     { w: 9, go: () => {
-      const n = rng.choice(living());
+      const n = rng.choice(pool);
       if ((n.realm || 0) >= (NPC_REALM_CAP[(n.geno && n.geno.rootKey) || "waste"] || 4)) return false;
       const kind = rng.random();
       if (kind < 0.5) {                                         // an inheritance / sealed legacy
@@ -968,7 +1024,7 @@ export function simulateSociety(c, rng) {
   }
   // A few restless souls wander the roads — outcasts, the demon-touched, the free.
   if (world.locations && rng.random() < 0.5) {
-    const wanderers = living().filter(n => (n.role === "world" || n.role === "rogue" || n.role === "genius" || n.demonic) && n.home != null);
+    const wanderers = pool.filter(n => (n.role === "world" || n.role === "rogue" || n.role === "genius" || n.demonic) && n.home != null);
     if (wanderers.length) {
       const n = rng.choice(wanderers), loc = world.locations[n.home];
       if (loc && loc.links && loc.links.length) {
@@ -1102,6 +1158,19 @@ function advanceAge(c, rng, msgs) {
   }
 }
 
+export const BREAKTHROUGH_LORE = [null,
+  "Your mortal frame cracks and knits anew; impure marrow is driven out in dark sweat, and for the first time your limbs hum with latent strength.",
+  "Your meridians open like dry riverbeds meeting spring melt. Heaven-and-earth qi pours into your dantian — you have stepped at last across the threshold of the mortal world.",
+  "Gaseous qi compresses into a shining liquid sea, setting an unshakable Dao Pillar in your dantian. Centuries unfold before you; you are a true cultivator now.",
+  "The liquid sea spins into a blazing vortex and condenses into a single radiant sphere — a Golden Core! Its warmth anchors your flesh and soul alike, drawing the sky's jealous eye.",
+  "With a thunderous crack, your Golden Core shatters — and from its light steps a miniature soul-infant wearing your own face. Even if your body falls, your spirit may yet endure; the Great Daos now lie open to your sight.",
+  "You sever the last mortal fetters binding your divine sense. Your will reaches out and the heavens answer — mountains, winds, and ambient qi bend at a thought.",
+  "Flesh, soul, and emptiness blur into one. You step half-outside the world's weight, drawing power directly from the silent Void between breaths.",
+  "Your Nascent Soul and mortal frame fuse in seamless unity; the Laws you have walked cease to be borrowed tools and become the very grammar of your existence.",
+  "Ten thousand streams return to the sea. You stand at the absolute summit of the mortal realm — one step from shattering the sky, and the Nine Heavens already murmur your name.",
+  "The final shackle breaks. Mortal dust falls away like burned silk, and the endless firmament opens above you.",
+];
+
 export const canBreakthrough = c => atRealmWall(c) && c.realm < D.REALMS.length - 1 && c.qi >= qiToNext(c);
 
 export function breakthroughChance(c) {
@@ -1131,7 +1200,7 @@ export function attemptBreakthrough(c, rng, opts = {}) {
   c.qi -= qiToNext(c);
   if (rng.random() <= chance) {
     c.realm += 1; c.stage = 0; recomputeMaxAge(c); recomputeMaxHp(c); c.hp = c.maxHp;
-    msgs.push(`☯ BREAKTHROUGH! You have ascended to ${realmLabel(c)}!`);
+    msgs.push(`☯ BREAKTHROUGH! You have ascended to ${realmLabel(c)}!`, BREAKTHROUGH_LORE[c.realm]);
     note(c, `Broke through to ${realmName(c)}.`);
     // Reaching Foundation can stir a latent ancestral bloodline in the strong of
     // body — arming the Blood-Lineage Awakening arc (likelier the sturdier you are).
@@ -1296,7 +1365,7 @@ export function fight(c, rng, enemy) {
 
   if (hp > 0 && eHp <= 0) {
     c.spiritStones += reward; c.reputation += 1; c.hp = Math.max(1.0, c.maxHp * (hp / hpMax));
-    msgs.push(`  You slay the ${name}! (+${reward} spirit stones, +1 reputation)`);
+    msgs.push(`  You slay the ${name}! (+${reward} spirit stones)`);
     if (kind === "rogue" && (name.includes("Demonic") || name.includes("Corpse") || name.includes("Bandit") || rng.random() < 0.5)) c.karma += 2;
     // Fortune turns up spoils; spiritual sense (soul) sniffs out what's hidden.
     if (rng.random() < 0.14 + c.luck / 500.0 + c.soul / 900.0) pushAll(msgs, loot(c, rng));
@@ -1361,7 +1430,7 @@ function evRuin(c, rng) {
 function evMaster(c, rng) {
   if (c.realm <= 2 && rng.random() < 0.4 + c.charm / 400.0) {
     const boost = rng.randint(4, 10); c.comprehension = Math.min(160, c.comprehension + boost); c.reputation += 5;
-    return [`A wandering senior takes a liking to you and imparts pointers. (+${boost} comprehension, +5 reputation)`];
+    return [`A wandering senior takes a liking to you and imparts pointers.`];
   }
   return ["A reclusive senior eyes you, then walks on without a word."];
 }
@@ -1370,7 +1439,7 @@ function evRobbery(c, rng) {
     const lost = Math.max(1, Math.floor(c.spiritStones * rng.uniform(0.2, 0.6))); c.spiritStones -= lost;
     return [`Bandits ambush you on the road and rob you of ${lost} spirit stones.`];
   }
-  return ["Bandits move to ambush you -- but think better of it and flee."];
+  return ["Bandits move to ambush you — but think better of it and flee."];
 }
 function evAuction(c, rng) {
   const cost = 60 * (c.realm + 1);
@@ -1401,10 +1470,8 @@ const ADVENTURES = [[evSpiritHerb,18],[evRuin,12],[evMaster,8],[evRobbery,12],[e
 
 export function adventure(c, rng) {
   if (!c.alive) return ["You are dead."];
-  c.age += 1;
   const ev = rng.choices(ADVENTURES.map(a => a[0]), ADVENTURES.map(a => a[1]));
   const msgs = ev(c, rng);
-  if (c.age > c.maxAge && c.alive) { c.alive = false; c.causeOfDeath = "old age on the road"; msgs.push(`☠ Your lifespan runs out at ${c.age}. The road claims you at last.`); }
   return msgs;
 }
 
@@ -1547,6 +1614,7 @@ function tameChance(c, beastPow, rng) {
   const ratio = power(c) / Math.max(1.0, beastPow);
   let base = 0.20 + c.soul / 400.0 + c.charm / 500.0 + Math.min(0.3, (ratio - 1) * 0.15);
   if (c.sectKey === "spiritbeast") base += 0.20;
+  if (c._kindBeast) base += 0.20;
   return clamp(base, 0.02, 0.85);
 }
 export function tryTame(c, species, beastPow, rng) {
@@ -1617,28 +1685,28 @@ export function refine(c, rng, recipeKey) {
   const recipe = D.PILL_BY_KEY[recipeKey]; if (!recipe) return ["No such recipe."];
   const [key, name, cost] = recipe;
   if (c.herbs < cost) return [`You need ${cost} spirit herbs to attempt ${name}; you have ${c.herbs}.`];
-  c.age += 1; c.herbs -= cost;
+  c.herbs -= cost;
   const chance = alchemySuccess(c, recipe);
   const msgs = [`You light the pill furnace and refine ${name}... [${Math.floor(chance * 100)}% success]`];
   if (rng.random() <= chance) { c.alchemySkill += 1; pushAll(msgs, applyPill(c, key, rng)); }
   else { const salvage = Math.floor(cost / 3); c.herbs += salvage; c.alchemySkill += 1; msgs.push(`  The furnace erupts and the batch is ruined. (salvaged ${salvage} herbs)`); }
-  if (c.age > c.maxAge && c.alive) { c.alive = false; c.causeOfDeath = "old age at the pill furnace"; msgs.push(`☠ Your lifespan ends at ${c.age}, furnace still warm.`); }
   return msgs;
 }
 // Apply a pill's effect, scaled by a quality multiplier (1 = ordinary).
-export function grantPill(c, key, rng, mult = 1) {
+export function grantPill(c, key, rng, mult = 1, source = "refine") {
   const name = D.PILL_BY_KEY[key][1];
   const scale = n => Math.max(1, Math.round(n * mult));
-  if (key === "qi") { const n = scale(rng.randint(1, 2)); c.pills += n; return [`  You refine ${n} ${name}(s).`]; }
-  if (key === "heal") { const n = scale(rng.randint(1, 2)); c.healingPills += n; return [`  You refine ${n} ${name}(s).`]; }
-  if (key === "breakthrough") { const n = scale(1); c.breakthroughPills += n; return [`  You refine ${n} ${name}(s) -- save for a breakthrough.`]; }
-  if (key === "body") { const g = scale(rng.randint(1, 3)); c.constitution = Math.min(160, c.constitution + g); recomputeMaxHp(c); return [`  The ${name} tempers your body. (+${g} Constitution)`]; }
-  if (key === "soul") { const g = scale(rng.randint(1, 3)); c.soul = Math.min(160, c.soul + g); return [`  The ${name} refines your spirit. (+${g} Soul Sense)`]; }
-  if (key === "comprehension") { const g = scale(rng.randint(1, 3)); c.comprehension = Math.min(160, c.comprehension + g); return [`  The ${name} clears your mind. (+${g} Comprehension)`]; }
-  if (key === "charm") { const g = scale(rng.randint(1, 3)); c.charm = Math.min(160, c.charm + g); return [`  The ${name} refines your features. (+${g} Charm)`]; }
-  if (key === "fortune") { const g = scale(rng.randint(1, 2)); c.luck = Math.min(160, c.luck + g); return [`  The ${name} stirs the threads of fate. (+${g} Fortune)`]; }
+  const stocked = n => `  ${source === "buy" ? "Added" : "You refine"} ${n} ${name}${n === 1 ? "" : "s"}${source === "buy" ? " to your satchel" : ""}.`;
+  if (key === "qi") { const n = source === "buy" ? 1 : scale(rng.randint(1, 2)); c.pills += n; return [stocked(n)]; }
+  if (key === "heal") { const n = source === "buy" ? 1 : scale(rng.randint(1, 2)); c.healingPills += n; return [stocked(n)]; }
+  if (key === "breakthrough") { const n = scale(1); c.breakthroughPills += n; return [stocked(n), "Save it for a breakthrough."]; }
+  if (key === "body") { const g = scale(rng.randint(1, 3)); c.constitution = Math.min(160, c.constitution + g); recomputeMaxHp(c); return [`  The ${name} tempers your body.`]; }
+  if (key === "soul") { const g = scale(rng.randint(1, 3)); c.soul = Math.min(160, c.soul + g); return [`  The ${name} refines your spirit.`]; }
+  if (key === "comprehension") { const g = scale(rng.randint(1, 3)); c.comprehension = Math.min(160, c.comprehension + g); return [`  The ${name} clears your mind.`]; }
+  if (key === "charm") { const g = scale(rng.randint(1, 3)); c.charm = Math.min(160, c.charm + g); return [`  The ${name} refines your features.`]; }
+  if (key === "fortune") { const g = scale(rng.randint(1, 2)); c.luck = Math.min(160, c.luck + g); return [`  The ${name} stirs the threads of fate.`]; }
   if (key === "daoheart") { const g = scale(rng.randint(2, 4)); c.daoHeart = clamp((c.daoHeart || 0) + g, 0, DAO_HEART_MAX); return [`  The ${name} stills your heart. (+${g} Dao Heart — ${daoHeartLabel(c.daoHeart)})`]; }
-  if (key === "longevity") { const g = Math.round((Math.floor(c.maxAge * rng.uniform(0.05, 0.11)) + 20) * mult); c.longevityBonus = (c.longevityBonus || 0) + g; recomputeMaxAge(c); note(c, `Refined a ${name}, +${g} years of life.`); return [`  ✦ The ${name} adds ${g} years to your lifespan!`]; }
+  if (key === "longevity") { const g = Math.round((Math.floor(c.maxAge * rng.uniform(0.05, 0.11)) + 20) * mult); c.longevityBonus = (c.longevityBonus || 0) + g; recomputeMaxAge(c); note(c, `${source === "buy" ? "Bought" : "Refined"} a ${name}, +${g} years of life.`); return [`  ✦ The ${name} adds ${g} years to your lifespan!`]; }
   return ["  Success!"];
 }
 function applyPill(c, key, rng) { return grantPill(c, key, rng, 1); }
@@ -1663,7 +1731,7 @@ export function buyPill(c, key, rng) {
   const p = pricePill(c, key);
   if (c.spiritStones < p) return [`You cannot afford the ${D.PILL_BY_KEY[key][1]} (${p} stones).`];
   c.spiritStones -= p;
-  return [`You buy a ${D.PILL_BY_KEY[key][1]} for ${p} stones.`].concat(grantPill(c, key, rng, 1));
+  return [`You buy a ${D.PILL_BY_KEY[key][1]} for ${p} stones.`].concat(grantPill(c, key, rng, 1, "buy"));
 }
 export const priceTalisman = (c, key) => Math.round((D.TALISMANS[key].price || 30) * marketMult(c));
 export const priceMovement = (c, key) => priceTech(c, D.MOVEMENT_BY_KEY[key][3]);
@@ -1809,23 +1877,22 @@ export function meditationTarget(c) {
 }
 const meditationThreshold = (c, t) => t.mode === "deepen" ? daoDeepenThreshold(c, t.key) : daoInsightThreshold(c);
 
-export function meditate(c, rng, years = 1) {
+export function meditate(c, rng, sessions = 1) {
   if (!c.alive) return ["You are dead."];
   if (c.realm < DAO_MIN_REALM) return [`Your soul is too unrefined to perceive the Daos. (requires ${D.REALMS[DAO_MIN_REALM][0]})`];
   ensureDaos(c);
   if (!meditationTarget(c)) return ["You have mastered every Dao under heaven to consummation — there is nothing left to seek."];
   const msgs = [];
-  for (let i = 0; i < years; i++) {
+  for (let i = 0; i < sessions; i++) {
     if (!c.alive) break;
     const target = meditationTarget(c);
     if (!target) break;
     let gain = (c.comprehension + c.soul) / 18.0 * rng.uniform(0.7, 1.3) * (1 + c.luck / 300.0) * (1 + (D.physEffect(c).dao || 0));
     if (c.daos.includes("karma")) gain *= 1.15;
-    if (rng.random() < c.comprehension / 2500.0) { gain *= rng.uniform(2.0, 4.0); msgs.push("✦ The veil thins -- a flash of profound enlightenment!"); }
-    c.daoInsight += gain; c.age += 1;
+    if (rng.random() < c.comprehension / 2500.0) { gain *= rng.uniform(2.0, 4.0); msgs.push("✦ The veil thins — a flash of profound enlightenment!"); }
+    c.daoInsight += gain;
     if (c.daoInsight >= meditationThreshold(c, target))
       pushAll(msgs, target.mode === "deepen" ? deepenDao(c, target.key) : comprehendNewDao(c, rng));
-    if (c.age > c.maxAge) { c.alive = false; c.causeOfDeath = "old age deep in Dao meditation"; msgs.push(`☠ Your lifespan ends at ${c.age}, mid-revelation.`); break; }
   }
   if (msgs.length === 0) {
     const t = meditationTarget(c);
@@ -1906,18 +1973,44 @@ export function joinChance(c, sect) {
   if (c.realm < minRealm) return 0.0;
   let base = 0.55 + (talentTier(c) - joinTier) * 0.22 + c.comprehension / 400.0 + c.reputation / 300.0;
   if (elem && c.root.elements.includes(elem)) base += 0.15;
+  if (hasRecommendation(c, sect[0])) base += 0.25;
   return clamp(base, 0.0, 0.97);
+}
+const hasRecommendation = (c, key) => c._scouted && (!c._scoutedSect || c._scoutedSect === key);
+
+export function enrollInSect(c, sectKey, rank = 0, opts = {}) {
+  const sect = D.SECT_BY_KEY[sectKey], grade = D.SECT_RANKS[rank];
+  if (!sect || !grade || c.sectKey || c.ownSect || c.realm < sect[5]) return false;
+  const recommended = hasRecommendation(c, sectKey);
+  c.sectKey = sectKey;
+  c.sectRank = rank;
+  c.contribution = (opts.contribution ?? grade[2]) + (recommended ? 25 : 0);
+  c.sectMissions = opts.missions ?? grade[5];
+  c.sectJoinedAge = c.age;
+  c.reputation += sect[8];
+  if (recommended) {
+    c._scouted = false;
+    delete c._scoutedSect;
+    if (Array.isArray(c.inventory)) {
+      const idx = c.inventory.indexOf("Jade Recommendation Token");
+      if (idx >= 0) c.inventory.splice(idx, 1);
+    }
+  }
+  note(c, `Joined the ${sect[1]} as ${D.withIndef(grade[0])}.`);
+  return true;
 }
 export function attemptJoin(c, rng, sectKey) {
   const sect = D.SECT_BY_KEY[sectKey]; if (!sect) return ["No such sect."];
   if (c.sectKey) return [`You are already a disciple of ${sectName(c)}. Leave first.`];
   if (c.realm < sect[5]) return [`The ${sect[1]} will not even test a ${realmName(c)} cultivator. (requires ${D.REALMS[sect[5]][0]})`];
+  if (c.ownSect) return ["You already lead a sect of your own."];
   const chance = joinChance(c, sect);
   const msgs = [`You present yourself to the ${sect[1]} for assessment... [${Math.floor(chance * 100)}% chance]`];
   if (rng.random() <= chance) {
-    c.sectKey = sectKey; c.sectRank = 0; c.contribution = 0; c.sectMissions = 0; c.sectJoinedAge = c.age; c.reputation += sect[8];
-    note(c, `Joined the ${sect[1]} as an Outer Disciple.`);
+    const recommended = hasRecommendation(c, sectKey);
+    enrollInSect(c, sectKey);
     msgs.push(`☯ Accepted! You don the robes of the ${sect[1]}.`);
+    if (recommended) msgs.push("The gate elder honours your jade recommendation token and grants you 25 contribution.");
     if (sect[2] === "demonic") msgs.push("  The righteous world now eyes you with suspicion.");
     pushAll(msgs, maybeTakeMaster(c, rng));
     if (rng.random() < 0.6) pushAll(msgs, introduceRival(c, rng));
@@ -1985,20 +2078,18 @@ export const availableQuests = c => c.sectKey ? D.SECT_QUESTS.filter(q => q[1] <
 export function doQuest(c, rng, quest) {
   const [name, , contribution, stones, danger, blurb, reward] = quest;
   if (!c.sectKey) return ["You belong to no sect."];
-  c.age += 1;
   const msgs = [`Quest accepted: ${name}.`, `  ${blurb}`];
   if (rng.random() < danger) { msgs.push("  Trouble finds you on the way!"); pushAll(msgs, fight(c, rng)); if (!c.alive) return msgs; }
   const bonus = 1.0 + (rng.random() < c.luck / 250.0 ? 0.5 : 0.0);
   const ec = Math.floor(contribution * bonus), es = Math.floor(stones * bonus);
   c.contribution += ec; c.spiritStones += es; c.reputation += 1; c.sectMissions = (c.sectMissions || 0) + 1;
-  msgs.push(`  Quest complete! (+${ec} contribution, +${es} spirit stones, +1 reputation)`);
+  msgs.push(`  Quest complete! (+${ec} contribution, +${es} spirit stones)`);
   // A flavourful extra reward, by mission kind.
   if (reward === "herbs") { const h = rng.randint(3, 8) + c.realm; c.herbs += h; msgs.push(`  You bring back ${h} spirit herbs besides. (+herbs)`); }
-  else if (reward === "pill") { const p = rng.randint(1, 3); c.pills += p; msgs.push(`  The elders share ${p} pill(s) from the furnace. (+pills)`); }
-  else if (reward === "rep") { const rp = rng.randint(3, 7); c.reputation += rp; msgs.push(`  Your name travels; the sect gains face through you. (+${rp} fame)`); }
+  else if (reward === "pill") { const p = rng.randint(1, 3); c.pills += p; msgs.push(`  The elders share ${p} pill${p === 1 ? "" : "s"} from the furnace.`); }
+  else if (reward === "rep") { const rp = rng.randint(3, 7); c.reputation += rp; msgs.push(`  Your name travels; the sect gains face through you.`); }
   else if (reward === "treasure") { pushAll(msgs, acquireArtifact(c, randomArtifact(c, rng, rng.random() < 0.3 ? "Earth" : null, { element: regionElement(c) }))); }
-  if (bonus > 1.0) msgs.push("  Fortune smiled -- the elders are especially pleased.");
-  if (c.age > c.maxAge && c.alive) { c.alive = false; c.causeOfDeath = "old age on a sect errand"; msgs.push(`☠ Your lifespan ends at ${c.age}, far from home.`); }
+  if (bonus > 1.0) msgs.push("  Fortune smiled — the elders are especially pleased.");
   return msgs;
 }
 export function exchangeContribution(c, rng) {
@@ -2164,7 +2255,7 @@ export function callToArmsSpoils(c, foeKey, rng) {
   if (mine && w[mine]) w[mine].strength = Math.min(sectBaseMight(D.SECT_BY_KEY[mine]) * 2.6, w[mine].strength * rng.uniform(1.04, 1.09));
   if (w[foeKey]) w[foeKey].strength *= rng.uniform(0.9, 0.96);
   note(c, `Won glory at the front for the ${sectShort(mine)}.`);
-  return [`✦ Your blade turns the skirmish — the ${sectShort(mine)} presses its advantage on the front. (+${contrib} contribution, +${fame} fame)`];
+  return [`✦ Your blade turns the skirmish — the ${sectShort(mine)} presses its advantage on the front. (+${contrib} contribution)`];
 }
 export function callToArmsLoss(c) {
   c.reputation = Math.max(-200, (c.reputation || 0) - 2);
@@ -2194,7 +2285,7 @@ export function resolveOwnSectRaid(c, rng, won) {
     let extra = "";
     if (w[key] && rng.random() < 0.4) { w[key].broken = rng.randint(6, 12); w[key].strength = sectBaseMight(target) * 0.28; extra = ` The ${short} are routed and scattered!`; }
     note(c, `Repelled a raid by the ${target ? target[1] : "raiders"}.`);
-    return [`✦ You and your disciples throw back the assault on your sect!${extra} (+${pres} prestige, +${fame} fame)`];
+    return [`✦ You and your disciples throw back the assault on your sect!${extra} (+${pres} prestige)`];
   }
   const pres = rng.randint(15, 35), mem = rng.randint(2, 7);
   own.prestige = Math.max(0, own.prestige - pres); own.members = Math.max(0, own.members - mem);
@@ -2238,7 +2329,7 @@ export function wageSectWar(c, rng, key) {
     if (!broken) { st.broken = rng.randint(8, 15); st.strength = Math.max(sectBaseMight(target) * 0.25, st.strength * 0.3); }
     own.conquered = own.conquered || []; if (!own.conquered.includes(key)) own.conquered.push(key);
     c.karma += target[2] === "demonic" ? 2 : -2;
-    msgs.push(`✦ Victory! The ${target[1]} is ${broken ? "scattered anew" : "broken; its survivors bow to your banner"}. (+${presGain} prestige, +${memGain} disciples, +${spoils} stones${broken ? "" : ", +6 fame"})`);
+    msgs.push(`✦ Victory! The ${target[1]} is ${broken ? "scattered anew" : "broken; its survivors bow to your banner"}. (+${presGain} prestige, +${memGain} disciples, +${spoils} stones)`);
     if (!broken && rng.random() < 0.3) pushAll(msgs, acquireArtifact(c, randomArtifact(c, rng, rng.random() < 0.4 ? "Earth" : null, { element: target[2] === "demonic" ? "Dark" : regionElement(c) })));
     note(c, `Warred down the ${target[1]}.`);
   } else {
@@ -2325,7 +2416,7 @@ export function forgeTech(c, rng, element, style, name) {
   } else {
     const back = Math.round(spec.stones * 0.4); c.spiritStones += back;
     c.comprehension = Math.min(160, c.comprehension + 1);
-    msgs.push(`✗ The qi-formation collapses before it sets. You salvage ${back} stones from the wreckage — and the failure sharpens your understanding. (+Comprehension)`);
+    msgs.push(`✗ The qi-formation collapses before it sets. You salvage ${back} stones from the wreckage — and the failure sharpens your understanding.`);
   }
   return msgs;
 }
@@ -2361,7 +2452,6 @@ export const sectLibrary = c => (c.ownSect && c.ownSect.library) || [];
 export const sectLibraryBonus = s => (s && s.library) ? s.library.reduce((a, e) => a + (e.tier || 1), 0) : 0;
 export function tournament(c, rng) {
   if (!c.sectKey) return ["Only sect disciples may enter the sect tournament."];
-  c.age += 1;
   const rounds = 4;
   const msgs = [`⚑ The ${sectName(c)} grand tournament begins! 16 contenders enter.`];
   let placement = 16, won = 0;
@@ -2374,7 +2464,6 @@ export function tournament(c, rng) {
     else { msgs.push(`  ${label}: defeated. You take a beating but survive.`); c.hp = Math.max(1.0, c.hp - c.maxHp * rng.uniform(0.15, 0.35)); break; }
   }
   pushAll(msgs, tournamentRewards(c, rng, placement, won));
-  if (c.age > c.maxAge && c.alive) { c.alive = false; c.causeOfDeath = "old age after the tournament"; msgs.push(`☠ Your lifespan ends at ${c.age}.`); }
   return msgs;
 }
 function tournamentRewards(c, rng, placement, won) {
@@ -2384,8 +2473,8 @@ function tournamentRewards(c, rng, placement, won) {
   const rep = won * 3 + (placement === 1 ? 20 : 0);
   const stones = won * 15;
   c.contribution += contribution; c.reputation += rep; c.spiritStones += stones;
-  const msgs = [`  Tournament over -- you finish in the top ${Math.max(placement, 1)}.`,
-    `  Rewards: +${contribution} contribution, +${rep} reputation, +${stones} spirit stones.`];
+  const msgs = [`  Tournament over — you finish in the top ${Math.max(placement, 1)}.`,
+    `  Rewards: +${contribution} contribution, +${stones} spirit stones.`];
   if (placement === 1) { c.pills += 3; c.breakthroughPills += 1; msgs.push("  As Champion you are awarded a Foundation Breakthrough Pill and 3 Qi-Gathering Pills!"); }
   if (title) {
     const honour = `Tournament ${title}`;
@@ -2476,7 +2565,7 @@ function withMaster(c, npc, rng) {
   adjust(npc, rng.randint(2, 6));
   const msgs = [`You attend on your master, ${npc.name} (${npcStatus(npc)}).`];
   const teachable = (npc.techniques || []).filter(k => k !== "basic_breathing" && !c.techniques.includes(k));
-  if (npc.affinity > 40 && rng.random() < 0.5) { const g = rng.randint(2, 7); c.comprehension = Math.min(160, c.comprehension + g); msgs.push(`  Their pointers sharpen your insight. (+${g} comprehension)`); }
+  if (npc.affinity > 40 && rng.random() < 0.5) { const g = rng.randint(2, 7); c.comprehension = Math.min(160, c.comprehension + g); msgs.push(`  Their pointers sharpen your insight.`); }
   else if (teachable.length && rng.random() < 0.35) { const t = rng.choice(teachable); c.techniques.push(t); msgs.push(`  Master imparts one of their own arts: ${D.TECHNIQUES[t][0]}!`); }
   else { c.qi += qiToNext(c) * rng.uniform(0.2, 0.5); msgs.push("  Guided meditation under their eye refines your qi."); }
   return msgs;
@@ -2486,7 +2575,7 @@ function withRival(c, npc, rng) {
   const you = power(c) * rng.uniform(0.85, 1.2) * (1 + c.luck / 400);
   const them = npc.power * rng.uniform(0.85, 1.2);
   if (you >= them) { adjust(npc, rng.randint(3, 8)); c.qi += qiToNext(c) * rng.uniform(0.1, 0.3); msgs.push("  You best them. Their respect for you grows, however sourly."); }
-  else { adjust(npc, rng.randint(-6, -1)); msgs.push("  They get the better of the exchange and smirk. Galling."); c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Still, the defeat teaches you something. (+1 comprehension)"); }
+  else { adjust(npc, rng.randint(-6, -1)); msgs.push("  They get the better of the exchange and smirk. Galling."); c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Still, the defeat teaches you something."); }
   return msgs;
 }
 function withFriend(c, npc, rng) {
@@ -2509,7 +2598,7 @@ function withCompanion(c, npc, rng) {
 function withEnemy(c, npc, rng) {
   const msgs = [`You cross paths with your enemy ${npc.name} (${npcStatus(npc)}).`];
   if (npc.affinity <= -55 && rng.random() < 0.5) {
-    msgs.push("  Old hatred ignites -- blades are drawn!");
+    msgs.push("  Old hatred ignites — blades are drawn!");
     pushAll(msgs, fight(c, rng, [npc.name, npc.power, (c.realm + 1) * 6, "rogue"]));
     if (c.alive) { npc.alive = false; msgs.push(`  You settle the grudge with ${npc.name} for good.`); }
   } else { adjust(npc, rng.randint(-6, -2)); msgs.push("  Hard words are exchanged; the enmity festers deeper."); }
@@ -2517,12 +2606,36 @@ function withEnemy(c, npc, rng) {
 }
 
 /* ----------------------------- epitaph ----------------------------------- */
+function cultivationEpitaph(c) {
+  if (c.ascended)
+    return "✦ A name carved into the firmament — whispered in awe across the Nine Heavens for ten thousand years.";
+  if ((c.bodyRealm || 0) >= 6 && c.realm < 4)
+    return c.root && c.root.key === "none"
+      ? "✦ Born without a root, yet forged flesh that made immortals step aside. The heavens could not bar that will."
+      : "✦ An adamantine body-sovereign whose fists shook mountains long after the spirit-veins ran dry.";
+  if ((c.bodyRealm || 0) >= 5 && c.realm < 4)
+    return "✦ Tempered mortal bone into golden metal — proof that the dao does not belong to qi alone.";
+  if (c.realm >= 9)
+    return "✦ A supreme monarch who stood at immortality's threshold; sects will date their chronicles from this life.";
+  if (c.realm >= 6)
+    return c.karma <= -60
+      ? "✦ A dread sovereign whose name still hushes children at dusk — feared, cursed, and never forgotten."
+      : c.karma >= 60
+      ? "✦ A luminous sage whose mercy and might sheltered a whole age; shrines burn incense in their name."
+      : "✦ A grand power of an age, remembered in a hundred sects' annals.";
+  if (c.realm >= 4)
+    return "✦ A true cultivator who forged a core and touched immortality's hem before the lamp ran dry.";
+  if (c.realm >= 2)
+    return "✦ A diligent seeker who broke free of the mortal dust and climbed further than most ever dare.";
+  return "✦ A brief spark in the vast mortal sea — the wheel turns, and another dawn waits.";
+}
+
 export function epitaph(c) {
-  if (c.realm >= 9) return "✦ A name that will echo through the Nine Heavens for ten thousand years.";
-  if (c.realm >= 6) return "✦ A grand monarch of an age, remembered in a hundred sects' annals.";
-  if (c.realm >= 4) return "✦ A true cultivator who touched immortality's hem before the end.";
-  if (c.realm >= 2) return "✦ A diligent seeker who climbed further than most ever dare.";
-  return "✦ One more soul the great dao swallowed without a ripple. Try again.";
+  const lines = [cultivationEpitaph(c)];
+  if (c.ownSect) lines.push(`At ${c.ownSect.name}, the disciples keep the founder's lamp lit.`);
+  const heirs = (c.relationships || []).filter(n => n.alive && ["Son", "Daughter"].includes(n.kin));
+  if (heirs.length) lines.push(`${heirs[0].name} carries the family's inheritance into another generation.`);
+  return lines.join(" ");
 }
 
 /* --------------------- world monikers (名号 / epithets) ------------------- *
@@ -2679,11 +2792,11 @@ export function sparReward(c, rng, outcome, opts = {}) {
   if (rng.random() < (win ? 0.3 : 0.15) * scale) {
     if (win && rng.random() < 0.5 && c.constitution < 160) {
       c.constitution = Math.min(160, c.constitution + 1); recomputeMaxHp(c);
-      msgs.push("  Trading hits tempers your body. (+1 Constitution)");
+      msgs.push("  Trading hits tempers your body.");
     } else if (c.comprehension < 160) {
       c.comprehension = Math.min(160, c.comprehension + 1);
-      msgs.push(win ? "  Out-reading your foe sharpens your martial sense. (+1 Comprehension)"
-                    : "  Even beaten, you learn the shape of your mistakes. (+1 Comprehension)");
+      msgs.push(win ? "  Out-reading your foe sharpens your martial sense."
+                    : "  Even beaten, you learn the shape of your mistakes.");
     }
   }
   return msgs;

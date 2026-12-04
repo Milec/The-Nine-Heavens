@@ -376,14 +376,15 @@ Three more systems round out a cultivator's life:
   soul**. Each achievement earns **Heavenly Favor** that blesses the innate
   Comprehension and Fortune of all your future lives — true meta-progression.
 
-Under the hood it reuses the same cultivation engine and balance as the Python
-version (the eleven realms, sects, alchemy, treasures, spirit beasts, Daos,
-karma, tribulations and reincarnation) and wraps it in a life-sim layer of
-family, life stages, vitals, 95+ branching life events and interactive combat.
+The web edition expands the original cultivation game with family, life stages,
+vitals, branching life events and tactical grid combat. Combat HP carries wounds
+into later fights. Long-term health measures vitality and drops when you narrowly
+survive a fatal blow.
 
-### In a terminal (desktop)
+### Legacy terminal edition (desktop)
 
-The original text version needs nothing beyond Python 3.8+. From the repo root:
+The original text edition lives in `nine_heavens/` and requires Python 3.8+.
+From the repo root:
 
 ```bash
 python play.py
