@@ -250,7 +250,7 @@ export function targetCells(B, caster, skill, tx, ty) {
 const hostile = (a, b) => (a.side === "enemy") !== (b.side === "enemy");
 // Cells a unit can reach this turn (Dijkstra over terrain cost; blocked by walls,
 // chasms and other units). Returns Map "x,y" → cost.
-function reachCells(B, u, range) {
+function reachCells(B, u, range, { avoidFlame = false } = {}) {
   const dist = new Map(); dist.set(key(u.x, u.y), 0);
   const q = [{ x: u.x, y: u.y, c: 0 }];
   while (q.length) {
@@ -259,7 +259,7 @@ function reachCells(B, u, range) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = cur.x + dx, ny = cur.y + dy;
       if (!passable(B, nx, ny)) continue;
-      if (u.side !== "player" && !u.burnImmune && terr(B, nx, ny).hazard) continue;
+      if (avoidFlame && !u.burnImmune && terr(B, nx, ny).hazard) continue;
       if (unitAt(B, nx, ny)) continue;            // cannot move through the occupied
       const nc = cur.c + terr(B, nx, ny).cost;
       if (nc > range) continue;
@@ -399,11 +399,13 @@ export function previewSkill(B, skill, tx, ty) {
   for (const unit of targets) {
     const push = sh.push ? pushPath(B, att, unit, sh.push, occupant) : null;
     if (push) positions.set(unit, push);
+    const pushHits = [push?.flame ? "flame" : null, push?.collision].filter(Boolean);
     result.targets.push({
       unit, flank: isFlanked(B, att, unit, actor),
       elementMult: elementalEffect(B, att, unit, skill.element || att.element).mult,
       pushTo: push ? { x: push.x, y: push.y } : null,
       pushHit: push?.collision || (push?.flame ? "flame" : null),
+      pushHits,
     });
   }
   return result;
@@ -532,16 +534,25 @@ function positionForAttack(B, u, foes, kit, options) {
     const aimedRanged = ranged.some(m => bestAimCell(B, pos, m, foes, u));
     const flank = u.side === "ally" && foes.some(f => isFlanked(B, pos, f, u));
     const attack = aimedRanged || attacks.some(m => bestAimCell(B, pos, m, foes, u));
-    if (aimedRanged) return 120 + Math.min(distance, 4) * 4 + coverDodge(B, pos) * 150;
-    if (attack) return 100 + (flank ? 20 : 0);
-    return -Math.min(...foes.map(f => Math.abs(pos.x - f.x) + Math.abs(pos.y - f.y)));
+    const hazardPen = (!u.burnImmune && terr(B, pos.x, pos.y).hazard) ? 8 : 0;
+    if (aimedRanged) return 120 + Math.min(distance, 4) * 4 + coverDodge(B, pos) * 150 - hazardPen;
+    if (attack) return 100 + (flank ? 20 : 0) - hazardPen;
+    return -Math.min(...foes.map(f => Math.abs(pos.x - f.x) + Math.abs(pos.y - f.y))) - hazardPen;
   };
-  let best = u, bestScore = score(u);
-  for (const [cell, cost] of reachCells(B, u, u.move)) {
-    const [x, y] = cell.split(",").map(Number);
-    const pos = { ...u, x, y };
-    const value = score(pos) - cost * 0.1;
-    if (value > bestScore) { best = pos; bestScore = value; }
+  const pickBest = cells => {
+    let best = u, bestScore = score(u);
+    for (const [cell, cost] of cells) {
+      const [x, y] = cell.split(",").map(Number);
+      const pos = { ...u, x, y };
+      const value = score(pos) - cost * 0.1;
+      if (value > bestScore) { best = pos; bestScore = value; }
+    }
+    return best;
+  };
+  let best = pickBest(reachCells(B, u, u.move, { avoidFlame: !u.burnImmune }));
+  if (best === u && !u.burnImmune) {
+    // If spirit-flame chokes off every safe step, allow crossing it rather than stalling.
+    best = pickBest(reachCells(B, u, u.move, { avoidFlame: false }));
   }
   if (best === u) return false;
   reposition(B, u, best.x, best.y, "move", u.name);
@@ -828,6 +839,7 @@ export function playerTalisman(B, id, tx, ty) {
   return completePlayerAction(B, lines);
 }
 export function playerWithdraw(B) {
+  B.lastEvents = [];
   if (!activePlayer(B) || !B.canFlee) return { fled: false };
   const u = B.player, c = u.ref;
   const edge = u.x === 0 || u.x === GW - 1 || u.y === GH - 1;

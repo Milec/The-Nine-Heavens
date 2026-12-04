@@ -2099,7 +2099,7 @@ export const EVENTS = [
     text: c => `On a whim you fly east to the place you were born, ${c.age} years ago. The village is a market-town now; the river has moved; the well where you drew water as a child is a shrine to "the Immortal who once lived here", and the statue looks nothing like you.`,
     choices: [
       { label: "Walk unseen among your descendants' descendants", result: (c, rng, A) => { A.happy(6); cap(c, "soul", 2); dh(c, 2); return ["You walk the streets as a nameless traveller. A child with your grandmother's chin sells you a sweet bun. An old man tells you, with total confidence, a story about yourself that never happened. You laugh until you have to sit down on the shrine steps — your own shrine steps."]; } },
-      { label: "Bless the town's spirit-veins before you go", result: (c, rng, A) => { A.karma(12); c.reputation += 4; A.stones(-Math.min(c.spiritStones, 100)); return ["In the dead of night you sink a hundred spirit stones into the earth and wake the sleeping vein beneath the old well. For three hundred years, this town's children will be born with a little more talent than they should. None of them will ever know why."]; } },
+      { label: "Bless the town's spirit-veins before you go", cond: c => (c.spiritStones || 0) >= 100, result: (c, rng, A) => { A.karma(12); c.reputation += 4; A.stones(-100); return ["In the dead of night you sink a hundred spirit stones into the earth and wake the sleeping vein beneath the old well. For three hundred years, this town's children will be born with a little more talent than they should. None of them will ever know why."]; } },
       { label: "Seek the graves of the ones you knew", result: (c, rng, A) => { A.happy(-6); dh(c, 5); cap(c, "soul", 3); cap(c, "comprehension", 2); return ["The old cemetery is a rice-field now. You find a single broken headstone in a drainage ditch with half a name you think you recognise. You sit with it until the moon sets. This, you understand at last, is what the Dao asks of those who walk it: to be the one who remembers."]; } },
     ],
   },
@@ -2122,7 +2122,9 @@ export const EVENTS = [
     choices: [
       { label: "Unfold your own Dao Domain against his", result: (c, rng, A) => {
         const res = A.fight(["the Old Monster of Blackwater", A.power() * rng.uniform(1.0, 1.35), (c.realm + 1) * 10, "rogue"]);
-        if (c.alive) { cap(c, "comprehension", 3); dh(c, 3); c.reputation += 8; res.push("Two worlds grind against each other until the lake boils dry. When the mist clears, the old monster is laughing — and bowing. \"Four thousand years,\" he says, \"and finally someone interesting.\""); }
+        const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+        if (won) { cap(c, "comprehension", 3); dh(c, 3); c.reputation += 8; res.push("Two worlds grind against each other until the lake boils dry. When the mist clears, the old monster is laughing — and bowing. \"Four thousand years,\" he says, \"and finally someone interesting.\""); }
+        else if (c.alive) { res.push("You tear free of his domain battered and gasping; the old monster watches you go without giving chase."); }
         return ["Your domain blossoms from your dantian, and his laws meet yours like two tides."].concat(res);
       } },
       { label: "Endure inside his domain without resisting", result: (c, rng, A) => {
@@ -2193,7 +2195,7 @@ export const EVENTS = [
     speaker: () => "A Void-Wanderer",
     text: () => "A figure drifts out of the void, wrapped in rags of starlight, half-transparent with age. \"My world died,\" it says simply. \"Ten thousand years I have drifted. You are the first living Dao I have met. Will you let me rest?\"",
     choices: [
-      { label: "Grant it a place to rest in your abode", result: (c, rng, A) => { A.karma(10); cap(c, "comprehension", 3); A.herbs(rng.randint(10, 25)); return ["You give the wanderer a quiet room. It sleeps for seven years. When it wakes, it tells you everything its world knew — then fades like morning frost, at peace. Strange herbs from a dead world sprout where it lay."]; } },
+      { label: "Grant it a place to rest in your abode", cond: c => (c.abode || 0) >= 1, result: (c, rng, A) => { A.karma(10); cap(c, "comprehension", 3); A.herbs(rng.randint(10, 25)); return ["You give the wanderer a quiet room. It sleeps for seven years. When it wakes, it tells you everything its world knew — then fades like morning frost, at peace. Strange herbs from a dead world sprout where it lay."]; } },
       { label: "Ask for its world's lost techniques", result: (c, rng, A) => { const t = A.learnTech(); cap(c, "comprehension", 2); return [t ? `The wanderer teaches you ${t}, an art that has not been practised in ten thousand years. It weeps to hear it spoken aloud again.` : "The wanderer recites the cultivation canon of a dead world. Much of it is beyond you — but not all."]; } },
       { label: "End its long suffering mercifully", result: (c, rng, A) => { dh(c, 4); A.happy(-3); cap(c, "soul", 2); return ["It asks you to, at the last. You do it gently. A world's final witness goes out like a candle, and you carry its memory now — whether you wanted to or not."]; } },
     ],
@@ -2508,7 +2510,9 @@ export const EVENTS = [
       { label: "Duel it in your sea of consciousness", result: (c, rng, A) => {
         const o = arcOf(c, "severing")?.obsession || "ambition";
         const res = A.fight([`the Corpse of ${o[0].toUpperCase() + o.slice(1)}`, A.power() * rng.uniform(0.85, 1.15), (c.realm + 1) * 8, "rogue"]);
-        if (c.alive) { arcSet(c, "severing", 2, { path: "fought" }); cap(c, "soul", 2); res.push("You beat it to its knees. It does not die — it cannot, not yet — but it knows now who is master."); }
+        const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+        if (won) { arcSet(c, "severing", 2, { path: "fought" }); cap(c, "soul", 2); res.push("You beat it to its knees. It does not die — it cannot, not yet — but it knows now who is master."); }
+        else if (c.alive) { arcSet(c, "severing", 2, { path: "wavering" }); dh(c, -2); res.push("You wrench yourself back from the clash bruised and gasping; the corpse laughs as your sea of consciousness closes around it."); }
         return ["You descend into yourself, blade in hand."].concat(res);
       } },
       { label: "Sit with it and come to understand it", result: (c, rng, A) => {
@@ -2579,11 +2583,15 @@ export const EVENTS = [
         if (lone) {
           if (rng.random() < 0.45 + (c.soul || 0) / 300 + (c.luck || 0) / 500) { arcSet(c, "convergence", 2, { merit: "stealth" }); cap(c, "soul", 3); return ["You pass between the jade soldiers like a ghost through mist, not one breath out of place, plucking a forgotten treasure from a fallen general's hand as you go. At the palace door you look back: ten thousand frozen faces, and not one woke."].concat(A.giveArtifact ? A.giveArtifact("Heaven") : []); }
           const res = A.fight(["an Awakened Immortal Sentinel", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 10, "rogue"]);
-          if (c.alive) { arcSet(c, "convergence", 2, { merit: "blooded" }); res.push("You fight free of the waking sentinels and stagger through the palace doors, bleeding light."); }
+          const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+          if (won) { arcSet(c, "convergence", 2, { merit: "blooded" }); res.push("You fight free of the waking sentinels and stagger through the palace doors, bleeding light."); }
+          else if (c.alive) { arcSet(c, "convergence", 2, { merit: "retreated" }); res.push("You barely tear clear of the waking sentinels and slip through a side breach into the palace, ragged and spent."); }
           return ["Your foot scuffs the jade. A thousand eyes open."].concat(res);
         }
         const res = A.fight(["the Frozen Immortal Vanguard", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 10, "rogue"]);
-        if (c.alive) { arcSet(c, "convergence", 2, { merit: "held" }); c.reputation += 8; A.karma(6); res.push("The line holds. When the jade soldiers fall still again, the surviving sects look to you, not to their own masters."); }
+        const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+        if (won) { arcSet(c, "convergence", 2, { merit: "held" }); c.reputation += 8; A.karma(6); res.push("The line holds. When the jade soldiers fall still again, the surviving sects look to you, not to their own masters."); }
+        else if (c.alive) { arcSet(c, "convergence", 2, { merit: "broken" }); res.push("The vanguard breaks your line; you survive the rout by a hair's breadth and press on through the shattered breach alone."); }
         return ["You plant your feet at the breach as the immortal army surges."].concat(res);
       } },
       { label: c => arcOf(c, "convergence")?.path === "lone" ? "Shatter a soldier and loot its jade core" : "Expose the traitor before the whole alliance", result: (c, rng, A) => {
@@ -2618,10 +2626,11 @@ export const EVENTS = [
       } },
       { label: "Share the Seal's authority with the alliance", cond: c => arcOf(c, "convergence")?.path === "alliance", result: (c, rng, A) => {
         const merit = arcOf(c, "convergence")?.merit;
+        const fractured = merit === "split" || merit === "broken";
         arcSet(c, "convergence", 99);
-        A.qi(0.8); A.karma(10); c.reputation += merit === "split" ? 8 : 18; sectMerit(c, merit === "split" ? 6 : 14); A.stones(rng.randint(400, 900));
+        A.qi(0.8); A.karma(10); c.reputation += fractured ? 8 : 18; sectMerit(c, fractured ? 6 : 14); A.stones(rng.randint(400, 900));
         A.note("Divided the Immortal Sovereign Seal among the great sects.");
-        return [merit === "split" ? "You divide the Seal among the sects who stayed loyal. It is a fractured peace, and the ones who withdrew will resent it for a thousand years — but it is peace." : "You split the Seal's authority nine ways, one shard for each great sect, and bind them together with a covenant of mutual defence. The age that follows will be called the Concord of the Fallen Sky, and your name will open every history of it."];
+        return [fractured ? "You divide the Seal among the sects who stayed loyal. It is a fractured peace, and the ones who withdrew will resent it for a thousand years — but it is peace." : "You split the Seal's authority nine ways, one shard for each great sect, and bind them together with a covenant of mutual defence. The age that follows will be called the Concord of the Fallen Sky, and your name will open every history of it."];
       } },
     ],
   },

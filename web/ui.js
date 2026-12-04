@@ -108,7 +108,7 @@ const state = { c: null, rng: null, deadHandled: false, overlayClosable: true };
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const escapeHtml = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeHtml = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const clampPct = (a, b) => b <= 0 ? 0 : Math.max(0, Math.min(100, (a / b) * 100));
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -3385,13 +3385,15 @@ function renderGridBattle(B, onDone) {
         if (t.elementMult > 1.05) tags.push(`×${t.elementMult.toFixed(2)}`);
         else if (t.elementMult < 0.95) tags.push("Resisted");
         if (t.pushTo) {
+          const hits = Array.isArray(t.pushHits) && t.pushHits.length ? t.pushHits : (t.pushHit ? [t.pushHit] : []);
           const pnode = cellMap.get(t.pushTo.x + "," + t.pushTo.y);
           if (pnode) {
             pnode.classList.add("push-preview");
-            if (t.pushHit) pnode.classList.add("push-hazard");
+            if (hits.length) pnode.classList.add("push-hazard");
             previewed.push(pnode);
           }
-          tags.push(t.pushHit === "slam" ? "Push → Wall Slam" : t.pushHit === "flame" ? "Push → Flame Scorch" : t.pushHit === "chasm" ? "Push → Chasm Brink" : "Knockback");
+          const hitNames = hits.map(h => h === "slam" ? "Wall Slam" : h === "flame" ? "Flame Scorch" : h === "chasm" ? "Chasm Brink" : h);
+          tags.push(hitNames.length ? `Push → ${hitNames.join(" + ")}` : "Knockback");
         }
         notes.push(`${t.unit.name}${tags.length ? ` (${tags.join(" · ")})` : ""}`);
       }

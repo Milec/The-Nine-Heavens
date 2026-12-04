@@ -1596,6 +1596,83 @@ function testLateGameNarrativeAndDialogues() {
   }
 }
 
+function testReviewFixesV2() {
+  // 1) Melee AI never stalls on flame-choked wilds map (danger 4, seed 2).
+  {
+    const rng = new E.RNG(2);
+    const c = L.bornCharacter(rng, "Unstalled", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 4; c.age = 40;
+    const foe = C.makeEnemy(c, rng, { kind: "rogue", name: "Masked Rogue", factor: 1.0, element: "Metal" });
+    const B = G.createGridBattle(c, { enemies: [foe], map: "wilds", danger: 4, noAllies: true }, new E.RNG(2));
+    B.player.dodge = 0;
+    const hp0 = B.player.hp;
+    for (let t = 0; t < 8 && !B.over; t++) {
+      G.advance(B);
+      if (!B.over && B.cur === B.player) G.endPlayerTurn(B);
+    }
+    assert(B.player.hp < hp0 || B.feed.some(l => /hits|Slash|Heavy Strike|Crippling Cut/i.test(l)),
+      "melee AI crosses flame choke point rather than stalling on wilds danger 4 seed 2");
+  }
+  // 2) Combined flame + wall push previews BOTH hazards in pushHits.
+  {
+    const rng = new E.RNG(104);
+    const c = L.bornCharacter(rng, "Pusher", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 4;
+    const foe = C.makeEnemy(c, rng, { name: "Masked Rogue", kind: "rogue", factor: 1.0, element: "Metal" });
+    const B = G.createGridBattle(c, { enemies: [foe], map: "ring", noAllies: true }, new E.RNG(105));
+    B.cells.fill("floor");
+    B.cells[2 * G.GW + 4] = "flame";
+    B.cells[2 * G.GW + 5] = "wall";
+    B.player.x = 2; B.player.y = 2; B.player.qi = B.player.maxQi;
+    const enemy = B.units.find(u => u.side === "enemy");
+    enemy.x = 3; enemy.y = 2;
+    B.cur = B.player; B.player.acted = false; B.player.moved = false;
+    const pv = G.previewSkill(B, { id: "heavy_push", name: "Heavy Push", dmg: 0.4, range: 1, shape: "single", push: 2 }, 3, 2);
+    assert(pv.targets[0].pushHits.includes("flame") && pv.targets[0].pushHits.includes("slam"),
+      `combined flame + wall push previews both hazards (got ${JSON.stringify(pv.targets[0].pushHits)})`);
+  }
+  // 3) Failed playerWithdraw clears B.lastEvents so previous turn FX don't replay.
+  {
+    const rng = new E.RNG(106);
+    const c = L.bornCharacter(rng, "Runner", null, { rootKey: "heavenly" });
+    c.awakened = true; c.luck = 0;
+    const foe = C.makeEnemy(c, rng, { name: "Masked Rogue", kind: "rogue", factor: 1.0 });
+    const B = G.createGridBattle(c, { enemies: [foe], map: "ring", noAllies: true }, new E.RNG(107));
+    B.player.x = 3; B.player.y = 2; B.cur = B.player; B.player.acted = false;
+    B.lastEvents = [{ type: "hit", x: 3, y: 1, amount: 99 }];
+    G.playerWithdraw(B);
+    assert(B.lastEvents.length === 0, "playerWithdraw clears previous turn lastEvents");
+  }
+  // 4) Convergence trial luck-escape does NOT grant victory merit ("held") or reputation.
+  {
+    const rng = new E.RNG(108);
+    const c = L.bornCharacter(rng, "Escaper", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 7; c.age = 200; c.reputation = 50;
+    Ev.arcSet(c, "convergence", 1, { path: "alliance" });
+    c.age += 2;
+    const trial = EVENTS.find(e => e.id === "convergence_trial");
+    const A = {
+      fight: () => ["⚔ A Frozen Immortal Vanguard bars your path!", "  At death's door, blind luck lets you escape with your life!"],
+      karma: () => {}, power: () => 100,
+    };
+    trial.choices[0].result(c, rng, A);
+    assert(Ev.arcOf(c, "convergence").merit === "broken" && c.reputation === 50,
+      `luck escape does not award victory merit or rep (merit=${Ev.arcOf(c, "convergence").merit}, rep=${c.reputation})`);
+  }
+  // 5) Resource & abode cond guards on childhood_village and void_wanderer.
+  {
+    const rng = new E.RNG(109);
+    const c = L.bornCharacter(rng, "Hermit", null);
+    c.spiritStones = 20; c.abode = 0;
+    const village = EVENTS.find(e => e.id === "childhood_village");
+    const wanderer = EVENTS.find(e => e.id === "void_wanderer");
+    assert(!village.choices[1].cond(c), "childhood_village blessing requires 100 spirit stones");
+    assert(!wanderer.choices[0].cond(c), "void_wanderer abode rest requires an abode");
+    c.spiritStones = 100; c.abode = 1;
+    assert(village.choices[1].cond(c) && wanderer.choices[0].cond(c), "choices unlock when requirements are met");
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1635,6 +1712,7 @@ try {
   test("grid tactics: knockback hazards, flanking, ranged tribulation, previewSkill and lastEvents", testGridTacticsAndPreview);
   test("all 11 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
   test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
+  test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
