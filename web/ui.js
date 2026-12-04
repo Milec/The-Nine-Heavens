@@ -8,7 +8,10 @@ import * as meta from "./meta.js";
 import * as W from "./world.js";
 import * as Ev from "./events.js";
 import { icon } from "./icons.js";
-import { portraitUrlForNpc, portraitUrlForPlayer, portraitHtml, itemIconHtml, techIconHtml } from "./assets.js";
+import {
+  portraitUrlForNpc, portraitUrlForPlayer, portraitHtml, itemIconHtml, techIconHtml,
+  eventSplashHtml, deedSplashBgHtml, EVENT_SPLASH_MAP,
+} from "./assets.js";
 
 /* Plain-language explanations for every stat, shown as tap hints + a glossary. */
 const GLOSSARY = {
@@ -159,6 +162,23 @@ function sceneEl(name, caption) {
 }
 function logScene(name, caption) { const t = el("div", "turn"); t.appendChild(sceneEl(name, caption)); appendTurn(t); }
 function sceneCard(name) { const e = sceneEl(name); e.classList.add("scene-card"); return e; }
+function logEventSplash(ev) {
+  const t = el("div", "turn splash-turn");
+  t.innerHTML = eventSplashHtml(ev, "", "event-log-splash");
+  appendTurn(t);
+}
+function applySplashBtn(btn, splashId) {
+  if (!splashId) return btn;
+  btn.classList.add("mbtn-splash");
+  btn.innerHTML = `${deedSplashBgHtml(splashId)}<span class="mbtn-body">${btn.innerHTML}</span>`;
+  return btn;
+}
+function applySplashRow(row, splashId) {
+  if (!splashId) return row;
+  row.classList.add("listrow-splash");
+  row.insertAdjacentHTML("afterbegin", deedSplashBgHtml(splashId, "row-splash-bg"));
+  return row;
+}
 
 /* ---------------------- automatic stat-change readout -------------------- *
  * Rather than instrument every place a stat is touched, we snapshot the
@@ -470,7 +490,11 @@ function processQueue(q) {
   if (!state.c.alive || !q.length) { renderProfile(); save(); checkDeath(); return; }
   const ev = q.shift();
   if (ev.choices) showEventModal(ev, q);
-  else { logMessages(ev.text); processQueue(q); }
+  else {
+    if (ev.milestone || (ev.id && EVENT_SPLASH_MAP[ev.id])) logEventSplash(ev);
+    logMessages(ev.text);
+    processQueue(q);
+  }
 }
 // Renders an event card or any follow-on dialogue node. A choice's fn() returns
 // either terminal narration (string[]) or another node to continue the exchange,
@@ -482,7 +506,8 @@ function showEventModal(ev, q) {
       name: ev.speaker,
       sex: /mother|sister|madam|lady|maiden/i.test(ev.speaker) ? "female" : undefined,
     } : state.c);
-    const card = el("div", "event-card" + (ev.speaker ? " ev-dialogue" : ""));
+    const card = el("div", "event-card ev-has-splash" + (ev.speaker ? " ev-dialogue" : ""));
+    card.insertAdjacentHTML("beforeend", eventSplashHtml(ev, "", "ev-splash"));
     card.appendChild(el("div", "ev-emblem", portraitHtml(portraitUrlForNpc(portrait))));
     if (ev.speaker) card.appendChild(el("div", "ev-speaker", escapeHtml(ev.speaker)));
     card.appendChild(el("div", "ev-text" + (ev.speaker ? " ev-quote" : ""), escapeHtml(ev.text)));
@@ -493,7 +518,7 @@ function showEventModal(ev, q) {
       b.onclick = () => {
         const res = ch.fn();
         closeOverlay();
-        if (res && res.choices) showEventModal(res, q);     // the conversation continues
+        if (res && res.choices) { res.id = res.id || ev.id; showEventModal(res, q); }  // the conversation continues
         else { logMessages(res); processQueue(q); }          // terminal — narrate and move on
       };
       body.appendChild(b);
@@ -532,7 +557,7 @@ function openCultivate(tab = "Cultivate") {
       body.appendChild(gate);
     }
     const hasRoot = c.root.key !== "none";
-    const addBtn = (grid, l, s, h, opt = {}) => { const b = el("button", "mbtn" + (opt.full ? " full" : "") + (opt.primary ? " primary" : "")); b.innerHTML = `${l}<small>${opt.deed ? deedTag(opt.deed) + " · " : ""}${s}</small>`; if (opt.disabled) b.disabled = true; else b.onclick = h; grid.appendChild(b); };
+    const addBtn = (grid, l, s, h, opt = {}) => { const b = el("button", "mbtn" + (opt.full ? " full" : "") + (opt.primary ? " primary" : "")); b.innerHTML = `${l}<small>${opt.deed ? deedTag(opt.deed) + " · " : ""}${s}</small>`; if (opt.splash) applySplashBtn(b, opt.splash); if (opt.disabled) b.disabled = true; else b.onclick = h; grid.appendChild(b); };
     deedMeter(body, ["cult"]);
     if (E.canBreakthrough(c)) {
       const cta = el("div", "menu-grid");
@@ -570,8 +595,8 @@ function openCultivate(tab = "Cultivate") {
         w.appendChild(el("p", "note", `Element${plural ? "s" : ""}: ${matchups}. Your arts of ${plural ? "these elements" : "this element"} strike +${attune}% (attuned) and you resist ${plural ? "them" : "it"}. ▲ strong vs · ▼ weak vs.`));
       }
       const g = el("div", "menu-grid");
-      addBtn(g, "Focused Cultivation", "deepen your qi", () => runTimed(() => E.gainQi(c, state.rng, 0.15), "cult", { stay: openCultivate }), { deed: "cult" });
-      addBtn(g, "Use a Qi Pill", `${c.pills} left`, () => runTimed(() => E.gainQi(c, state.rng, 0.15, true), "cult", { stay: openCultivate }), { disabled: c.pills <= 0, deed: "cult" });
+      addBtn(g, "Focused Cultivation", "deepen your qi", () => runTimed(() => E.gainQi(c, state.rng, 0.15), "cult", { stay: openCultivate }), { deed: "cult", splash: "deed_cultivate" });
+      addBtn(g, "Use a Qi Pill", `${c.pills} left`, () => runTimed(() => E.gainQi(c, state.rng, 0.15, true), "cult", { stay: openCultivate }), { disabled: c.pills <= 0, deed: "cult", splash: "deed_qi_pill" });
       w.appendChild(g);
     } else {
       body.appendChild(el("p", "note", "The heavens have shut the gate of qi to you — but the road of the body remains open. Temper your flesh until even immortals must take notice."));
@@ -590,7 +615,7 @@ function openCultivate(tab = "Cultivate") {
       if (nb) progress(w, `Tempering → ${nb[0]}`, c.temper, nb[2], "body");
       else w.appendChild(el("p", "note", `Your body has reached the limit your ${c.physiqueName} can bear — the ${D.bodyRealmName(c.bodyRealm)}.`));
       const bg = el("div", "menu-grid");
-      addBtn(bg, "Temper the Body", "forge flesh & bone", () => runTimed(() => E.temperBody(c, state.rng, 1.5), "cult", { stay: openCultivate }), { full: true, primary: !hasRoot, deed: "cult" });
+      addBtn(bg, "Temper the Body", "forge flesh & bone", () => runTimed(() => E.temperBody(c, state.rng, 1.5), "cult", { stay: openCultivate }), { full: true, primary: !hasRoot, deed: "cult", splash: "deed_temper_body" });
       w.appendChild(bg);
     }
 
@@ -601,7 +626,7 @@ function openCultivate(tab = "Cultivate") {
       progress(w, "Dao Heart", c.daoHeart || 0, E.DAO_HEART_MAX, "dao");
       w.appendChild(el("p", "note", "Your resolve wards the soul against heart demons, illusion and temptation, and shrugs off mind-afflictions in battle. Stillness tempers it."));
       const hg = el("div", "menu-grid");
-      addBtn(hg, "Still the Heart 静心", "temper your resolve", () => runTimed(() => E.stillHeart(c, state.rng), "cult", { stay: openCultivate }), { full: true, deed: "cult" });
+      addBtn(hg, "Still the Heart 静心", "temper your resolve", () => runTimed(() => E.stillHeart(c, state.rng), "cult", { stay: openCultivate }), { full: true, deed: "cult", splash: "deed_still_heart" });
       w.appendChild(hg);
     }
   });
@@ -621,7 +646,7 @@ function openRankboard() {
       const canChallenge = !x.you && i < rank - 1 && i >= rank - 5;
       const sub = x.you ? "— you —" : `${x.title} · ${D.REALMS[x.realm][0]}${x.age != null ? ` · age ${x.age}` : ""} · power ${Math.floor(x.power)}`;
       row.innerHTML = `<div class="lr-ava ${i === 0 ? "tint-gold" : x.you ? "tint-jade" : ""}">${portraitHtml(x.you ? portraitUrlForPlayer(c) : portraitUrlForNpc(x.ref || x))}</div><div class="lr-main"><div class="lr-title">#${i + 1} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
-      if (canChallenge) row.onclick = () => challengeGenius(x.ref);
+      if (canChallenge) { applySplashRow(row, "deed_rankboard"); row.onclick = () => challengeGenius(x.ref); }
       body.appendChild(row);
     });
     sheetBack(actWorld);
@@ -718,11 +743,13 @@ function openPeople(filter = "All") {
     }
     const b = el("button", "mbtn full primary");
     b.innerHTML = `Go Out & Mingle<small>${c.age < AGE_MIN.mingle ? `from age ${AGE_MIN.mingle}` : deedTag("social") + " · meet someone new"}</small>`;
+    applySplashBtn(b, "deed_mingle");
     b.disabled = c.age < AGE_MIN.mingle;
     b.onclick = () => runTimed(() => L.mingle(c, state.rng), "social", { stay: () => openPeople(filter) });
     body.appendChild(b);
     if (c.realm >= 4 && L.getDisciples(c).length < L.MAX_DISCIPLES) {
       const d = el("button", "mbtn full"); d.innerHTML = `Take a Disciple<small>${deedTag("social")} · pass on your arts</small>`;
+      applySplashBtn(d, "deed_take_disciple");
       d.onclick = () => { if (L.getDisciples(c).length >= L.MAX_DISCIPLES || !ageAllows("disciple") || !useAction("social")) return; logMessages(L.takeDisciple(c, state.rng)); renderProfile(); openPeople(); };
       body.appendChild(d);
     }
@@ -738,7 +765,7 @@ function openTeachPicker(npc) {
       const known = (npc.learned || []).includes(t);
       const row = el("div", "listrow" + (known ? " disabled" : ""));
       row.innerHTML = `<div class="lr-ava">${itemIconHtml("manual", t)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(D.TECHNIQUES[t][0])}</div><div class="lr-sub">${known ? "already learned" : deedTag("social") + " · " + D.TECHNIQUES[t][4]}</div></div>`;
-      if (!known) row.onclick = () => { if (!useAction("social")) return; const res = L.teachTo(c, npc, t); logMessages(res); renderProfile(); openPerson(npc); toast(res); };
+      if (!known) { applySplashRow(row, "deed_teach_art"); row.onclick = () => { if (!useAction("social")) return; const res = L.teachTo(c, npc, t); logMessages(res); renderProfile(); openPerson(npc); toast(res); }; }
       body.appendChild(row);
     }
     sheetBack(() => openPerson(npc));
@@ -816,6 +843,7 @@ function openPerson(n) {
     }
     const mkActBtn = (act) => {
       const b = el("button", "mbtn full"); b.innerHTML = `${escapeHtml(act.label)}<small>${deedTag("social")}</small>`;
+      applySplashBtn(b, act.id);
       b.onclick = () => {
         if (act.id === "teach") { openTeachPicker(n); return; }   // picker spends the deed on teach
         if (act.id === "spar") {  // a friendly, non-lethal bout — fought in the combat menu
@@ -943,6 +971,7 @@ function openDenizen(n) {
       : "A cultivator of the wider realm, walking their own road. Travel to where they dwell to seek them out, or test yourself against the realm's strongest on the Heaven Board."));
     for (const act of acts) {
       const b = el("button", "mbtn full"); b.innerHTML = `${escapeHtml(act.label)}<small>${deedTag("social")}</small>`;
+      applySplashBtn(b, act.id);
       b.onclick = () => {
         if (act.id === "challenge") {
           if (!ageAllows("duel") || !useAction("social")) return;
@@ -986,6 +1015,7 @@ function renderTechniques(body, refresh) {
       <div class="lr-title">${escapeHtml(s.name)}${forged ? " ✦" : ""} <span class="lr-sub" style="display:inline">· ${rank[0]} (+${Math.round(rank[2] * 100)}%)</span></div>
       <div class="lr-sub">${deedTag("cult")} · ${eff}${s.qi ? ` · ⊙${s.qi} qi` : " · free"}${next ? ` · ${pts}/${next[1]} → ${next[0]}` : " · perfected"}</div>
       <div class="affbar"><div style="width:${pctTo}%;background:var(--gold2)"></div></div></div>`;
+    applySplashRow(row, "deed_drill_art");
     row.onclick = () => runTimed(() => L.trainTechnique(c, state.rng, t), "cult", { stay: refresh });
     body.appendChild(row);
   }
@@ -998,7 +1028,7 @@ function renderDaos(body) {
   const actions = leafGrid(body);
   actions.mk("Comprehend the Dao", E.canMeditate(c) ? "seek or deepen a Law" : "needs Nascent Soul",
     () => runTimed(() => E.meditate(c, state.rng, 1), "cult", { stay: () => openCultivate("Daos") }),
-    { full: true, disabled: !E.canMeditate(c), deed: "cult" });
+    { full: true, disabled: !E.canMeditate(c), deed: "cult", splash: "deed_comprehend_dao" });
   body.appendChild(el("p", "note", "A comprehended Dao deepens through four tiers — 初窥 → 小成 → 大成 → 圆满 — each scaling its bonuses, and from Great Mastery (大成) manifesting in battle. Choose a focus below, then spend a Cultivation deed to meditate."));
   const target = E.meditationTarget(c);
   const thr = target ? (target.mode === "deepen" ? E.daoDeepenThreshold(c, target.key) : E.daoInsightThreshold(c)) : 1;
@@ -1048,8 +1078,8 @@ function openSagas() {
     if (active.length) {
       body.appendChild(el("div", "section-h", `Unfolding (${active.length})`));
       for (const s of active) {
-        const r = el("div", "listrow bound");
-        r.innerHTML = `<div class="lr-ava">机</div><div class="lr-main">
+        const r = el("div", "saga-card");
+        r.innerHTML = `${eventSplashHtml(s.id, "", "saga-splash")}<div class="saga-body">
           <div class="lr-title">${escapeHtml(s.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(s.cn)}</span></div>
           <div class="lr-sub">${escapeHtml(s.text)}</div>
           <div class="lr-sub" style="opacity:.7">${s.years === 0 ? "begun this year" : `${s.years} year${s.years === 1 ? "" : "s"} along this thread`}</div></div>`;
@@ -1107,6 +1137,7 @@ function openForgeTech() {
       const afford = c.spiritStones >= s.stones && c.herbs >= s.herbs;
       const forgeBtn = el("button", "mbtn full primary");
       forgeBtn.innerHTML = `Forge the Art<small>${afford ? `${deedTag("cult")} · ${Math.floor(s.chance * 100)}% · ${s.stones} stones, ${s.herbs} herbs` : "not enough materials"}</small>`;
+      applySplashBtn(forgeBtn, "deed_forge_art");
       if (afford) forgeBtn.onclick = () => runTimed(() => E.forgeTech(c, state.rng, sel.element, sel.style, sel.name), "cult");
       else forgeBtn.disabled = true;
       body.appendChild(forgeBtn);
@@ -1144,7 +1175,7 @@ function openOwnSectLibrary() {
 // Build a small grid of leaf-action buttons (the classic mbtn). Returns the grid.
 function leafGrid(body) {
   const grid = el("div", "menu-grid"); body.appendChild(grid);
-  grid.mk = (l, s, h, opt = {}) => { const b = el("button", "mbtn" + (opt.full ? " full" : "") + (opt.primary ? " primary" : "")); b.innerHTML = `${l}<small>${opt.deed ? deedTag(opt.deed) + " · " : ""}${escapeHtml(s)}</small>`; if (opt.disabled) b.disabled = true; else b.onclick = h; grid.appendChild(b); return b; };
+  grid.mk = (l, s, h, opt = {}) => { const b = el("button", "mbtn" + (opt.full ? " full" : "") + (opt.primary ? " primary" : "")); b.innerHTML = `${l}<small>${opt.deed ? deedTag(opt.deed) + " · " : ""}${escapeHtml(s)}</small>`; if (opt.splash) applySplashBtn(b, opt.splash); if (opt.disabled) b.disabled = true; else b.onclick = h; grid.appendChild(b); return b; };
   return grid;
 }
 // Pursuits groups actions by purpose and keeps travel at the top.
@@ -1167,7 +1198,7 @@ function openActivities() {
     training.mk("Training", "train · study · recover", actTrain);
     training.mk("Refine your Presence", c.age < AGE_MIN.mingle ? `from age ${AGE_MIN.mingle}` : "raise Charm",
       () => runTimed(() => L.refinePresence(c, state.rng), "social", { stay: openActivities }),
-      { disabled: c.age < AGE_MIN.mingle, deed: "social" });
+      { disabled: c.age < AGE_MIN.mingle, deed: "social", splash: "deed_refine_presence" });
     training.mk("Refine Pills", noCraft ? `from age ${AGE_MIN.alchemy}` : `${c.herbs} herbs`, openAlchemy, { disabled: noCraft });
     training.mk("Talismans", noCraft ? `from age ${AGE_MIN.alchemy}` : "inscribe battle charms", openTalismans, { disabled: noCraft });
     const estate = leafGrid(menuSection(body, "Estate & Market"));
@@ -1186,13 +1217,13 @@ function actTrain() {
     const young = key => c.age < (AGE_MIN[key] || 0), sub = (key, n) => young(key) ? `from age ${AGE_MIN[key]}` : n;
     deedMeter(body, ["cult", "act"]);
     const g = leafGrid(body);
-    g.mk("Train the Body", sub("train", "+constitution · tempers your body"), () => { if (!ageAllows("train")) return; runTimed(() => L.trainBody(c, state.rng), "cult", { stay: actTrain }); }, { disabled: young("train"), deed: "cult" });
-    g.mk("Study Scriptures", sub("study", "+comprehension"), () => { if (!ageAllows("study")) return; runTimed(() => L.studyScriptures(c, state.rng), "act", { stay: actTrain }); }, { disabled: young("study"), deed: "act" });
-    g.mk("Temper the Soul", sub("study", "+soul · hone your spiritual sense"), () => { if (!ageAllows("study")) return; runTimed(() => L.temperSoul(c, state.rng), "cult", { stay: actTrain }); }, { disabled: young("study"), deed: "cult" });
-    g.mk("Rest & Recover", "health + happiness", () => runTimed(() => L.restAndRecover(c, state.rng), "act", { stay: actTrain }), { deed: "act" });
-    g.mk("Take Odd Jobs", sub("oddjobs", "earn spirit stones"), () => runTimed(() => L.oddJobs(c, state.rng), "act", { stay: actTrain }), { disabled: young("oddjobs"), deed: "act" });
+    g.mk("Train the Body", sub("train", "+constitution · tempers your body"), () => { if (!ageAllows("train")) return; runTimed(() => L.trainBody(c, state.rng), "cult", { stay: actTrain }); }, { disabled: young("train"), deed: "cult", splash: "deed_train_body" });
+    g.mk("Study Scriptures", sub("study", "+comprehension"), () => { if (!ageAllows("study")) return; runTimed(() => L.studyScriptures(c, state.rng), "act", { stay: actTrain }); }, { disabled: young("study"), deed: "act", splash: "deed_study_scriptures" });
+    g.mk("Temper the Soul", sub("study", "+soul · hone your spiritual sense"), () => { if (!ageAllows("study")) return; runTimed(() => L.temperSoul(c, state.rng), "cult", { stay: actTrain }); }, { disabled: young("study"), deed: "cult", splash: "deed_temper_soul" });
+    g.mk("Rest & Recover", "health + happiness", () => runTimed(() => L.restAndRecover(c, state.rng), "act", { stay: actTrain }), { deed: "act", splash: "deed_rest" });
+    g.mk("Take Odd Jobs", sub("oddjobs", "earn spirit stones"), () => runTimed(() => L.oddJobs(c, state.rng), "act", { stay: actTrain }), { disabled: young("oddjobs"), deed: "act", splash: "deed_odd_jobs" });
     { const art = E.bestMovementArt(c);
-      g.mk("Practice Footwork 轻功", art ? `${D.MOVEMENT_BY_KEY[art][1]} · ${E.moveRankName(E.moveFraction(c, art))} · ${E.hopsPerDeed(c)}/deed` : "learn a movement art at the market first", () => runTimed(() => L.practiceMovement(c, state.rng), "act", { stay: actTrain }), { full: true, disabled: !art, deed: "act" }); }
+      g.mk("Practice Footwork 轻功", art ? `${D.MOVEMENT_BY_KEY[art][1]} · ${E.moveRankName(E.moveFraction(c, art))} · ${E.hopsPerDeed(c)}/deed` : "learn a movement art at the market first", () => runTimed(() => L.practiceMovement(c, state.rng), "act", { stay: actTrain }), { full: true, disabled: !art, deed: "act", splash: "deed_footwork" }); }
     sheetBack(openActivities);
   });
 }
@@ -1206,14 +1237,14 @@ function actAdventure() {
     if (here) body.appendChild(el("p", "note", `You range out from <b>${escapeHtml(here.name)}</b> — ${reg ? reg[1] : ""} (${DANGER_TIER(reg ? reg[3] : 1)} country).${t.hunt ? " The surrounding wilds teem with spirit-beasts." : ""}${t.delve ? " Sealed ruins lie close at hand — ripe for delving." : ""}${menace ? ` <b style="color:var(--jade2)">A demon, ${escapeHtml(menace.title || menace.name)}, stalks this land — the people live in dread.</b>` : here && here.unrest ? " An unease hangs over the land." : ""}`));
     deedMeter(body, ["act"]);
     const g = leafGrid(body);
-    g.mk("Wander the World", c.age < AGE_MIN.wander ? `from age ${AGE_MIN.wander}` : (canHunt ? "adventure & battle" : "roam for fortune"), doWander, { disabled: c.age < AGE_MIN.wander, deed: "act" });
-    g.mk("Hunt Spirit Beasts", !canHunt ? "needs cultivation" : sub("hunt", "battle · tameable"), doHunt, { disabled: !canHunt || young("hunt"), deed: "act" });
-    g.mk("Tactical Skirmish 群战", !canHunt ? "needs cultivation" : sub("hunt", "grid battle · many foes & allies"), doSkirmish, { disabled: !canHunt || young("hunt"), deed: "act" });
-    g.mk("Spar in the Arena", !canHunt ? "needs cultivation" : sub("arena", "train · non-lethal"), doArena, { disabled: !canHunt || young("arena"), deed: "act" });
-    g.mk("Seek a Worthy Foe", !canBoss ? "needs Foundation+" : sub("boss", "BOSS · great rewards"), doBossFight, { disabled: !canBoss || young("boss"), deed: "act" });
-    g.mk("Enter a Secret Realm", !canBoss ? "needs Foundation+" : sub("secret", "delve · escalating loot"), doSecretRealm, { disabled: !canBoss || young("secret"), deed: "act" });
-    { const nem = L.getNemesis(c); if (nem) { const tooYoung = c.age < AGE_MIN.showdown; g.mk("⚔ Settle the Score 宿敌", tooYoung ? `from age ${AGE_MIN.showdown}` : canHunt ? `duel ${nem.name} to the death` : "needs cultivation", () => doNemesisReckoning(), { full: true, disabled: !canHunt || tooYoung, deed: "act" }); } }
-    if (menace) g.mk(`☄ Slay the Demon 除魔`, !canHunt ? "needs cultivation" : `hunt ${menace.name} · ${E.npcRealmName(menace)} · be the realm's hero`, () => doSlayDemon(menace), { full: true, disabled: !canHunt, deed: "act" });
+    g.mk("Wander the World", c.age < AGE_MIN.wander ? `from age ${AGE_MIN.wander}` : (canHunt ? "adventure & battle" : "roam for fortune"), doWander, { disabled: c.age < AGE_MIN.wander, deed: "act", splash: "deed_wander" });
+    g.mk("Hunt Spirit Beasts", !canHunt ? "needs cultivation" : sub("hunt", "battle · tameable"), doHunt, { disabled: !canHunt || young("hunt"), deed: "act", splash: "deed_hunt_beast" });
+    g.mk("Tactical Skirmish 群战", !canHunt ? "needs cultivation" : sub("hunt", "grid battle · many foes & allies"), doSkirmish, { disabled: !canHunt || young("hunt"), deed: "act", splash: "deed_skirmish" });
+    g.mk("Spar in the Arena", !canHunt ? "needs cultivation" : sub("arena", "train · non-lethal"), doArena, { disabled: !canHunt || young("arena"), deed: "act", splash: "deed_arena" });
+    g.mk("Seek a Worthy Foe", !canBoss ? "needs Foundation+" : sub("boss", "BOSS · great rewards"), doBossFight, { disabled: !canBoss || young("boss"), deed: "act", splash: "deed_boss_fight" });
+    g.mk("Enter a Secret Realm", !canBoss ? "needs Foundation+" : sub("secret", "delve · escalating loot"), doSecretRealm, { disabled: !canBoss || young("secret"), deed: "act", splash: "deed_secret_realm" });
+    { const nem = L.getNemesis(c); if (nem) { const tooYoung = c.age < AGE_MIN.showdown; g.mk("⚔ Settle the Score 宿敌", tooYoung ? `from age ${AGE_MIN.showdown}` : canHunt ? `duel ${nem.name} to the death` : "needs cultivation", () => doNemesisReckoning(), { full: true, disabled: !canHunt || tooYoung, deed: "act", splash: "deed_nemesis" }); } }
+    if (menace) g.mk(`☄ Slay the Demon 除魔`, !canHunt ? "needs cultivation" : `hunt ${menace.name} · ${E.npcRealmName(menace)} · be the realm's hero`, () => doSlayDemon(menace), { full: true, disabled: !canHunt, deed: "act", splash: "deed_slay_demon" });
     sheetBack(openActivities);
   });
 }
@@ -1443,11 +1474,13 @@ function openAbode() {
       else if (L.canFoundSect(c)) body.appendChild(el("p", "note", "🏯 Your abode is now grand enough to serve as the seat of your own sect — found one from the Sect tab."));
       const sec = el("button", "mbtn full primary");
       sec.innerHTML = `Cultivate in Seclusion<small>${deedTag("cult")} · seal yourself in for a deep cultivation</small>`;
+      applySplashBtn(sec, "deed_seclusion");
       sec.onclick = () => runTimed(() => L.secludeInAbode(c, state.rng), "cult", { stay: openAbode });
       body.appendChild(sec);
       if (c.pills > 0) {
         const secp = el("button", "mbtn full");
         secp.innerHTML = `Seclusion + Qi Pill<small>${deedTag("cult")} · ${c.pills} pill${c.pills === 1 ? "" : "s"} left</small>`;
+        applySplashBtn(secp, "deed_qi_pill");
         secp.onclick = () => runTimed(() => L.secludeInAbode(c, state.rng, true), "cult", { stay: openAbode });
         body.appendChild(secp);
       }
@@ -1487,6 +1520,7 @@ function openTalismans() {
       const t = D.TALISMANS[key], can = c.herbs >= t.herbs, have = (c.talismans && c.talismans[key]) || 0;
       const r = el("div", "listrow" + (can ? "" : " disabled"));
       r.innerHTML = `<div class="lr-ava">${itemIconHtml("talisman", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(t.name)} <span class="lr-sub" style="display:inline">· have ${have}</span></div><div class="lr-sub">${deedTag("act")} · ${t.herbs} herbs · ${escapeHtml(t.desc)}</div></div>`;
+      applySplashRow(r, "deed_talisman");
       if (can) r.onclick = () => runTimed(() => E.inscribeTalisman(c, key, state.rng), "act", { stay: openTalismans });
       body.appendChild(r);
     }
@@ -1503,6 +1537,7 @@ function openAlchemy() {
       const can = c.herbs >= r[2];
       const row = el("div", "listrow" + (can ? "" : " disabled"));
       row.innerHTML = `<div class="lr-ava">${itemIconHtml("pill", r[0])}</div><div class="lr-main"><div class="lr-title">${r[1]}</div><div class="lr-sub">${deedTag("act")} · ${r[2]} herbs · ${r[4]}</div></div>`;
+      applySplashRow(row, "deed_alchemy");
       if (can) row.onclick = () => startBrew(r);
       body.appendChild(row);
     }
@@ -1530,6 +1565,7 @@ function openWorldMap() {
       const canTravel = c.age >= AGE_MIN.travel;
       const cont = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       cont.innerHTML = `Continue to ${escapeHtml(dest.name)}<small>${canTravel ? deedTag("act") + " · " + left + " stage" + (left > 1 ? "s" : "") + " of road remain" : "from age " + AGE_MIN.travel}</small>`;
+      applySplashBtn(cont, "deed_travel");
       if (canTravel) cont.onclick = () => travelTo(c.journeyTo);
       else cont.disabled = true;
       body.appendChild(cont);
@@ -1620,6 +1656,7 @@ function openLocationCard(id) {
       body.appendChild(el("p", "note", canTravel ? `The road runs ${hops} stage${hops > 1 ? "s" : ""} — ${cost} travel deed${cost > 1 ? "s" : ""} at your pace (${E.hopsPerDeed(c)}/deed). ${cost <= avail ? "You can reach it this year." : `Too far for one year — you'll rest at waystations along the way (about ${years} year${years > 1 ? "s" : ""} of travel).`}` : `You are too young to venture out into the world alone — travel opens at age ${AGE_MIN.travel}. For now, study this place from a distance.`));
       const go = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       go.innerHTML = `Set out for ${escapeHtml(loc.name)}<small>${!canTravel ? "from age " + AGE_MIN.travel : cost <= avail ? `${deedTag("act")} ×${cost} · arrive this year` : `${avail > 0 ? deedTag("act") + " ×" + Math.min(avail, cost) + " · travel now, rest, continue" : "no Activity deeds left — age up first"}`}</small>`;
+      applySplashBtn(go, "deed_travel");
       if (canTravel) go.onclick = () => travelTo(id);
       else go.disabled = true;
       body.appendChild(go);
@@ -1975,12 +2012,12 @@ function openSect() {
       body.appendChild(el("p", "note", `<b style="color:var(--jade2)">⚔ The ${E.sectName(c).split(" (")[0]} is at war with the ${escapeHtml(foeNames)}.</b> Answer the call to arms and your valour will tip the war your sect's way.`));
     }
     const grid = el("div", "menu-grid");
-    const mk = (l, s, h, full, deed) => { const b = el("button", "mbtn" + (full ? " full" : "")); b.innerHTML = `${l}<small>${deed ? deedTag(deed) + " · " : ""}${escapeHtml(s)}</small>`; b.onclick = h; grid.appendChild(b); };
-    if (foes.length) mk("⚔ Answer the Call to Arms 出征", "fight at the front", doCallToArms, true, "act");
-    mk("Take a Mission", "earn contribution", openQuests, false, "act");
+    const mk = (l, s, h, full, deed, splash) => { const b = el("button", "mbtn" + (full ? " full" : "")); b.innerHTML = `${l}<small>${deed ? deedTag(deed) + " · " : ""}${escapeHtml(s)}</small>`; if (splash) applySplashBtn(b, splash); b.onclick = h; grid.appendChild(b); };
+    if (foes.length) mk("⚔ Answer the Call to Arms 出征", "fight at the front", doCallToArms, true, "act", "deed_call_to_arms");
+    mk("Take a Mission", "earn contribution", openQuests, false, "act", "deed_sect_mission");
     mk("Seek Promotion", req ? (E.canPromote(c) ? "trial of rank" : "view requirements") : "at the summit", doPromotion);
     mk("Sect Library 传功", "learn the sect's signature arts", openSectLibrary);
-    mk("Grand Tournament", "interactive duels", doTournament, false, "act");
+    mk("Grand Tournament", "interactive duels", doTournament, false, "act", "deed_tournament");
     mk("Sect Store", "25 contrib → pills & manuals", () => runFree(() => E.exchangeContribution(c, state.rng)));
     const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => runFree(() => E.leaveSect(c)); grid.appendChild(leave);
     body.appendChild(grid);
@@ -2058,10 +2095,10 @@ function renderOwnSect(c, body) {
   progress(body, "Members", s.members, cap, "rank", `${s.members} / ${cap}`);
   body.appendChild(el("p", "note", `Each year your sect spreads your name (+${tier[4]} fame), pays a stipend from its treasury, and quickens your dao. Expand your cave abode to raise the members cap. Invite disciples (in People) to settle them as your core.`));
   const grid = el("div", "menu-grid");
-  const mk = (l, sub, h, full, primary) => { const b = el("button", "mbtn" + (full ? " full" : "") + (primary ? " primary" : "")); b.innerHTML = `${l}<small>${sub}</small>`; b.onclick = h; grid.appendChild(b); };
-  mk("Hold a Recruitment", s.members < cap ? `${deedTag("act")} · draw new disciples` : "halls are full", () => runTimed(() => L.holdRecruitment(c, state.rng), "act", { stay: openSect }), true, s.members < cap);
+  const mk = (l, sub, h, full, primary, splash) => { const b = el("button", "mbtn" + (full ? " full" : "") + (primary ? " primary" : "")); b.innerHTML = `${l}<small>${sub}</small>`; if (splash) applySplashBtn(b, splash); b.onclick = h; grid.appendChild(b); };
+  mk("Hold a Recruitment", s.members < cap ? `${deedTag("act")} · draw new disciples` : "halls are full", () => runTimed(() => L.holdRecruitment(c, state.rng), "act", { stay: openSect }), true, s.members < cap, "deed_sect_recruit");
   if (c.realm >= 4 && L.getDisciples(c).length < L.MAX_DISCIPLES)
-    mk("Take a Disciple", `${deedTag("social")} · a personal heir`, () => { if (L.getDisciples(c).length >= L.MAX_DISCIPLES || !ageAllows("disciple") || !useAction("social")) return; logMessages(L.takeDisciple(c, state.rng)); renderProfile(); openSect(); });
+    mk("Take a Disciple", `${deedTag("social")} · a personal heir`, () => { if (L.getDisciples(c).length >= L.MAX_DISCIPLES || !ageAllows("disciple") || !useAction("social")) return; logMessages(L.takeDisciple(c, state.rng)); renderProfile(); openSect(); }, false, false, "deed_take_disciple");
   mk("Sect Library 藏经阁", `enshrine your arts · +${E.sectLibraryBonus(s)}/yr`, openOwnSectLibrary, true);
   mk("Sect Conflicts 宗门之争", s.threat ? `⚔ UNDER RAID — defend your sect!` : "wage war on rival sects", openSectWar, true, !!s.threat);
   body.appendChild(grid);
@@ -2091,6 +2128,7 @@ function openSectWar() {
       body.appendChild(warn);
       const db = el("button", "mbtn full danger");
       db.innerHTML = `御敌 · Repel the Raiders<small>${deedTag("act")} · defend your sect in battle</small>`;
+      applySplashBtn(db, "deed_defend_sect");
       db.onclick = doDefendSect;
       body.appendChild(db);
       body.appendChild(el("div", "section-h", "Take the Offensive"));
@@ -2102,7 +2140,7 @@ function openSectWar() {
       const sub = `${r.broken ? "" : deedTag("act") + " · "}${s[2]} · might ${r.strength} · ${Math.floor(r.chance * 100)}% to prevail${state2}${r.hostile ? " · sworn foes" : ""}`;
       const rrow = el("div", "listrow" + (r.broken ? " disabled" : ""));
       rrow.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}</div><div class="lr-sub">${sub}<br>${s[9]}</div></div>`;
-      if (!r.broken) rrow.onclick = () => { if (!useAction("act")) return; logMessages(E.wageSectWar(c, state.rng, r.key)); renderProfile(); if (!state.c.alive) checkDeath(); else openSectWar(); };
+      if (!r.broken) { applySplashRow(rrow, "deed_sect_war"); rrow.onclick = () => { if (!useAction("act")) return; logMessages(E.wageSectWar(c, state.rng, r.key)); renderProfile(); if (!state.c.alive) checkDeath(); else openSectWar(); }; }
       body.appendChild(rrow);
     }
     sheetBack(openSect);
@@ -2129,6 +2167,7 @@ function openQuests() {
       const bonus = REWARD_LABEL[q[6]] ? " · " + REWARD_LABEL[q[6]] : "";
       const row = el("div", "listrow");
       row.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${q[0]}</div><div class="lr-sub">${deedTag("act")} · +${q[2]} contrib · +${q[3]} stones${bonus} · risk ${Math.floor(q[4] * 100)}%<br>${q[5]}</div></div>`;
+      applySplashRow(row, "deed_sect_mission");
       row.onclick = () => { if (!ageAllows("quest")) return; runTimed(() => E.doQuest(c, state.rng, q)); };
       body.appendChild(row);
     }
