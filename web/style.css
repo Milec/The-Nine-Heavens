@@ -61,7 +61,7 @@ body.k-demonic  { --accent: #ed8079; --accent2: #c14040; --accent-dim: #8a2f2f; 
 /* Pinch-zoom stays available (accessibility); this kills the 300ms double-tap
  * delay and accidental double-tap zoom on every control instead. */
 button, .listrow, .chip, .attr-tile, .trove-cell, .doll-slot, .kv.tappable,
-.section-h.collapsible, .wm-node, .vbar.tappable, .rl-row, .sundry-card { touch-action: manipulation; }
+.section-h.collapsible, .wm-node, .vbar.tappable, .rl-row, .sundry-card, .filter-pill { touch-action: manipulation; }
 /* one icon family — inherit colour from the holder, align to text, scale via CSS */
 .ic { display: inline-block; vertical-align: -0.18em; flex: none; }
 .chip-ic { vertical-align: -0.18em; opacity: .9; }
@@ -423,7 +423,7 @@ body {
   position: absolute; z-index: 3; transform: translate(-50%, -50%); width: 25px; height: 25px; padding: 0;
   border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
   background: #131a29; border: 1.5px solid var(--line2);
-  transition: transform .12s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
+  transition: transform .14s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease, opacity .18s ease, filter .18s ease;
 }
 .wm-node:active { transform: translate(-50%, -50%) scale(.86); }
 /* pins stay visually small but hit like ~45px targets */
@@ -436,6 +436,32 @@ body {
 .wm-node.has-demon { box-shadow: 0 0 0 2px #c84c5c, 0 0 12px rgba(200,76,92,.58); z-index: 4; animation: wm-omen 2.4s ease-in-out infinite; }
 .wm-node.at-war { box-shadow: 0 0 0 2px #e0914c, 0 0 10px rgba(224,145,76,.48); z-index: 4; }
 .wm-node.here.has-demon, .wm-node.here.at-war { box-shadow: 0 0 0 2.5px var(--accent), 0 0 13px rgba(224,116,108,.6); }
+.wm-node.wm-dim {
+  opacity: .22;
+  filter: saturate(.35);
+  z-index: 2;
+  animation: none;
+}
+.wm-node.wm-match {
+  z-index: 6;
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 13px rgba(230,197,133,.55);
+}
+.wm-label.wm-dim { opacity: .2; }
+/* Dense 23+ location worlds: sleeker nodes, still generous touch targets */
+.worldmap.dense { aspect-ratio: 1 / 0.84; }
+.worldmap.dense .wm-node { width: 20px; height: 20px; border-width: 1.3px; }
+.worldmap.dense .wm-node::before { inset: -8px; }
+.worldmap.dense .wm-node .ic { width: 11px; height: 11px; }
+.worldmap.dense .wm-node.seat { width: 23px; height: 23px; }
+.worldmap.dense .wm-badge { width: 12px; height: 12px; font-size: .5rem; }
+.worldmap.dense .wm-label { font-size: .54rem; max-width: 94px; padding: 1px 4px; }
+.worldmap.dense .wm-label.pos-below { transform: translate(-50%, 12px); }
+.worldmap.dense .wm-label.pos-above { transform: translate(-50%, calc(-100% - 12px)); }
+.worldmap.dense .wm-label.align-left.pos-below { transform: translate(-6px, 12px); }
+.worldmap.dense .wm-label.align-left.pos-above { transform: translate(-6px, calc(-100% - 12px)); }
+.worldmap.dense .wm-label.align-right.pos-below { transform: translate(calc(-100% + 6px), 12px); }
+.worldmap.dense .wm-label.align-right.pos-above { transform: translate(calc(-100% + 6px), calc(-100% - 12px)); }
 @keyframes wm-omen { 0%,100% { box-shadow: 0 0 0 2px #c84c5c, 0 0 8px rgba(200,76,92,.45); } 50% { box-shadow: 0 0 0 2.5px #f07d88, 0 0 15px rgba(240,125,136,.75); } }
 .wm-badge {
   position: absolute; width: 14px; height: 14px; border-radius: 50%;
@@ -1641,4 +1667,287 @@ body::after {
 }
 @media (prefers-reduced-motion: reduce) {
   .gc-fx { animation: none; opacity: .92; }
+  .filter-pill, .saga-prog-fill, .wm-label { transition: none !important; }
+}
+
+/* ==================== large-world scaling chrome ====================== */
+.realm-census {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.realm-census.hb-census,
+.realm-census.saga-census {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rc-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 6px 6px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  clip-path: polygon(var(--chamfer-sm) 0, 100% 0, 100% calc(100% - var(--chamfer-sm)), calc(100% - var(--chamfer-sm)) 100%, 0 100%, 0 var(--chamfer-sm));
+  text-align: center;
+}
+.rc-val {
+  font-family: var(--font-engrave);
+  font-size: .95rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--accent);
+}
+.rc-val small {
+  font-size: .68rem;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 1px;
+}
+.rc-lbl {
+  margin-top: 2px;
+  font-size: .6rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rc-stat.rc-alert {
+  border-color: #8f4d1f;
+  background: linear-gradient(180deg, rgba(143,77,31,.24), rgba(22,27,40,.92));
+}
+.rc-stat.rc-alert .rc-val { color: #f0b26a; }
+.rc-stat.rc-alert .rc-lbl { color: #e2b886; }
+
+/* Filter pills & lightweight search bar */
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  color: var(--ink2);
+  font-family: var(--font-engrave);
+  font-size: .7rem;
+  font-weight: 600;
+  letter-spacing: .03em;
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.filter-pill.on {
+  border-color: var(--accent2);
+  background: rgba(184,147,74,.16);
+  color: var(--accent);
+  box-shadow: inset 0 0 12px var(--aura);
+}
+.filter-pill:disabled {
+  opacity: .38;
+  cursor: not-allowed;
+}
+.filter-pill .fp-count {
+  font-family: var(--font-body);
+  font-size: .66rem;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(255,255,255,.06);
+  color: var(--muted);
+}
+.filter-pill.on .fp-count {
+  background: rgba(230,197,133,.18);
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .filter-pill:not(.on):not(:disabled):hover {
+    background: var(--panel2);
+    border-color: var(--line2);
+    color: var(--ink);
+  }
+}
+
+.ui-search-wrap {
+  position: relative;
+  margin: 0 0 10px;
+}
+.txtfield.ui-search {
+  margin: 0;
+  padding: 9px 34px 9px 12px;
+  font-size: .86rem;
+  background: var(--bg2);
+}
+.ui-search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.ui-search-clear.hidden { display: none; }
+.ui-search-clear:hover { color: var(--ink); background: var(--panel2); }
+
+.ui-filter-meta {
+  font-size: .72rem;
+  color: var(--muted);
+  margin: 0 0 8px;
+  letter-spacing: .02em;
+}
+.ui-list-wrap { display: flex; flex-direction: column; }
+.ui-more-btn { margin-top: 4px; }
+
+/* Location specialty trait card */
+.loc-trait-card {
+  margin: 6px 0 12px;
+  padding: 9px 11px;
+  background: linear-gradient(135deg, rgba(184,147,74,.11), rgba(22,27,40,.92));
+  border: 1px solid var(--accent-dim);
+  border-left: 3px solid var(--accent2);
+  border-radius: var(--r-sm);
+}
+.lt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-engrave);
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.lt-blurb {
+  margin-top: 4px;
+  font-size: .82rem;
+  line-height: 1.42;
+  color: var(--ink2);
+}
+
+/* Categorized Annals rows (120+ entries compact & scannable) */
+.annal-list .annal-row {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-left: 2px solid var(--line2);
+}
+.annal-list .annal-row.annal-sects { border-left-color: #c8864a; }
+.annal-list .annal-row.annal-duels { border-left-color: #c85858; }
+.annal-list .annal-row.annal-bonds { border-left-color: var(--gold2); }
+.annal-list .annal-row.annal-world { border-left-color: #8470c2; }
+.annal-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.annal-yr {
+  font-size: .64rem;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+.annal-tag {
+  font-family: var(--font-engrave);
+  font-size: .58rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid var(--line2);
+  color: var(--ink2);
+}
+.annal-text {
+  font-weight: 500;
+  font-size: .84rem;
+  line-height: 1.38;
+}
+
+/* Sects war badge */
+.sect-war-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: var(--font-engrave);
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  background: rgba(168,54,44,.28);
+  border: 1px solid #c8584a;
+  color: #ffd0c6;
+  vertical-align: middle;
+}
+.listrow.sect-at-war {
+  border-color: rgba(200,88,74,.45);
+}
+
+/* Sagas stage progress badge & bar */
+.saga-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.saga-stage-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 2px;
+  font-family: var(--font-engrave);
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(184,147,74,.14);
+  border: 1px solid var(--accent-dim);
+  white-space: nowrap;
+}
+.saga-stage-badge.done {
+  color: var(--jade);
+  background: rgba(116,220,180,.10);
+  border-color: rgba(116,220,180,.35);
+}
+.saga-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.saga-prog-track {
+  flex: 1;
+  height: 4px;
+  background: var(--bg2);
+  border: 1px solid var(--line2);
+  overflow: hidden;
+}
+.saga-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+  transition: width .2s ease;
+}
+.saga-years {
+  font-size: .68rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 440px) {
+  .realm-census { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .realm-census.hb-census,
+  .realm-census.saga-census { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .filter-pill { padding: 5px 8px; font-size: .67rem; }
 }
