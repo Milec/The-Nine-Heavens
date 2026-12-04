@@ -2988,7 +2988,7 @@ export const EVENTS = [
         return ["You turn to face the war-band alone."].concat(res);
       } },
       { label: "Shelter them in your abode", cond: c => (c.abode || 0) >= 1, result: (c, rng, A) => { A.karma(9); A.herbs(-Math.min(c.herbs || 0, 8)); A.happy(4); return "You open your gates. For a year your abode is full of children's voices and the smell of cooking. Your herb-stores dwindle. You do not mind."; } },
-      { label: "Take the able-bodied into your sect", cond: c => !!c.ownSect, result: (c, rng, A) => { c.ownSect.members = (c.ownSect.members || 0) + rng.randint(4, 10); c.ownSect.prestige = (c.ownSect.prestige || 0) + 2; A.karma(4); return `The strongest of the refugees kneel before the banner of the ${sectName(c)}. The war has made them hard, and grateful. They will make good disciples.`; } },
+      { label: "Take the able-bodied into your sect", cond: c => !!c.ownSect && (c.ownSect.members || 0) < (D.SECT_CAPACITY[Math.min(D.SECT_CAPACITY.length - 1, c.abode || 0)] || 0), result: (c, rng, A) => { const capSeats = D.SECT_CAPACITY[Math.min(D.SECT_CAPACITY.length - 1, c.abode || 0)] || 0; const room = Math.max(0, capSeats - (c.ownSect.members || 0)); const gain = Math.min(room, rng.randint(4, 10)); c.ownSect.members = (c.ownSect.members || 0) + gain; c.ownSect.prestige = (c.ownSect.prestige || 0) + 2; A.karma(4); return `The strongest of the refugees kneel before the banner of the ${sectName(c)} (+${gain} disciples). The war has made them hard, and grateful. They will make good disciples.`; } },
       { label: "Let them pass — this war is not yours", result: (c, rng, A) => { A.karma(-3); return "You stand aside. The column flows past you. Later, on the wind, you hear the war-band catch up."; } },
     ],
   },
@@ -2998,7 +2998,7 @@ export const EVENTS = [
     speaker: () => "Twin Envoys",
     text: c => { const w = activeWar(c); return `Two envoys arrive at your door within the same hour — one from the ${sectShortName(w && w.a)}, one from the ${sectShortName(w && w.b)}. Each begs you to take their side in the war. Each eyes the other with murder.`; },
     choices: [
-      { label: "Mediate a truce", result: (c, rng, A) => { if (rng.random() < 0.35 + (c.charm || 0) / 250 + (c.reputation || 0) / 1000) { c.reputation += 15; A.karma(10); dh(c, 3); A.note("Mediated a truce between warring sects."); return "You keep both envoys at your table for nine days. On the tenth, they sign — not peace, but a pause. Thousands who would have died this year will not."; } c.reputation += 2; A.happy(-4); return "You try. Both envoys leave insulted. The war goes on, and now both sides think you favour the other."; } },
+      { label: "Mediate a truce", result: (c, rng, A) => { const w = activeWar(c); if (rng.random() < 0.35 + (c.charm || 0) / 250 + (c.reputation || 0) / 1000) { if (w && E.mediateSectTruce) E.mediateSectTruce(c, w.a, w.b); c.reputation += 15; A.karma(10); dh(c, 3); A.note("Mediated a truce between warring sects."); return "You keep both envoys at your table for nine days. On the tenth, they sign — not peace, but a pause. Thousands who would have died this year will not."; } c.reputation += 2; A.happy(-4); return "You try. Both envoys leave insulted. The war goes on, and now both sides think you favour the other."; } },
       { label: "Back the stronger side for a share of spoils", result: (c, rng, A) => { A.stones(rng.randint(300, 700)); A.karma(-6); c.reputation += 4; return "You lend your name and, once, your sword. The weaker sect breaks within the year. The spoils are generous. The ashes are not your concern."; } },
       { label: "Sell pills to both sides (5 pills)", cond: c => pills(c) >= 5, result: (c, rng, A) => { c.pills -= 5; A.stones(rng.randint(200, 500)); A.karma(-3); return "Healing pills sell at war prices. Both quartermasters pay without haggling. You do not ask which wounded they went to."; } },
     ],
@@ -3076,9 +3076,10 @@ export const EVENTS = [
     text: c => { const e = ascendingElder(c); return `${dzName(e)}, one of the realm's eldest powers at the ${e ? E.npcRealmName(e) : "peak"}, sends a crane to your door: "My tribulation comes. Heart-demons will rise with the lightning, and I have no one I trust to guard my back. Will you?"`; },
     choices: [
       { label: "Guard their tribulation", result: (c, rng, A) => {
+        const e = ascendingElder(c);
         const res = A.fight(["Tribulation-Drawn Heart Demon", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 18, "rogue"]);
         const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
-        if (won) { A.karma(10); c.reputation += 10; cap(c, "comprehension", 3); res.push("The last bolt falls. The ancient one stands, radiant, and before vanishing upward presses a token into your palm."); return ["Lightning splits the sky."].concat(res, A.giveArtifact("Heaven")); }
+        if (won) { if (e && E.ascendNpc) E.ascendNpc(c, e, rng); A.karma(10); c.reputation += 10; cap(c, "comprehension", 3); res.push("The last bolt falls. The ancient one stands, radiant, and before vanishing upward presses a token into your palm."); return ["Lightning splits the sky."].concat(res, A.giveArtifact("Heaven")); }
         return ["Lightning splits the sky."].concat(res);
       } },
       { label: "Watch the tribulation and learn", result: (c, rng, A) => { cap(c, "comprehension", 4); A.qi(0.3); return "You watch from a safe peak as nine waves of lightning fall. Each one teaches you something about your own coming trial."; } },
@@ -3525,10 +3526,15 @@ function presentNode(node, c, rng, A) {
     speaker: typeof node.speaker === "function" ? node.speaker(c) : node.speaker,
     text: typeof node.text === "function" ? node.text(c) : node.text,
     dialogue: true,
-    choices: node.choices.filter(ch => !ch.cond || ch.cond(c)).map(ch => ({
-      label: typeof ch.label === "function" ? ch.label(c) : ch.label,
-      fn: () => resolveResult(ch.result(c, rng, A), c, rng, A),
-    })),
+    get choices() {
+      return node.choices.filter(ch => !ch.cond || ch.cond(c)).map(ch => ({
+        label: typeof ch.label === "function" ? ch.label(c) : ch.label,
+        fn: () => {
+          if (ch.cond && !ch.cond(c)) return ["You no longer have the means for that choice."];
+          return resolveResult(ch.result(c, rng, A), c, rng, A);
+        },
+      }));
+    },
   };
 }
 // Normalize a result into either a presentation node or terminal string[].
@@ -3546,10 +3552,18 @@ function instantiate(c, rng, A, e) {
     return {
       id: e.id, text,
       speaker: typeof e.speaker === "function" ? e.speaker(c) : e.speaker,
-      choices: e.choices.filter(ch => !ch.cond || ch.cond(c)).map(ch => ({
-        label: typeof ch.label === "function" ? ch.label(c) : ch.label,
-        fn: () => resolveResult(ch.result(c, rng, A), c, rng, A),
-      })),
+      // Re-evaluate choice conditions when the card is actually shown (and before
+      // execution) so an earlier queued event spending stones/herbs/pills never
+      // leaves a stale choice affordable.
+      get choices() {
+        return e.choices.filter(ch => !ch.cond || ch.cond(c)).map(ch => ({
+          label: typeof ch.label === "function" ? ch.label(c) : ch.label,
+          fn: () => {
+            if (ch.cond && !ch.cond(c)) return ["You no longer have the means for that choice."];
+            return resolveResult(ch.result(c, rng, A), c, rng, A);
+          },
+        }));
+      },
     };
   }
   // Auto event: resolve immediately and attach its narration.

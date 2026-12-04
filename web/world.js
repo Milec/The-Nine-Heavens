@@ -266,6 +266,25 @@ export function ensureWorld(c, rng, fresh = false) {
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
   // Backfill roads for any world saved before the network existed.
   if (c.world.locations[0] && !c.world.locations[0].links) buildLinks(c.world.locations);
+  // Seat any newly added sects onto an existing legacy map without disturbing
+  // location IDs, coordinates, or the player's current location/abode.
+  const locs = c.world.locations;
+  const seated = new Set(locs.filter(l => l.sectKey).map(l => l.sectKey));
+  for (const s of D.SECTS) {
+    const key = s[0];
+    if (seated.has(key)) continue;
+    const wantBi = SECT_BIOME[key] != null ? SECT_BIOME[key] : 0;
+    const avail = locs.filter(l => !l.sectKey && l.id !== c.world.start);
+    const pick = avail.find(l => biomeIndex(l.biome) === wantBi && l.id !== c.abodeLocation)
+      || avail.find(l => Math.abs(biomeIndex(l.biome) - wantBi) <= 1 && l.id !== c.abodeLocation)
+      || avail.find(l => l.id !== c.abodeLocation)
+      || avail[0];
+    if (pick) {
+      pick.sectKey = key;
+      if (SEAT_TRAITS[key] && !pick.trait) pick.trait = SEAT_TRAITS[key];
+      seated.add(key);
+    }
+  }
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;

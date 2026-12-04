@@ -1742,6 +1742,138 @@ function testWave2SagasEventsAndDialogues() {
   }
 }
 
+function testWave2ReviewFixes() {
+  // 1) Legacy 17-node save migration seats the 3 new sects & seeds their diplomacy.
+  {
+    const rng = new E.RNG(301);
+    const locs = [];
+    const oldSects = ["cloudmist", "fiveelem", "spiritbeast", "azure", "heavensword", "bloodcult"];
+    for (let i = 0; i < 17; i++) {
+      locs.push({
+        id: i, x: 10 + (i % 5) * 20, y: 10 + Math.floor(i / 5) * 22,
+        biome: D.REGIONS[Math.min(4, Math.floor(i / 4))][0],
+        type: i === 0 ? "city" : i <= 6 ? "sect" : "town",
+        name: `Legacy Place ${i}`, cn: "旧城",
+        sectKey: i >= 1 && i <= 6 ? oldSects[i - 1] : null,
+      });
+    }
+    const oldSectWorld = { _seeded: true };
+    for (const k of oldSects) oldSectWorld[k] = { strength: 200, broken: 0, rel: {}, warYears: {} };
+    oldSectWorld.azure.rel.bloodcult = "war"; oldSectWorld.bloodcult.rel.azure = "war";
+    oldSectWorld.azure.warYears.bloodcult = 2; oldSectWorld.bloodcult.warYears.azure = 2;
+    const legacy = {
+      name: "Old Soul", age: 40, realm: 3, stage: 0, awakened: true, alive: true,
+      location: 8, abodeLocation: 8, abode: 2,
+      world: { locations: locs, start: 0, npcs: [] },
+      sectWorld: oldSectWorld,
+    };
+    E.migrateSave(legacy, rng);
+    E.ensureSectWorld(legacy);
+    assert(legacy.location === 8 && legacy.abodeLocation === 8, "legacy player/abode IDs stay intact");
+    for (const [key] of D.SECTS) {
+      assert(legacy.world.locations.some(l => l.sectKey === key), `legacy save seats sect ${key}`);
+    }
+    assert(E.sectRelOf(legacy, "azure", "bloodcult") === "war", "existing war preserved on migration");
+    assert(E.sectRelOf(legacy, "frostpalace", "azure") === "ally", "new righteous sect seeded as ally");
+    assert(E.sectRelOf(legacy, "starforge", "bloodcult") === "rival", "new sect seeded as rival of bloodcult");
+  }
+  // 2) Queued choice affordability re-evaluates live after an earlier event spends stones.
+  {
+    const rng = new E.RNG(302);
+    const c = L.bornCharacter(rng, "Bidder", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 4; c.age = 40; c.spiritStones = 400;
+    const A = {
+      happy: () => {}, heal: () => {}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+      herbs: () => {}, karma: () => {}, qi: () => {}, note: () => {}, power: () => E.power(c),
+      fight: () => ["Victory."], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+      meet: () => null, kin: () => null, kinAdjust: () => {}, nemesis: () => null, makeNemesis: () => null,
+      marry: () => [], spouses: () => [], lovers: () => [],
+    };
+    const evs = Ev.rollYearEvents(c, rng, A);
+    // Simulate spending all stones before inspecting a queued choice card with a stone cond.
+    const mapEvDef = EVENTS.find(e => e.id === "map_seller");
+    const origChoices = mapEvDef.choices;
+    assert(origChoices.some(ch => ch.cond && ch.cond(c)), "map_seller has affordable choice at 400 stones");
+    // Construct a fresh queued map_seller instance while c has 400 stones, then drain to 0.
+    const saved = c.firedEvents; c.firedEvents = []; c.eventCooldowns = {};
+    // Force rollYearEvents or direct check via live choices getter on map_seller:
+    const rolled = [];
+    for (let i = 0; i < 120 && !rolled.length; i++) {
+      c.eventCooldowns = {}; c.firedEvents = [];
+      for (const ev of Ev.rollYearEvents(c, new E.RNG(500 + i), A)) if (ev.id === "map_seller") rolled.push(ev);
+    }
+    c.firedEvents = saved;
+    if (rolled.length) {
+      const card = rolled[0];
+      const beforeChoices = card.choices;
+      const buyChoice = beforeChoices.find(ch => /stone/i.test(ch.label));
+      assert(buyChoice, "buy choice is visible while affordable");
+      c.spiritStones = 0;
+      assert(!card.choices.some(ch => /stone/i.test(ch.label)), "stale buy choice disappears once stones are spent");
+      const guardOut = buyChoice.fn();
+      assert(guardOut.some(l => /no longer have the means/i.test(l)), "invoking a stale choice handle is blocked safely");
+    }
+    assert(Array.isArray(evs), "rollYearEvents returned event array");
+  }
+  // 3) slayDemon clears unrest at demon.home rather than player's c.location.
+  {
+    const rng = new E.RNG(303);
+    const c = L.bornCharacter(rng, "Hunter", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 5; c.location = 0;
+    const demon = c.world.npcs.find(n => n.alive && n.home != null && n.home !== 0);
+    demon.demonic = true;
+    c.world.locations[0].unrest = 3;
+    c.world.locations[demon.home].unrest = 2;
+    E.slayDemon(c, demon, rng);
+    assert(c.world.locations[0].unrest === 3, "player location unrest unchanged for distant demon");
+    assert(c.world.locations[demon.home].unrest === 0, "slain demon home unrest is cleared");
+  }
+  // 4) sectwar_mediator actually ends the active war on success.
+  {
+    const rng = new E.RNG(304);
+    const c = L.bornCharacter(rng, "Peacemaker", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.charm = 160; c.reputation = 500;
+    const sw = E.ensureSectWorld(c);
+    sw.azure.rel.bloodcult = "war"; sw.bloodcult.rel.azure = "war";
+    sw.azure.warYears.bloodcult = 1; sw.bloodcult.warYears.azure = 1;
+    const med = EVENTS.find(e => e.id === "sectwar_mediator");
+    const A = { karma: () => {}, happy: () => {}, note: () => {} };
+    med.choices[0].result(c, new E.RNG(1), A);
+    assert(E.sectRelOf(c, "azure", "bloodcult") !== "war", "successful mediation ends the active war");
+  }
+  // 5) ascension_guardian removes the ascended elder from the living roster.
+  {
+    const rng = new E.RNG(305);
+    const c = L.bornCharacter(rng, "Guardian", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 7;
+    let elder = c.world.npcs.filter(n => n.alive && !n.demonic && (n.realm || 0) >= 8)
+      .sort((a, b) => (b.realm || 0) - (a.realm || 0))[0];
+    if (!elder) { elder = c.world.npcs.find(n => n.alive && !n.demonic); elder.realm = 9; }
+    const ascEv = EVENTS.find(e => e.id === "ascension_guardian");
+    assert(ascEv.speaker(c) === elder.name, "ascension_guardian targets the named elder");
+    const A = {
+      fight: () => ["You slay the Tribulation-Drawn Heart Demon!"],
+      karma: () => {}, power: () => E.power(c), giveArtifact: () => ["Heavenly Relic."],
+    };
+    ascEv.choices[0].result(c, rng, A);
+    assert(elder.alive === false && !c.world.npcs.includes(elder), "ascended elder leaves the living mortal roster");
+  }
+  // 6) sectwar_refugees respects ownSect housing capacity.
+  {
+    const rng = new E.RNG(306);
+    const c = L.bornCharacter(rng, "Patriarch", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 5; c.abode = 6;
+    const capSeats = D.SECT_CAPACITY[6];
+    c.ownSect = { name: "Peak Sect", members: capSeats - 2, prestige: 50, library: [] };
+    const refEv = EVENTS.find(e => e.id === "sectwar_refugees");
+    const recChoice = refEv.choices[2];
+    assert(recChoice.cond(c), "refugee recruitment available when space remains");
+    recChoice.result(c, rng, { karma: () => {} });
+    assert(c.ownSect.members === capSeats, `refugee recruitment clamped to cap (${c.ownSect.members}/${capSeats})`);
+    assert(!recChoice.cond(c), "refugee recruitment hidden once sect reaches housing cap");
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1784,6 +1916,7 @@ try {
   test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
   test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
   test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
+  test("wave 2 review fixes: legacy 9-sect migration, live queued conds, demon home unrest, mediation truce, elder ascension, refugee cap", testWave2ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

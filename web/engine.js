@@ -1172,12 +1172,31 @@ export function demonAtLoc(c) {
 export function slayDemon(c, demon, rng) {
   const pop = (c.world && c.world.npcs) || [];
   const idx = pop.indexOf(demon);
-  const where = (c.world && c.world.locations && c.world.locations[c.location]);
+  const locId = demon && demon.home != null ? demon.home : c.location;
+  const where = (c.world && c.world.locations && c.world.locations[locId]);
   demon.alive = false;
   if (idx >= 0) pop[idx] = makeReplacement(rng, demon);
   if (where) where.unrest = Math.max(0, (where.unrest || 0) - 3);
   if (c.world) appendAnnal(c, { y: c.age, kind: "hero", glyph: "lotus",
     text: `${c.name} cut down the demon ${demon.title || demon.name}, and ${where ? where.name : "the realm"} breathes again.` });
+}
+// Ascend a high-realm NPC out of the living mortal roster, seating their
+// successor and inscribing their departure into the Annals.
+export function ascendNpc(c, npc, rng) {
+  if (!npc || !npc.alive) return;
+  const pop = (c.world && c.world.npcs) || [];
+  const idx = pop.indexOf(npc);
+  npc.alive = false;
+  if (idx >= 0) {
+    const successor = makeReplacement(rng, npc);
+    if (c.world) {
+      ensureNids(c.world);
+      successor.nid = c.world._nid++;
+    }
+    pop[idx] = successor;
+  }
+  if (c.world) appendAnnal(c, { y: c.age, kind: "ascension", glyph: "lotus",
+    text: `${npc.name} shattered the mortal sky and ascended to the Nine Heavens.` });
 }
 // The Heaven Board: the realm's foremost living cultivators by raw power, plus
 // you. Returns { ranked, rank, total } for the board, and { worldRank, worldTotal }
@@ -2265,20 +2284,36 @@ export function ensureSectWorld(c) {
     st.rel ||= {};
     st.warYears ||= {};
   }
-  // Seed the standing relations once: the orthodox sects stand together, and the
-  // Blood Demon Cult stands against all of them — the realm's oldest fault line.
-  if (!w._seeded) {
+  // Seed standing relations for any sect pair not yet initialized (both fresh
+  // worlds and migrated saves gaining newly added sects).
+  const seeded = new Set(Array.isArray(w._seededKeys) ? w._seededKeys : (w._seeded ? SECT_KEYS.filter(k => Object.keys(w[k].rel || {}).length > 0) : []));
+  const needsSeed = !w._seeded || SECT_KEYS.some(k => !seeded.has(k));
+  if (needsSeed) {
     const align = k => D.SECT_BY_KEY[k][2], keys = SECT_KEYS;
     for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
-      const a = keys[i], b = keys[j], aa = align(a), ab = align(b);
+      const a = keys[i], b = keys[j];
+      if (seeded.has(a) && seeded.has(b)) continue;
+      if (w[a].rel[b] || w[b].rel[a]) continue;
+      const aa = align(a), ab = align(b);
       let rel = null;
       if (aa === "righteous" && ab === "righteous") rel = "ally";
       else if ((aa === "demonic") !== (ab === "demonic")) rel = "rival";
       if (rel) { w[a].rel[b] = rel; w[b].rel[a] = rel; }
     }
     w._seeded = true;
+    w._seededKeys = keys.slice();
   }
   return w;
+}
+// End an active sect war with a mediated truce (returns sects to wary rivalry).
+export function mediateSectTruce(c, a, b) {
+  const w = ensureSectWorld(c);
+  if (!w[a] || !w[b] || sectRelOf(c, a, b) !== "war") return false;
+  w[a].rel[b] = "rival"; w[b].rel[a] = "rival";
+  delete w[a].warYears[b]; delete w[b].warYears[a];
+  if (c.world) appendAnnal(c, { y: c.age, kind: "sect", glyph: "scroll",
+    text: `${c.name} brokered a truce halting the war between the ${sectShort(a)} and the ${sectShort(b)}.` });
+  return true;
 }
 export const sectRelOf = (c, a, b) => { const w = c.sectWorld; return (w && w[a] && w[a].rel && w[a].rel[b]) || "neutral"; };
 // The sect wars currently raging in the realm, as unique {a, b} pairs.
