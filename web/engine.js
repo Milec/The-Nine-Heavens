@@ -193,6 +193,8 @@ export const daoPowerBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_
 export const daoBreakthroughBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_KEY[d] ? D.DAO_BY_KEY[d][3] * D.daoTierFactor(daoTierOf(c, d)) : 0), 0);
 export const beastPower = c => (c.beast && c.beast.alive) ? c.beast.power : 0;
 export const abodeQiBonus = c => { const a = D.abodeAt(c.abode || 0); return a ? a[4] : 0; };
+// Spirit-gathering arrays ease breakthroughs by 1.5 percentage points per tier above tier 2.
+export const abodeBreakBonus = c => clamp((c.abode || 0) - 2, 0, 4) * 0.015;
 // A proper pill room appears at the Spirit-Gathering Abode (tier 3) and up,
 // steadying the furnace — a small alchemy success/quality bonus.
 export const abodeAlchemyBonus = c => Math.max(0, (c.abode || 0) - 2) * 0.04;
@@ -1175,7 +1177,7 @@ export const canBreakthrough = c => atRealmWall(c) && c.realm < D.REALMS.length 
 
 export function breakthroughChance(c) {
   let chance = D.REALMS[c.realm + 1][5] + c.comprehension / 200.0 + c.luck / 300.0 +
-    c.soul / 400.0 + daoBreakthroughBonus(c);
+    c.soul / 400.0 + daoBreakthroughBonus(c) + abodeBreakBonus(c);
   if (c.qi > qiToNext(c) * 1.5) chance += 0.08;
   if (c.breakthroughPills > 0) chance += 0.15;
   // A serene dao heart (high happiness) steadies the assault; misery shakes it.
@@ -1928,18 +1930,23 @@ function deepenDao(c, key) {
  * all Dao→combat scaling lives here. s = 1 at 大成, 2 at 圆满. */
 export function daoBattleMods(c) {
   ensureDaos(c);
-  const m = { crit: 0, dodge: 0, hp: 0, lifesteal: 0, pierce: 0, shield: 0, regen: 0, enemyWeaken: 0, enemyCritDown: 0, enemyBleed: 0 };
+  const m = {
+    crit: 0, critDmg: 0, dodge: 0, hp: 0, lifesteal: 0, pierce: 0, shield: 0, regen: 0,
+    burnProc: 0, vsBurn: 0, sunderProc: 0, moveBonus: 0, rangeBonus: 0,
+    mentalResist: 0, dreamCounter: 0, qiRegen: 0, initBonus: 0,
+    enemyWeaken: 0, enemyCritDown: 0, enemyBleed: 0,
+  };
   for (const k of (c.daos || [])) {
     const lvl = daoTierOf(c, k);
     if (lvl < 3) continue;                  // manifests only from Great Mastery up
     const s = lvl - 2;                       // 1 at 大成, 2 at 圆满
     switch (k) {
-      case "sword":     m.crit += 0.06 * s; break;
-      case "flame":     m.crit += 0.04 * s; break;
-      case "thunder":   m.crit += 0.03 * s; m.pierce += 0.06 * s; break;
-      case "space":     m.dodge += 0.06 * s; break;
-      case "dream":     m.dodge += 0.05 * s; break;
-      case "time":      m.dodge += 0.04 * s; break;
+      case "sword":     m.crit += 0.06 * s; m.critDmg += 0.15 * s; break;
+      case "flame":     m.burnProc += 0.20 * s; m.vsBurn += 0.12 * s; break;
+      case "thunder":   m.crit += 0.03 * s; m.pierce += 0.06 * s; m.sunderProc += 0.15 * s; break;
+      case "space":     m.dodge += 0.05 * s; m.moveBonus = 1; m.rangeBonus = s >= 2 ? 1 : 0; break;
+      case "dream":     m.dodge += 0.04 * s; m.mentalResist += 0.12 * s; m.dreamCounter += 0.15 * s; break;
+      case "time":      m.dodge += 0.03 * s; m.qiRegen += 0.06 * s; m.initBonus += 4 * s; break;
       case "vitality":  m.hp += 0.10 * s; m.regen = Math.max(m.regen, 0.03 * s); break;
       case "void":      m.pierce += 0.10 * s; break;
       case "devour":    m.lifesteal += 0.08 * s; break;
@@ -2380,6 +2387,22 @@ export function canForgeTech(c) {
   if ((c.customTechs || []).length >= forgeTechCap(c)) return [false, `Your mind can hold no more than ${forgeTechCap(c)} self-forged arts — deepen your Comprehension and realm.`];
   return [true, null];
 }
+const FORGED_FOOTPRINTS = {
+  ruin: { shape: "line", range: 2, push: 1 },
+  torrent: { shape: "blast", range: 3, radius: 1 },
+  strike: { shape: "single", range: 2 },
+  ward: { shape: "self", range: 0 },
+  mend: { shape: "self", range: 0 },
+};
+
+// Older saves carry the skill's effects but did not record its style or footprint.
+export function forgedSkill(skill) {
+  if (skill.shape) return skill;
+  const style = skill.type === "defend" ? "ward" : skill.type === "heal" ? "mend"
+    : skill.pierce ? "ruin" : skill.hits > 1 ? "torrent" : "strike";
+  return { ...FORGED_FOOTPRINTS[style], ...skill };
+}
+
 // A deterministic spec for the art your nature + choices would yield: its combat
 // skill, passive bonuses, material cost, and odds of success.
 export function forgeTechSpec(c, element, style, name) {
@@ -2393,6 +2416,7 @@ export function forgeTechSpec(c, element, style, name) {
   else if (style === "mend") { skill = { type: "heal", heal: round2(0.18 + mag * 0.09), cleanse: true, qiRestore: 0.08 }; qi = Math.round(16 + mag * 5); tier = 2; }
   else { skill = { dmg: round2(0.42 + mag * 0.2), element: elem }; qi = Math.round(14 + mag * 6); tier = mag > 1.1 ? 3 : 2; }
   const key = "custom_" + Math.floor(Math.random() * 1e9).toString(36) + (c.customTechs || []).length;
+  skill = forgedSkill(skill);
   skill.id = key; skill.tech = key; skill.name = nm; skill.qi = qi;
   skill.desc = `Your own forged art${elem ? ` of ${elem}` : ""} — ${FORGE_STYLES[style] ? FORGE_STYLES[style].desc : "a clean blow"}.`;
   const qiBonus = round2(0.04 + mag * 0.10), atkPct = Math.round(4 + mag * 9);
