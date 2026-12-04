@@ -1673,6 +1673,75 @@ function testReviewFixesV2() {
   }
 }
 
+function testExpandedWorldAndLivingSociety() {
+  for (const seed of [1, 7, 42, 99, 2026]) {
+    const rng = new E.RNG(seed);
+    const c = L.bornCharacter(rng, "Explorer", null, { rootKey: "heavenly" });
+    const locs = c.world.locations;
+    assert(locs.length === 30, `seed ${seed}: expected 30 locations, got ${locs.length}`);
+    const names = new Set(locs.map(l => l.name));
+    assert(names.size === locs.length, `seed ${seed}: all 30 location names are unique`);
+    const biomes = new Set(locs.map(l => l.biome));
+    for (const [bKey] of D.REGIONS) {
+      assert(biomes.has(bKey), `seed ${seed}: biome ${bKey} is populated`);
+    }
+    assert(locs.filter(l => l.biome === "starfall").length >= 3, `seed ${seed}: Starfall Frontier has >= 3 locations`);
+    for (const [sKey] of D.SECTS) {
+      assert(locs.some(l => l.sectKey === sKey), `seed ${seed}: sect ${sKey} has a seat`);
+    }
+    assert(D.SECTS.length >= 9, `expected >= 9 Great Sects, got ${D.SECTS.length}`);
+    const living = c.world.npcs.filter(n => n && n.alive);
+    assert(living.length >= 750, `seed ${seed}: expected >= 750 living NPCs, got ${living.length}`);
+  }
+  // New sect signature arts resolve cleanly on the tactical grid.
+  for (const key of ["pillpavilion_flame", "frostpalace_domain", "starforge_descent"]) {
+    assert(D.TECHNIQUES[key], `technique ${key} exists in D.TECHNIQUES`);
+    assert(C.SKILLS[key], `skill ${key} exists in C.SKILLS`);
+    const sh = G.shapeOf(C.SKILLS[key]);
+    assert(sh.shape === "blast" && sh.range >= 3, `${key} has ranged blast shape on grid`);
+  }
+}
+
+function testWave2SagasEventsAndDialogues() {
+  assert(EVENTS.length >= 270, `expected >= 270 total events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 18, `expected >= 18 sagas in ARC_META, got ${Object.keys(Ev.ARC_META).length}`);
+  const dlgs = EVENTS.filter(e => e.id.startsWith("dlg_"));
+  assert(dlgs.length >= 15, `expected >= 15 branching dialogues, got ${dlgs.length}`);
+  for (const arcId of ["plague", "auctionhouse", "ancientclan", "heavenlytrial"]) {
+    assert(Ev.ARC_META[arcId], `saga ${arcId} registered in ARC_META`);
+    const rng = new E.RNG(arcId.length * 37);
+    const c = L.bornCharacter(rng, "Hero", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.age = 140; c.spiritStones = 4000; c.herbs = 80; c.pills = 10; c.sectKey = "azure";
+    const A = {
+      happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+      heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 85) + n)); },
+      wound: () => {}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+      herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+      karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+      fight: () => ["You slay the foe!"], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+      meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+      kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+      makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+      marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+    };
+    const startEv = EVENTS.find(e => e.id === `${arcId}_start`);
+    const trialEv = EVENTS.find(e => e.id === `${arcId}_trial`);
+    const climaxEv = EVENTS.find(e => e.id === `${arcId}_climax`);
+    assert(startEv && trialEv && climaxEv, `saga ${arcId} has start, trial, and climax events`);
+    const pick = ev => ev.choices.find(ch => !ch.cond || ch.cond(c));
+    pick(startEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 1, `${arcId} advances to stage 1`);
+    c.age += 6;
+    assert(trialEv.cond(c), `${arcId}_trial eligible after years`);
+    pick(trialEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 2, `${arcId} advances to stage 2`);
+    c.age += 6;
+    assert(climaxEv.cond(c), `${arcId}_climax eligible after years`);
+    pick(climaxEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves cleanly to stage 99`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1713,6 +1782,8 @@ try {
   test("all 11 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
   test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
   test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
+  test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
+  test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
