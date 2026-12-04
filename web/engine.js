@@ -436,7 +436,7 @@ export function generateCharacter(rng, name, opts = {}) {
   recomputeMaxAge(c);
   recomputeMaxHp(c);
   // The map's sampling budget must not shift the player's later fate rolls.
-  World.ensureWorld(c, new RNG(rng.randint(0, 0xffffffff)), true);
+  World.seedWorld(c, new RNG(rng.randint(0, 0xffffffff)));
   note(c, `Born as ${c.name}, ${c.backgroundName}.`);
   note(c, `Spiritual root: ${c.root.display}.`);
   return c;

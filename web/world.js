@@ -220,7 +220,8 @@ export const hasMarket = c => { const l = currentLoc(c); return !!(l && typeOf(l
 export const canDelveHere = c => { const l = currentLoc(c); return !!(l && typeOf(l).delve > 0); };
 export const sectSeat = (c, key) => c.world ? c.world.locations.find(l => l.sectKey === key) : null;
 // A market in a richer, safer place trades a touch cheaper than a far-flung one.
-export const locPriceMult = c => { const l = currentLoc(c); return l ? [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] * (LOC_TRAITS[l.trait]?.priceMult || 1) : 1; };
+const priceAt = l => [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] * (LOC_TRAITS[l.trait]?.priceMult || 1);
+export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l) : 1; };
 // Straight-line distance, in (rough) years of travel: near is 1, the far edge ~3.
 export function travelYears(c, toId) {
   const a = currentLoc(c), b = locById(c, toId);
@@ -234,6 +235,24 @@ export function travelYears(c, toId) {
 export function syncLocation(c) {
   const l = currentLoc(c);
   if (l) { c.region = l.biome; c.priceMult = locPriceMult(c); }
+}
+
+// Set the known starting location immediately and draw the map on its first
+// read. Creating a lineage profile alone does not need to allocate roads.
+export function seedWorld(c, rng) {
+  const start = { biome: D.REGIONS[0][0], trait: TYPE_TRAITS.city };
+  c.location = 0;
+  c.journeyTo = null;
+  c.region = start.biome;
+  c.priceMult = priceAt(start);
+  const setWorld = world => {
+    Object.defineProperty(c, "world", { value: world, configurable: true, enumerable: true, writable: true });
+  };
+  Object.defineProperty(c, "world", {
+    configurable: true, enumerable: true,
+    get() { const world = generateWorld(rng); setWorld(world); return world; },
+    set: setWorld,
+  });
 }
 
 // Drop a freshly born / loaded / reincarnated soul into a world, generating one
