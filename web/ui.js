@@ -1571,33 +1571,134 @@ function openWorldMap() {
       body.appendChild(cont);
     }
 
-    // ---- visual map: roads + biome-tinted place pins ----
+    // ---- visual map: ink-wash cartography + roads + route + key pins ----
     const map = el("div", "worldmap");
+    const activePath = (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo))
+      ? W.path(c, c.location, c.journeyTo) : null;
+    const routeEdges = new Set();
+    let routeLines = "";
+    if (activePath && activePath.length > 1) {
+      for (let i = 0; i < activePath.length - 1; i++) {
+        const aId = activePath[i], bId = activePath[i + 1];
+        routeEdges.add(Math.min(aId, bId) + "-" + Math.max(aId, bId));
+        const a = locs[aId], b = locs[bId];
+        if (a && b) {
+          routeLines += `<line class="wm-route-glow" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`
+            + `<line class="wm-route" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+        }
+      }
+    }
     const seen = new Set(); let roads = "";
     for (const a of locs) for (const bid of a.links || []) {
       const key = Math.min(a.id, bid) + "-" + Math.max(a.id, bid);
       if (seen.has(key)) continue; seen.add(key);
-      const b = locs[bid]; if (b) roads += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+      if (routeEdges.has(key)) continue;
+      const b = locs[bid]; if (b) roads += `<line class="wm-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
     }
-    map.innerHTML = `<svg class="wm-roads" viewBox="0 0 100 100" preserveAspectRatio="none">${roads}</svg>`;
+    const demonLocs = new Map();
+    for (const n of (c.world && c.world.npcs) || []) {
+      if (n.alive && n.demonic && n.home != null) demonLocs.set(n.home, n);
+    }
+    const warSects = new Set();
+    for (const w of E.sectWarsActive(c)) { warSects.add(w.a); warSects.add(w.b); }
+    const ownThreat = !!(c.ownSect && c.ownSect.threat);
+
+    map.innerHTML = `<svg class="wm-rings" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <circle cx="50" cy="50" r="60" class="wm-ring r4"/>
+        <circle cx="50" cy="50" r="47" class="wm-ring r3"/>
+        <circle cx="50" cy="50" r="33" class="wm-ring r2"/>
+        <circle cx="50" cy="50" r="20" class="wm-ring r1"/>
+      </svg>
+      <svg class="wm-watermark" viewBox="0 0 400 296" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path class="wm-peak far" d="M-10 296 36 226 78 258 134 202 188 248 250 198 308 244 360 212 410 296Z"/>
+        <path class="wm-peak near" d="M-10 296 22 254 68 274 114 238 164 272 224 240 286 270 342 236 410 296Z"/>
+        <path class="wm-cloud" d="M26 52c14-9 32-8 44 0 9-5 24-4 32 3H18c2-3 5-3 8-3Z"/>
+        <path class="wm-cloud" d="M286 42c16-10 38-9 50 1 10-5 22-3 28 3h-86c3-3 5-4 8-4Z"/>
+        <g class="wm-compass" transform="translate(362 258)">
+          <circle cx="0" cy="0" r="19" fill="none" stroke="currentColor" stroke-width=".9" stroke-dasharray="2 2" opacity=".55"/>
+          <circle cx="0" cy="0" r="13" fill="none" stroke="currentColor" stroke-width=".8" opacity=".45"/>
+          <path d="M0-18 3.2-3.2 18 0 3.2 3.2 0 18-3.2 3.2-18 0-3.2-3.2Z" fill="currentColor" opacity=".32"/>
+          <path d="M0-18 2.6-2.6 0 0-2.6-2.6Z" fill="currentColor" opacity=".82"/>
+          <text x="0" y="-21" text-anchor="middle" font-size="7.5" fill="currentColor" opacity=".75">北</text>
+        </g>
+      </svg>
+      <svg class="wm-roads" viewBox="0 0 100 100" preserveAspectRatio="none">${roads}${routeLines}</svg>`;
+
+    const labelLayer = el("div", "wm-labels");
     for (const loc of locs) {
-      const node = el("button", `wm-node biome-${biomeIdx(loc.biome)}${loc.id === c.location ? " here" : ""}${loc.sectKey ? " seat" : ""}${c.abodeLocation === loc.id ? " abode" : ""}`);
+      const isHere = loc.id === c.location;
+      const isDest = !!(activePath && loc.id === c.journeyTo);
+      const isAbode = c.abodeLocation === loc.id;
+      const isSeat = !!loc.sectKey;
+      const hasDemon = demonLocs.has(loc.id);
+      const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && isAbode);
+      const cls = [
+        "wm-node",
+        `biome-${biomeIdx(loc.biome)}`,
+        isHere ? "here" : "",
+        isDest ? "dest" : "",
+        isSeat ? "seat" : "",
+        isAbode ? "abode" : "",
+        hasDemon ? "has-demon" : "",
+        atWar ? "at-war" : "",
+      ].filter(Boolean).join(" ");
+      const node = el("button", cls);
       node.style.left = loc.x + "%"; node.style.top = loc.y + "%";
-      node.innerHTML = icon(W.typeOf(loc).icon, { size: 13 });
-      node.setAttribute("aria-label", loc.name);
+      let badges = "";
+      if (hasDemon) badges += `<span class="wm-badge wm-badge-demon" aria-hidden="true">☄</span>`;
+      if (atWar) badges += `<span class="wm-badge wm-badge-war" aria-hidden="true">⚔</span>`;
+      node.innerHTML = icon(W.typeOf(loc).icon, { size: 13 }) + badges;
+      const ariaExtra = [
+        isHere ? "current location" : "",
+        isDest ? "active destination" : "",
+        isAbode ? "your abode" : "",
+        hasDemon ? "demon threat" : "",
+        atWar ? "sect war" : "",
+      ].filter(Boolean).join(", ");
+      node.setAttribute("aria-label", ariaExtra ? `${loc.name} (${ariaExtra})` : loc.name);
       node.onclick = () => openLocationCard(loc.id);
       map.appendChild(node);
+
+      if (isHere || isDest || isAbode || isSeat) {
+        const align = loc.x < 19 ? "align-left" : loc.x > 81 ? "align-right" : "align-mid";
+        const pos = loc.y > 80 ? "pos-above" : "pos-below";
+        const kindCls = isHere ? "lbl-here" : isDest ? "lbl-dest" : isAbode ? "lbl-abode" : "lbl-seat";
+        const lbl = el("span", `wm-label ${align} ${pos} ${kindCls}`);
+        lbl.style.left = Math.max(4, Math.min(96, loc.x)) + "%";
+        lbl.style.top = loc.y + "%";
+        const prefix = isHere ? "★ " : isDest ? "◈ " : isAbode ? "⌂ " : "";
+        lbl.textContent = prefix + loc.name;
+        labelLayer.appendChild(lbl);
+      }
     }
+    map.appendChild(labelLayer);
     body.appendChild(map);
+
+    // ---- compact biome-danger & omen legend ----
+    const legend = el("div", "wm-legend");
+    const biomesHtml = D.REGIONS.map((r, i) =>
+      `<span class="wm-leg-b"><i class="wm-dot biome-${i}"></i>${escapeHtml(DANGER_TIER(r[3]))} <em>×${r[3]}</em></span>`
+    ).join("");
+    const marksHtml = `<span class="wm-leg-m"><i class="wm-mk here">★</i>Here</span>`
+      + (activePath ? `<span class="wm-leg-m"><i class="wm-mk route">┅</i>Route</span>` : "")
+      + `<span class="wm-leg-m"><i class="wm-mk abode">●</i>Abode</span>`
+      + `<span class="wm-leg-m"><i class="wm-mk demon">☄</i>Demon</span>`
+      + `<span class="wm-leg-m"><i class="wm-mk war">⚔</i>War</span>`;
+    legend.innerHTML = `<div class="wm-leg-row">${biomesHtml}</div><div class="wm-leg-row wm-leg-marks">${marksHtml}</div>`;
+    body.appendChild(legend);
 
     body.appendChild(el("div", "section-h", "Places of the Realm"));
     const ordered = locs.slice().sort((a, b) => (a.id === c.location ? -1 : b.id === c.location ? 1 : loc2(here, a) - loc2(here, b)));
     for (const loc of ordered) {
       const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1;
       const cost = loc.id === c.location ? 0 : E.travelDeeds(c, loc.id);
+      const hasDemon = demonLocs.has(loc.id);
+      const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id);
       const tags = [W.typeOf(loc).label,
         loc.sectKey ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
-        c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null].filter(Boolean);
+        c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
+        hasDemon ? "☄ Demon" : null,
+        atWar ? "⚔ At War" : null].filter(Boolean);
       const dist = loc.id === c.location ? "here" : `${cost} deed${cost > 1 ? "s" : ""} away`;
       const row = el("div", "listrow" + (loc.id === c.location ? " bound" : ""));
       row.innerHTML = `<div class="lr-ava biome-${biomeIdx(loc.biome)}">${icon(W.typeOf(loc).icon, { size: 18 })}</div><div class="lr-main"><div class="lr-title">${loc.id === c.location ? "★ " : ""}${escapeHtml(loc.name)} <span class="lr-sub" style="display:inline">· ${dist}</span></div><div class="lr-sub">${escapeHtml(tags.join(" · "))} · ${reg ? reg[1] : ""} (${DANGER_TIER(danger)})</div></div>`;
@@ -2279,6 +2380,74 @@ function progress(parent, label, val, max, cls, right) {
 }
 // A navigation card that opens a nested sub-menu (icon tile · title · sub · chevron).
 /* --------------------------- death & rebirth ----------------------------- */
+function curateMilestones(c, limit = 6) {
+  const entries = (c.log || []).filter(e => Array.isArray(e) && e[1]);
+  if (entries.length <= limit) return entries;
+  const score = (text, idx) => {
+    let s = 1;
+    if (/ascend|nine heavens/i.test(text)) s += 10;
+    if (/broke through|breakthrough|reached|awakened/i.test(text)) s += 7;
+    if (/founded|sect master|patriarch|matriarch/i.test(text)) s += 7;
+    if (/slew|slain|nemesis|conquered|champion|demon/i.test(text)) s += 6;
+    if (/comprehended|dao|epiphany|tribulation/i.test(text)) s += 6;
+    if (/married|wed|child|son|daughter|heir/i.test(text)) s += 5;
+    if (/joined|disciple|abode|tamed|beast|saga|epithet|moniker/i.test(text)) s += 4;
+    if (/killed|died|fell|passed away|end/i.test(text)) s += 8;
+    if (idx === 0 || idx === entries.length - 1) s += 3;
+    return s;
+  };
+  const ranked = entries.map((e, idx) => ({ age: e[0], text: e[1], idx, s: score(e[1], idx) }));
+  const picked = [];
+  const used = new Set();
+  const take = item => { if (item && !used.has(item.idx)) { used.add(item.idx); picked.push(item); } };
+  take(ranked[ranked.length - 1]);
+  ranked.slice().sort((a, b) => b.s - a.s || a.idx - b.idx).forEach(item => {
+    if (picked.length >= limit) return;
+    if (picked.some(p => p.text === item.text)) return;
+    take(item);
+  });
+  return picked.sort((a, b) => a.idx - b.idx).map(p => [p.age, p.text]);
+}
+function renderLifeChronicle(c, mode = "death") {
+  const isAsc = mode === "ascension";
+  const ep = E.activeEpithet(c);
+  const moniker = ep ? `「${ep.text}」` : (c.titles && c.titles.length ? c.titles[c.titles.length - 1] : (c.awakened ? E.realmLabel(c) : "A Mortal Soul"));
+  const resolved = Ev.resolvedSagas(c);
+  const livingHeirs = (c.relationships || []).filter(n => n.alive && (n.kin === "Son" || n.kin === "Daughter"));
+  const totalArts = (c.techniques || []).length + (c.customTechs || []).length;
+  const topDao = (c.daos || []).length && D.DAO_BY_KEY[c.daos[0]] ? D.DAO_BY_KEY[c.daos[0]][1].split(" (")[0] : (c.awakened && c.root ? c.root.display : "Unawakened");
+  const sectVal = c.ownSect ? c.ownSect.name : c.sectKey ? E.sectName(c).split(" (")[0] : "Rogue Cultivator";
+  const sectSub = c.ownSect ? `Founder · ${D.sectTier(c.ownSect.prestige)[1]}`
+    : c.sectKey ? E.rankName(c)
+    : c.abode ? (D.abodeAt(c.abode) ? D.abodeAt(c.abode)[1] : "Cave Abode") : "Wandering path";
+  const stats = [
+    ["Peak Realm & Body", c.awakened ? E.realmLabel(c) : "Mortal", D.bodyRealmName(c.bodyRealm || 0)],
+    ["Age", `${c.age} yrs`, isAsc ? `lifespan ${c.maxAge}` : (c.causeOfDeath || "life's end")],
+    ["Daos & Arts", `${(c.daos || []).length} Daos · ${totalArts} Arts`, topDao],
+    ["Sagas Completed", `${resolved.length} Resolved`, `${(c.titles || []).length} renown title${(c.titles || []).length === 1 ? "" : "s"}`],
+    ["Sect & Legacy", sectVal, sectSub],
+    ["Bloodline", `Gen ${c.generation || 1}`, `${livingHeirs.length ? `${livingHeirs.length} living heir${livingHeirs.length === 1 ? "" : "s"}` : "No living heirs"}${c.reincarnationCount ? ` · Rebirth #${c.reincarnationCount}` : ""}`],
+  ];
+  const milestones = curateMilestones(c, 6);
+  const card = el("section", `chronicle-card mode-${isAsc ? "ascension" : "death"}`);
+  card.innerHTML = `<div class="chron-head">
+      <div class="chron-portrait">${portraitHtml(portraitUrlForPlayer(c), c.name, "chron-art")}</div>
+      <div class="chron-id">
+        <div class="chron-kicker">${isAsc ? "Immortal Ascension · 飞升" : "Heirloom Chronicle · 命录"}</div>
+        <div class="chron-name">${escapeHtml(c.name)}</div>
+        <div class="chron-epithet">${escapeHtml(moniker)}</div>
+      </div>
+      <div class="chron-seal" aria-hidden="true">${isAsc ? "升" : "命"}</div>
+    </div>
+    <div class="chron-grid">${stats.map(([label, val, sub]) =>
+      `<div class="chron-stat"><span class="cs-k">${escapeHtml(label)}</span><strong class="cs-v">${escapeHtml(val)}</strong><small class="cs-s">${escapeHtml(sub)}</small></div>`
+    ).join("")}</div>
+    ${milestones.length ? `<div class="chron-miles"><div class="chron-subh">Milestones of a Life</div>${milestones.map(([age, text]) =>
+      `<div class="chron-mile"><span class="cm-age">Age ${age}</span><span class="cm-txt">${escapeHtml(text)}</span></div>`
+    ).join("")}</div>` : ""}
+    <blockquote class="chron-epitaph">${escapeHtml(E.epitaph(c))}</blockquote>`;
+  return card;
+}
 function checkDeath() { if (!state.c.alive && !state.deadHandled) deathScreen(); }
 function deathScreen() {
   state.deadHandled = true;
@@ -2288,8 +2457,7 @@ function deathScreen() {
   logMessages([`${c.name} died at age ${c.age} — ${c.causeOfDeath}.`, `Final attainment: ${c.awakened ? E.realmLabel(c) : "a mortal life"}.`, E.epitaph(c)]);
   openOverlay("Death", body => {
     body.appendChild(sceneCard("death"));
-    body.appendChild(el("p", "note", `<b>${escapeHtml(c.name)}</b> reached <b>${c.awakened ? E.realmLabel(c) : "a mortal life"}</b> and died at age ${c.age} — ${escapeHtml(c.causeOfDeath)}.`));
-    body.appendChild(el("p", "note", E.epitaph(c)));
+    body.appendChild(renderLifeChronicle(c, "death"));
     const rein = el("button", "mbtn full primary");
     rein.innerHTML = "Reincarnate<small>be reborn carrying your soul's legacy</small>";
     rein.onclick = () => {
@@ -2594,7 +2762,7 @@ function concludeAscension() {
   logBanner("✸ A LEGEND PASSES INTO IMMORTALITY ✸");
   openOverlay("Ascended", body => {
     body.appendChild(sceneCard("ascend"));
-    body.appendChild(el("p", "note", `<b>${escapeHtml(c.name)}</b> ascends beyond the mortal world, leaving behind a legend — and a bloodline, a sect, and a name that endures.`));
+    body.appendChild(renderLifeChronicle(c, "ascension"));
     body.appendChild(el("p", "note", `Heavenly Favor and the echo of your Ascension will bless every soul you raise hereafter.`));
     const rein = el("button", "mbtn full primary");
     rein.innerHTML = "Begin a New Saga<small>be reborn, carrying your soul's legacy</small>";
@@ -2722,12 +2890,68 @@ function startBrew(recipe) {
 function renderBrew() {
   const B = state.brew;
   openOverlay("Pill Furnace 丹炉", body => {
-    body.appendChild(el("p", "note", `Refining ${B.recipe[1]} — phase ${Math.min(B.round, B.rounds)}/${B.rounds}.`));
+    const dist = Math.abs(B.heat - B.target);
+    const ruptured = B.instability >= 5;
+    const heatZone = (B.instability >= 4 || dist > B.zone * 1.5) ? "brew-danger"
+      : dist <= B.zone / 2 ? "brew-jade"
+      : B.heat < B.target ? "brew-cool"
+      : "brew-hot";
+    const zoneLabel = {
+      "brew-cool":   "Flame Low",
+      "brew-jade":   "Jade Harmony",
+      "brew-hot":    "Running Hot",
+      "brew-danger": ruptured ? "Furnace Erupted" : "Volatile Surge",
+    }[heatZone];
+    const curGain = dist <= B.zone / 2 ? 2 : dist <= B.zone ? 1 : 0;
+    const rem = B.done ? 0 : Math.max(0, B.rounds - B.round + 1);
+    const projQ = B.done ? B.quality : B.quality + curGain * rem;
+    const grade = ruptured ? "Ruined" : projQ >= 7 ? "Flawless" : projQ >= 4 ? "Fine" : "Crude";
+    const gradeCls = ruptured ? "grade-ruined" : `grade-${grade.toLowerCase()}`;
+
+    const phasePips = Array.from({ length: B.rounds }, (_, i) => {
+      const n = i + 1;
+      const st = (B.done && !ruptured) || n < B.round ? "done" : n === B.round ? "cur" : "todo";
+      return `<span class="brew-pip ${st}" title="Phase ${n}">${n}</span>`;
+    }).join("");
+    const instabPips = Array.from({ length: 5 }, (_, i) =>
+      `<i class="brew-warn-pip${i < B.instability ? " lit" : ""}${B.instability >= 3 && i < B.instability ? " crit" : ""}"></i>`
+    ).join("");
+
     const zoneLeft = clampPct(B.target - B.zone / 2, 100), zoneW = Math.min(100 - zoneLeft, (B.zone / 100) * 100);
-    const gauge = el("div", "brew");
-    gauge.innerHTML = `<div class="brew-gauge"><div class="brew-band" style="left:${zoneLeft}%;width:${zoneW}%"></div><div class="brew-needle" style="left:${clampPct(B.heat, 100)}%"></div></div>
-      <div class="brew-stats"><span>🔥 Heat ${Math.round(B.heat)}</span><span>✦ Quality ${B.quality}/${B.rounds * 2}</span><span>⚠ Instability ${B.instability}/5</span></div>`;
-    body.appendChild(gauge);
+    const cauldron = el("div", `brew-cauldron ${heatZone}`);
+    cauldron.innerHTML = `<div class="brew-top">
+        <div class="brew-recipe">
+          <div class="brew-pill-ico">${itemIconHtml("pill", B.recipe[0], B.recipe[1])}</div>
+          <div>
+            <div class="brew-rname">${escapeHtml(B.recipe[1])}</div>
+            <div class="brew-zstate">${escapeHtml(zoneLabel)} · Phase ${Math.min(B.round, B.rounds)}/${B.rounds}</div>
+          </div>
+        </div>
+        <span class="brew-grade ${gradeCls}">${B.done ? "" : "Est. "}${escapeHtml(grade)}</span>
+      </div>
+      <div class="brew-stage">
+        <div class="brew-flame-aura" aria-hidden="true"></div>
+        <svg class="brew-vessel" viewBox="0 0 120 76" aria-hidden="true">
+          <ellipse cx="60" cy="64" rx="34" ry="8" class="bv-glow"/>
+          <path d="M40 62 35 72M80 62 85 72M60 63v10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          <path d="M30 30c-7 0-11 4-11 9s4 8 10 8M90 30c7 0 11 4 11 9s-4 8-10 8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+          <path d="M32 26h56c2 22-8 38-28 38S30 48 32 26Z" class="bv-body"/>
+          <rect x="28" y="21" width="64" height="6" rx="2" class="bv-rim"/>
+          <path d="M42 21c2-7 9-11 18-11s16 4 18 11" class="bv-lid"/>
+          <circle cx="60" cy="8" r="3" class="bv-knob"/>
+          <path d="M43 40h34M46 47h28" stroke="currentColor" stroke-width="1.2" opacity=".45"/>
+          <path d="M51 67c1-6 5-9 9-14 4 5 8 8 9 14-3 3-15 3-18 0Z" class="bv-flame"/>
+        </svg>
+      </div>
+      <div class="brew-pips-row">
+        <div class="brew-phases"><span class="bp-lbl">Phases</span><div class="bp-list">${phasePips}</div></div>
+        <div class="brew-instab"><span class="bp-lbl">Instability</span><div class="bp-warns" aria-label="Instability ${B.instability} of 5">${instabPips}</div></div>
+      </div>
+      <div class="brew">
+        <div class="brew-gauge"><div class="brew-band" style="left:${zoneLeft}%;width:${zoneW}%"></div><div class="brew-needle" style="left:${clampPct(B.heat, 100)}%"></div></div>
+        <div class="brew-stats"><span>🔥 Heat ${Math.round(B.heat)}</span><span>✦ Quality ${B.quality}/${B.rounds * 2}</span><span>⚠ Instability ${B.instability}/5</span></div>
+      </div>`;
+    body.appendChild(cauldron);
     body.appendChild(el("div", "line " + (B.msg.startsWith("✦") ? "epic" : B.msg.startsWith("⚠") || B.msg.startsWith("💥") ? "bad" : "sub"), escapeHtml(B.msg)));
     if (B.done) {
       const cont = el("button", "mbtn full primary"); cont.innerHTML = "Withdraw the Pill<small>see the result</small>";
@@ -2972,40 +3196,140 @@ const GRID_INTRO = {
   realm: n => `The secret realm warps to meet you — ${n > 1 ? `${n} guardians` : "a guardian"} bar the way.`,
   wilds: n => `⚔ ${n > 1 ? `A band of ${n} foes closes` : "A foe closes"} across the wilds. Place your steps, and let your arts find them.`,
 };
+const GC_MAPS = new Set(["ring", "arena", "tribulation", "lair", "battlefield", "realm", "wilds"]);
+const GC_STATUS_META = {
+  burn:    { label: "Burn",    tone: "bad" },
+  bleed:   { label: "Bleed",   tone: "bad" },
+  stun:    { label: "Stun",    tone: "warn" },
+  weaken:  { label: "Weaken",  tone: "bad" },
+  empower: { label: "Empower", tone: "good" },
+  sunder:  { label: "Sunder",  tone: "warn" },
+  counter: { label: "Counter", tone: "buff" },
+  regen:   { label: "Regen",   tone: "good" },
+};
+const TERRAIN_SVG = {
+  wall: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 30 9 11l6 4 6-9 7 8 5 16Z" fill="#2c3345" stroke="#535f7a" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 11l4 19M21 6l-2 24M14 19l5-3" stroke="#6d7b99" stroke-width="1" opacity=".6"/><path d="M4 30h28" stroke="#181d2a" stroke-width="2"/></svg>`,
+  rubble: `<svg viewBox="0 0 36 36" aria-hidden="true"><polygon points="6,26 12,17 19,22 15,29" fill="#323746" stroke="#5a6277" stroke-width="1.2"/><polygon points="18,27 23,19 30,24 27,30" fill="#292e3c" stroke="#525a6e" stroke-width="1.2"/><polygon points="13,15 18,10 24,14 20,19" fill="#3a4052" stroke="#66708a" stroke-width="1.1"/><circle cx="9" cy="14" r="1.4" fill="#5a6277"/><circle cx="28" cy="16" r="1.3" fill="#5a6277"/></svg>`,
+  flame: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 5c5 6 9 10.5 9 16.2a9 9 0 1 1-18 0C9 15.8 13.5 11.4 15.2 9c.3 2.7 1.7 4 1.7 4C16.2 9.8 18 5 18 5Z" fill="rgba(224,116,108,.48)" stroke="#f09a7a" stroke-width="1.2" stroke-linejoin="round"/><path d="M18 15c2.6 3 4.2 5.2 4.2 8a4.2 4.2 0 1 1-8.4 0c0-2.8 1.6-5 4.2-8Z" fill="rgba(245,204,122,.72)"/></svg>`,
+  chasm: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M4 11 12 9 19 14 28 8 33 12 29 26 21 23 14 29 6 24Z" fill="#04060b" stroke="#39445e" stroke-width="1.2" stroke-linejoin="round"/><path d="M9 14 15 18 24 14M12 22 19 19 26 22" stroke="#1e273c" stroke-width="1.1" fill="none"/></svg>`,
+  thicket: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 30V11M12 29c0-7 2-12 6-16M24 29c0-7-2-12-6-16" stroke="#4da380" stroke-width="1.5" fill="none" stroke-linecap="round"/><path d="M18 11c-5 0-9-3-10-6 4 0 8 2 10 6Zm0 0c5 0 9-3 10-6-4 0-8 2-10 6Zm-1 8c-5-.5-8.5-3-10-5.5 4.2.3 8 2.2 10 5.5Zm2 0c5-.5 8.5-3 10-5.5-4.2.3-8 2.2-10 5.5Z" fill="rgba(116,220,180,.36)" stroke="#74dcb4" stroke-width="1"/></svg>`,
+  spring: `<svg viewBox="0 0 36 36" aria-hidden="true"><ellipse cx="18" cy="22" rx="12" ry="6.5" fill="rgba(127,182,232,.22)" stroke="#7fb6e8" stroke-width="1.3"/><ellipse cx="18" cy="22" rx="6.8" ry="3.4" fill="rgba(154,218,248,.22)" stroke="#b3dcfa" stroke-width="1"/><path d="M13 13c0-2 1.2-3.5 1.2-5M18 12c0-2.5 1.4-4 1.4-6M23 14c0-1.8 1-3 1-4.5" stroke="#a6d6fa" stroke-width="1.2" stroke-linecap="round" opacity=".8"/></svg>`,
+};
 function startGridBattle(spec, onDone) {
   const B = GC.createGridBattle(state.c, spec, state.rng);
   const intro = spec.intro || (GRID_INTRO[spec.map || "wilds"] || GRID_INTRO.wilds)(spec.enemies.length);
   B.feed.push(intro);
+  const allNpcs = [...(state.c.relationships || []), ...(state.c.world?.npcs || [])];
   B.ui = {
     phase: "choose", skill: null, talisman: null,
-    portraits: new Map(B.units.filter(u => u.side === "enemy").map(u => {
+    portraits: new Map(B.units.map(u => {
+      if (u.side === "player") return [u, portraitUrlForPlayer(state.c)];
+      if (u.kind === "beast" || u.kind === "tribulation") return [u, null];
+      if (u.side === "ally") {
+        const npc = (state.c.relationships || []).find(n => n.name === u.name);
+        return [u, portraitUrlForNpc(npc || { name: u.name, role: "companion" })];
+      }
       const def = spec.enemies.find(enemy => enemy.name === u.name);
-      const npc = [...(state.c.relationships || []), ...(state.c.world?.npcs || [])].find(n => n.name === u.name);
+      const npc = allNpcs.find(n => n.name === u.name);
       return [u, portraitUrlForNpc({ ...def, ...npc, demonic: npc?.demonic || u.element === "Dark" })];
     })),
   };
   GC.advance(B);          // run any faster foes/allies until your turn (or a swift end)
   renderGridBattle(B, onDone);
 }
-const TERRAIN_GLYPH = { wall: "▰", rubble: "▩", flame: "✺", chasm: "▢", thicket: "❉", spring: "❖" };
-function unitGlyph(u) {
-  if (u.side === "player") return icon("lotus", { size: 20 });
-  if (u.side === "ally") return icon(u.kind === "beast" ? "wild" : "people", { size: 18 });
-  return C.elementIcon(u.element);
+function unitFallbackSvg(u) {
+  if (u.kind === "tribulation") {
+    return `<svg class="gc-fb-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2.5 6.5 13h5l-1 8.5L17.5 11h-5l1-8.5Z" fill="currentColor"/></svg>`;
+  }
+  if (u.kind === "beast") {
+    return `<svg class="gc-fb-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9 7.5 4l3 3.2h3L16.5 4 19 9c1.2 2 1.2 5-.3 7.2L15 20h-6l-3.7-3.8C3.8 14 3.8 11 5 9Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="9.2" cy="11.5" r="1.2" fill="currentColor"/><circle cx="14.8" cy="11.5" r="1.2" fill="currentColor"/><path d="M9.5 15.6 12 17l2.5-1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  }
+  return u.element ? `<span class="gc-fb-el">${C.elementIcon(u.element)}</span>` : icon(u.side === "player" ? "lotus" : "blade", { size: 18 });
+}
+function unitAvatarHtml(B, u, cls = "") {
+  const url = B.ui.portraits.get(u);
+  if (url) return portraitHtml(url, u.name, cls);
+  return `<span class="gc-ava-fallback side-${u.side} kind-${u.kind || "unit"} ${cls}" aria-hidden="true">${unitFallbackSvg(u)}</span>`;
+}
+function groupedStatuses(u) {
+  const byType = new Map();
+  for (const s of u.statuses || []) {
+    if (!GC_STATUS_META[s.type]) continue;
+    const prev = byType.get(s.type) || 0;
+    if ((s.turns || 0) > prev) byType.set(s.type, s.turns || 0);
+  }
+  return [...byType.entries()];
+}
+function statusPillsHtml(u) {
+  const list = groupedStatuses(u);
+  if (!list.length) return "";
+  return `<div class="gc-pills">${list.map(([type, turns]) => {
+    const m = GC_STATUS_META[type];
+    const t = turns >= 50 ? "∞" : turns > 0 ? String(turns) : "";
+    return `<span class="gc-pill st-${type} tone-${m.tone}" title="${m.label}${t ? ` (${t})` : ""}">${m.label}${t ? `<em>${t}</em>` : ""}</span>`;
+  }).join("")}</div>`;
+}
+function statusPipsHtml(u) {
+  const list = groupedStatuses(u);
+  if (!list.length) return "";
+  return `<div class="gc-tpips">${list.slice(0, 4).map(([type]) => `<i class="gc-tpip st-${type}" title="${GC_STATUS_META[type].label}"></i>`).join("")}</div>`;
+}
+function elementBadgeHtml(elName) {
+  if (!elName) return "";
+  return `<span class="gc-el-badge el-${escapeHtml(elName.toLowerCase())}">${C.elementIcon(elName)} ${escapeHtml(elName)}</span>`;
+}
+function buildRosterCard(B, u, kindCls) {
+  const hpPct = u.alive ? Math.max(0, Math.min(100, Math.round(u.hp / u.maxHp * 100))) : 0;
+  const shPct = u.alive && u.shield > 0 ? Math.max(5, Math.min(100, Math.round(u.shield / u.maxHp * 100))) : 0;
+  const chip = el("div", `gc-unit-card ${kindCls}${u.alive ? "" : " dead"}${u === B.cur ? " cur-turn" : ""}${u.boss ? " is-boss" : ""}`);
+  const shTxt = u.alive && u.shield > 0 ? `<span class="gc-sh-num">+${Math.round(u.shield)}</span>` : "";
+  chip.innerHTML = `<div class="gc-uhead">
+      ${unitAvatarHtml(B, u, "gc-roster-art")}
+      <div class="gc-umeta">
+        <div class="gc-uname-row"><span class="gc-uname">${escapeHtml(u.name)}</span>${elementBadgeHtml(u.element)}</div>
+        <div class="gc-hp-wrap">
+          <div class="gc-hp"><div class="gc-hp-fill" style="width:${hpPct}%"></div>${shPct > 0 ? `<div class="gc-shield-fill" style="width:${shPct}%"></div>` : ""}</div>
+          <span class="gc-hp-num">${u.alive ? Math.max(0, Math.round(u.hp)) : 0}/${Math.round(u.maxHp)}${shTxt}</span>
+        </div>
+      </div>
+    </div>${u.alive ? statusPillsHtml(u) : ""}`;
+  return chip;
 }
 function renderGridBattle(B, onDone) {
   const c = state.c;
+  const mapKey = GC_MAPS.has(B.opts.map) ? B.opts.map : "wilds";
   openOverlay(B.opts.title || "战阵 · Tactical Battle", body => {
-    // --- enemy roster strip ---
+    const allies = B.units.filter(u => u.side === "ally");
     const foes = B.units.filter(u => u.side === "enemy");
-    const roster = el("div", "gc-roster");
-    foes.forEach(f => {
-      const pct = Math.max(0, Math.round(f.hp / f.maxHp * 100));
-      const chip = el("div", "gc-foe" + (f.alive ? "" : " dead"));
-      chip.innerHTML = `<span class="gc-foe-name">${portraitHtml(B.ui.portraits.get(f))}${escapeHtml(f.name)}</span><div class="gc-hp"><div style="width:${f.alive ? pct : 0}%"></div></div>`;
-      roster.appendChild(chip);
-    });
-    body.appendChild(roster);
+
+    // --- round & initiative order ribbon ---
+    const turnbar = el("div", "gc-turnbar");
+    const initList = (B.order && B.order.length ? B.order : B.units).filter(u => u.alive);
+    const pipsHtml = initList.map(u => {
+      const short = u.side === "player" ? "You" : u.name.replace(/^the /i, "").split(/\s+/)[0].slice(0, 8);
+      return `<span class="gc-init-pip side-${u.side}${u === B.cur ? " active" : ""}" title="${escapeHtml(u.name)}">${unitAvatarHtml(B, u, "gc-init-art")}<em>${escapeHtml(short)}</em></span>`;
+    }).join("");
+    turnbar.innerHTML = `<span class="gc-round">Round <b>${B.round}</b></span><div class="gc-init-list" aria-label="Initiative order">${pipsHtml}</div>`;
+    body.appendChild(turnbar);
+
+    // --- allies & enemy roster strips ---
+    const rosters = el("div", "gc-rosters" + (allies.length ? " has-allies" : ""));
+    if (allies.length) {
+      const allyWrap = el("div", "gc-roster gc-allies");
+      allyWrap.appendChild(el("div", "gc-roster-tag", "Allies"));
+      const allyCards = el("div", "gc-roster-cards");
+      allies.forEach(a => allyCards.appendChild(buildRosterCard(B, a, "gc-ally")));
+      allyWrap.appendChild(allyCards);
+      rosters.appendChild(allyWrap);
+    }
+    const enemyWrap = el("div", "gc-roster gc-enemies");
+    if (allies.length) enemyWrap.appendChild(el("div", "gc-roster-tag", "Foes"));
+    const enemyCards = el("div", "gc-roster-cards");
+    foes.forEach(f => enemyCards.appendChild(buildRosterCard(B, f, "gc-foe")));
+    enemyWrap.appendChild(enemyCards);
+    rosters.appendChild(enemyWrap);
+    body.appendChild(rosters);
+
     for (const boss of foes.filter(f => f.alive && f.boss && (f.phase === 2 || f._charging))) {
       const warning = boss._charging ? `Boss Phase 2 · Charging Ultimate: ${boss.ultName}` : "Boss Phase 2";
       const banner = el("div", "gc-warning", `<strong>${escapeHtml(warning)}</strong><span>${escapeHtml(boss.name)}</span>`);
@@ -3016,33 +3340,72 @@ function renderGridBattle(B, onDone) {
     // --- the grid ---
     const reach = (!B.over && B.cur && B.cur.side === "player" && B.ui.phase === "choose" && !B.cur.moved) ? GC.reachable(B) : new Map();
     const targets = new Set(selectedGridTargets(B));
-    const grid = el("div", "gc-grid");
+    const previewSkill = (B.ui.phase === "target" && B.ui.skill && !B.ui.talisman && ["blast", "line"].includes(GC.shapeOf(B.ui.skill).shape)) ? B.ui.skill : null;
+    const grid = el("div", `gc-grid gc-map-${mapKey}`);
     grid.style.gridTemplateColumns = `repeat(${GC.GW}, 1fr)`;
+    const cellMap = new Map();
+    let previewed = [];
+    const clearAoePreview = () => {
+      for (const node of previewed) node.classList.remove("aoe-preview");
+      previewed = [];
+    };
+    const showAoePreview = (tx, ty) => {
+      clearAoePreview();
+      if (!previewSkill || !B.cur) return;
+      for (const [cx, cy] of GC.targetCells(B, B.cur, previewSkill, tx, ty)) {
+        const node = cellMap.get(cx + "," + cy);
+        if (node) { node.classList.add("aoe-preview"); previewed.push(node); }
+      }
+    };
     for (let y = 0; y < GC.GH; y++) for (let x = 0; x < GC.GW; x++) {
       const t = GC.terrainAt(B, x, y), u = GC.unitAtCell(B, x, y), k = x + "," + y;
-      const cell = el("div", "gc-cell t-" + t + (reach.has(k) ? " reach" : "") + (targets.has(k) ? " target" : ""));
-      if (TERRAIN_GLYPH[t]) cell.appendChild(el("span", "gc-terr", TERRAIN_GLYPH[t]));
+      const isReach = reach.has(k), isTarget = targets.has(k);
+      const cell = el("div", "gc-cell t-" + t + (isReach ? " reach" : "") + (isTarget ? " target" : ""));
+      cellMap.set(k, cell);
+      if (TERRAIN_SVG[t]) cell.appendChild(el("span", "gc-terr", TERRAIN_SVG[t]));
       if (u) {
-        const tok = el("div", "gc-token side-" + u.side + (u === B.cur ? " active" : ""));
-        tok.innerHTML = unitGlyph(u);
-        const hp = el("div", "gc-thp"); hp.appendChild(el("i")).style.width = Math.max(0, Math.round(u.hp / u.maxHp * 100)) + "%";
-        tok.appendChild(hp);
+        const hpPct = Math.max(0, Math.min(100, Math.round(u.hp / u.maxHp * 100)));
+        const shPct = u.shield > 0 ? Math.max(6, Math.min(100, Math.round(u.shield / u.maxHp * 100))) : 0;
+        const tok = el("div", "gc-token side-" + u.side + (u === B.cur ? " active" : "") + (u.boss ? " boss" : ""));
+        tok.title = `${u.name} (${Math.max(0, Math.round(u.hp))}/${Math.round(u.maxHp)} HP${u.shield > 0 ? `, +${Math.round(u.shield)} Shield` : ""})`;
+        tok.innerHTML = `<span class="gc-tok-inner">${unitAvatarHtml(B, u, "gc-tok-art")}</span>${statusPipsHtml(u)}`
+          + `<div class="gc-thp"><i class="gc-thp-fill" style="width:${hpPct}%"></i>${shPct > 0 ? `<i class="gc-tshield-fill" style="width:${shPct}%"></i>` : ""}</div>`;
         cell.appendChild(tok);
+      }
+      if (isReach || isTarget) {
+        cell.tabIndex = 0;
+        cell.setAttribute("role", "button");
+        cell.setAttribute("aria-label", isTarget ? `Target cell ${x + 1}, ${y + 1}${u ? ` (${u.name})` : ""}` : `Move to ${x + 1}, ${y + 1}`);
+        cell.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCellTap(B, x, y, onDone); } };
+      }
+      if (isTarget && previewSkill) {
+        cell.addEventListener("mouseenter", () => showAoePreview(x, y));
+        cell.addEventListener("focus", () => showAoePreview(x, y));
+        cell.addEventListener("mouseleave", clearAoePreview);
+        cell.addEventListener("blur", clearAoePreview);
       }
       cell.onclick = () => onCellTap(B, x, y, onDone);
       grid.appendChild(cell);
     }
+    grid.addEventListener("mouseleave", clearAoePreview);
     body.appendChild(grid);
     const terrain = { wall: "wall", rubble: "slow", flame: "burns", chasm: "impassable", thicket: "cover", spring: "restores Qi" };
     const present = [...new Set(B.cells)];
-    const legend = present.filter(key => TERRAIN_GLYPH[key]).map(key => `${TERRAIN_GLYPH[key]} ${terrain[key]}`);
-    if (legend.length) body.appendChild(el("p", "gc-legend", legend.join(" · ")));
+    const legendItems = present.filter(key => TERRAIN_SVG[key]).map(key => `<span class="gc-leg-item"><span class="gc-leg-ico">${TERRAIN_SVG[key]}</span>${terrain[key]}</span>`);
+    if (legendItems.length) body.appendChild(el("div", "gc-legend", legendItems.join("")));
 
     // --- your status line ---
     const P = B.player;
+    const pHpPct = Math.max(0, Math.min(100, Math.round(P.hp / P.maxHp * 100)));
+    const pShPct = P.shield > 0 ? Math.max(4, Math.min(100, Math.round(P.shield / P.maxHp * 100))) : 0;
     const status = el("div", "gc-status");
-    status.innerHTML = `<span>${escapeHtml(P.name)}</span><div class="gc-bar hp"><i style="width:${Math.max(0, Math.round(P.hp / P.maxHp * 100))}%"></i><b>${Math.round(P.hp)}/${Math.round(P.maxHp)}</b></div>`
-      + `<div class="gc-bar qi"><i style="width:${Math.round((P.qi || 0) / (P.maxQi || 1) * 100)}%"></i><b>⊙${Math.round(P.qi || 0)}</b></div>`;
+    status.innerHTML = `<div class="gc-st-top">
+        <div class="gc-st-id">${unitAvatarHtml(B, P, "gc-st-art")}<span class="gc-st-name">${escapeHtml(P.name)}</span>${elementBadgeHtml(P.element)}</div>
+        <div class="gc-st-bars">
+          <div class="gc-bar hp"><i style="width:${pHpPct}%"></i>${pShPct > 0 ? `<i class="gc-bar-shield" style="width:${pShPct}%"></i>` : ""}<b>${Math.max(0, Math.round(P.hp))}/${Math.round(P.maxHp)}${P.shield > 0 ? ` +${Math.round(P.shield)}` : ""}</b></div>
+          <div class="gc-bar qi"><i style="width:${Math.round((P.qi || 0) / (P.maxQi || 1) * 100)}%"></i><b>⊙${Math.round(P.qi || 0)}</b></div>
+        </div>
+      </div>${statusPillsHtml(P)}`;
     body.appendChild(status);
 
     // --- feed ---
@@ -3059,18 +3422,29 @@ function renderGridBattle(B, onDone) {
     } else if (B.cur && B.cur.side === "player") {
       if (B.ui.phase === "target") {
         const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.skill.name;
-        body.appendChild(el("p", "note", `Choose a highlighted square for ${escapeHtml(name)}.`));
+        const hint = previewSkill ? `Choose a highlighted square for ${name} — hover a tile to preview its footprint.` : `Choose a highlighted square for ${name}.`;
+        body.appendChild(el("p", "note", escapeHtml(hint)));
         const cancel = el("button", "mbtn full"); cancel.innerHTML = "← Cancel"; cancel.onclick = () => { clearGridTarget(B); renderGridBattle(B, onDone); };
         body.appendChild(cancel);
       } else {
         body.appendChild(el("p", "note gc-hint", B.cur.moved ? "Choose an art (and its target), or end your turn." : "Tap a glowing square to move. Your movement art sets the range."));
+        const livingFoes = foes.filter(f => f.alive);
+        const foeElements = [...new Set(livingFoes.map(f => f.element).filter(Boolean))];
+        const clearFoeEl = foeElements.length === 1 ? foeElements[0] : null;
         const acts = el("div", "cbt-actions gc-acts");
         for (const s of GC.playerSkills(c)) {
           const sh = GC.shapeOf(s), disabled = B.cur.acted || (B.player.qi || 0) < (s.qi || 0);
           const tag = sh.self ? "self" : sh.shape === "blast" ? `blast r${sh.range}` : sh.shape === "line" ? `line ${sh.range}` : sh.range > 1 ? `ranged ${sh.range}` : "melee";
+          let matchup = "";
+          if (clearFoeEl && (s.dmg || 0) > 0 && !sh.self) {
+            const skEl = s.element || B.player.element;
+            const mult = C.elementMult(skEl, clearFoeEl);
+            if (mult > 1.05) matchup = `<span class="cs-matchup adv">▲ Advantage</span>`;
+            else if (mult < 0.95) matchup = `<span class="cs-matchup res">▼ Resisted</span>`;
+          }
           const b = el("button", "cbt-skill" + (disabled ? " off" : ""));
           b.disabled = disabled;
-          b.innerHTML = `<span class="cs-name">${techIconHtml(s)}${escapeHtml(s.name)}</span><span class="cs-desc">${escapeHtml(s.desc || "")}</span><span class="cs-cost">${s.qi ? "⊙" + s.qi : "free"} · ${tag}</span>`;
+          b.innerHTML = `<span class="cs-name">${techIconHtml(s)}${escapeHtml(s.name)}</span><span class="cs-desc">${escapeHtml(s.desc || "")}</span><span class="cs-foot"><span class="cs-cost">${s.qi ? "⊙" + s.qi : "free"} · ${tag}</span>${matchup}</span>`;
           if (!disabled) b.onclick = () => onSkillPick(B, s, onDone);
           acts.appendChild(b);
         }
