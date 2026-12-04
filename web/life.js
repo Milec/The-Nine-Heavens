@@ -754,18 +754,138 @@ function talkLines(npc) {
   }
 }
 
+/* ------------------ character-aware relationship prose -------------------- *
+ * The same deed lands differently on a jovial friend and a ruthless rival, on a
+ * junior who stands three realms beneath you and an elder who watched empires
+ * fall. Each action draws from a pool built from the NPC's temperament (性情),
+ * the realm gap between you, your karma, and their role — so a long life of
+ * small kindnesses and cruelties reads as a life, not a loop. `{n}` = their name. */
+const TEMPER_LINES = {
+  talk: {
+    righteous: ["{n} speaks earnestly of a village they once shielded from bandits, then asks — quite seriously — what you would have done.", "{n} rails against a sect that sells its pills to warlords. By the third cup you are both planning, half in jest, how to stop them."],
+    ambitious: ["{n} sketches the realm's power-map in spilled wine — who rises, who falls, and where the two of you might stand in a century.", "{n} asks pointed questions about your breakthroughs, filing each answer away like a merchant counting stock."],
+    ruthless: ["{n} recounts a duel in flat, unhurried detail, down to the sound the loser made. They watch your face the whole time.", "{n} says little, but what they say is honest to the bone. In their way, that is a gift."],
+    prideful: ["{n} speaks of their lineage at length and your own not at all — yet lingers long after the tea is cold.", "{n} corrects a phrase in your recitation, then — almost grudgingly — admits your sword-form has improved."],
+    cunning: ["{n} trades you three rumours, at least one of which is a lie. Picking out which is half the pleasure.", "{n} laughs at all the right moments and remembers everything you say. You leave unsure who learned more."],
+    loyal: ["{n} asks after everyone you have ever mentioned to them, by name, and listens to every answer.", "{n} tells you plainly that whatever comes, they will stand at your side. They say it like a fact about the weather."],
+    jovial: ["{n} drags you to a riverside stall, orders far too much wine, and has three strangers singing before midnight.", "{n} tells a story so outrageous you are certain it is false — until they produce the dragon-scale to prove it."],
+    reclusive: ["{n} barely speaks, but the silence you share on the cliff-edge is the most restful hour you have known in years.", "{n} shows you a hidden spring they have never shown anyone. They do not explain why you."],
+    vengeful: ["{n} speaks of an old wrong done to them, voice low and steady. You recognise the shape of a grudge decades in the forging.", "{n} thanks you for a small kindness you had long forgotten. They have, apparently, forgotten nothing."],
+    eccentric: ["{n} insists the moon owes them money and spends the evening drafting a formal grievance. You help with the calligraphy.", "{n} answers every question with a question, and somehow you come away understanding more than when you arrived."],
+  },
+  gift: {
+    righteous: ["{n} accepts your stones only after promising to spend half on a village orphanage.", "{n} bows stiffly. \"I will repay this.\" You know they will, to the last copper."],
+    ambitious: ["{n} weighs the pouch in one hand and smiles. \"An investment. Wise. I remember my investors.\"", "{n} pockets the stones with a quick, calculating nod — you have moved up a rung in their private ledger."],
+    ruthless: ["{n} takes the gift without thanks — but you notice, later, that no one on the road troubles you this season.", "{n} looks at the stones, then at you. \"What do you want?\" When you say \"nothing\", they seem genuinely puzzled."],
+    prideful: ["{n} protests that they need no charity — and tucks the pouch into their sleeve all the same.", "{n} accepts with a lofty nod, as though bestowing a favour by receiving one."],
+    cunning: ["{n} accepts with honeyed thanks and, within the week, has somehow turned your five stones into fifteen.", "{n} turns the pouch over, looking for the hook. Finding none, they grin. \"I'll owe you, then. Dangerous thing, to be owed by me.\""],
+    loyal: ["{n} holds the pouch as if it were a jade heirloom. You suspect they will never spend it.", "{n} presses a hand to their heart. \"You did not need to.\" You did not. That is the point."],
+    jovial: ["{n} whoops, spends it all on a feast that very night, and insists you come eat your own gift.", "{n} claps you on the back hard enough to bruise. \"Next round's on me — with your money!\""],
+    reclusive: ["{n} nods once and sets the pouch on a shelf. Months later you find they used it to plant you a spirit-herb bed.", "{n} receives the stones in silence, but a carved wooden crane appears on your doorstep the following spring."],
+    vengeful: ["{n} accepts warmly. Of all things, they keep a ledger of kindnesses as carefully as of wrongs.", "{n} looks at you a long moment. \"I will remember this.\" From them, it is the warmest thing they could say."],
+    eccentric: ["{n} plants the spirit stones in a flowerpot, convinced they will grow. Strangely, something does.", "{n} thanks you profusely, then gives you a live frog in return. It seems to be a great honour."],
+  },
+  court: {
+    righteous: ["You and {n} spend the day mending a mortal ferryman's boat. Somewhere between the planks and the pitch, their hand finds yours.", "{n} speaks of the kind of world they want to build. You realise you would like to build it with them."],
+    ambitious: ["You and {n} climb to the highest peak in the region just to see who reaches it first. At the summit, breathless, neither of you looks at the view.", "{n} speaks of a future in which you both stand at the realm's summit. In their mouth, it sounds like a love poem."],
+    ruthless: ["{n} lets you see, for a single unguarded moment, the person beneath the blade. Then the mask returns — but they lean against your shoulder.", "You sit with {n} as they clean their sword. It is, you slowly realise, their way of saying they trust you."],
+    prideful: ["{n} pretends not to have noticed the poem you left, but you catch them reciting it under their breath.", "{n} accepts your company as though it were their due — then shyly asks whether you will come again tomorrow."],
+    cunning: ["{n} spins a hundred clever words around you, then — almost by accident — says one true one. They look as startled as you.", "You and {n} play weiqi by lamplight. They let you win. You let them see you know. Both of you laugh."],
+    loyal: ["{n} has kept every token you ever gave them, in a little lacquer box. They show it to you without a word.", "{n} speaks of forever as though it were a modest, reasonable thing to promise."],
+    jovial: ["{n} drags you into a lantern-festival dance, and you are both terrible at it, and it is perfect.", "{n} laughs until they weep at your terrible joke, then kisses your cheek. \"Tell it again.\""],
+    reclusive: ["{n} lets you sit with them in their mountain retreat. No one else is ever permitted there. You understand what is being said.", "{n} says perhaps ten words all evening. Three of them are your name."],
+    vengeful: ["{n} confides the oldest wound they carry. In laying it in your hands, they lay something else there too.", "{n} tells you, very quietly, that anyone who harms you will answer to them. It is the strangest love-vow you have ever heard."],
+    eccentric: ["{n} composes you a song in a language they invented that morning. It rhymes, apparently.", "{n} takes you stargazing and renames a constellation after you. The astronomers' guild is furious."],
+  },
+  dual: {
+    righteous: ["{n}'s qi is clean and straight as a bamboo spine; yours steadies against it, every impurity rinsed away.", "Breathing with {n}, you feel their unbending will wrap your meridians like a shield."],
+    ambitious: ["{n} drives the cycle hard, pushing both your circulations to the edge — and over it. You emerge flushed and sharper.", "{n}'s qi climbs like a spiralling hawk, and drags yours up into the heights with it."],
+    ruthless: ["{n}'s qi is a cold, keen edge; meeting it tempers your own like quench-water on hot steel.", "There is no softness in {n}'s qi, only precision — and in that precision, a strange intimacy."],
+    prideful: ["{n} refuses to let their circulation lag behind yours, and so the two of you rise together, stubbornly in step.", "{n}'s qi is proud and bright; it does not yield, but it does, at last, entwine."],
+    cunning: ["{n} weaves their qi through yours with intricate little feints, guiding it down channels you never knew you had.", "{n}'s qi slides through your meridians like a sly smile, loosening knots you had forgotten were there."],
+    loyal: ["{n}'s qi waits for yours at every turning, patient as a lantern left burning in a window.", "Breathing with {n} is like coming home: their qi knows exactly where you are weakest, and shelters it."],
+    jovial: ["{n}'s qi is warm and bubbling as spring-water; you both end the session laughing for no reason at all.", "{n} hums as you circulate, and somehow your qi falls into the rhythm of the tune."],
+    reclusive: ["{n}'s qi is a deep, still pool. Sinking into it, you find a silence you did not know you lacked.", "Palm to palm with {n}, the world falls away entirely — there is only breath, and theirs, and yours."],
+    vengeful: ["{n}'s qi burns hot and banked; in your embrace it softens to the glow of coals at dawn.", "Something fierce in {n}'s qi gentles against yours, and for an hour their old grudges are forgotten."],
+    eccentric: ["{n}'s qi flows backward, sideways and occasionally in spirals. Bafflingly, your cultivation surges.", "{n} insists you dual-cultivate upside-down on a waterfall ledge. It works better than it has any right to."],
+  },
+  spar_win: {
+    ruthless: ["You strike the blade from {n}'s hand. They regard you with something cold and new: respect.", "{n} tastes blood, wipes it away, and nods once. \"Good. You finally struck to kill.\""],
+    prideful: ["{n} yields through clenched teeth. You suspect they will train twice as hard this year, just to wipe the memory away.", "{n} bows stiffly in defeat. You will hear about the rematch for a decade."],
+    jovial: ["{n} flops onto the grass, laughing. \"Again! No — wine first, then again!\"", "{n} toasts your victory so loudly the whole valley hears of it."],
+    vengeful: ["You best {n} cleanly. They smile — but you see them write something down afterward.", "{n} accepts the loss with grace, then asks, very precisely, how you did the third move."],
+    eccentric: ["{n} declares your winning strike 'philosophically incorrect' and demands a recount.", "Defeated, {n} awards you a prize: a single, perfect pinecone. You are oddly touched."],
+  },
+  spar_lose: {
+    righteous: ["{n} stops their palm a hair from your heart, then helps you up. \"Your footwork betrays you. I'll show you.\"", "{n} defeats you and spends the next hour patiently explaining exactly how."],
+    ambitious: ["{n} wins and immediately asks for a rematch at double the stakes. They are already planning the next rung.", "{n} pins you, then whispers: \"In ten years, you'll beat me. Make sure I'm watching.\""],
+    cunning: ["{n} beats you with a trick so shameless you can only laugh as you pick yourself out of the mud.", "{n} feints left, feints right, and you lose to a move that never actually happens."],
+    loyal: ["{n} puts you down hard, then refuses to leave until your bruises are bound.", "{n} wins, but insists the fight was closer than it was. You love them a little for the lie."],
+    reclusive: ["{n} ends the bout in one silent motion and returns to their meditation as though nothing occurred.", "{n} defeats you without seeming to move. Later, you realise they were teaching."],
+  },
+  taunt: {
+    righteous: ["{n} names every life your feud has cost, one by one, and asks if you are proud. You have no clean answer.", "{n} declares before witnesses that your path is crooked and they will straighten it with their sword."],
+    ambitious: ["{n} boasts of a breakthrough you have not yet matched. You counter with a treasure they have not yet found. The ledger grows.", "{n} sneers that you are a rung on their ladder — merely one they have not yet stepped on."],
+    ruthless: ["{n} sends you a single severed lock of your own hair, taken while you slept. A promise, not a threat.", "{n} smiles thinly and lists the people you love, slowly, in alphabetical order."],
+    prideful: ["{n} refuses even to look at you, addressing all their insults to a point a little above your head.", "{n} declares you unworthy of their blade — then spends an hour explaining exactly why, in exhaustive detail."],
+    cunning: ["{n} spreads a rumour you once lost a duel to a goose. Half the market now believes it.", "You trade barbs with {n} by letter, each page an elegant little knife. Neither of you wins; both of you keep every one."],
+    loyal: ["{n} swears again, before the ancestral tablets of the one you wronged, that this ends only in blood.", "{n} does not rage. They simply remind you of the name you took from them, and walk away."],
+    jovial: ["{n} laughs in your face — a big, warm, terrible laugh — and toasts the day they bury you.", "{n} sends you a gift basket every new year. Each one contains something faintly insulting. You have come to look forward to them."],
+    reclusive: ["{n} answers your provocation with three words carved into a mountainside where you are sure to see them.", "{n} replies to your barbs with silence so total it feels like a verdict."],
+    vengeful: ["{n} recites the old grudge word for word, as fresh as the day it was born. The years have only sharpened it.", "{n} hisses that they have kept a lamp burning for every year you have lived since the wrong. It is a great many lamps."],
+    eccentric: ["{n} challenges you to a poetry duel, loses deliberately, and declares that a moral victory. You are still not sure what happened.", "{n} has commissioned an opera about your feud. You are the villain. It is selling well."],
+  },
+  reconcile_ok: {
+    righteous: ["{n} studies your face for a long time. \"A man can change. I will watch to see if you have.\" The feud ends — on probation.", "{n} accepts your apology formally, before witnesses, and the old enmity is buried with proper rites."],
+    vengeful: ["{n}, of all people, sets the grudge down. Their hands shake as they do it. Neither of you speaks of it again.", "{n} burns the ledger in which they had written your name. The ash drifts between you like snow."],
+    jovial: ["{n} hears you out, then bursts out laughing and pours two cups. \"Life's too long for this. Drink!\"", "{n} accepts with a bear-hug that cracks something in your back. Enemies to drinking-companions in an evening."],
+    loyal: ["{n} accepts — not for your sake, but for those you both love. It will do.", "{n} clasps your forearm in the old soldiers' way. The feud ends there, and holds."],
+    cunning: ["{n} accepts your olive branch with a smile you do not entirely trust. Still — peace is peace.", "{n} agrees to peace and names three favours you will owe them. Cheap, at the price."],
+  },
+  reconcile_fail: {
+    ruthless: ["{n} does not even answer. They simply draw a line across their throat and leave.", "{n} lets the silence stretch until it becomes an answer."],
+    prideful: ["{n} turns their back mid-sentence. You are not worth the dignity of a refusal.", "{n} laughs once, coldly. \"Peace? You have not yet earned the right to beg.\""],
+    vengeful: ["{n} spits at your feet. \"When I have taken from you what you took from me, then we will speak of peace.\"", "{n} tears your letter in half without reading it, and sends back the pieces."],
+    cunning: ["{n} pretends to consider your offer for a month, then reveals they used the time to turn two of your allies.", "{n} smiles, agrees, and is gone by morning — along with your best map."],
+  },
+};
+const fillN = (s, npc) => s.replace(/\{n\}/g, npc.name);
+function moodPool(c, npc, action) {
+  const pool = ((TEMPER_LINES[action] || {})[E.npcTemperament(npc)] || []).slice();
+  const gap = (c.realm || 0) - (npc.realm || 0), n = "{n}";
+  if (action === "talk" || action === "gift") {
+    if (gap >= 3) pool.push(`${n} can hardly meet your eyes — between your realms lies a gulf like the sky above a well, and even small talk feels like an audience.`, `${n} treasures every word you spare them. To a ${D.REALMS[npc.realm || 0][0]} cultivator, a ${D.REALMS[c.realm || 0][0]} sage's attention is weather that shapes a whole season.`);
+    if (gap <= -3) pool.push(`${n} speaks with the patience of one who has watched many like you climb — and many fall.`, `${n} answers your questions as a mountain answers rain: unhurried, and only when it pleases.`);
+    if ((c.karma || 0) <= -40) pool.push(`${n} laughs a little too quickly at your jests. Your reputation for cruelty sits at the table like a third guest.`);
+    if ((c.karma || 0) >= 40) pool.push(`${n} confides in you easily — in the places they have travelled, your name is spoken kindly.`);
+    if (npc.married) pool.push(`${n} rests their head on your shoulder and recounts, with fond exaggeration, the day the two of you were wed.`);
+    if ((c.realm || 0) >= 6) pool.push(`Centuries of solitude have made such ordinary hours rare. With ${n}, you remember how to be merely a person for an afternoon.`);
+  }
+  if (action === "dual" && (c.realm || 0) >= 5) pool.push(`Your Nascent Soul and ${n}'s spirit meet in the space behind your eyes; for a moment you share a single, vast perception of the heavens.`);
+  return pool.map(s => fillN(s, npc));
+}
+const voiced = (c, npc, action, rng, base) => rng.choice(base.concat(moodPool(c, npc, action)));
+
 export function doRelationAction(c, npc, action, rng) {
   if (ROMANCE_ACTIONS[action] && c.age < D.ageMin("romance"))
     return ["You are too young yet for matters of the heart — such bonds must wait until you come of age."];
   const adj = d => { npc.affinity = clampN(npc.affinity + d, -100, 100); };
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
   switch (action) {
-    case "taunt": adj(-rng.randint(2, 6)); happy(rng.random() < 0.5 ? 2 : -2); return [`You and ${npc.name} trade venomous barbs over your old grudge (${npc.grudge}). The rivalry sharpens.`];
-    case "talk": adj(rng.randint(3, 8)); happy(2); return [rng.choice(talkLines(npc))];
+    case "taunt": {
+      adj(-rng.randint(2, 6)); happy(rng.random() < 0.5 ? 2 : -2);
+      const grudge = npc.grudge || "the wrong neither of you will forget";
+      return [voiced(c, npc, "taunt", rng, [
+        `You and ${npc.name} trade venomous barbs over your old grudge (${grudge}). The rivalry sharpens.`,
+        `You send ${npc.name} a letter that is courteous in every word and murderous in every line. Their reply, about ${grudge}, is worse.`,
+        `Across a crowded auction hall you and ${npc.name} outbid each other for a trinket neither of you wants — purely out of spite.`,
+      ])];
+    }
+    case "talk": adj(rng.randint(3, 8)); happy(2); return [voiced(c, npc, "talk", rng, talkLines(npc))];
     case "gift":
       if (c.spiritStones < 5) return ["You cannot spare even 5 spirit stones."];
       c.spiritStones -= 5; adj(rng.randint(6, 12)); happy(2);
-      return [rng.choice([
+      return [voiced(c, npc, "gift", rng, [
         `You leave a pouch of spirit stones with ${npc.name}, who promises to put them to good use.`,
         `${npc.name} accepts your gift of spirit stones and bows warmly.`,
         `You press five spirit stones into ${npc.name}'s palm. Their surprised smile stays with you.`,
@@ -790,9 +910,31 @@ export function doRelationAction(c, npc, action, rng) {
     }
     case "mguidance": {
       adj(rng.randint(2, 4));
-      if (rng.random() < 0.5) { cap(c, "comprehension", rng.randint(1, 2)); return [`${npc.name} unravels a knot in your understanding of the dao.`]; }
-      if (c.awakened && c.root.key !== "none") { c.qi += E.qiToNext(c) * 0.15; advanceStages(c); return [`${npc.name} corrects your qi-circulation; your cultivation settles and deepens.`]; }
-      cap(c, "soul", 1); return [`${npc.name} speaks of their own master, long ago. The lineage's weight steadies your heart.`];
+      const t = E.npcTemperament(npc), surpassed = (c.realm || 0) >= (npc.realm || 0);
+      if (rng.random() < 0.5) {
+        cap(c, "comprehension", rng.randint(1, 2));
+        return [rng.choice([
+          `${npc.name} unravels a knot in your understanding of the dao.`,
+          t === "eccentric" ? `${npc.name} answers your question by dropping a teacup. You stare at the shards for an hour — and then, suddenly, you understand.`
+            : t === "ruthless" || t === "prideful" ? `${npc.name} dismantles your reasoning without mercy, piece by piece, until only the true part remains standing.`
+            : `${npc.name} draws a single character in the sand and waits. When you see it, the knot in your understanding falls open.`,
+          surpassed ? `Though your realm now matches or exceeds theirs, ${npc.name}'s centuries of experience find the flaw your power had papered over.`
+            : `${npc.name} asks you three questions. The third one you cannot answer — and in failing, you learn.`,
+        ])];
+      }
+      if (c.awakened && c.root.key !== "none") {
+        c.qi += E.qiToNext(c) * 0.15; advanceStages(c);
+        return [rng.choice([
+          `${npc.name} corrects your qi-circulation; your cultivation settles and deepens.`,
+          `${npc.name} lays two fingers on your back and nudges a stray current of qi home. Your dantian hums with relief.`,
+          t === "righteous" || t === "loyal" ? `${npc.name} sits with you through the night, breathing beside you until your rhythm matches theirs.` : `${npc.name} watches you circulate, then snorts and fixes three mistakes with three sharp taps.`,
+        ])];
+      }
+      cap(c, "soul", 1);
+      return [rng.choice([
+        `${npc.name} speaks of their own master, long ago. The lineage's weight steadies your heart.`,
+        `${npc.name} shows you the scar their master gave them, and tells you how they earned it. You understand that you are part of a chain.`,
+      ])];
     }
     case "askmaster": {
       if (rng.random() < 0.4 + npc.affinity / 300) {
@@ -807,7 +949,18 @@ export function doRelationAction(c, npc, action, rng) {
     case "guide": {
       npc.power = (npc.power || 1) * rng.uniform(1.05, 1.12); adj(rng.randint(3, 7)); happy(2);
       if (rng.random() < 0.3) { c.reputation += 1; if (c.ownSect) c.ownSect.prestige += 3; }
-      return [`You personally guide ${npc.name}'s cultivation; they grow stronger and more devoted to you. (${E.npcStatus(npc)})`];
+      const gap = (c.realm || 0) - (npc.realm || 0), t = E.npcTemperament(npc);
+      const pool = [
+        `You personally guide ${npc.name}'s cultivation; they grow stronger and more devoted to you.`,
+        `You walk ${npc.name} through the same bottleneck that once cost you a decade. They clear it in a season, and bow until their forehead touches stone.`,
+        `You set ${npc.name} to meditate beneath a waterfall and correct their posture with a pebble flicked from fifty paces. By dusk, their qi runs clean.`,
+      ];
+      if (gap >= 4) pool.push(`To ${npc.name}, a lesson from a ${D.REALMS[c.realm || 0][0]} master is like being handed a lamp in a cave they did not know was dark.`);
+      if (t === "ambitious" || t === "prideful") pool.push(`${npc.name} drinks in your instruction greedily and demands more. You recognise that hunger — it was once yours.`);
+      if (t === "reclusive" || t === "loyal") pool.push(`${npc.name} absorbs your teaching in perfect silence, then repeats it back flawlessly a month later, deepened by their own insight.`);
+      if (t === "eccentric") pool.push(`${npc.name} misunderstands your lesson entirely — and invents something better. You pretend that was the plan.`);
+      if ((c.karma || 0) <= -40) pool.push(`You teach ${npc.name} as you were taught: harshly, efficiently. They grow strong. You try not to notice how they flinch.`);
+      return [`${rng.choice(pool)} (${E.npcStatus(npc)})`];
     }
     case "mission": {
       const r = rng.random();
@@ -830,14 +983,18 @@ export function doRelationAction(c, npc, action, rng) {
     case "spar": {
       const win = E.power(c) * rng.uniform(0.85, 1.2) >= npc.power * rng.uniform(0.85, 1.2);
       adj(win ? rng.randint(2, 6) : rng.randint(-3, 2)); happy(1);
-      return [win ? `You best ${npc.name} in a friendly bout; they respect you for it.` : `${npc.name} gets the better of you. Humbling, but instructive.`];
+      const base = win
+        ? [`You best ${npc.name} in a friendly bout; they respect you for it.`, `Your palm stops a finger's breadth from ${npc.name}'s throat. They grin and raise both hands.`]
+        : [`${npc.name} gets the better of you. Humbling, but instructive.`, `${npc.name} sends you skidding across the training ground. You rise laughing, and a little wiser.`];
+      if (npc.role === "master") base.push(win ? `For the first time, you land a clean blow on ${npc.name}. They look at the bruise with open pride.` : `${npc.name} disarms you with a twig and a sigh. "Again," they say, "and this time, think."`);
+      return [voiced(c, npc, win ? "spar_win" : "spar_lose", rng, base)];
     }
     case "dual": {
       adj(rng.randint(3, 7)); happy(4);
       if (!c.awakened || !c.root || c.root.key === "none") return [rng.choice(talkLines(npc))];
       c.qi += E.qiToNext(c) * 0.06;
       advanceStages(c);
-      return [rng.choice([
+      return [voiced(c, npc, "dual", rng, [
         `You and ${npc.name} sit palm to palm, breathing as one as qi coils through your meridians.`,
         `In quiet harmony, your qi and ${npc.name}'s answer each other like twin strings on a guqin.`,
         `Hours pass in shared meditation. When you open your eyes, ${npc.name} smiles.`,
@@ -845,7 +1002,7 @@ export function doRelationAction(c, npc, action, rng) {
     }
     case "court": {
       const g = rng.randint(4, 9) + Math.floor(c.charm / 25); adj(g); happy(3);
-      const lines = [rng.choice([
+      const lines = [voiced(c, npc, "court", rng, [
         `You walk beneath the plum blossoms with ${npc.name}, speaking softly of futures that might be shared.`,
         `You bring ${npc.name} a pressed mountain blossom and a verse you polished half the night.`,
         `You and ${npc.name} trade unguarded truths by lantern-light. Their gaze lingers as you part.`,
@@ -891,8 +1048,12 @@ export function doRelationAction(c, npc, action, rng) {
       return [`You strike ${npc.name}'s name from the rolls and cast them out. A disgraced disciple seldom forgives — you have made an enemy.`];
     }
     case "reconcile":
-      if (rng.random() < 0.35 + c.charm / 300) { npc.role = "friend"; npc.affinity = 15; return [`Against all odds, ${npc.name} accepts your olive branch. Enemy becomes friend.`]; }
-      adj(-3); return [`${npc.name} spits at your feet. Some grudges do not heal.`];
+      if (rng.random() < 0.35 + c.charm / 300) {
+        const line = voiced(c, npc, "reconcile_ok", rng, [`Against all odds, ${npc.name} accepts your olive branch. Enemy becomes friend.`, `You and ${npc.name} share a jar of bitter wine at the crossroads where it all began. By the bottom of it, the old feud is only a story.`]);
+        npc.role = "friend"; npc.affinity = 15; return [line];
+      }
+      adj(-3);
+      return [voiced(c, npc, "reconcile_fail", rng, [`${npc.name} spits at your feet. Some grudges do not heal.`, `${npc.name} hears you out in stony silence, then shuts the gate in your face.`])];
     case "duel": {
       const fightRes = E.fight(c, rng, [npc.name, npc.power, (c.realm + 1) * 6, "rogue"]);
       const res = ["You challenge " + npc.name + " to settle things with qi and steel!"].concat(fightRes);
