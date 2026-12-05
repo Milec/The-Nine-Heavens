@@ -4,33 +4,385 @@ import { SKILLS } from "./combat.js";
 const url = (folder, file) => new URL(`./assets/${folder}/${file}.webp`, import.meta.url).href;
 const escape = value => String(value).replace(/[&<>"']/g, ch =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-const image = (src, alt, cls) =>
-  `<img class="game-art ${escape(cls)}" src="${escape(src)}" alt="${escape(alt)}" width="256" height="256" decoding="async">`;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const image = (src, alt, cls, style = "") =>
+  `<img class="game-art ${escape(cls)}" src="${escape(src)}" alt="${escape(alt)}" width="256" height="256" decoding="async"${style ? ` style="${escape(style)}"` : ""}>`;
+
+const APPEARANCE_BEAUTY_OFFSET = {
+  hideous: -36, plain: -14, weathered: -10, ordinary: 0,
+  comely: 16, roguish: 22, striking: 30, ethereal: 40, peerless: 46, immortal: 68,
+};
+const DAO_TO_ELEMENT = {
+  fire: "Fire", ice: "Ice", lightning: "Lightning", sword: "Metal",
+  void: "Void", slaughter: "Dark", karma: "Light", life: "Wood",
+  space: "Void", time: "Light", chaos: "Chaos",
+};
+const ELEMENT_COLOR = {
+  Fire: "#eb7c4c", Ice: "#7cd8f5", Water: "#5caae0", Metal: "#dbe2ef",
+  Wood: "#6ed6a2", Earth: "#d3a86b", Lightning: "#b98fff", Thunder: "#b98fff",
+  Wind: "#8ee6d2", Dark: "#d1476e", Light: "#f5dc8c", Void: "#a089fa", Chaos: "#e5a3ff",
+};
+const LIFE_STAGE_LABEL = {
+  child: "Childhood",
+  youth: "Youth",
+  young_adult: "Youthful Prime",
+  prime: "Full Prime",
+  venerable: "Venerable",
+  twilight: "Twilight Years",
+  immortal: "Ageless Immortal",
+};
+const ALIGNMENT_LABEL = {
+  saintly: "Living Saint",
+  righteous: "Virtuous",
+  neutral: "Unbound",
+  sinister: "Blood-Soaked",
+  demonic: "Demonic",
+};
+const BEAUTY_LABEL = {
+  scarred: "Scarred & Harsh",
+  plain: "Plain",
+  ordinary: "Ordinary",
+  comely: "Comely",
+  radiant: "Peerless Radiance",
+  immortal: "Immortal Grace",
+};
+
+function normalizePlayerSubject(c) {
+  if (!c) return {};
+  return {
+    ...c,
+    role: c.ownSect || (c.sectKey && c.sectRank === 5)
+      ? "sectmaster"
+      : (c.sectKey && c.sectRank >= 3 ? "elder" : (c.role || "")),
+    demonic: c.demonic || (c.age >= 12 && (c.karma <= -110 || (c.karma <= -60 && (c.sectKey === "bloodcult" || c.ownSect?.alignment === "demonic")))),
+  };
+}
+
+export function describePortrait(subject = {}) {
+  const s = subject || {};
+  const female = s.sex === "female" || (!s.sex && /^(Mother|Sister|Daughter)$/.test(s.kin || ""));
+  const identity = `${s.title || ""} ${s.name || ""} ${s.kind || ""} ${s.sectKey || ""}`;
+  const realm = clamp(Number(s.realm) || 0, 0, D.REALMS.length - 1);
+  const awakened = s.awakened != null ? !!s.awakened : (realm > 0 || (s.age != null && Number(s.age) >= D.AWAKENING_AGE));
+  const ascended = !!s.ascended || realm >= 10;
+  const deceased = s.alive === false && !ascended;
+  const age = s.age != null && Number.isFinite(Number(s.age)) ? Number(s.age) : null;
+  const defaultSpan = D.REALMS[realm] ? D.REALMS[realm][3] : 80;
+  const maxAge = s.maxAge != null && Number(s.maxAge) > 0 ? Number(s.maxAge) : defaultSpan;
+  const lifeRatio = age != null && maxAge > 0 ? Math.max(0, age / maxAge) : null;
+
+  // 1) Beauty / Presence tier (combines innate appearanceKey + live charm progression)
+  const appearanceKey = s.appearanceKey || s.geno?.appearanceKey || null;
+  const rawCharm = s.charm != null
+    ? Number(s.charm)
+    : (s.geno?.charm != null ? Number(s.geno.charm) + realm * 3 : null);
+  let beautyScore = 48;
+  let beautyTier = "ordinary";
+  if (rawCharm != null || appearanceKey) {
+    const ch = rawCharm != null ? rawCharm : 24;
+    const offset = appearanceKey && APPEARANCE_BEAUTY_OFFSET[appearanceKey] != null
+      ? APPEARANCE_BEAUTY_OFFSET[appearanceKey] : 0;
+    beautyScore = Math.round(ch * 0.75 + 24 + offset);
+    if (appearanceKey === "hideous" && ch < 55) beautyScore = Math.min(beautyScore, 10);
+    if (beautyScore < 15) beautyTier = "scarred";
+    else if (beautyScore < 35) beautyTier = "plain";
+    else if (beautyScore < 62) beautyTier = "ordinary";
+    else if (beautyScore < 88) beautyTier = "comely";
+    else if (beautyScore < 118) beautyTier = "radiant";
+    else beautyTier = "immortal";
+  }
+
+  // 2) Alignment spectrum (saintly | righteous | neutral | sinister | demonic)
+  const sectMeta = s.sectKey && D.SECT_BY_KEY[s.sectKey];
+  const sectAlign = s.ownSect?.alignment || (sectMeta ? sectMeta[2] : null);
+  let alignment = "neutral";
+  if (s.demonic || /demon|devil|bloodcult/i.test(identity)) {
+    alignment = "demonic";
+  } else if (s.karma != null && Number.isFinite(Number(s.karma))) {
+    const k = Number(s.karma);
+    if (k <= -110 || (k <= -60 && sectAlign === "demonic")) alignment = "demonic";
+    else if (k <= -40 || sectAlign === "demonic") alignment = "sinister";
+    else if (k >= 110) alignment = "saintly";
+    else if (k >= 40 || (sectAlign === "righteous" && k >= 15)) alignment = "righteous";
+    else alignment = "neutral";
+  } else if (sectAlign === "demonic") {
+    alignment = "demonic";
+  } else if (sectAlign === "righteous") {
+    alignment = (realm >= 7 || s.role === "sectmaster") ? "saintly" : "righteous";
+  }
+  if (age != null && age < 7 && alignment === "demonic") alignment = "sinister";
+
+  // 3) Lifespan-aware apparent age (youth preservation scales with realm & grace;
+  //    breaking through or taking longevity pills lowers age/maxAge and rejuvenates!)
+  let lifeStage = "prime";
+  let effectiveAgeRatio = lifeRatio;
+  if (age != null && age < 7) {
+    lifeStage = "child";
+  } else if (age != null && age < 17) {
+    lifeStage = "youth";
+  } else if (ascended) {
+    lifeStage = "immortal";
+    effectiveAgeRatio = 0.18;
+  } else if (lifeRatio != null) {
+    const realmPreserve = Math.min(0.32, realm * 0.045);
+    const beautyPreserve = beautyTier === "immortal" ? 0.08 : beautyTier === "radiant" ? 0.05 : 0;
+    const preserve = Math.min(0.38, realmPreserve + beautyPreserve);
+    effectiveAgeRatio = clamp(lifeRatio - preserve * Math.max(0, 1 - lifeRatio), 0, 1.25);
+    if (effectiveAgeRatio >= 0.85) lifeStage = "twilight";
+    else if (effectiveAgeRatio >= 0.65) lifeStage = "venerable";
+    else if (effectiveAgeRatio >= 0.30) lifeStage = "prime";
+    else lifeStage = "young_adult";
+  } else {
+    if (s.role === "elder" || s.role === "master" || /elder|abbot|ancient|patriarch/i.test(identity)) lifeStage = "venerable";
+    else if (s.role === "disciple") lifeStage = "youth";
+    else lifeStage = "prime";
+  }
+
+  // 4) Realm aura tier (0..5) & primary element
+  const realmTier = ascended ? 5
+    : (!awakened || realm === 0) ? 0
+    : realm <= 2 ? 1
+    : realm <= 4 ? 2
+    : realm <= 6 ? 3
+    : 4;
+  const rootEl = awakened && s.root?.elements?.length ? s.root.elements[0] : null;
+  const daoEl = s.daos?.length ? DAO_TO_ELEMENT[s.daos[0]] : null;
+  const element = s.element || rootEl || (sectMeta && sectMeta[3]) || daoEl || null;
+  const elementColor = (element && ELEMENT_COLOR[element]) || (alignment === "demonic" ? "#d1476e" : alignment === "saintly" ? "#f2d282" : "#6fd6b3");
+
+  // 5) Conditions (default birth daoHeart is 10, so heart-demon unrest only appears
+  //    once a cultivator has entered higher qi realms or carries demonic karma)
+  const wounded = !deceased && s.health != null && Number(s.health) <= 35;
+  const qiDeviation = !deceased && awakened && s.daoHeart != null && (
+    (realm >= 2 && Number(s.daoHeart) < 18) || (Number(s.karma || 0) <= -30 && Number(s.daoHeart) < 25)
+  );
+
+  // 6) Base painted portrait selection
+  const isSword = /sword|sabre|saber/i.test(identity)
+    || s.root?.key === "swordroot" || s.geno?.rootKey === "swordroot"
+    || s.sectKey === "heavensword"
+    || (Array.isArray(s.techniques) && s.techniques.some(key => /sword|flowing_light/.test(key)));
+  let face = "cultivator";
+  if (lifeStage === "child") face = "child";
+  else if (alignment === "demonic" && (age == null || age >= 12)) face = "demon";
+  else if (lifeStage === "twilight") face = "elder";
+  else if (s.role === "sectmaster" || /sect master|patriarch|matriarch/i.test(identity)) face = "sectmaster";
+  else if (lifeStage === "venerable" || ((s.role === "elder" || s.role === "master" || /elder|abbot/i.test(identity)) && (lifeRatio == null || lifeRatio >= 0.45))) face = "elder";
+  else if (lifeStage === "youth") face = "youth";
+  else if ((beautyTier === "radiant" || beautyTier === "immortal") && !isSword && beautyTier !== "scarred") face = "companion";
+  else if (s.role === "companion" && beautyTier !== "scarred") face = "companion";
+  else if (isSword) face = "sword";
+  else if (lifeStage === "young_adult" && beautyTier === "comely") face = "youth";
+  else if (lifeStage === "young_adult" && realm <= 2 && beautyTier !== "scarred" && beautyTier !== "plain") face = "youth";
+
+  const beautyLabel = beautyTier === "plain" && appearanceKey === "weathered"
+    ? "Weathered"
+    : beautyTier === "comely" && (appearanceKey === "striking" || beautyScore >= 76)
+      ? "Striking"
+      : beautyTier === "radiant" && appearanceKey === "ethereal"
+        ? "Ethereal"
+        : BEAUTY_LABEL[beautyTier];
+  const pctSpan = lifeRatio != null && !ascended ? Math.min(100, Math.round(lifeRatio * 100)) : null;
+  const traits = [
+    { kind: "stage", tone: lifeStage === "twilight" ? "warn" : lifeStage === "immortal" ? "gold" : "jade",
+      label: pctSpan != null && lifeStage !== "child" && lifeStage !== "youth"
+        ? `${LIFE_STAGE_LABEL[lifeStage]} (${pctSpan}% span)`
+        : LIFE_STAGE_LABEL[lifeStage] },
+    { kind: "align", tone: alignment === "demonic" || alignment === "sinister" ? "crimson" : alignment === "saintly" || alignment === "righteous" ? "gold" : "muted",
+      label: ALIGNMENT_LABEL[alignment] },
+    { kind: "beauty", tone: beautyTier === "immortal" || beautyTier === "radiant" ? "rose" : beautyTier === "scarred" ? "muted" : "jade",
+      label: rawCharm != null ? `${beautyLabel} · Charm ${Math.round(rawCharm)}` : beautyLabel },
+  ];
+  if (element && realmTier >= 1) traits.push({ kind: "element", tone: "element", label: `${element} Qi` });
+  if (wounded) traits.push({ kind: "condition", tone: "crimson", label: "Wounded" });
+  if (qiDeviation) traits.push({ kind: "condition", tone: "violet", label: "Heart-Demon Unrest" });
+  if (deceased) traits.push({ kind: "condition", tone: "muted", label: "Departed" });
+
+  const summary = `${LIFE_STAGE_LABEL[lifeStage]} · ${ALIGNMENT_LABEL[alignment]} · ${beautyLabel}`
+    + (wounded ? " · Wounded" : "")
+    + (qiDeviation ? " · Heart-Demon" : "");
+
+  return {
+    url: url("portraits", `${face}_${female ? "f" : "m"}`),
+    face,
+    sex: female ? "female" : "male",
+    age,
+    maxAge,
+    lifeRatio,
+    effectiveAgeRatio,
+    lifeStage,
+    alignment,
+    beautyTier,
+    beautyScore,
+    beautyLabel,
+    realm,
+    realmTier,
+    element,
+    elementColor,
+    wounded,
+    qiDeviation,
+    deceased,
+    ascended,
+    summary,
+    traits,
+  };
+}
+
+export function describePlayerPortrait(c) {
+  return describePortrait(normalizePlayerSubject(c));
+}
 
 export function portraitUrlForNpc(npc = {}) {
-  const female = npc.sex === "female" || (!npc.sex && /^(Mother|Sister|Daughter)$/.test(npc.kin));
-  const identity = `${npc.title || ""} ${npc.name || ""} ${npc.kind || ""} ${npc.sectKey || ""}`;
-  let face = "cultivator";
-  if (npc.demonic || /demon|devil|bloodcult/i.test(identity)) face = "demon";
-  else if (npc.role === "sectmaster" || /sect master/i.test(identity)) face = "sectmaster";
-  else if (npc.role === "elder" || npc.role === "master" || /elder|abbot/i.test(identity)) face = "elder";
-  else if (npc.age != null && npc.age < 7) face = "child";
-  else if (npc.role === "companion") face = "companion";
-  else if (npc.age != null && npc.age < 17 || npc.role === "disciple" && npc.age == null) face = "youth";
-  else if (/sword|sabre|saber/i.test(identity) || npc.techniques?.some(key => /sword|flowing_light/.test(key))) face = "sword";
-  else if ((npc.realm || 0) >= 6 || (npc.age || 0) >= 65) face = "elder";
-  return url("portraits", `${face}_${female ? "f" : "m"}`);
+  return describePortrait(npc).url;
 }
 
 export function portraitUrlForPlayer(c) {
-  return portraitUrlForNpc({
-    ...c,
-    role: c.ownSect || c.sectKey && c.sectRank === 5 ? "sectmaster" : c.sectKey && c.sectRank >= 3 ? "elder" : "",
-    demonic: c.age >= 7 && (c.karma <= -60 || c.sectKey === "bloodcult"),
-  });
+  return describePlayerPortrait(c).url;
+}
+
+function portraitFilterCss(d) {
+  if (d.deceased) return "grayscale(.82) sepia(.22) brightness(.86) contrast(1.06)";
+  let b = 1, ct = 1, sat = 1, sep = 0;
+  // Lifespan / apparent aging tone
+  if (d.lifeStage === "twilight") { sat *= 0.72; b *= 0.94; ct *= 1.06; }
+  else if (d.lifeStage === "venerable") { sat *= 0.88; ct *= 1.03; }
+  else if (d.lifeStage === "immortal") { b *= 1.08; sat *= 1.08; ct *= 1.03; }
+  // Beauty / presence grading
+  if (d.beautyTier === "scarred") { sat *= 0.76; ct *= 1.16; b *= 0.90; sep += 0.08; }
+  else if (d.beautyTier === "plain") { sat *= 0.85; b *= 0.95; }
+  else if (d.beautyTier === "comely") { b *= 1.04; sat *= 1.06; }
+  else if (d.beautyTier === "radiant") { b *= 1.07; sat *= 1.09; }
+  else if (d.beautyTier === "immortal") { b *= 1.10; sat *= 1.12; }
+  // Alignment mood
+  if (d.alignment === "saintly") { b *= 1.04; sep += 0.05; }
+  else if (d.alignment === "sinister") { ct *= 1.12; b *= 0.92; sat *= 0.92; }
+  else if (d.alignment === "demonic") { ct *= 1.13; sat *= 1.08; }
+  // Wounds & heart-demon pallor
+  if (d.wounded) { sat *= 0.78; b *= 0.91; ct *= 1.06; }
+  if (d.qiDeviation) { ct *= 1.08; b *= 0.94; }
+  b = clamp(b, 0.76, 1.18);
+  ct = clamp(ct, 0.85, 1.28);
+  sat = clamp(sat, 0.55, 1.24);
+  const parts = [];
+  if (Math.abs(b - 1) > 0.01) parts.push(`brightness(${b.toFixed(2)})`);
+  if (Math.abs(ct - 1) > 0.01) parts.push(`contrast(${ct.toFixed(2)})`);
+  if (Math.abs(sat - 1) > 0.01) parts.push(`saturate(${sat.toFixed(2)})`);
+  if (sep > 0.01) parts.push(`sepia(${sep.toFixed(2)})`);
+  return parts.join(" ");
+}
+
+function portraitOverlaySvg(d, compact = false) {
+  const layers = [];
+  // 1) Realm / Immortal nimbus upper crown-arc (frames head without crossing the face)
+  if (d.realmTier >= 4 || d.ascended) {
+    layers.push(`<path d="M12 30 A44 44 0 0 1 88 30" fill="none" stroke="${d.ascended ? "#f6dc90" : "var(--pt-el)"}" stroke-width="${d.ascended ? "1.8" : "1.2"}" stroke-dasharray="${d.ascended ? "none" : "4 3"}" stroke-linecap="round" opacity="${d.ascended ? ".82" : ".58"}"/>`);
+    if (d.ascended && !compact) {
+      layers.push(`<path d="M50 3 L52.2 8.5 L50 12 L47.8 8.5 Z" fill="#fff0be" opacity=".92"/>`);
+    }
+  } else if (d.realmTier >= 2 && !compact) {
+    layers.push(`<path d="M16 92 Q50 99 84 92" fill="none" stroke="var(--pt-el)" stroke-width="1.3" stroke-linecap="round" opacity=".5"/>`);
+  }
+
+  // 2) Alignment aura overlays (framed around edges, never blocking face)
+  if (d.alignment === "saintly") {
+    layers.push(`<path d="M16 24 A40 40 0 0 1 84 24" fill="none" stroke="#f7df99" stroke-width="1.5" stroke-linecap="round" opacity=".78"/>`);
+    if (!compact) {
+      layers.push(`<path d="M50 4 L52 9.5 L50 13 L48 9.5 Z" fill="#f7df99" opacity=".85"/>`);
+      layers.push(`<circle cx="16" cy="16" r="1.4" fill="#fff0be" opacity=".8"/><circle cx="84" cy="15" r="1.3" fill="#fff0be" opacity=".75"/>`);
+    }
+  } else if (d.alignment === "righteous" && !compact) {
+    layers.push(`<path d="M22 10 Q50 3 78 10" fill="none" stroke="#8adfc2" stroke-width="1.2" stroke-linecap="round" opacity=".58"/>`);
+  } else if (d.alignment === "sinister") {
+    layers.push(`<path d="M0 100 L0 74 Q25 84 50 78 T100 72 L100 100 Z" fill="rgba(92,14,34,.36)"/>`);
+    if (!compact) {
+      layers.push(`<path d="M9 94 Q14 74 7 58 M91 94 Q86 74 93 58" fill="none" stroke="#d94868" stroke-width="1.4" stroke-linecap="round" opacity=".58"/>`);
+    }
+  } else if (d.alignment === "demonic") {
+    layers.push(`<path d="M0 100 L0 68 Q28 82 52 74 T100 66 L100 100 Z" fill="rgba(128,12,40,.42)"/>`);
+    if (!compact) {
+      layers.push(`<path d="M8 92 Q15 66 7 42 M92 90 Q84 64 93 40" fill="none" stroke="#e4466c" stroke-width="1.5" stroke-linecap="round" opacity=".64"/>`);
+      layers.push(`<circle cx="14" cy="24" r="1.2" fill="#ff6685" opacity=".7"/><circle cx="86" cy="22" r="1.2" fill="#ff6685" opacity=".68"/>`);
+    }
+  }
+
+  // 3) Beauty overlays (weathered ink corners for scarred vs drifting petals & starlight for radiant/immortal)
+  if (d.beautyTier === "scarred") {
+    layers.push(`<path d="M0 0 L22 0 L0 22 Z M100 0 L78 0 L100 22 Z" fill="rgba(8,8,12,.45)"/>`);
+    if (!compact) {
+      layers.push(`<path d="M7 76 L17 88 M11 72 L20 82 M84 78 L93 88" fill="none" stroke="rgba(176,144,132,.38)" stroke-width="1.2" stroke-linecap="round"/>`);
+    }
+  } else if (d.beautyTier === "radiant" || d.beautyTier === "immortal") {
+    if (!compact) {
+      layers.push(`<ellipse cx="15" cy="24" rx="3.1" ry="1.5" transform="rotate(-28 15 24)" fill="#f8c8d8" opacity=".78"/>`);
+      layers.push(`<ellipse cx="86" cy="28" rx="2.7" ry="1.3" transform="rotate(32 86 28)" fill="#f8c8d8" opacity=".70"/>`);
+      layers.push(`<ellipse cx="80" cy="82" rx="2.6" ry="1.3" transform="rotate(-18 80 82)" fill="#f5d8b2" opacity=".65"/>`);
+    }
+    if (d.beautyTier === "immortal") {
+      layers.push(`<path d="M18 12 L19.4 16 L23.4 17.4 L19.4 18.8 L18 22.8 L16.6 18.8 L12.6 17.4 L16.6 16 Z" fill="#fff3cc" opacity=".9"/>`);
+      if (!compact) {
+        layers.push(`<path d="M84 12 L85 14.6 L87.6 15.6 L85 16.6 L84 19.2 L83 16.6 L80.4 15.6 L83 14.6 Z" fill="#d9f7ee" opacity=".84"/>`);
+      }
+    }
+  }
+
+  // 4) Conditions: wounded / qi deviation / deceased
+  if (d.wounded) {
+    layers.push(`<path d="M0 0 L22 0 L0 22 Z M100 100 L76 100 L100 76 Z" fill="rgba(196,34,46,.55)"/>`);
+    if (!compact) {
+      layers.push(`<path d="M10 80 L20 90 M13 88 L19 82" stroke="#f05a65" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`);
+    }
+  }
+  if (d.qiDeviation) {
+    layers.push(`<path d="M0 28 L10 35 L5 45 L13 53 M100 24 L90 33 L95 43 L87 51" fill="none" stroke="#c07cff" stroke-width="1.5" stroke-linecap="round" opacity=".75"/>`);
+  }
+  if (d.deceased) {
+    layers.push(`<path d="M14 94 Q20 78 15 62 M86 94 Q80 78 85 62" fill="none" stroke="rgba(215,212,202,.38)" stroke-width="1.4" stroke-linecap="round"/>`);
+  }
+
+  if (!layers.length) return "";
+  return `<svg class="pt-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${layers.join("")}</svg>`;
+}
+
+export function renderDynamicPortrait(desc, alt = "", cls = "", opts = {}) {
+  const compact = !!opts.compact;
+  const filter = portraitFilterCss(desc);
+  const classes = [
+    "dyn-portrait",
+    `pt-align-${desc.alignment}`,
+    `pt-beauty-${desc.beautyTier}`,
+    `pt-stage-${desc.lifeStage}`,
+    `pt-realm-${desc.realmTier}`,
+    desc.wounded ? "pt-wounded" : "",
+    desc.qiDeviation ? "pt-qidev" : "",
+    desc.deceased ? "pt-deceased" : "",
+    desc.ascended ? "pt-ascended" : "",
+    compact ? "pt-compact" : "",
+    cls,
+  ].filter(Boolean).join(" ");
+  const titleAttr = opts.noTitle ? "" : ` title="${escape(alt ? `${alt} — ${desc.summary}` : desc.summary)}"`;
+  const styleAttr = ` style="--pt-el:${escape(desc.elementColor)}"`;
+  return `<span class="${escape(classes)}"${styleAttr}${titleAttr}>${image(desc.url, alt, "portrait-art", filter ? `filter:${filter}` : "")}${portraitOverlaySvg(desc, compact)}</span>`;
+}
+
+export function portraitForPlayer(c, alt = "", cls = "", opts = {}) {
+  const desc = describePlayerPortrait(c);
+  return renderDynamicPortrait(desc, alt || c?.name || "", cls, opts);
+}
+
+export function portraitForNpc(npc = {}, alt = "", cls = "", opts = {}) {
+  const desc = describePortrait(npc);
+  return renderDynamicPortrait(desc, alt || npc?.name || "", cls, opts);
+}
+
+export function portraitTraitsHtml(desc) {
+  if (!desc || !desc.traits?.length) return "";
+  return `<div class="pt-traits">${desc.traits.map(t =>
+    `<span class="pt-trait tone-${escape(t.tone)}"${t.kind === "element" ? ` style="--pt-el:${escape(desc.elementColor)}"` : ""}>${escape(t.label)}</span>`
+  ).join("")}</div>`;
 }
 
 export function portraitHtml(src, alt = "", cls = "") {
+  if (src && typeof src === "object" && src.url) return renderDynamicPortrait(src, alt, cls);
   return image(src, alt, `portrait-art ${cls}`);
 }
 

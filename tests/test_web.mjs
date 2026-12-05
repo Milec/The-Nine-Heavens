@@ -1874,6 +1874,107 @@ function testWave2ReviewFixes() {
   }
 }
 
+function testDynamicPortraits() {
+  const rng = new E.RNG(909);
+  const c = L.bornCharacter(rng, "Lin Yue", "female", { rootKey: "heavenly", appearanceKey: "ordinary" });
+
+  // 1) Lifespan-aware aging & breakthrough rejuvenation
+  c.age = 4; c.maxAge = 80; c.realm = 0; c.awakened = false;
+  let d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "child" && d.face === "child", `age 4 child (${d.lifeStage}/${d.face})`);
+
+  c.age = 14; c.awakened = true; c.realm = 1; c.maxAge = 180;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "youth" && d.face === "youth", `age 14 youth (${d.lifeStage}/${d.face})`);
+
+  // Age 65 mortal (65/80 = 81% span) is venerable/elder; age 65 Foundation (65/600 = 11% span) is youthful!
+  c.age = 65; c.realm = 0; c.maxAge = 80;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "venerable" && d.face === "elder", `mortal 65/80 should look venerable/elder (${d.lifeStage}/${d.face})`);
+
+  c.age = 74; c.realm = 0; c.maxAge = 80;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "twilight" && d.face === "elder", `mortal 74/80 should look twilight (${d.lifeStage}/${d.face})`);
+
+  c.age = 65; c.realm = 3; c.maxAge = 600;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "young_adult" && d.face !== "elder", `Foundation 65/600 should stay youthful (${d.lifeStage}/${d.face})`);
+
+  // Breakthrough from Foundation (480/600 = 80%) to Nascent Soul (480/2000 = 24%) visually rejuvenates!
+  c.age = 480; c.realm = 3; c.maxAge = 600;
+  const beforeBt = Assets.describePlayerPortrait(c);
+  assert(beforeBt.lifeStage === "venerable" && beforeBt.face === "elder", `480/600 Foundation should be venerable (${beforeBt.lifeStage})`);
+  c.realm = 5; c.maxAge = 2000;
+  const afterBt = Assets.describePlayerPortrait(c);
+  assert(afterBt.lifeStage === "young_adult" && afterBt.face !== "elder", `480/2000 Nascent Soul should rejuvenate (${afterBt.lifeStage})`);
+
+  // Ascended Immortal stays ageless even at 80,000 years
+  c.age = 80000; c.realm = 10; c.maxAge = 1000000000; c.ascended = true;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.lifeStage === "immortal" && d.ascended && d.realmTier === 5, `ascended immortal stage (${d.lifeStage}/tier ${d.realmTier})`);
+  c.ascended = false;
+
+  // 2) Full 5-band alignment spectrum
+  c.age = 28; c.realm = 4; c.maxAge = 800; c.sectKey = null; c.ownSect = null; c.demonic = false;
+  c.karma = 140;
+  assert(Assets.describePlayerPortrait(c).alignment === "saintly", "karma +140 -> saintly");
+  c.karma = 60;
+  assert(Assets.describePlayerPortrait(c).alignment === "righteous", "karma +60 -> righteous");
+  c.karma = 0;
+  assert(Assets.describePlayerPortrait(c).alignment === "neutral", "karma 0 -> neutral");
+  c.karma = -65;
+  assert(Assets.describePlayerPortrait(c).alignment === "sinister", "karma -65 -> sinister");
+  c.karma = -140;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.alignment === "demonic" && d.face === "demon", `karma -140 -> demonic (${d.alignment}/${d.face})`);
+  c.karma = 0;
+
+  // 3) Beauty / charm spectrum (innate appearanceKey + charm refinement)
+  c.techniques = ["basic_breathing"];
+  c.root = { key: "triple", elements: ["Fire"] };
+  c.appearanceKey = "hideous"; c.charm = 12;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.beautyTier === "scarred" && d.face !== "companion", `hideous/12 -> scarred (${d.beautyTier}/${d.face})`);
+
+  c.appearanceKey = "plain"; c.charm = 20;
+  assert(Assets.describePlayerPortrait(c).beautyTier === "plain", "plain/20 -> plain");
+
+  c.appearanceKey = "ordinary"; c.charm = 24;
+  assert(Assets.describePlayerPortrait(c).beautyTier === "ordinary", "ordinary/24 -> ordinary");
+
+  c.appearanceKey = "comely"; c.charm = 45;
+  assert(Assets.describePlayerPortrait(c).beautyTier === "comely", "comely/45 -> comely");
+
+  c.appearanceKey = "peerless"; c.charm = 60;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.beautyTier === "radiant" && d.face === "companion", `peerless/60 -> radiant/companion (${d.beautyTier}/${d.face})`);
+
+  c.appearanceKey = "ordinary"; c.charm = 125;
+  assert(Assets.describePlayerPortrait(c).beautyTier === "immortal", "ordinary refined to charm 125 -> immortal beauty");
+
+  // 4) Wounds, Heart-Demon unrest, deceased memorial & HTML escaping safety
+  c.health = 22; c.daoHeart = 15; c.alive = true;
+  d = Assets.describePlayerPortrait(c);
+  assert(d.wounded && d.qiDeviation && !d.deceased, "low health + low daoHeart flags wounded & qiDeviation");
+  assert(d.element === "Fire", `root element captured (${d.element})`);
+  const html = Assets.portraitForPlayer(c, `Lin "Quotes" <script>`);
+  assert(html.includes("dyn-portrait") && html.includes("pt-wounded") && html.includes("pt-qidev") && html.includes("<svg"), "dynamic portrait renders SVG & state classes");
+  assert(!html.includes("<script>") && html.includes("&quot;Quotes&quot;"), "portrait title/alt safely escaped");
+
+  c.alive = false;
+  assert(Assets.describePlayerPortrait(c).deceased === true, "dead character gets deceased portrait state");
+
+  // 5) World NPCs produce valid dynamic portraits across the full living population
+  E.ensurePopulation(c, rng);
+  let checked = 0;
+  for (const n of c.world.npcs.slice(0, 120)) {
+    const nd = Assets.describePortrait(n);
+    assert(nd.url.endsWith(".webp") && nd.traits.length >= 3, `NPC ${n.name} portrait valid`);
+    checked++;
+  }
+  assert(checked === 120, "verified 120 world NPCs");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -1917,6 +2018,7 @@ try {
   test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
   test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
   test("wave 2 review fixes: legacy 9-sect migration, live queued conds, demon home unrest, mediation truce, elder ascension, refugee cap", testWave2ReviewFixes);
+  test("dynamic portraits respond to lifespan ratio, alignment, beauty/charm, realm, element, wounds, and NPC traits", testDynamicPortraits);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
