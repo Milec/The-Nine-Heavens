@@ -3949,24 +3949,31 @@ export const EVENTS = [
     },
     choices: [
       { label: "Pour spirit-tea beside the weapon rack and listen", result: (c, rng, A) => {
-        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 12, 0, 100);
+        const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+        if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 12, 0, 100);
         dh(c, 3); cap(c, "soul", 1); A.happy(5);
-        return [`You set a steaming cup beside ${natalArtifactName(c)} and trade quiet truths until the roosters crow. ${c.weaponSpirit.name}'s glow deepens from pale frost to warm jade; the bond between wielder and Weapon Spirit (器灵) settles deeper.`];
+        return [`You set a steaming cup beside ${natalArtifactName(c)} and trade quiet truths until the roosters crow. ${ws.name}'s glow deepens from pale frost to warm jade; the bond between wielder and Weapon Spirit (器灵) settles deeper.`];
       } },
       { label: "Cross intent in the mind-palace to sharpen resonance", result: (c, rng, A) => {
         A.heal(-4);
-        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
-        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 6, 0, 100);
+        const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+        if (c.weaponSpirit) {
+          c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+          c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 6, 0, 100);
+        }
         bumpDaoInsight(c, 12);
-        return [`You close your eyes and clash wills with ${c.weaponSpirit.name} inside your sea of consciousness for a thousand phantom strokes. You wake sweating and grinning — ${c.weaponSpirit.name} advances to spirit-rank ${c.weaponSpirit.level}!`];
+        return [`You close your eyes and clash wills with ${ws.name} inside your sea of consciousness for a thousand phantom strokes. You wake sweating and grinning — ${ws.name} advances to spirit-rank ${ws.level}!`];
       } },
       { label: "Offer it a rare specialty material to nourish its spirit-core", cond: c => !!ownedSpecialtyKey(c), result: (c, rng, A) => {
         const k = ownedSpecialtyKey(c);
-        c.specialties[k] = Math.max(0, (c.specialties[k] || 1) - 1);
-        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
-        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
-        const sp = D.SPECIALTY_BY_KEY[k];
-        return [`${c.weaponSpirit.name} inhales the essence of your ${sp.name} (${sp.cn}) like fine vintage wine. Its translucent silhouette turns vivid and crisp, resonating joyfully within ${natalArtifactName(c)} (spirit-rank ${c.weaponSpirit.level}).`];
+        const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+        if (k) c.specialties[k] = Math.max(0, (c.specialties[k] || 1) - 1);
+        if (c.weaponSpirit) {
+          c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+          c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
+        }
+        const sp = D.SPECIALTY_BY_KEY[k] || { name: "rare spirit-ore", cn: "灵材" };
+        return [`${ws.name} inhales the essence of your ${sp.name} (${sp.cn}) like fine vintage wine. Its translucent silhouette turns vivid and crisp, resonating joyfully within ${natalArtifactName(c)} (spirit-rank ${ws.level}).`];
       } },
     ],
   },
@@ -4450,15 +4457,19 @@ export const EVENTS = [
         text: "The blade-light ripples like a pond touched by a warm breeze. \"Companion,\" it repeats slowly, testing the weight of the word. \"Yet you forged me to obey your wrist. If a day comes when my judgment of a strike differs from yours — will you let me choose?\"",
         choices: [
           { label: "\"When our hearts are one, your strike IS my choice.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
-            c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) {
+              c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
+              c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+            }
             dh(c, 4); bumpDaoInsight(c, 16);
-            return [`${c.weaponSpirit.name} bows — not as servant to lord, but as sword-brother to sword-brother. The resonance humming through ${natalArtifactName(c)} leaps a full octave, clear as mountain ice. (Weapon Spirit advances to rank ${c.weaponSpirit.level}!)`];
+            return [`${ws.name} bows — not as servant to lord, but as sword-brother to sword-brother. The resonance humming through ${natalArtifactName(c)} leaps a full octave, clear as mountain ice. (Weapon Spirit advances to rank ${ws.level}!)`];
           } },
           { label: "\"Even companions must keep one hand on the rudder — I will guide, you will sharpen.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 8, 0, 100);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 8, 0, 100);
             dh(c, 3); cap(c, "soul", 2);
-            return [`${c.weaponSpirit.name} inclines its head with a faint, satisfied smile. "Honest, and steady. A wild blade cuts its own master first." It folds back into ${natalArtifactName(c)}, humming softly through the snow.`];
+            return [`${ws.name} inclines its head with a faint, satisfied smile. "Honest, and steady. A wild blade cuts its own master first." It folds back into ${natalArtifactName(c)}, humming softly through the snow.`];
           } },
         ],
       }) },
@@ -4467,14 +4478,16 @@ export const EVENTS = [
         text: "Sparks leap across its eyes like dry pine catching fire! \"Cut Heaven?\" it laughs, a sound like ringing bronze. \"Now THAT is an answer worthy of a Natal Treasure (本命法宝)! Tell me, Master — do you fear the tribulation that follows such pride?\"",
         choices: [
           { label: "\"Let the Nine Heavens send lightning; we will quench our edge in it.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 15, 0, 100);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 15, 0, 100);
             A.qi(0.35); dh(c, 4); cap(c, "comprehension", 2);
-            return [`${c.weaponSpirit.name} throws back its head and rings like a war-bell, shaking snow from the cedar boughs! A sliver of fierce sword-clarity sinks into your dantian and settles there like cold fire.`];
+            return [`${ws.name} throws back its head and rings like a war-bell, shaking snow from the cedar boughs! A sliver of fierce sword-clarity sinks into your dantian and settles there like cold fire.`];
           } },
           { label: "\"I fear it enough to respect it — that is why we will survive.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 10, 0, 100);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 10, 0, 100);
             dh(c, 5); cap(c, "soul", 2);
-            return [`The sparks soften into steady silver light. "Courage without blindness," ${c.weaponSpirit.name} murmurs approvingly. "Then we shall climb very high indeed."`];
+            return [`The sparks soften into steady silver light. "Courage without blindness," ${ws.name} murmurs approvingly. "Then we shall climb very high indeed."`];
           } },
         ],
       }) },
@@ -4483,14 +4496,16 @@ export const EVENTS = [
         text: "For ten heartbeats the terrace is utterly silent except for falling snow. \"Free?\" it whispers, almost startled. \"Without a wielder's qi, an unbound spirit drifts like smoke. Why would you offer me loneliness?\"",
         choices: [
           { label: "\"Not loneliness — the right to choose whether to stay.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 22, 0, 100);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 22, 0, 100);
             A.karma(6); dh(c, 5); A.happy(6);
-            return [`${c.weaponSpirit.name} stares at you, then laughs softly and presses its luminous palm against your sleeve. "Then I choose now, Master. Wherever the Nine Heavens lead, I stay."`];
+            return [`${ws.name} stares at you, then laughs softly and presses its luminous palm against your sleeve. "Then I choose now, Master. Wherever the Nine Heavens lead, I stay."`];
           } },
           { label: "\"Because nothing with a soul should remain a tool forever.\"", result: (c, rng, A) => {
-            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 14, 0, 100);
+            const ws = c.weaponSpirit || { name: "Your Weapon Spirit", level: 1, mood: 50 };
+            if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 14, 0, 100);
             A.karma(8); cap(c, "soul", 3);
-            return [`"A rare mortal heart inside an immortal chest," ${c.weaponSpirit.name} murmurs as it returns to ${natalArtifactName(c)}. All winter, its light feels noticeably warmer against your hand.`];
+            return [`"A rare mortal heart inside an immortal chest," ${ws.name} murmurs as it returns to ${natalArtifactName(c)}. All winter, its light feels noticeably warmer against your hand.`];
           } },
         ],
       }) },

@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v76";
+const CACHE = "nineheavens-v77";
 const ASSETS = [
   "./",
   "./index.html",
@@ -132,6 +132,8 @@ const ASSETS = [
   "./assets/events/saga_demonpath.webp",
   "./assets/events/saga_foundling.webp",
   "./assets/events/saga_heavenlytrial.webp",
+  "./assets/events/saga_mortalcrown.webp",
+  "./assets/events/saga_pastwill.webp",
   "./assets/events/saga_plague.webp",
   "./assets/events/saga_rebornbond.webp",
   "./assets/events/saga_schism.webp",
@@ -141,6 +143,7 @@ const ASSETS = [
   "./assets/events/saga_swordtomb.webp",
   "./assets/events/saga_tragedy.webp",
   "./assets/events/saga_tutelage.webp",
+  "./assets/events/saga_weaponspirit.webp",
   "./assets/deeds/deed_alchemy.webp",
   "./assets/deeds/deed_arena.webp",
   "./assets/deeds/deed_boss_fight.webp",

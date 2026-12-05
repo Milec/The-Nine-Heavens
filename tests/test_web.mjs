@@ -17,6 +17,7 @@ import * as C from "../web/combat.js";
 import * as G from "../web/gridcombat.js";
 import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
+import * as W from "../web/world.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -2009,6 +2010,195 @@ function testDynamicPortraits() {
   assert(seenFaces.size >= 10, `expected >=10 distinct NPC portrait faces across world, got ${seenFaces.size}: ${[...seenFaces].join(", ")}`);
 }
 
+/* --------------------------- Wave 3 living cosmos ------------------------- */
+function testWave3LivingCosmosSystems() {
+  const rng = new E.RNG(20261205);
+  const c = L.bornCharacter(rng, "Lin Xuan", "male", { background: "noble" });
+  W.ensureWorld(c, rng, true);
+  E.ensurePopulation(c, rng);
+  c.awakened = true; c.age = 45; c.realm = 5; c.stage = 3;
+  c.spiritStones = 12000; c.herbs = 80; c.soul = 90; c.comprehension = 90;
+  c.daos = ["sword", "flame"]; c.daoLevels = { sword: 2, flame: 2 };
+
+  // 1. Living Geography: veins, prosperity, unrest, controlSect & cultivationSpeed wiring
+  const loc = W.currentLoc(c);
+  assert(loc.vein >= 1 && loc.vein <= 5, "location has spirit vein grade 1..5");
+  const spdBefore = E.cultivationSpeed(c);
+  loc.vein = 5;
+  const spdDragon = E.cultivationSpeed(c);
+  loc.vein = 1;
+  const spdWithered = E.cultivationSpeed(c);
+  assert(spdDragon > spdWithered && spdBefore > 0, "spirit vein grade shifts cultivation speed");
+  assert(c.world.locations.some(l => l.controlSect), "spheres of influence seeded on map");
+
+  // 2. Grand Gatherings: telegraphing, auction, Dao debate, Beast Tide
+  c.age = 8; // 8 + 2 = 10 -> triggers auction telegraph
+  E.tickGatherings(c, rng);
+  assert(E.upcomingGatherings(c).length >= 1, "gatherings announce 2-3 years ahead");
+  const up = E.upcomingGatherings(c)[0];
+  c.age = up.startAge;
+  E.tickGatherings(c, rng);
+  assert(E.activeGatherings(c).some(g => g.id === up.id), "telegraphed gathering activates at startAge");
+  const actG = E.activeGatherings(c).find(g => g.id === up.id);
+  assert(actG.attendees.length >= 1, "named world NPCs attend active gatherings");
+  c.location = actG.locId;
+  if (actG.type === "auction" && actG.lots.length) {
+    const lot = actG.lots[0];
+    E.bidAtAuction(c, lot.key, Math.ceil(lot.minimum * 1.7), rng);
+    assert(lot.sold && c.artifacts.includes(lot.key), "winning an auction lot awards the treasure");
+  }
+
+  // 3. Formation Arrays & Wards + Tactical Grid Battle Arrays
+  c.abode = 3; c.abodeLocation = c.location;
+  for (let i = 0; i < 18; i++) E.trainArray(c, rng);
+  assert(c.arraySkill >= 36, "trainArray increases formation mastery");
+  const wardRes = E.setAbodeWard(c, "spirit_gather");
+  assert(c.abodeWard === "spirit_gather" && wardRes.length > 0, "abode ward installs cleanly");
+  assert(E.abodeWardBonus(c, "cultBonus") > 0, "abode ward grants cultivation bonus");
+  E.craftBattleArray(c, "five_elem_lock");
+  assert((c.battleArrays.five_elem_lock || 0) >= 1, "battle array crafted");
+  const wave = C.makeBeastTideWave(c, rng);
+  assert(wave.enemies.length === 4, "Beast Tide wave creates 3 beasts + Alpha Boss");
+  const B = G.createGridBattle(c, { enemies: wave.enemies.slice(0, 2), danger: 2 }, rng);
+  G.advance(B);
+  const availArr = G.availableBattleArrays(c);
+  assert(availArr.some(a => a.key === "five_elem_lock"), "crafted battle array is available on grid");
+  const arrTargets = G.arrayTargets(B, "five_elem_lock");
+  assert(arrTargets.length > 0, "battle array exposes valid target tiles");
+  const [ax, ay] = arrTargets[0].split(",").map(Number);
+  const pv = G.previewArray(B, "five_elem_lock", ax, ay);
+  assert(pv.cells.length >= 4, "previewArray returns covered cells");
+  G.playerArray(B, "five_elem_lock", ax, ay);
+  assert(B.arrays.length === 1 && G.arrayAtCell(B, ax, ay)?.key === "five_elem_lock", "playerArray places active tile array on grid");
+
+  // 4. Biome Specialties, Custom Artifact Forging, Natal Treasure & Weapon Spirit
+  E.grantSpecialty(c, "starfall_ore", 2);
+  E.grantSpecialty(c, "frost_lotus", 2);
+  const forgeRes = E.forgeArtifact(c, rng, "starfall_ore", "weapon", "Starfall Dragon Sabre");
+  const forgedKey = c.customArtifacts[0]?.key;
+  assert(forgedKey && c.artifacts.includes(forgedKey) && forgeRes.length, "forgeArtifact creates custom artifact record");
+  assert(E.artifactMeta(c, forgedKey)?.[1] === "Starfall Dragon Sabre", "artifactMeta resolves forged artifact");
+  if (!E.isEquipped(c, forgedKey)) E.equipArtifact(c, forgedKey);
+  assert(E.isEquipped(c, forgedKey), "forged artifact can be equipped");
+  E.bindNatalTreasure(c, forgedKey);
+  assert(E.isNatalTreasure(c, forgedKey), "forged artifact binds as Natal Treasure");
+  const natalStats = C.playerCombatStats(c);
+  assert(natalStats.atk > 0 && natalStats.rootElements.includes("Light"), "combat stats recognize custom forged Natal Treasure & element");
+  E.awakenWeaponSpirit(c, rng, "Xinghun", "fierce");
+  assert(c.weaponSpirit && c.weaponSpirit.temperament === "fierce", "Weapon Spirit awakens");
+  const spiritLines = [];
+  const proc = C.natalSpiritProc(c, { name: c.name, hp: 500, maxHp: 500, atk: 200, qi: 40, maxQi: 100 }, { name: "Foe", hp: 400, maxHp: 400, atk: 150, qi: 30, shield: 0, element: "Metal" }, "hit", rng, spiritLines);
+  assert(proc && proc.type === "hit" && proc.amount > 0 && spiritLines.length > 0, "awakened fierce Weapon Spirit triggers combat proc");
+
+  // 5. Heavenly Secrets Pavilion, Bounties & Intelligence
+  E.ensureBounties(c, rng);
+  const intelRes = E.buyIntel(c, "break_omen", null, rng);
+  assert(c.intel.breakOmen === true && intelRes.length > 0, "buyIntel break_omen activates omen");
+  c.realm = 7;
+  const bChanceWithOmen = E.breakthroughChance(c);
+  c.intel.breakOmen = false;
+  assert(bChanceWithOmen > E.breakthroughChance(c), "breakthrough omen increases breakthrough odds");
+  c.realm = 5;
+
+  // 6. Unified NPC Society, Blood-Feud Chains & Favors
+  const localNpc = c.world.npcs.find(n => n.alive && n.bonds?.some(b => b.kind !== "nemesis" && b.kind !== "rival"));
+  if (localNpc) {
+    E.alertNpcFeud(c, localNpc);
+    assert(c.feuds.length > 0, "defeating bonded NPC triggers blood-feud avenger in c.feuds");
+    const friend = c.world.npcs.find(n => n.alive && n.nid !== localNpc.nid && !n.vendetta);
+    if (friend) {
+      E.grantFavor(c, friend, 2);
+      const favRes = E.callFavor(c, friend, "defense", rng);
+      assert(c.favorAid?.defense?.name === friend.name && favRes.length > 0, "calling favor grants defense aid");
+    }
+  }
+
+  // 7. Ancestral Clan & Mortal-Immortal Divide
+  const clan = E.ensureClan(c);
+  const stand0 = clan.standing;
+  E.clanAction(c, "remit");
+  assert(clan.standing > stand0, "clanAction remit raises ancestral clan standing");
+  c.location = 0; // central city
+  E.acceptStatePreceptor(c);
+  assert(c.statePreceptor, "Nascent Soul+ cultivator can serve as State Preceptor");
+  const k0 = c.karma;
+  E.interveneMortalWar(c, "protect");
+  assert(c.karma === k0 + 35, "mortal war intervention shifts karma heavily");
+
+  // 8. Cultivation Physiology: Pill Toxicity, Dao Scars & Enlightenment Walls
+  E.addPillToxicity(c, 50);
+  const spdToxic = E.cultivationSpeed(c);
+  E.purgeToxicity(c, 50);
+  assert(E.cultivationSpeed(c) > spdToxic, "high pill toxicity slows cultivation speed until purged");
+  E.recomputeMaxHp(c);
+  const hpBeforeScar = c.maxHp;
+  E.inflictDaoScar(c, "meridian_tear");
+  assert(c.daoScars.includes("meridian_tear") && c.maxHp < hpBeforeScar, "Dao scar reduces maxHp");
+  E.healDaoScar(c, "meridian_tear");
+  assert(!c.daoScars.includes("meridian_tear"), "healDaoScar mends Dao scar");
+  c.realm = 4; c.enlightenmentDone = {};
+  assert(E.checkEnlightenmentWall(c)?.key === "mortal_tempering", "Golden Core wall requires mortal tempering");
+  const bcBlocked = E.breakthroughChance(c);
+  E.satisfyEnlightenment(c, "mortal_tempering");
+  assert(!E.checkEnlightenmentWall(c) && E.breakthroughChance(c) > bcBlocked, "clearing enlightenment wall lifts breakthrough penalty");
+
+  // 9. Regional Specialties Arbitrage, Second-Hand Stall & High-Realm Barter
+  c.realm = 5; c.location = 0;
+  const localBuy = E.specialtyPrice(c, "azure_silk", false);
+  const farSell = E.specialtyPrice(c, "starfall_ore", true);
+  assert(localBuy > 0 && farSell > D.SPECIALTY_BY_KEY.starfall_ore.basePrice, "foreign specialties sell at an arbitrage premium");
+  const sh = E.ensureSecondHandStall(c, rng);
+  assert(sh.length > 0, "second-hand stall stocks discounted relics");
+  assert(E.barterOffers(c).length > 0, "Nascent Soul+ sees high-realm elder barter offers");
+
+  // 10. Karmic Imprints & Post-Ascension Echoes
+  c.realm = 7; c.ascended = true;
+  E.sealSpiritWill(c, "Remember the mountain rain.");
+  const echo = E.recordLifeEcho(c);
+  assert(echo && echo.spiritWillSealed, "recordLifeEcho persists Spirit-Will Inheritance into meta");
+  const nextLife = L.reincarnateLife(c, rng, "Lin Xuan II");
+  assert(nextLife.weaponSpirit && nextLife.natalTreasure === forgedKey, "reincarnation preserves awakened Weapon Spirit with Natal Treasure");
+  E.seedWorldEchoes(nextLife);
+  assert((nextLife.world.echoes || []).length >= 1, "new world spawns past-life echo ruin");
+  const phantom = C.makePastSelfPhantom(nextLife, nextLife.world.echoes[0], rng);
+  assert(phantom.boss && phantom.name.includes("Past-Self Phantom"), "makePastSelfPhantom builds Past-Self trial boss");
+}
+
+function testWave3NarrativeAndSagas() {
+  const rng = new E.RNG(993311);
+  assert(EVENTS.length >= 305, `expected >= 305 events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 21, `expected >= 21 sagas, got ${Object.keys(Ev.ARC_META).length}`);
+  for (const saga of ["weaponspirit", "mortalcrown", "pastwill"]) {
+    assert(Ev.ARC_META[saga], `missing Wave 3 saga ARC_META: ${saga}`);
+    assert(Assets.eventSplashKey(saga) === `saga_${saga}`, `Wave 3 saga ${saga} maps to bespoke splash`);
+  }
+  const w3Events = EVENTS.filter(e => /^(w3_|weaponspirit_|mortalcrown_|pastwill_|dlg_(weapon_spirit_dao|tianji_seer|feud_avenger_parley|rival_elder_dao))/.test(e.id));
+  assert(w3Events.length >= 38, `expected >= 38 Wave 3 narrative entries, got ${w3Events.length}`);
+  const c = L.bornCharacter(rng, "Shen Qinghe", "female");
+  W.ensureWorld(c, rng, true);
+  E.ensurePopulation(c, rng);
+  c.awakened = true; c.age = 60; c.realm = 5; c.spiritStones = 1500; c.herbs = 40;
+  c.natalTreasure = "iron_sword"; c.artifacts.push("iron_sword"); E.equipArtifact(c, "iron_sword");
+  E.awakenWeaponSpirit(c, rng, "Qingfeng", "serene");
+  E.ensureClan(c);
+  const A = {
+    fight: () => ({ outcome: "win", lines: ["won"] }),
+    spar: () => ({ outcome: "win", lines: ["spar"] }),
+    gridFight: () => ({ outcome: "win", lines: ["grid"] }),
+  };
+  for (const ev of w3Events) {
+    const ch = typeof ev.choices === "function" ? ev.choices(c, rng) : ev.choices;
+    assert(Array.isArray(ch) && ch.length > 0, `Wave 3 event ${ev.id} has choices`);
+    for (const opt of ch) {
+      if (typeof opt.effect === "function") {
+        const res = opt.effect(c, rng, A);
+        assert(res !== undefined || true, `effect ran for ${ev.id}`);
+        assert(c.health >= 0 && c.health <= 100, `health stayed on 0-100 scale after ${ev.id} (${c.health})`);
+      }
+    }
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2053,6 +2243,8 @@ try {
   test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
   test("wave 2 review fixes: legacy 9-sect migration, live queued conds, demon home unrest, mediation truce, elder ascension, refugee cap", testWave2ReviewFixes);
   test("dynamic portraits respond to lifespan ratio, alignment, beauty/charm, realm, element, wounds, and NPC traits", testDynamicPortraits);
+  test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
+  test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

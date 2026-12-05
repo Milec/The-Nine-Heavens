@@ -554,19 +554,31 @@ function openCultivate(tab = "Cultivate") {
   openOverlay("Cultivate", body => {
     if (!c.awakened) { body.appendChild(el("p", "note", `Your spiritual root has not yet awakened. The Awakening Ceremony comes at age ${D.AWAKENING_AGE} — keep aging up.`)); return; }
     if (c.ascended) {
-      body.appendChild(el("p", "note", "You are an Ascended Immortal, lingering yet in the mortal world. The Heavenly Gate stands open to you whenever you wish to conclude your saga in glory."));
-      const gate = el("button", "mbtn full primary");
-      gate.innerHTML = "Return to the Heavenly Gate<small>飞升 · ascend in glory — conclude this saga</small>";
-      gate.onclick = () => openHeavenlyGate();
-      body.appendChild(gate);
+      const supp = Math.round(c.heavenlySuppression || 0);
+      body.appendChild(el("p", "note", `You are an Ascended Immortal, lingering yet in the mortal world.${supp > 0 ? ` Heavenly Suppression (天道压制): <b>${supp}%</b> — the upper realms press heavier each year.` : ""}`));
+      const gateGrid = el("div", "menu-grid");
+      addBtn(gateGrid, "Return to the Heavenly Gate", "飞升 · ascend in glory — conclude this saga", () => openHeavenlyGate(), { full: true, primary: true });
+      if (!c.spiritWillSealed) {
+        addBtn(gateGrid, "Seal Spirit-Will Inheritance 封印道统", "leave a phantom trial & lost arts for future reincarnations", () => runFree(() => E.sealSpiritWill(c, `May my future self walk further than ${c.name} ever dared.`)), { full: true });
+      }
+      body.appendChild(gateGrid);
+    } else if (c.realm >= 6 && !c.spiritWillSealed) {
+      const willBtn = el("button", "mbtn full");
+      willBtn.innerHTML = `Seal Spirit-Will Inheritance 封印道统<small>free · imprint your Dao &amp; arts into the realm for a future life</small>`;
+      willBtn.onclick = () => runFree(() => E.sealSpiritWill(c, `Walk the Dao without regret — ${c.name}.`));
+      body.appendChild(willBtn);
     }
     const hasRoot = c.root.key !== "none";
     const addBtn = (grid, l, s, h, opt = {}) => { const b = el("button", "mbtn" + (opt.full ? " full" : "") + (opt.primary ? " primary" : "")); b.innerHTML = `${l}<small>${opt.deed ? deedTag(opt.deed) + " · " : ""}${s}</small>`; if (opt.splash) applySplashBtn(b, opt.splash); if (opt.disabled) b.disabled = true; else b.onclick = h; grid.appendChild(b); };
     deedMeter(body, ["cult"]);
     if (E.canBreakthrough(c)) {
+      const wall = E.checkEnlightenmentWall(c);
       const cta = el("div", "menu-grid");
-      addBtn(cta, "Attempt Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}% chance${c.realm >= 3 ? " · Heavenly Tribulation" : ""}`, doBreakthrough, { full: true, primary: true });
+      addBtn(cta, "Attempt Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}% chance${c.realm >= 3 ? " · Heavenly Tribulation" : ""}${wall ? " · −20% heart-wall" : ""}`, doBreakthrough, { full: true, primary: true });
       body.appendChild(cta);
+      if (wall) {
+        body.appendChild(el("div", "w3-callout warn", `<strong>心境瓶颈 · ${escapeHtml(wall.name)} (${escapeHtml(wall.cn)})</strong><p>${escapeHtml(wall.hint)}</p>`));
+      }
     }
     segments(body, "Cultivation", ["Cultivate", "Arts & Forge", "Daos"], tab, openCultivate);
     if (tab === "Daos") {
@@ -632,6 +644,40 @@ function openCultivate(tab = "Cultivate") {
       const hg = el("div", "menu-grid");
       addBtn(hg, "Still the Heart 静心", "temper your resolve", () => runTimed(() => E.stillHeart(c, state.rng), "cult", { stay: openCultivate }), { full: true, deed: "cult", splash: "deed_still_heart" });
       w.appendChild(hg);
+    }
+
+    // ---- Cultivation Physiology: Pill Toxicity & Dao Scars (only shown when active) ----
+    const tox = Math.round(c.pillToxicity || 0);
+    const scars = (c.daoScars || []).filter(k => D.DAO_SCAR_TYPES[k]);
+    if (tox > 0 || scars.length > 0) {
+      const pw = menuSection(body, "Meridian Physiology 丹毒·道伤");
+      if (tox > 0) {
+        progress(pw, `Pill Toxicity 丹毒${tox > 25 ? " (meridians clogged)" : ""}`, tox, 100, "hp", `${tox}/100`);
+        const hasLotus = (c.specialties?.frost_lotus || 0) > 0;
+        const pbtn = el("button", "mbtn full");
+        pbtn.innerHTML = hasLotus
+          ? `Purge with Frostmere Ice-Lotus 寒渊冰莲<small>free · −30 toxicity · have ${c.specialties.frost_lotus}</small>`
+          : `Purge Pill Toxicity 排毒<small>${deedTag("cult")} · temper meridians (−16 toxicity)</small>`;
+        pbtn.onclick = () => {
+          if (hasLotus) {
+            c.specialties.frost_lotus--;
+            E.purgeToxicity(c, 30);
+            logMessages(["✦ Cold lotus fragrance courses through your meridians, flushing lingering pill toxicity (−30 丹毒)."]);
+            renderProfile(); openCultivate("Cultivate");
+          } else {
+            runTimed(() => { E.purgeToxicity(c, 16); return ["You circulate pure breath through your dantian, driving impure pill dregs from your meridians (−16 丹毒)."]; }, "cult", { stay: openCultivate });
+          }
+        };
+        pw.appendChild(pbtn);
+      }
+      for (const key of scars) {
+        const sc = D.DAO_SCAR_TYPES[key];
+        const canHeal = c.herbs >= sc.healHerb && c.spiritStones >= sc.healStones;
+        const row = el("div", "listrow" + (canHeal ? "" : " disabled"));
+        row.innerHTML = `<div class="lr-ava tint-jade">${icon("flame", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(sc.name)} (${escapeHtml(sc.cn)})</div><div class="lr-sub">Mend: ${sc.healHerb} herbs · ${sc.healStones} stones · −${Math.round(sc.qiPen * 100)}% qi, −${Math.round(sc.hpPen * 100)}% HP</div></div>`;
+        if (canHeal) row.onclick = () => { logMessages(E.healDaoScar(c, key)); renderProfile(); openCultivate("Cultivate"); };
+        pw.appendChild(row);
+      }
     }
   });
 }
@@ -913,7 +959,41 @@ function openPeople(filter = "All") {
     const kids = all.filter(n => n.kin === "Son" || n.kin === "Daughter");
     const bonds = all.filter(n => n.role !== "family" && n.role !== "companion");
     deedMeter(body, ["social"]);
+    // Blood-feud alert strip (only shown when avengers are actively hunting you)
+    const openFeuds = (c.feuds || []).filter(f => !f.resolved && !f.settled);
+    if (openFeuds.length) {
+      const names = openFeuds.slice(0, 3).map(f => escapeHtml(f.avengerName || E.npcByNid(c, f.nid)?.name || "an avenger")).join(", ");
+      body.appendChild(el("div", "w3-callout danger", `<strong>因果血仇 · Blood-Feud Active (${openFeuds.length})</strong><p>${names} swore vengeance for their fallen kin. Settle the score, fortify your abode with a Concealment Array, or call in a friend's favor to mediate.</p>`));
+    }
     segments(body, "People filters", ["All", "Family", "Loves", "Bonds"], filter, openPeople);
+    // Compact collapsible Ancestral Clan & Mortal-Immortal Divide card inside All / Family
+    if (filter === "All" || filter === "Family") {
+      const clan = E.ensureClan(c);
+      const tier = D.clanTierOf(clan.standing);
+      const seat = W.locById(c, clan.seatLoc);
+      collapsibleSection(body, `Ancestral Clan 世家 · ${clan.name}`, "people.clan", w => {
+        w.appendChild(infoRows([
+          ["Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
+          ["Ancestral Seat", seat ? seat.name : "Home Village", "region"],
+          ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
+        ]));
+        const aided = clan.lastAided === c.age;
+        const cg = leafGrid(w);
+        cg.mk("Remit Stones 资助", aided ? "already aided this year" : "60 stones · +16 standing", () => { logMessages(E.clanAction(c, "remit")); renderProfile(); openPeople(filter); }, { disabled: aided || c.spiritStones < 60 });
+        cg.mk("Rebuild House 重振", aided ? "already aided this year" : "150 stones · +30 standing", () => { logMessages(E.clanAction(c, "rebuild")); renderProfile(); openPeople(filter); }, { disabled: aided || c.spiritStones < 150 });
+        const bestTech = (c.techniques || []).find(t => t !== "basic_breathing" && !(clan.manuals || []).includes(t));
+        cg.mk("Bestow Manual 赐法", bestTech ? E.techName(c, bestTech) : "no unbestowed manual", () => { logMessages(E.clanAction(c, "bestow_manual", bestTech)); renderProfile(); openPeople(filter); }, { disabled: aided || !bestTech });
+        cg.mk("Defend Clan 护族", c.realm < 2 ? "needs Realm 2+" : "+22 standing · −unrest", () => { logMessages(E.clanAction(c, "defend")); renderProfile(); openPeople(filter); }, { disabled: aided || c.realm < 2 });
+        if (c.realm >= 4) {
+          if (!c.statePreceptor) {
+            cg.mk("Accept State Preceptor 国师", "mortal court homage · +20 💎/yr", () => { logMessages(E.acceptStatePreceptor(c)); renderProfile(); openPeople(filter); }, { full: true });
+          } else if (c.mortalWarAge !== c.age) {
+            cg.mk("Shield Mortal Realm 护凡 (+35 Karma)", "calm unrest · righteous merit", () => { logMessages(E.interveneMortalWar(c, "protect")); renderProfile(); openPeople(filter); });
+            cg.mk("Exploit Dynastic War 趁乱 (−35 Karma)", "+100 💎 · heavy karmic sin", () => { logMessages(E.interveneMortalWar(c, "exploit")); renderProfile(); openPeople(filter); });
+          }
+        }
+      }, { count: tier[1], startCollapsed: filter === "All" });
+    }
     for (const [label, list] of [["Family", [...family, ...kids]], ["Loves", loves], ["Bonds", bonds]]) {
       if (filter !== "All" && filter !== label) continue;
       if (list.length) {
@@ -1093,6 +1173,16 @@ function openPerson(n) {
     }
     const rest = acts.filter(a => !placed.has(a.id));
     if (rest.length) { body.appendChild(el("div", "section-h", "Other")); for (const act of rest) body.appendChild(mkActBtn(act)); }
+    const favorAmt = Math.floor((n.nid != null ? E.npcByNid(c, n.nid)?.favor : n.favor) || n.favor || 0);
+    if (favorAmt >= 1 && n.alive) {
+      body.appendChild(el("div", "section-h", `Favors Owed 人情 · ${favorAmt}`));
+      const fg = leafGrid(body);
+      fg.mk("Call for Defense 助阵", "guard against ambushes", () => { logMessages(E.callFavor(c, n, "defense", state.rng)); renderProfile(); openPerson(n); });
+      fg.mk("Call for Delve 同行", "aid your next ruin delve", () => { logMessages(E.callFavor(c, n, "delve", state.rng)); renderProfile(); openPerson(n); });
+      if ((c.feuds || []).some(f => !f.resolved && !f.settled)) {
+        fg.mk("Mediate Blood-Feud 调解", "persuade an avenger to stand down", () => { logMessages(E.callFavor(c, n, "mediate", state.rng)); renderProfile(); openPerson(n); }, { full: true });
+      }
+    }
     const back = el("button", "mbtn full"); back.innerHTML = "‹ Back"; back.onclick = () => openPeople(); body.appendChild(back);
   });
 }
@@ -1443,25 +1533,27 @@ function openActivities() {
     const ab = D.abodeAt(c.abode || 0);
     const noCraft = c.age < AGE_MIN.alchemy;
     const loc = W.currentLoc(c);
+    const vein = W.veinInfoOf(loc);
+    const gHere = E.gatheringAtLoc(c, loc.id);
     const banner = el("div", "pursuits-location");
-    const place = el("div", "location-name", `<strong>${escapeHtml(loc.name)}</strong><small>${DANGER_TIER(worldDanger(c))} · ${escapeHtml(W.typeOf(loc).label)}</small>`);
+    const place = el("div", "location-name", `<strong>${escapeHtml(loc.name)}</strong><small>${DANGER_TIER(worldDanger(c))} · ${escapeHtml(W.typeOf(loc).label)} · ${escapeHtml(vein[2])}${gHere ? ` · ✦ ${escapeHtml(gHere.name)}` : ""}</small>`);
     const map = el("button", "mbtn", "Map &amp; Travel");
     map.onclick = openWorldMap;
     banner.append(place, map);
     body.appendChild(banner);
 
     const explore = leafGrid(menuSection(body, "Explore & Fight"));
-    explore.mk("Adventure", "wander · hunt · delve · duel", actAdventure, { full: true });
+    explore.mk("Adventure", gHere ? `${gHere.name} · wander · hunt · delve` : "wander · hunt · delve · duel", actAdventure, { full: true, primary: !!gHere });
     const training = leafGrid(menuSection(body, "Training & Craft"));
     training.mk("Training", "train · study · recover", actTrain);
     training.mk("Refine your Presence", c.age < AGE_MIN.mingle ? `from age ${AGE_MIN.mingle}` : "raise Charm",
       () => runTimed(() => L.refinePresence(c, state.rng), "social", { stay: openActivities }),
       { disabled: c.age < AGE_MIN.mingle, deed: "social", splash: "deed_refine_presence" });
     training.mk("Refine Pills", noCraft ? `from age ${AGE_MIN.alchemy}` : `${c.herbs} herbs`, openAlchemy, { disabled: noCraft });
-    training.mk("Talismans", noCraft ? `from age ${AGE_MIN.alchemy}` : "inscribe battle charms", openTalismans, { disabled: noCraft });
+    training.mk("Talismans & Arrays", noCraft ? `from age ${AGE_MIN.alchemy}` : `符阵 · array ${Math.round(c.arraySkill || 0)}`, () => openTalismans("Talismans"), { disabled: noCraft });
     const estate = leafGrid(menuSection(body, "Estate & Market"));
     estate.mk("Cave Abode", ab ? ab[1] : "establish a home base", openAbode);
-    estate.mk("Market", W.hasMarket(c) ? `buy & sell · ${c.spiritStones} stones` : "find a market town", openMarket);
+    estate.mk("Market & Secrets", W.hasMarket(c) ? `坊市·天机阁 · ${c.spiritStones} stones` : "find a market town", () => openMarket("Market"));
     estate.mk("Equipment & Beast", "gear · trove · spirit beast", openAssets, { full: true });
     const realm = leafGrid(menuSection(body, "Realm & Sagas"));
     realm.mk("The Wider World", "Heaven Board · annals · sects", actWorld);
@@ -1503,7 +1595,108 @@ function actAdventure() {
     g.mk("Enter a Secret Realm", !canBoss ? "needs Foundation+" : sub("secret", "delve · escalating loot"), doSecretRealm, { disabled: !canBoss || young("secret"), deed: "act", splash: "deed_secret_realm" });
     { const nem = L.getNemesis(c); if (nem) { const tooYoung = c.age < AGE_MIN.showdown; g.mk("⚔ Settle the Score 宿敌", tooYoung ? `from age ${AGE_MIN.showdown}` : canHunt ? `duel ${nem.name} to the death` : "needs cultivation", () => doNemesisReckoning(), { full: true, disabled: !canHunt || tooYoung, deed: "act", splash: "deed_nemesis" }); } }
     if (menace) g.mk(`☄ Slay the Demon 除魔`, !canHunt ? "needs cultivation" : `hunt ${menace.name} · ${E.npcRealmName(menace)} · be the realm's hero`, () => doSlayDemon(menace), { full: true, disabled: !canHunt, deed: "act", splash: "deed_slay_demon" });
+    // Wave 3 contextual encounters at this node (zero extra menus!)
+    const gHere = E.gatheringAtLoc(c, c.location);
+    if (gHere && !gHere.resolved) {
+      const gt = D.GATHERING_TYPES[gHere.type];
+      if (gHere.type === "auction") {
+        g.mk(`✦ ${gt.name} (${gt.cn})`, "bid against named rivals for rare lots", () => openAuctionGathering(gHere), { full: true, primary: true, splash: "ev_auction" });
+      } else if (gHere.type === "dao_debate") {
+        g.mk(`✦ ${gt.name} (${gt.cn})`, "trade Dao insight (+20) & clear bottlenecks", () => runTimed(() => E.joinDaoDebate(c), "act", { stay: actAdventure }), { full: true, primary: true, deed: "act", splash: "deed_comprehend_dao" });
+      } else if (gHere.type === "beast_tide") {
+        g.mk(`✦ Defend ${gt.name} (${gt.cn})`, !canHunt ? "needs cultivation" : "tactical grid defense · earn Beast Cores", () => doBeastTideDefense(gHere), { full: true, primary: true, disabled: !canHunt, deed: "act", splash: "deed_hunt_beast" });
+      }
+    }
+    const localBounty = E.activeBounties(c).find(b => !b.posted && !b.defeatedByPlayer && E.npcByNid(c, b.nid)?.home === c.location);
+    if (localBounty) {
+      const target = E.npcByNid(c, localBounty.nid);
+      g.mk(`⚔ Hunt Bounty: ${escapeHtml(localBounty.name)} 悬赏`, !canHunt ? "needs cultivation" : `Pavilion contract · ${localBounty.reward} stones`, () => doBountyHunt(localBounty, target), { full: true, primary: true, disabled: !canHunt, deed: "act", splash: "deed_feud_duel" });
+    }
+    const echoHere = (c.world?.echoes || []).find(e => e.locId === c.location && !e.resolved && !e.conquered);
+    if (echoHere) {
+      g.mk(`✦ Challenge Past-Life Will: ${escapeHtml(echoHere.name)} 前世道统`, !canHunt ? "needs cultivation" : `face your former self's phantom & claim lost arts`, () => doPastEchoTrial(echoHere), { full: true, primary: true, disabled: !canHunt, deed: "act", splash: "deed_secret_realm" });
+    }
     sheetBack(openActivities);
+  });
+}
+function openAuctionGathering(g) {
+  const c = state.c;
+  openOverlay(`${g.name} · 万宝拍卖会`, body => {
+    const rivals = (g.attendees || []).map(id => E.npcByNid(c, id)).filter(Boolean);
+    body.appendChild(el("p", "note", `Lanterns blaze beneath the auction dome. Your purse: <b>${c.spiritStones} spirit stones</b>.${rivals.length ? ` Notable rivals seated in the jade boxes: ${rivals.slice(0, 4).map(r => escapeHtml(r.name)).join(", ")}.` : ""}`));
+    for (const lot of g.lots || []) {
+      const meta = E.artifactMeta(c, lot.key);
+      if (!meta) continue;
+      const bidHigh = Math.ceil(lot.minimum * 1.35);
+      const row = el("div", "listrow" + (lot.sold ? " disabled" : ""));
+      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", lot.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(meta[1])} (${escapeHtml(meta[3])})${lot.sold ? " · SOLD" : ""}</div><div class="lr-sub">${lot.sold ? "Hammer fallen" : `Opening ${lot.minimum} 💎 · Strong bid ${bidHigh} 💎 · ${escapeHtml(E.artifactEffectText(lot.key, c))}`}</div></div>`;
+      if (!lot.sold) {
+        row.onclick = () => {
+          const offer = c.spiritStones >= bidHigh ? bidHigh : lot.minimum;
+          logMessages(E.bidAtAuction(c, lot.key, offer, state.rng));
+          renderProfile(); openAuctionGathering(g);
+        };
+      }
+      body.appendChild(row);
+    }
+    sheetBack(actAdventure);
+  });
+}
+function doBeastTideDefense(g) {
+  const c = state.c;
+  if (!useAction("act")) return;
+  closeOverlay();
+  const wave = C.makeBeastTideWave(c, state.rng);
+  startGridBattle({
+    enemies: wave.enemies, danger: wave.danger, title: "兽潮 · Frontier Beast Tide",
+    intro: "A howling tide of spirit-beasts surges across the frontier ridge! Hold the line beside the realm's defenders.",
+  }, outcome => {
+    if (state.c.alive) {
+      if (outcome === "win") {
+        g.resolved = true;
+        E.grantSpecialty(c, "beast_core", state.rng.randint(1, 3));
+        E.gainFame(c, 10);
+        W.shiftUnrest(W.currentLoc(c), -10);
+        logMessages(["✦ You shatter the Alpha Beast and turn back the Frontier Beast Tide (兽潮)! (+Spirit Beast Cores 妖丹, +Renown)", ...E.satisfyEnlightenment(c, 4)]);
+      } else {
+        logMessages(["The beast vanguard overwhelms the outer rampart — you fall back wounded."]);
+      }
+    }
+    endActivityYear();
+  });
+}
+function doBountyHunt(bounty, target) {
+  const c = state.c;
+  if (!target || !useAction("act")) return;
+  closeOverlay();
+  const enemy = C.makeBountyTargetEnemy(c, target, state.rng);
+  logMessages([`You corner Pavilion bounty target ${target.name} in ${W.currentLoc(c)?.name || "the streets"}!`]);
+  startBattle(enemy, { title: `Bounty · ${target.name}`, map: "ring", solo: true }, outcome => {
+    if (state.c.alive && outcome === "win") {
+      logMessages([...L.defeatDenizen(c, target, state.rng), `✦ Contract fulfilled! Return to the Heavenly Secrets Pavilion (天机阁) in Market to claim ${bounty.reward} stones.`]);
+    }
+    endActivityYear();
+  });
+}
+function doPastEchoTrial(echo) {
+  const c = state.c;
+  if (!useAction("act")) return;
+  closeOverlay();
+  const phantom = C.makePastSelfPhantom(c, echo, state.rng);
+  logMessages([`Ancient runes flare across the monolith — the phantom of ${echo.name} steps forth to test whether you are worthy of your own past Dao!`]);
+  startBattle(phantom, { title: `Spirit-Will Trial · ${echo.name}`, map: "realm", solo: true }, outcome => {
+    if (state.c.alive && outcome === "win") {
+      echo.resolved = true;
+      echo.conquered = true;
+      echo.conqueredAge = c.age;
+      c.daoInsight += 20 + (echo.realm || 0) * 5;
+      for (const art of echo.customTechs || []) {
+        if (!c.techniques.includes(art.key)) { c.customTechs.push(structuredClone(art)); c.techniques.push(art.key); }
+      }
+      meta.unlock("past_will");
+      logMessages([`✦ You overcome the Spirit-Will Phantom of ${echo.name} (前世道统) and inherit their Dao imprint!`, ...(echo.willMessage ? [`  「${echo.willMessage}」`] : []), ...E.satisfyEnlightenment(c, 6), ...E.satisfyEnlightenment(c, 8)]);
+    }
+    endActivityYear();
   });
 }
 function actWorld() {
@@ -1564,6 +1757,33 @@ function openAnnals() {
     }
     const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
     body.appendChild(el("p", "note", `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`));
+    // Wave 3 Realm Calendar (active/upcoming Grand Gatherings) & Past-Life Echoes
+    const actG = E.activeGatherings(c), upG = E.upcomingGatherings(c), echoes = (c.world?.echoes || []).filter(e => !e.resolved && !e.conquered);
+    if (actG.length || upG.length || echoes.length) {
+      collapsibleSection(body, "Realm Calendar & Echoes 盛会·遗迹", "annals.calendar", w => {
+        for (const g of actG) {
+          const loc = W.locById(c, g.locId);
+          const r = el("div", "listrow bound");
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">✦ LIVE: ${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · ends in ${Math.max(1, g.endAge - c.age)} yr</div></div>`;
+          r.onclick = () => openLocationCard(g.locId);
+          w.appendChild(r);
+        }
+        for (const g of upG) {
+          const loc = W.locById(c, g.locId);
+          const r = el("div", "listrow");
+          r.innerHTML = `<div class="lr-ava">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · opens in ${Math.max(1, g.startAge - c.age)} yr</div></div>`;
+          r.onclick = () => openLocationCard(g.locId);
+          w.appendChild(r);
+        }
+        for (const ec of echoes) {
+          const loc = W.locById(c, ec.locId);
+          const r = el("div", "listrow");
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon("ruin", { size: 16 })}</div><div class="lr-main"><div class="lr-title">前世遗迹 · Will of ${escapeHtml(ec.name)}</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Ancient Ruins")} · ${D.REALMS[ec.realm || 0]?.[0] || "Immortal"} echo</div></div>`;
+          r.onclick = () => openLocationCard(ec.locId);
+          w.appendChild(r);
+        }
+      }, { count: actG.length + upG.length + echoes.length, startCollapsed: false });
+    }
     if (demons.length) {
       collapsibleSection(body, "Demonic Menaces", "annals.demons", w => {
         demons.sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 6).forEach(n => w.appendChild(denizenRow(n)));
@@ -1762,7 +1982,7 @@ function marketDo(fn, refresh) {
   renderProfile(); save();
   (refresh || openMarket)();
 }
-function openMarket() {
+function openMarket(tab = "Market") {
   const c = state.c;
   if (!W.hasMarket(c)) {
     openOverlay("Market 坊市", body => {
@@ -1775,21 +1995,66 @@ function openMarket() {
   }
   if (!state.market || state.market.year !== c.age || state.market.loc !== c.location) state.market = genMarket(c);
   const M = state.market;
-  // The whole market on one screen: each stall is a collapsible section (its
-  // open/folded state persists across purchases), so browsing and comparing
-  // never means bouncing through a hub.
-  openOverlay("Market 坊市", body => {
+  openOverlay(tab === "Secrets & Bounties" ? "Heavenly Secrets Pavilion 天机阁" : "Market 坊市", body => {
+    segments(body, "Market & Pavilion", ["Market", "Secrets & Bounties"], tab, openMarket);
     marketHeader(c, body);
     const row = (wrap, art, title, sub, can, fn) => {
       const r = el("div", "listrow" + (can ? "" : " disabled"));
       r.innerHTML = `<div class="lr-ava">${art}</div><div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
-      if (can) r.onclick = () => marketDo(fn, openMarket);
+      if (can) r.onclick = () => marketDo(fn, () => openMarket(tab));
       wrap.appendChild(r);
     };
-    const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.herbs"];
-    const spare = c.artifacts.filter(k => !E.isEquipped(c, k));
+    if (tab === "Secrets & Bounties") {
+      E.ensureBounties(c, state.rng);
+      const bounties = E.activeBounties(c);
+      body.appendChild(el("div", "section-h", "Bounty Hall 悬赏堂"));
+      if (!bounties.length) body.appendChild(el("p", "note", "No active warrants hang upon the jade board this season."));
+      for (const b of bounties) {
+        const npc = E.npcByNid(c, b.nid);
+        const loc = npc && W.locById(c, npc.home);
+        const canClaim = !b.posted && b.defeatedByPlayer;
+        const r = el("div", "listrow" + (canClaim ? " bound" : ""));
+        r.innerHTML = `<div class="lr-ava ${canClaim ? "tint-gold" : "tint-jade"}">${npc ? portraitForNpc(npc, b.name, "", { compact: true }) : icon("blade", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(b.name)}${b.posted ? " (Your Contract)" : ""} · ${b.reward} 💎</div><div class="lr-sub">${canClaim ? "✦ Target defeated — tap to claim reward!" : loc ? `Last sighted in ${escapeHtml(loc.name)} · expires in ${Math.max(1, b.expiresAge - c.age)} yr` : "Target whereabouts unknown"}</div></div>`;
+        if (canClaim) r.onclick = () => { logMessages(E.claimBounty(c, b.id)); renderProfile(); openMarket("Secrets & Bounties"); };
+        else if (loc) r.onclick = () => openLocationCard(loc.id);
+        body.appendChild(r);
+      }
+      // Post a bounty on an active nemesis/feud avenger
+      const feudTargets = (c.feuds || []).filter(f => !f.resolved && !f.settled).map(f => E.npcByNid(c, f.nid)).filter(Boolean);
+      const nem = L.getNemesis(c);
+      const postable = [...feudTargets, ...(nem && nem.nid != null ? [nem] : [])].filter((v, i, a) => a.findIndex(x => x.nid === v.nid) === i);
+      if (postable.length) {
+        const t = postable[0];
+        const pb = el("button", "mbtn full");
+        pb.innerHTML = `Post Bounty on ${escapeHtml(t.name)} 发布悬赏<small>80 stones · realm hunters pursue them in the Annals</small>`;
+        pb.disabled = c.spiritStones < 80;
+        pb.onclick = () => { logMessages(E.postBounty(c, t, 80)); renderProfile(); openMarket("Secrets & Bounties"); };
+        body.appendChild(pb);
+      }
+      body.appendChild(el("div", "section-h", "Buy Intelligence 买天机"));
+      for (const offer of D.INTEL_OFFERS) {
+        const afford = c.spiritStones >= offer.cost;
+        row(body, icon("scroll", { size: 16 }), `${offer.name} (${offer.cn})`, `${offer.cost} stones · ${offer.blurb}`, afford, () => {
+          let target = null;
+          if (offer.key === "locate_npc") {
+            target = postable[0] || E.activeBounties(c)[0]?.nid || (c.world?.npcs || []).find(n => n.alive && n.title);
+          } else if (offer.key === "sect_weakness") {
+            const rival = D.SECTS.find(s => s[0] !== c.sectKey);
+            target = rival ? rival[0] : D.SECTS[0][0];
+          }
+          return E.buyIntel(c, offer.key, target, state.rng);
+        });
+      }
+      sheetBack(openActivities);
+      return;
+    }
+    const secondHand = E.ensureSecondHandStall(c, state.rng).filter(l => !l.sold && !c.artifacts.includes(l.key));
+    const barters = E.barterOffers(c);
+    const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.specialties", "market.secondhand", "market.herbs"];
+    if (barters.length) stallKeys.push("market.barter");
+    const spare = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
     if (c.herbs >= 5 || spare.length) stallKeys.push("market.sell");
-    foldControl(body, stallKeys, openMarket);
+    foldControl(body, stallKeys, () => openMarket("Market"));
     collapsibleSection(body, "Pills 丹药", "market.pills", w => {
       for (const p of D.PILL_RECIPES) { const price = E.pricePill(c, p[0]); row(w, itemIconHtml("pill", p[0]), p[1], `${price} stones · ${p[4]}`, c.spiritStones >= price, () => E.buyPill(c, p[0], state.rng)); }
     }, { count: D.PILL_RECIPES.length });
@@ -1804,16 +2069,41 @@ function openMarket() {
       }, { count: (tech ? 1 : 0) + (move ? 1 : 0), startCollapsed: !tech && !move }); }
     { const treasures = M.treasures.filter(k => !M.sold[k]);
       collapsibleSection(body, "Treasures 法宝", "market.treasures", w => {
-        for (const k of treasures) { const price = E.priceTreasure(c, k), si = D.EQUIP_SLOT_BY_KEY[D.artifactSlot(k)]; row(w, itemIconHtml("artifact", k), D.ARTIFACT_BY_KEY[k][1] + ` (${D.artifactGrade(k)} ${si ? si[1] : ""})`, `${price} stones · ${E.artifactEffectText(k)} · ${D.ARTIFACT_BY_KEY[k][5]}`, c.spiritStones >= price, () => { M.sold[k] = true; return E.buyTreasure(c, k); }); }
+        for (const k of treasures) { const meta = E.artifactMeta(c, k); if (!meta) continue; const price = E.priceTreasure(c, k), si = D.EQUIP_SLOT_BY_KEY[meta[2]]; row(w, itemIconHtml("artifact", k), meta[1] + ` (${meta[3]} ${si ? si[1] : ""})`, `${price} stones · ${E.artifactEffectText(k, c)} · ${meta[5]}`, c.spiritStones >= price, () => { M.sold[k] = true; return E.buyTreasure(c, k); }); }
         if (!treasures.length) w.appendChild(el("p", "note", "Nothing in stock this year — come back another year, or in another town."));
       }, { count: treasures.length, startCollapsed: !treasures.length }); }
+    collapsibleSection(body, "Biome Specialties 区域特产", "market.specialties", w => {
+      const biome = W.biomeKeyOf(W.currentLoc(c));
+      for (const sp of D.BIOME_SPECIALTIES) {
+        const have = c.specialties?.[sp.key] || 0, buyP = E.specialtyPrice(c, sp.key, false), sellP = E.specialtyPrice(c, sp.key, true);
+        const isLocal = sp.biome === biome;
+        row(w, itemIconHtml("herb"), `${sp.name} (${sp.cn}) · have ${have}`, `${isLocal ? "Local bargain" : "Imported"} · buy ${buyP} 💎 · sell ${sellP} 💎`, c.spiritStones >= buyP, () => E.buySpecialty(c, sp.key, 1));
+        if (have > 0) row(w, itemIconHtml("stone"), `Sell ${sp.name} ×1`, `+${sellP} 💎${!isLocal ? " (foreign arbitrage!)" : ""}`, true, () => E.sellSpecialty(c, sp.key, 1));
+      }
+    }, { count: D.BIOME_SPECIALTIES.length, startCollapsed: true });
+    collapsibleSection(body, "Second-Hand Stall 寄售摊", "market.secondhand", w => {
+      if (!secondHand.length) { w.appendChild(el("p", "note", "The wandering curio-brokers have sold out for this season.")); return; }
+      for (const lot of secondHand) {
+        const meta = E.artifactMeta(c, lot.key); if (!meta) continue;
+        row(w, itemIconHtml("artifact", lot.key), `${meta[1]}${lot.refinement ? ` +${lot.refinement}` : ""} (${meta[3]})`, `${lot.price} stones (second-hand) · ${E.artifactEffectText(lot.key, c)}`, c.spiritStones >= lot.price, () => E.buySecondHand(c, lot.key));
+      }
+    }, { count: secondHand.length, startCollapsed: true });
+    if (barters.length) {
+      collapsibleSection(body, "High-Realm Elder Barter 以物易物", "market.barter", w => {
+        for (const ofr of barters.slice(0, 6)) {
+          const gSp = D.SPECIALTY_BY_KEY[ofr.give], rSp = D.SPECIALTY_BY_KEY[ofr.receive];
+          const can = (c.specialties?.[ofr.give] || 0) >= ofr.giveAmount;
+          row(w, itemIconHtml("manual"), `Trade ${ofr.giveAmount}× ${gSp.name} → ${ofr.receiveAmount}× ${rSp.name}`, `Have ${c.specialties?.[ofr.give] || 0} ${gSp.cn}`, can, () => E.executeBarter(c, ofr.id));
+        }
+      }, { count: Math.min(6, barters.length), startCollapsed: true });
+    }
     collapsibleSection(body, "Herbs & Stones", "market.herbs", w => {
       row(w, itemIconHtml("herb"), "Spirit Herbs ×5", `${E.priceHerbs(c, 5)} stones`, c.spiritStones >= E.priceHerbs(c, 5), () => E.buyHerbs(c, 5));
     }, { count: 1, startCollapsed: true });
     if (c.herbs >= 5 || spare.length) {
       collapsibleSection(body, "Sell 售卖", "market.sell", w => {
         if (c.herbs >= 5) row(w, itemIconHtml("herb"), "Sell Spirit Herbs ×5", `+${E.sellHerbs(c, 5)} stones`, true, () => E.sellSpareHerbs(c, 5));
-        for (const k of spare) row(w, itemIconHtml("artifact", k), "Sell " + D.ARTIFACT_BY_KEY[k][1], `+${E.sellTreasureValue(c, k)} stones (${D.artifactGrade(k)})`, true, () => E.sellTreasure(c, k));
+        for (const k of spare) { const meta = E.artifactMeta(c, k); if (!meta) continue; row(w, itemIconHtml("artifact", k), "Sell " + meta[1], `+${E.sellTreasureValue(c, k)} stones (${meta[3]})`, true, () => E.sellTreasure(c, k)); }
       }, { count: spare.length + (c.herbs >= 5 ? 1 : 0), startCollapsed: true });
     }
     sheetBack(openActivities);
@@ -1837,15 +2127,29 @@ function openAbode() {
       const mate = residents.find(n => n.role === "companion");
       body.appendChild(el("div", "section-h", `${cur[1]} · ${cur[2]}`));
       body.appendChild(el("p", "note", cur[8]));
+      const abLoc = W.locById(c, c.abodeLocation ?? c.location);
+      const abVein = W.veinInfoOf(abLoc);
       body.appendChild(infoRows([
         ["Location", `${L.abodeLocName(c) ? L.abodeLocName(c) + " · " : ""}${reg ? reg[1] : "—"}${danger !== 1 ? ` (×${danger} yield)` : ""}`, "region"],
-        ["Cultivation bonus", `+${Math.round(cur[4] * 100)}%`, "abode"],
+        ["Spirit Vein 灵脉", `${abVein[1]} (${abVein[2]}) · ×${abVein[4]} yield`],
+        ["Cultivation bonus", `+${Math.round(cur[4] * 100)}%${E.abodeWardBonus(c, "cultBonus") > 0 ? ` +${Math.round(E.abodeWardBonus(c, "cultBonus") * 100)}% ward` : ""}`, "abode"],
         ["Spirit herbs / year", `+${Math.round((cur[5] + tenders.length * Math.max(1, Math.round(cur[5] * 0.3)) + (c.beast && c.beast.alive ? 1 + Math.floor(c.abode / 2) : 0)) * danger)} 🌿`],
         ["Spirit stones / year", `+${Math.round((cur[6] + (c.beast && c.beast.alive ? Math.floor(c.abode) : 0)) * danger)} 💎`],
-        ["Guardian array", (c.abode >= 3 ? `active (−${Math.round(Math.min(0.55, c.abode * 0.05 + (c.beast && c.beast.alive ? 0.12 : 0) + tenders.length * 0.08) * 100)}% raid threat)` : "none (tier 3+)")],
+        ["Guardian array", (c.abodeWard ? `${D.ABODE_WARD_BY_KEY[c.abodeWard]?.name} (${D.ABODE_WARD_BY_KEY[c.abodeWard]?.cn})` : c.abode >= 3 ? `standard (−${Math.round(Math.min(0.55, c.abode * 0.05 + (c.beast && c.beast.alive ? 0.12 : 0) + tenders.length * 0.08) * 100)}% raid threat)` : "none (install a ward below)")],
         ["Breakthrough array", (E.abodeBreakBonus(c) > 0 ? `+${(E.abodeBreakBonus(c) * 100).toFixed(1)}% breakthrough chance` : "none (tier 3+)")],
         ["Seclusion boost", `+${Math.round((cur[7] / 0.15 - 1) * 100)}% vs Focused Cultivation${mate ? " · ×1.15 dual" : ""}`],
       ]));
+      collapsibleSection(body, `Abode Formation Ward 洞府阵法`, "abode.ward", w => {
+        w.appendChild(el("p", "note", `Formation Mastery (阵道): <b>${Math.round(c.arraySkill || 0)}/100</b>. Lay a geomantic ward over your abode to quicken qi, veil your home from blood-feud avengers, or shatter raiders.`));
+        for (const wd of D.ABODE_WARDS) {
+          const active = c.abodeWard === wd.key;
+          const can = !active && (c.arraySkill || 0) >= wd.minSkill && c.spiritStones >= wd.stones && c.herbs >= wd.herbs;
+          const wr = el("div", "listrow" + (active ? " bound" : can ? "" : " disabled"));
+          wr.innerHTML = `<div class="lr-ava">${icon("abode", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(wd.name)} (${escapeHtml(wd.cn)})${active ? " · ACTIVE" : ""}</div><div class="lr-sub">${active ? wd.blurb : `Skill ${wd.minSkill}+ · ${wd.stones} 💎 · ${wd.herbs} 🌿 · ${wd.blurb}`}</div></div>`;
+          if (can) wr.onclick = () => { logMessages(E.setAbodeWard(c, wd.key)); renderProfile(); openAbode(); };
+          w.appendChild(wr);
+        }
+      }, { count: c.abodeWard ? D.ABODE_WARD_BY_KEY[c.abodeWard]?.cn : "None", startCollapsed: true });
       const who = [mate && `${mate.name} (companion)`, tenders.length && `${tenders.length} disciple${tenders.length > 1 ? "s" : ""}`, c.beast && c.beast.alive && `${c.beast.name} the ${c.beast.species}`].filter(Boolean);
       body.appendChild(el("p", "note", who.length ? `Residents: ${who.join(", ")}. They tend the fields, help defend your home — and the most devoted fights at your side in battle.` : "No one lives here yet. Invite a dao companion or disciples (in People) to share your home, tend its fields, help defend it, and fight at your side."));
       if (c.ownSect) body.appendChild(el("p", "note", `🏯 This abode is the mountain seat of your sect, the ${c.ownSect.name} (${D.sectTier(c.ownSect.prestige)[1]}). A grander seat houses more disciples.`));
@@ -1889,9 +2193,31 @@ function openAbode() {
     sheetBack(openActivities);
   });
 }
-function openTalismans() {
+function openTalismans(tab = "Talismans") {
   const c = state.c;
-  openOverlay("Inscribe Talismans 符箓", body => {
+  openOverlay(tab === "Arrays" ? "Formation Arrays 阵道" : "Talismans & Arrays 符阵", body => {
+    segments(body, "Talismans & Arrays", ["Talismans", "Arrays"], tab, openTalismans);
+    if (tab === "Arrays") {
+      body.appendChild(el("p", "note", `Formation Mastery (阵道): <b>${Math.round(c.arraySkill || 0)}/100</b> · Stones: ${c.spiritStones} · Herbs: ${c.herbs}. High Array Mastery disarms Secret Realm hazards, empowers Abode/Sect wards, and deploys Battle Arrays onto tactical grid tiles.`));
+      deedMeter(body, ["act"]);
+      const trainBtn = el("button", "mbtn full primary");
+      trainBtn.innerHTML = `Study Formation Geometry 参悟阵道<small>${deedTag("act")} · raise Array Mastery (${Math.round(c.arraySkill || 0)}/100)</small>`;
+      applySplashBtn(trainBtn, "deed_study_scriptures");
+      trainBtn.disabled = (c.arraySkill || 0) >= 100;
+      trainBtn.onclick = () => runTimed(() => E.trainArray(c, state.rng), "act", { stay: () => openTalismans("Arrays") });
+      body.appendChild(trainBtn);
+      body.appendChild(el("div", "section-h", "Battle Arrays 战阵旗盘"));
+      for (const arr of D.BATTLE_ARRAYS) {
+        const have = c.battleArrays?.[arr.key] || 0;
+        const can = (c.arraySkill || 0) >= arr.minSkill && c.spiritStones >= arr.stones && c.herbs >= arr.herbs;
+        const r = el("div", "listrow" + (can ? "" : " disabled"));
+        r.innerHTML = `<div class="lr-ava">${itemIconHtml("talisman", "shield")}</div><div class="lr-main"><div class="lr-title">${escapeHtml(arr.name)} (${escapeHtml(arr.cn)}) <span class="lr-sub" style="display:inline">· have ${have}</span></div><div class="lr-sub">Skill ${arr.minSkill}+ · ${arr.stones} 💎 · ${arr.herbs} 🌿 · ${escapeHtml(arr.desc)}</div></div>`;
+        if (can) r.onclick = () => { logMessages(E.craftBattleArray(c, arr.key)); renderProfile(); openTalismans("Arrays"); };
+        body.appendChild(r);
+      }
+      sheetBack(openActivities);
+      return;
+    }
     body.appendChild(el("p", "note", `Spirit Herbs: ${c.herbs}. Each inscription is a deed; soul sense and comprehension steady your brush. Talismans are one-use battle charms — loose them in combat from your action bar.`));
     deedMeter(body, ["act"]);
     for (const key of D.TALISMAN_ORDER) {
@@ -1899,7 +2225,7 @@ function openTalismans() {
       const r = el("div", "listrow" + (can ? "" : " disabled"));
       r.innerHTML = `<div class="lr-ava">${itemIconHtml("talisman", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(t.name)} <span class="lr-sub" style="display:inline">· have ${have}</span></div><div class="lr-sub">${deedTag("act")} · ${t.herbs} herbs · ${escapeHtml(t.desc)}</div></div>`;
       applySplashRow(r, "deed_talisman");
-      if (can) r.onclick = () => runTimed(() => E.inscribeTalisman(c, key, state.rng), "act", { stay: openTalismans });
+      if (can) r.onclick = () => runTimed(() => E.inscribeTalisman(c, key, state.rng), "act", { stay: () => openTalismans("Talismans") });
       body.appendChild(r);
     }
     sheetBack(openActivities);
@@ -2023,6 +2349,9 @@ function openWorldMap() {
     const labelCandidates = [];
     const nodeById = new Map();
     const labelById = new Map();
+    const gatheringLocs = new Map();
+    for (const g of E.activeGatherings(c)) gatheringLocs.set(g.locId, g);
+    const echoLocs = new Set((c.world?.echoes || []).filter(e => !e.resolved && !e.conquered).map(e => e.locId));
     const nodeIconSize = isDense ? 11 : 13;
     for (const loc of locs) {
       const isHere = loc.id === c.location;
@@ -2030,6 +2359,8 @@ function openWorldMap() {
       const isAbode = c.abodeLocation === loc.id;
       const isSeat = !!loc.sectKey;
       const hasDemon = demonLocs.has(loc.id);
+      const hasGathering = gatheringLocs.has(loc.id);
+      const hasEcho = echoLocs.has(loc.id);
       const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && isAbode);
       const cls = [
         "wm-node",
@@ -2039,6 +2370,8 @@ function openWorldMap() {
         isSeat ? "seat" : "",
         isAbode ? "abode" : "",
         hasDemon ? "has-demon" : "",
+        hasGathering ? "has-gathering" : "",
+        hasEcho ? "has-echo" : "",
         atWar ? "at-war" : "",
       ].filter(Boolean).join(" ");
       const node = el("button", cls);
@@ -2047,6 +2380,8 @@ function openWorldMap() {
       let badges = "";
       if (hasDemon) badges += `<span class="wm-badge wm-badge-demon" aria-hidden="true">☄</span>`;
       if (atWar) badges += `<span class="wm-badge wm-badge-war" aria-hidden="true">⚔</span>`;
+      if (hasGathering) badges += `<span class="wm-badge wm-badge-gathering" aria-hidden="true">✦</span>`;
+      else if (hasEcho) badges += `<span class="wm-badge wm-badge-echo" aria-hidden="true">◈</span>`;
       node.innerHTML = icon(W.typeOf(loc).icon, { size: nodeIconSize }) + badges;
       const ariaExtra = [
         isHere ? "current location" : "",
@@ -2223,14 +2558,30 @@ function openLocationCard(id) {
         + (trait.blurb ? `<div class="lt-blurb">${escapeHtml(trait.blurb)}</div>` : "");
       body.appendChild(card);
     }
+    const vein = W.veinInfoOf(loc);
+    const ctrlLabel = loc.controlSect === "own"
+      ? (c.ownSect ? `${c.ownSect.name} (Your Sect)` : "Your Banner")
+      : (loc.controlSect && D.SECT_BY_KEY[loc.controlSect] ? D.SECT_BY_KEY[loc.controlSect][1].split(" (")[0] : "Independent");
     const rows = [
       ["Region", `${reg ? reg[1] : ""} · ${DANGER_TIER(danger)} (×${danger})`, "region"],
+      ["Spirit Vein 灵脉", `${vein[1]} (${vein[2]}) · ${vein[3] >= 0 ? "+" : ""}${Math.round(vein[3] * 100)}% qi`],
+      ["Order & Trade", `Prosperity ${Math.round(loc.prosperity ?? 50)} · Unrest ${Math.round(loc.unrest || 0)}`],
+      ["Sphere of Influence", ctrlLabel],
       ["Market", t.market ? "yes — buy & sell here" : "none (the wilds)"],
     ];
     if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
     body.appendChild(infoRows(rows));
+    const gLoc = E.gatheringAtLoc(c, id);
+    if (gLoc) {
+      const gt = D.GATHERING_TYPES[gLoc.type];
+      body.appendChild(el("div", "w3-callout", `<strong>✦ Active Gathering · ${escapeHtml(gLoc.name)} (${escapeHtml(gt?.cn || "")})</strong><p>${escapeHtml(gt?.blurb || "")}${id === c.location ? " Open Adventure to participate!" : " Travel here before it closes."}</p>`));
+    }
+    const echoLoc = (c.world?.echoes || []).find(e => e.locId === id && !e.resolved && !e.conquered);
+    if (echoLoc) {
+      body.appendChild(el("div", "w3-callout", `<strong>◈ Past-Life Echo · Will of ${escapeHtml(echoLoc.name)} (前世遗迹)</strong><p>A sealed inheritance from an earlier life rests amid these ruins.${id === c.location ? " Challenge it from Adventure!" : " Travel here to claim it."}</p>`));
+    }
     const locals = c.relationships.filter(n => n.alive && n.home === id);
     if (locals.length) {
       const p = el("p", "note"); p.appendChild(document.createTextNode("People you know here: "));
@@ -2484,9 +2835,12 @@ function openAssets() {
       const btn = el("button", "doll-slot" + (key ? " filled" : ""));
       btn.style.top = pos[0]; btn.style.left = pos[1];
       if (key) {
-        const lv = E.refineLevel(c, key), art = D.ARTIFACT_BY_KEY[key];
-        btn.innerHTML = `<span class="ds-icon">${itemIconHtml(key ? "artifact" : "slot", key || slot)}</span><span class="ds-cn">${cn}</span><span class="ds-name">${escapeHtml(art[1])}${lv ? " +" + lv : ""}</span>`;
-        btn.onclick = () => openTreasureCard(key);
+        const lv = E.refineLevel(c, key), art = E.artifactMeta(c, key);
+        const isNatal = E.isNatalTreasure(c, key);
+        if (art) {
+          btn.innerHTML = `<span class="ds-icon">${itemIconHtml("artifact", key)}</span><span class="ds-cn">${isNatal ? "本命" : cn}</span><span class="ds-name">${escapeHtml(art[1])}${lv ? " +" + lv : ""}</span>`;
+          btn.onclick = () => openTreasureCard(key);
+        }
       } else {
         btn.innerHTML = `<span class="ds-icon" style="opacity:.35">${itemIconHtml(key ? "artifact" : "slot", key || slot)}</span><span class="ds-cn">${cn}</span><span class="ds-name" style="color:var(--muted);opacity:.55">${name}</span>`;
         btn.onclick = () => openSlotPicker(slot);
@@ -2506,6 +2860,18 @@ function openAssets() {
     if (setLines.length) for (const line of setLines) body.appendChild(el("p", "note", "套 " + line));
     const gearEls = E.equipmentElements(c);
     if (gearEls.length) body.appendChild(el("p", "note", "灵 Attuned: " + gearEls.map(e => `${C.elementIcon(e)} ${e}`).join(" · ") + " — matching arts strike harder; you resist these elements."));
+    if (c.natalTreasure) {
+      const nArt = E.artifactMeta(c, c.natalTreasure);
+      const ws = c.weaponSpirit, wt = ws && D.WEAPON_SPIRIT_TEMPERAMENTS[ws.temperament];
+      if (nArt) body.appendChild(el("p", "note", `✦ Natal Treasure (本命法宝): <b>${escapeHtml(nArt[1])}</b>${ws ? ` · Weapon Spirit 「${escapeHtml(ws.name)}」 (${wt ? `${wt.name} ${wt.cn}` : ws.temperament})` : " (scales with realm & Daos)"}`));
+    }
+
+    // ── Artifact Forging CTA (compact, right above Trove) ─────────────────
+    const haveMats = D.BIOME_SPECIALTIES.filter(s => s.forForge && (c.specialties?.[s.key] || 0) > 0);
+    const forgeBtn = el("button", "mbtn full" + (haveMats.length ? " primary" : ""));
+    forgeBtn.innerHTML = `Forge Custom Artifact 炼器<small>${haveMats.length ? `${haveMats.length} specialty material${haveMats.length > 1 ? "s" : ""} ready to smelt` : "gather or buy Biome Specialties (区域特产) to forge"}</small>`;
+    forgeBtn.onclick = openForgeArtifact;
+    body.appendChild(forgeBtn);
 
     // ── Treasure Trove — grid of owned artifacts ──────────────────────────
     foldControl(body, ["assets.trove", "assets.sundries"], openAssets);
@@ -2514,11 +2880,13 @@ function openAssets() {
       const totalCells = Math.max(8, Math.ceil((filled + 1) / 4) * 4);
       const grid = el("div", "trove-grid");
       for (const key of c.artifacts) {
+        const art = E.artifactMeta(c, key); if (!art) continue;
         const equipped = E.isEquipped(c, key);
         const lv = E.refineLevel(c, key);
-        const grade = D.artifactGrade(key);
-        const cell = el("div", "trove-cell" + (equipped ? " equipped" : " filled"));
-        cell.innerHTML = `<span class="tc-icon">${itemIconHtml("artifact", key)}</span><span class="tc-name">${escapeHtml(D.ARTIFACT_BY_KEY[key][1])}</span><span class="grade-cn">${lv ? "+" + lv : (GRADE_CN[grade] || grade)}</span>`;
+        const grade = art[3];
+        const natal = E.isNatalTreasure(c, key);
+        const cell = el("div", "trove-cell" + (equipped ? " equipped" : " filled") + (natal ? " natal" : ""));
+        cell.innerHTML = `<span class="tc-icon">${itemIconHtml("artifact", key)}</span><span class="tc-name">${escapeHtml(art[1])}</span><span class="grade-cn">${natal ? "本命" : lv ? "+" + lv : (GRADE_CN[grade] || grade)}</span>`;
         cell.onclick = () => openTreasureCard(key);
         grid.appendChild(cell);
       }
@@ -2542,18 +2910,71 @@ function openAssets() {
   });
 }
 
+function openForgeArtifact() {
+  const c = state.c;
+  const mats = D.BIOME_SPECIALTIES.filter(s => s.forForge && (c.specialties?.[s.key] || 0) > 0);
+  let selMat = mats[0]?.key || null;
+  let selSlot = "weapon";
+  openOverlay("Artifact Forging 炼器", body => {
+    body.appendChild(el("p", "note", `Smelt rare Biome Specialties & Beast Cores into a bespoke treasure imbued with elemental qi. Stones: <b>${c.spiritStones}</b> · Herbs: <b>${c.herbs}</b>.`));
+    if (!mats.length) {
+      body.appendChild(el("p", "note", "You hold no specialty ores, silk, lotus, or beast cores yet. Purchase Biome Specialties in Market towns or repel a Frontier Beast Tide."));
+      sheetBack(openAssets); return;
+    }
+    const nameIn = el("input", "txtfield");
+    nameIn.type = "text"; nameIn.placeholder = "Inscribe a name (optional)"; nameIn.maxLength = 28;
+    body.appendChild(nameIn);
+    body.appendChild(el("div", "section-h", "1. Choose Material 灵材"));
+    const matWrap = el("div", "w3-pills");
+    body.appendChild(matWrap);
+    body.appendChild(el("div", "section-h", "2. Choose Slot 器型"));
+    const slotWrap = el("div", "w3-pills");
+    body.appendChild(slotWrap);
+    const goBtn = el("button", "mbtn full primary");
+    body.appendChild(goBtn);
+    const redraw = () => {
+      matWrap.innerHTML = "";
+      for (const m of mats) {
+        const b = el("button", "pill-btn" + (selMat === m.key ? " active" : ""), `${escapeHtml(m.name)} ×${c.specialties[m.key]}`);
+        b.onclick = () => { selMat = m.key; redraw(); };
+        matWrap.appendChild(b);
+      }
+      slotWrap.innerHTML = "";
+      for (const [sk, slabel, scn] of D.EQUIP_SLOTS) {
+        const b = el("button", "pill-btn" + (selSlot === sk ? " active" : ""), `${slabel} ${scn}`);
+        b.onclick = () => { selSlot = sk; redraw(); };
+        slotWrap.appendChild(b);
+      }
+      const spec = D.SPECIALTY_BY_KEY[selMat];
+      const tier = Math.min(3, Math.floor(c.realm / 2), Math.floor(spec.basePrice / 45) + 1);
+      const cost = 25 + spec.basePrice + tier * 40;
+      const grade = ["Mortal", "Spirit", "Earth", "Heaven"][tier];
+      const afford = c.spiritStones >= cost && c.herbs >= 3;
+      goBtn.disabled = !afford;
+      goBtn.innerHTML = `Smelt ${grade}-Grade ${D.EQUIP_SLOT_BY_KEY[selSlot][1]} 炼制<small>${cost} stones · 3 herbs · 1× ${escapeHtml(spec.name)} (${spec.element})</small>`;
+      goBtn.onclick = () => {
+        logMessages(E.forgeArtifact(c, state.rng, selMat, selSlot, nameIn.value.trim()));
+        renderProfile(); openAssets();
+      };
+    };
+    redraw();
+    sheetBack(openAssets);
+  });
+}
+
 // Choose which owned treasure to bind into a given equipment slot.
 function openSlotPicker(slot) {
   const c = state.c, si = D.EQUIP_SLOT_BY_KEY[slot];
   openOverlay(`Equip · ${si ? si[1] : "Slot"}`, body => {
     body.appendChild(el("p", "note", si ? `${si[2]} — ${si[4]}` : ""));
-    const owned = c.artifacts.filter(k => D.artifactSlot(k) === slot && !E.isEquipped(c, k));
-    if (!owned.length) body.appendChild(el("p", "note", "You own no unequipped treasures for this slot. Win or buy more at ruins, bosses and the market."));
+    const owned = c.artifacts.filter(k => { const m = E.artifactMeta(c, k); return m && m[2] === slot && !E.isEquipped(c, k); });
+    if (!owned.length) body.appendChild(el("p", "note", "You own no unequipped treasures for this slot. Win, forge, or buy more at ruins, bosses and the market."));
     // Strongest first (refinement included), so the obvious upgrade is on top.
     owned.sort((a, b) => E.effectiveScore(c, b) - E.effectiveScore(c, a));
     for (const key of owned) {
+      const m = E.artifactMeta(c, key); if (!m) continue;
       const lv = E.refineLevel(c, key), row = el("div", "listrow");
-      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(D.ARTIFACT_BY_KEY[key][1])} (${D.artifactGrade(key)}${lv ? ` +${lv}` : ""})</div><div class="lr-sub">${escapeHtml(E.artifactEffectText(key, c))} · ${escapeHtml(D.ARTIFACT_BY_KEY[key][5])}</div></div>`;
+      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m[1])} (${m[3]}${lv ? ` +${lv}` : ""}${E.isNatalTreasure(c, key) ? " · 本命" : ""})</div><div class="lr-sub">${escapeHtml(E.artifactEffectText(key, c))} · ${escapeHtml(m[5])}</div></div>`;
       row.onclick = () => { runQuiet(() => E.equipArtifact(c, key)); renderProfile(); openAssets(); };
       body.appendChild(row);
     }
@@ -2562,23 +2983,28 @@ function openSlotPicker(slot) {
 }
 
 // A treasure's detail card: its lore and live effects, with bind/unbind,
-// refinement (祭炼) and sell actions.
+// refinement (祭炼), Natal Treasure (本命法宝) / Weapon Spirit (器灵), and sell actions.
 function openTreasureCard(key) {
-  const c = state.c, art = D.ARTIFACT_BY_KEY[key]; if (!art) return;
-  const si = D.EQUIP_SLOT_BY_KEY[D.artifactSlot(key)];
+  const c = state.c, art = E.artifactMeta(c, key); if (!art) return;
+  const si = D.EQUIP_SLOT_BY_KEY[art[2]];
   openOverlay(art[1], body => {
     body.appendChild(el("div", "dossier-art", itemIconHtml("artifact", key)));
     const lv = E.refineLevel(c, key), equipped = E.isEquipped(c, key), owned = c.artifacts.includes(key);
-    const elem = D.artifactElement(key);
+    const natal = E.isNatalTreasure(c, key);
+    const elem = art[6] || D.artifactElement(key);
     const rows = [
       ["Slot", `${si ? si[1] : "Treasure"} · ${si ? si[2] : ""}`],
-      ["Grade", `${D.artifactGrade(key)}${lv ? ` · refinement +${lv}` : ""}`],
+      ["Grade", `${art[3]}${lv ? ` · refinement +${lv}` : ""}${natal ? " · ✦ Natal Treasure (本命法宝)" : ""}`],
       ["Effects", E.artifactEffectText(key, c)],
     ];
     if (elem) rows.push(["Attunement", `${C.elementIcon(elem)} ${elem}`]);
     rows.push(["Status", equipped ? "★ Equipped" : owned ? "In your trove" : "Not owned"]);
     body.appendChild(infoRows(rows));
     body.appendChild(el("p", "note", art[5]));
+    if (natal && c.weaponSpirit) {
+      const wt = D.WEAPON_SPIRIT_TEMPERAMENTS[c.weaponSpirit.temperament];
+      body.appendChild(el("div", "w3-callout", `<strong>器灵 · ${escapeHtml(c.weaponSpirit.name)} (${wt ? `${wt.name} · ${wt.cn}` : c.weaponSpirit.temperament}, Lv.${c.weaponSpirit.level || 1})</strong><p>${escapeHtml(wt ? wt.blurb : "A sentient spirit dwelling within your Natal Treasure.")}</p>`));
+    }
     // Set membership, with progress toward its bonuses.
     const setKey = D.SET_OF_ARTIFACT[key];
     if (setKey) {
@@ -2610,8 +3036,21 @@ function openTreasureCard(key) {
       body.appendChild(rb);
       if (!afford) body.appendChild(el("p", "note", `You need ${cost} spirit stones to attempt this refinement.`));
     }
-    // Sell (only when not equipped)
-    if (!equipped) {
+    // Natal Treasure binding & Weapon Spirit awakening
+    if (!c.natalTreasure) {
+      const nb = el("button", "mbtn full");
+      nb.innerHTML = `Bind as Natal Treasure 本命法宝<small>free · grows with your realm &amp; absorbs your comprehended Daos</small>`;
+      nb.onclick = () => { logMessages(E.bindNatalTreasure(c, key)); renderProfile(); openTreasureCard(key); };
+      body.appendChild(nb);
+    } else if (natal && !c.weaponSpirit) {
+      const canAwaken = c.realm >= 4 && c.spiritStones >= 200;
+      const wb = el("button", "mbtn full" + (canAwaken ? " primary" : " disabled"));
+      wb.innerHTML = `Awaken Weapon Spirit 唤醒器灵<small>Golden Core+ · 200 stones · sentient battle spirit that crosses lives</small>`;
+      if (canAwaken) wb.onclick = () => { logMessages(E.awakenWeaponSpirit(c, state.rng)); renderProfile(); openTreasureCard(key); };
+      body.appendChild(wb);
+    }
+    // Sell (only when not equipped and not your Natal Treasure)
+    if (!equipped && !natal) {
       const sb = el("button", "mbtn full");
       sb.innerHTML = `Sell<small>+${E.sellTreasureValue(c, key)} stones</small>`;
       sb.onclick = () => { runQuiet(() => E.sellTreasure(c, key)); renderProfile(); openAssets(); };
@@ -2764,11 +3203,24 @@ function renderOwnSect(c, body) {
   const align = { righteous: "Righteous", neutral: "Neutral", demonic: "Demonic" }[s.alignment] || "Neutral";
   body.appendChild(el("div", "section-h", `${s.name}`));
   body.appendChild(el("p", "note", `You are the Founder and Sect Master of the ${s.name}, a ${align}-path sect seated at your ${(D.abodeAt(c.abode || 0) || [, "abode"])[1]}.`));
+  const ownedNodes = W.sectTerritory(c, "own").length;
   body.appendChild(infoRows([
     ["Standing", `${tier[1]} (${tier[2]})`],
     ["Cultivation bonus", `+${Math.round(tier[3] * 100)}%`, "abode"],
+    ["Territory 势力版图", `${Math.max(1, ownedNodes)} node${ownedNodes > 1 ? "s" : ""}`],
+    ["Mountain Ward 护宗阵", c.sectWard ? `${D.ABODE_WARD_BY_KEY[c.sectWard]?.name} (${D.ABODE_WARD_BY_KEY[c.sectWard]?.cn})` : "none"],
     ["Founded", `age ${s.founded}`],
   ]));
+  collapsibleSection(body, "Mountain-Gate Ward 护宗大阵", "sect.ward", w => {
+    for (const wd of D.ABODE_WARDS) {
+      const active = c.sectWard === wd.key;
+      const can = !active && (c.arraySkill || 0) >= wd.minSkill && c.spiritStones >= wd.stones && c.herbs >= wd.herbs;
+      const wr = el("div", "listrow" + (active ? " bound" : can ? "" : " disabled"));
+      wr.innerHTML = `<div class="lr-ava">${icon("sect", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(wd.name)} (${escapeHtml(wd.cn)})${active ? " · ACTIVE" : ""}</div><div class="lr-sub">${active ? wd.blurb : `Skill ${wd.minSkill}+ · ${wd.stones} 💎 · ${wd.herbs} 🌿`}</div></div>`;
+      if (can) wr.onclick = () => { logMessages(E.setSectWard(c, wd.key)); renderProfile(); openSect(); };
+      w.appendChild(wr);
+    }
+  }, { count: c.sectWard ? D.ABODE_WARD_BY_KEY[c.sectWard]?.cn : "None", startCollapsed: true });
   if (next) progress(body, `Prestige → ${next[1]}`, s.prestige - tier[0], next[0] - tier[0], "prestige", `${Math.floor(s.prestige)} / ${next[0]}`);
   else progress(body, "Prestige — a Holy Land", 1, 1, "prestige", `${Math.floor(s.prestige)} (peak)`);
   progress(body, "Members", s.members, cap, "rank", `${s.members} / ${cap}`);
@@ -3605,9 +4057,16 @@ function doSecretRealm() {
   if (!ageAllows("secret") || !useAction()) return;
   const c = state.c; closeOverlay();
   const depth = 3 + Math.floor(state.rng.random() * 3); // 3-5 stages incl. guardian
-  const theme = state.rng.choice(D.SECRET_REALMS);
-  state.realmRun = { theme: theme.key, depth, idx: 0, hpFrac: 1, element: theme.element };
-  logMessages([`You step through a shimmering rift into the ${C.elementIcon(theme.element)} ${theme.name} (${theme.cn}) — ${theme.blurb} The qi here is thick as honey, and the danger thicker still.`]);
+  const omen = c.intel?.realmOmen;
+  const theme = (omen && D.SECRET_REALM_BY_KEY[omen.theme]) || state.rng.choice(D.SECRET_REALMS);
+  if (omen && c.intel) c.intel.realmOmen = null;
+  const rivals = E.centennialDelveRivals(c);
+  state.realmRun = { theme: theme.key, depth, idx: 0, hpFrac: 1, element: theme.element, omened: !!omen, centennialRivals: rivals.map(r => r.nid) };
+  logMessages([
+    `You step through a shimmering rift into the ${C.elementIcon(theme.element)} ${theme.name} (${theme.cn}) — ${theme.blurb} The qi here is thick as honey, and the danger thicker still.`,
+    ...(omen ? [`✦ The Heavenly Secrets Pavilion's omen rings true — you walk prepared for ${theme.guardian}'s ${theme.element} wards.`] : []),
+    ...(rivals.length ? [`✦ Centennial Secret Realm Opening (古秘境开启): ${rivals.length} rival prodigies from across the realm have entered alongside you!`] : []),
+  ]);
   realmStage();
 }
 const realmTheme = () => D.SECRET_REALM_BY_KEY[state.realmRun && state.realmRun.theme] || D.SECRET_REALMS[0];
@@ -3622,6 +4081,17 @@ function realmStage() {
     return;
   }
   const roll = state.rng.random();
+  // During a Centennial Secret Realm Opening, encounter a named rival cultivator inside the ruins!
+  if (R.centennialRivals?.length && roll < 0.30) {
+    const nid = R.centennialRivals.shift();
+    const rival = E.npcByNid(c, nid);
+    if (rival && rival.alive) {
+      const enemy = C.makeEnemyFromNpc(c, rival, state.rng, { reward: (c.realm + 1) * 10 });
+      logMessages([`Stage ${stageNo}/${R.depth} — Amid the broken pillars you cross paths with ${rival.name} (${E.npcRealmName(rival)}), vying for the same heritage!`]);
+      startBattle(enemy, { title: `${theme.name} · Rival Clash`, map: "realm", element: rival.element || theme.element, startHpFrac: R.hpFrac }, o => realmAfterBattle(o));
+      return;
+    }
+  }
   if (roll < 0.55) {
     const enemy = C.makeEnemy(c, state.rng, { kind: theme.kind || undefined, name: state.rng.choice(theme.foes), element: theme.element, factor: 0.8 + R.idx * 0.15, factorMult: worldDanger(c) });
     logMessages([`Stage ${stageNo}/${R.depth} — ${D.withIndef(enemy.name)} lurks in the mist.`]);
@@ -3664,6 +4134,12 @@ function realmFortune(c) {
 // never kills outright — you can always withdraw. Some hazards hide a boon.
 function realmHazard(c) {
   const rng = state.rng, theme = realmTheme(), R = state.realmRun;
+  if ((c.arraySkill || 0) >= 10 && E.disarmRuinHazard(c, rng, 25)) {
+    const herbs = rng.randint(2, 5);
+    c.herbs += herbs;
+    c.qi += E.qiToNext(c) * 0.14;
+    return [`✦ Your Formation Mastery (阵道 ${Math.round(c.arraySkill)}) reads the ancient ward-lines — you invert the ${theme.hazard} trap, siphoning its qi and claiming ${herbs} untouched spirit herbs!`];
+  }
   const ph = D.physEffect(c);
   const wound = frac => { R.hpFrac = Math.max(0.08, (R.hpFrac || 1) - frac); c.hp = Math.max(1, Math.round(c.maxHp * R.hpFrac)); };
   const dodged = rng.random() < clampN(0.25 + c.luck / 360 + c.soul / 500, 0, 0.85);
@@ -3953,11 +4429,12 @@ function renderGridBattle(B, onDone) {
     // --- the grid ---
     const reach = (!B.over && B.cur && B.cur.side === "player" && B.ui.phase === "choose" && !B.cur.moved) ? GC.reachable(B) : new Map();
     const targets = new Set(selectedGridTargets(B));
-    const activeSkill = (B.ui.phase === "target" && B.ui.skill && !B.ui.talisman) ? B.ui.skill : null;
+  const activeSkill = (B.ui.phase === "target" && B.ui.skill && !B.ui.talisman && !B.ui.array) ? B.ui.skill : null;
+  const activeArray = (B.ui.phase === "target" && B.ui.array) ? B.ui.array : null;
     const grid = el("div", `gc-grid gc-map-${mapKey}`);
     grid.style.gridTemplateColumns = `repeat(${GC.GW}, 1fr)`;
     const cellMap = new Map();
-    const previewBar = activeSkill ? el("div", "gc-preview-bar hidden") : null;
+    const previewBar = (activeSkill || activeArray) ? el("div", "gc-preview-bar hidden") : null;
     let previewed = [];
     const clearAoePreview = () => {
       for (const node of previewed) node.classList.remove("aoe-preview", "push-preview", "push-hazard");
@@ -3966,7 +4443,22 @@ function renderGridBattle(B, onDone) {
     };
     const showAoePreview = (tx, ty) => {
       clearAoePreview();
-      if (!activeSkill || !B.cur) return;
+      if (!B.cur) return;
+      if (activeArray) {
+        const pv = GC.previewArray(B, activeArray, tx, ty);
+        for (const [cx, cy] of pv.cells || []) {
+          const node = cellMap.get(cx + "," + cy);
+          if (node) { node.classList.add("aoe-preview"); previewed.push(node); }
+        }
+        const spec = D.BATTLE_ARRAY_BY_KEY[activeArray];
+        if (previewBar && spec) {
+          const names = (pv.targets || []).map(u => u.name);
+          previewBar.textContent = `Array Preview · ${spec.name} (${spec.cn})${names.length ? `: covers ${names.join(", ")}` : ": 3×3 field"}`;
+          previewBar.classList.remove("hidden");
+        }
+        return;
+      }
+      if (!activeSkill) return;
       const pv = GC.previewSkill(B, activeSkill, tx, ty);
       for (const [cx, cy] of pv.cells) {
         const node = cellMap.get(cx + "," + cy);
@@ -4012,10 +4504,13 @@ function renderGridBattle(B, onDone) {
     }
     for (let y = 0; y < GC.GH; y++) for (let x = 0; x < GC.GW; x++) {
       const t = GC.terrainAt(B, x, y), u = GC.unitAtCell(B, x, y), k = x + "," + y;
+      const arrHere = GC.arrayAtCell(B, x, y);
       const isReach = reach.has(k), isTarget = targets.has(k);
-      const cell = el("div", "gc-cell t-" + t + (isReach ? " reach" : "") + (isTarget ? " target" : ""));
+      const arrCls = arrHere ? ` has-array array-${(arrHere.kind || "trap")}` : "";
+      const cell = el("div", "gc-cell t-" + t + arrCls + (isReach ? " reach" : "") + (isTarget ? " target" : ""));
       cellMap.set(k, cell);
       if (TERRAIN_SVG[t]) cell.appendChild(el("span", "gc-terr", TERRAIN_SVG[t]));
+      if (arrHere) cell.appendChild(el("span", "gc-arr-rune", `${escapeHtml(arrHere.cn?.[0] || "阵")}`));
       if (u) {
         const hpPct = Math.max(0, Math.min(100, Math.round(u.hp / u.maxHp * 100)));
         const shPct = u.shield > 0 ? Math.max(6, Math.min(100, Math.round(u.shield / u.maxHp * 100))) : 0;
@@ -4035,7 +4530,7 @@ function renderGridBattle(B, onDone) {
         cell.setAttribute("aria-label", isTarget ? `Target cell ${x + 1}, ${y + 1}${u ? ` (${u.name})` : ""}` : `Move to ${x + 1}, ${y + 1}`);
         cell.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCellTap(B, x, y, onDone); } };
       }
-      if (isTarget && activeSkill) {
+      if (isTarget && (activeSkill || activeArray)) {
         cell.addEventListener("mouseenter", () => showAoePreview(x, y));
         cell.addEventListener("focus", () => showAoePreview(x, y));
         cell.addEventListener("mouseleave", clearAoePreview);
@@ -4079,8 +4574,8 @@ function renderGridBattle(B, onDone) {
       body.appendChild(cont);
     } else if (B.cur && B.cur.side === "player") {
       if (B.ui.phase === "target") {
-        const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.skill.name;
-        const hint = activeSkill ? `Choose a highlighted square for ${name} — hover a tile to preview impact, flank, and knockback.` : `Choose a highlighted square for ${name}.`;
+        const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.array ? D.BATTLE_ARRAY_BY_KEY[B.ui.array]?.name : B.ui.skill.name;
+        const hint = activeArray ? `Choose a highlighted tile to anchor ${name} (3×3 field).` : activeSkill ? `Choose a highlighted square for ${name} — hover a tile to preview impact, flank, and knockback.` : `Choose a highlighted square for ${name}.`;
         body.appendChild(el("p", "note", escapeHtml(hint)));
         const cancel = el("button", "mbtn full"); cancel.innerHTML = "← Cancel"; cancel.onclick = () => { clearGridTarget(B); renderGridBattle(B, onDone); };
         body.appendChild(cancel);
@@ -4128,6 +4623,20 @@ function renderGridBattle(B, onDone) {
           row.appendChild(b);
         }
         if ((c.healingPills || 0) > 0 && !B.cur.acted) { const pb = el("button", "mbtn"); pb.classList.add("gc-item"); pb.innerHTML = `${itemIconHtml("pill", "heal")} Healing pill ×${c.healingPills}`; pb.onclick = () => { GC.playerPill(B); afterPlayer(B, onDone); }; row.appendChild(pb); }
+        for (const arr of GC.availableBattleArrays(c)) {
+          const targets = GC.arrayTargets(B, arr.key);
+          const count = c.battleArrays?.[arr.key] || 0;
+          const ab = el("button", "mbtn gc-item", `阵 ${escapeHtml(arr.name)}${count > 0 ? ` ×${count}` : " (Qi)"}`);
+          ab.disabled = B.cur.acted || !targets.length || (B.player.qi || 0) < (arr.qiCost || 0);
+          ab.onclick = () => {
+            B.ui.phase = "target";
+            B.ui.array = arr.key;
+            B.ui.skill = null;
+            B.ui.talisman = null;
+            renderGridBattle(B, onDone);
+          };
+          row.appendChild(ab);
+        }
         if (B.canFlee) { const wb = el("button", "mbtn"); wb.innerHTML = "Withdraw"; wb.onclick = () => { const r = GC.playerWithdraw(B); if (r.fled) renderGridBattle(B, onDone); else afterPlayer(B, onDone); }; row.appendChild(wb); }
         const eb = el("button", "mbtn primary"); eb.innerHTML = "End Turn"; eb.onclick = () => afterPlayer(B, onDone, false); row.appendChild(eb);
         body.appendChild(row);
@@ -4139,18 +4648,28 @@ function renderGridBattle(B, onDone) {
 function selectedGridTargets(B) {
   if (B.over || B.cur?.side !== "player" || B.ui.phase !== "target") return [];
   if (B.ui.talisman) return GC.talismanTargets(B, B.ui.talisman);
+  if (B.ui.array) return GC.arrayTargets(B, B.ui.array);
   return B.ui.skill ? GC.skillTargets(B, B.ui.skill) : [];
 }
 function clearGridTarget(B) {
   B.ui.phase = "choose";
   B.ui.skill = null;
   B.ui.talisman = null;
+  B.ui.array = null;
 }
 function onCellTap(B, x, y, onDone) {
   if (B.over || !B.cur || B.cur.side !== "player") return;
   if (B.ui.phase === "choose" && !B.cur.moved) {
     if (GC.reachable(B).has(x + "," + y)) { GC.playerMove(B, x, y); renderGridBattle(B, onDone); }
   } else if (selectedGridTargets(B).includes(x + "," + y)) {
+    if (B.ui.array) {
+      GC.playerArray(B, B.ui.array, x, y);
+      // playerArray advances initiative itself and populates B.lastEvents.
+      B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
+      clearGridTarget(B);
+      renderGridBattle(B, onDone);
+      return;
+    }
     if (B.ui.talisman) GC.playerTalisman(B, B.ui.talisman, x, y);
     else GC.playerAct(B, B.ui.skill, x, y);
     afterPlayer(B, onDone);
