@@ -9,8 +9,9 @@ import * as W from "./world.js";
 import * as Ev from "./events.js";
 import { icon } from "./icons.js";
 import {
-  portraitUrlForNpc, portraitUrlForPlayer, portraitHtml, itemIconHtml, techIconHtml,
-  eventSplashHtml, deedSplashBgHtml, EVENT_SPLASH_MAP,
+  describePortrait, describePlayerPortrait, renderDynamicPortrait,
+  portraitForNpc, portraitForPlayer, portraitTraitsHtml,
+  itemIconHtml, techIconHtml, eventSplashHtml, deedSplashBgHtml, EVENT_SPLASH_MAP,
 } from "./assets.js";
 
 /* Plain-language explanations for every stat, shown as tap hints + a glossary. */
@@ -235,7 +236,7 @@ function applyKarmaTheme(c) {
 function renderProfile() {
   const c = state.c;
   applyKarmaTheme(c);
-  $("pf-avatar").innerHTML = portraitHtml(portraitUrlForPlayer(c));
+  $("pf-avatar").innerHTML = portraitForPlayer(c);
   $("pf-name").textContent = c.name + (c.reincarnationCount ? `  ·  ☯${c.reincarnationCount}` : "");
   // The sub-line shows realm + standing — or, once the world has named you, the
   // grandest moniker you hold (the world's name for you) ahead of your realm.
@@ -501,14 +502,17 @@ function processQueue(q) {
 // so a single event can unfold into a multi-step conversation with NPC speakers.
 function showEventModal(ev, q) {
   openOverlay(ev.dialogue || ev.speaker ? "Dialogue 对话" : "An Event", body => {
-    const speaker = ev.speaker && (state.c.relationships || []).find(n => n.name === ev.speaker);
-    const portrait = speaker || (ev.speaker ? {
-      name: ev.speaker,
-      sex: /mother|sister|madam|lady|maiden/i.test(ev.speaker) ? "female" : undefined,
-    } : state.c);
+    const speaker = ev.speaker && ((state.c.relationships || []).find(n => n.name === ev.speaker)
+      || (state.c.world?.npcs || []).find(n => n.name === ev.speaker));
+    const portraitHtmlStr = !ev.speaker
+      ? portraitForPlayer(state.c)
+      : portraitForNpc(speaker || {
+          name: ev.speaker,
+          sex: /mother|sister|madam|lady|maiden|bride|woman/i.test(ev.speaker) ? "female" : undefined,
+        });
     const card = el("div", "event-card ev-has-splash" + (ev.speaker ? " ev-dialogue" : ""));
     card.insertAdjacentHTML("beforeend", eventSplashHtml(ev, "", "ev-splash"));
-    card.appendChild(el("div", "ev-emblem", portraitHtml(portraitUrlForNpc(portrait))));
+    card.appendChild(el("div", "ev-emblem", portraitHtmlStr));
     if (ev.speaker) card.appendChild(el("div", "ev-speaker", escapeHtml(ev.speaker)));
     card.appendChild(el("div", "ev-text" + (ev.speaker ? " ev-quote" : ""), escapeHtml(ev.text)));
     card.appendChild(el("span", "chop"));
@@ -823,7 +827,7 @@ function openRankboard() {
         const sub = x.you
           ? `— you — · ${D.REALMS[x.realm][0]} · power ${Math.floor(x.power)}`
           : `${x.title} · ${D.REALMS[x.realm][0]}${x.age != null ? ` · age ${x.age}` : ""} · power ${Math.floor(x.power)}${wherePart ? ` · ${wherePart}` : ""}`;
-        row.innerHTML = `<div class="lr-ava ${displayRank === 1 ? "tint-gold" : x.you ? "tint-jade" : ""}">${portraitHtml(x.you ? portraitUrlForPlayer(c) : portraitUrlForNpc(x.ref || x))}</div><div class="lr-main"><div class="lr-title">#${displayRank} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
+        row.innerHTML = `<div class="lr-ava ${displayRank === 1 ? "tint-gold" : x.you ? "tint-jade" : ""}">${x.you ? portraitForPlayer(c, c.name, "", { compact: true }) : portraitForNpc(x.ref || x, x.name, "", { compact: true })}</div><div class="lr-main"><div class="lr-title">#${displayRank} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
         if (canChallenge) { applySplashRow(row, "deed_rankboard"); row.onclick = () => challengeGenius(x.ref); }
         else if (!x.you && x.ref) row.onclick = () => openDenizen(x.ref);
         listWrap.appendChild(row);
@@ -976,7 +980,7 @@ function personRow(n) {
   const extra = n.occupation ? " · " + n.occupation : (n.parent ? " · child of " + escapeHtml(n.parent) : "");
   const homeLoc = (n.home != null && state.c.world) ? W.locById(state.c, n.home) : null;
   const where = homeLoc ? ` · of ${escapeHtml(homeLoc.name)}` : "";
-  row.innerHTML = `<div class="lr-ava ${personTint(n)}">${portraitHtml(portraitUrlForNpc({ ...n, age: ageVal }))}</div><div class="lr-main">
+  row.innerHTML = `<div class="lr-ava ${personTint(n)}">${portraitForNpc({ ...n, age: ageVal }, n.name, "", { compact: true })}</div><div class="lr-main">
     <div class="lr-title">${escapeHtml(n.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(relLabel(n))}</span></div>
     <div class="lr-sub">${E.npcStatus(n)}${ageStr}${realmStr}${extra}${where}</div>
     <div class="affbar"><div style="width:${w}%;background:${col}"></div></div></div>`;
@@ -1014,7 +1018,12 @@ function openPerson(n) {
     }
     if (n.power && !isChild) cult.push(["Power", Math.floor(n.power), "power"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
-    body.appendChild(el("div", "dossier-art", portraitHtml(portraitUrlForNpc({ ...n, age: ageVal }))));
+    const pSub = { ...n, age: ageVal };
+    const pDesc = describePortrait(pSub);
+    const visage = el("div", "dossier-visage");
+    visage.appendChild(el("div", "dossier-art", renderDynamicPortrait(pDesc, n.name)));
+    visage.insertAdjacentHTML("beforeend", portraitTraitsHtml(pDesc));
+    body.appendChild(visage);
     const ageRow = (ageVal != null && ageVal >= 0)
       ? [["Age", `${ageVal}${!isChild && n.maxAge ? ` · lifespan ~${n.maxAge}` : ""}`]] : [];
     body.appendChild(infoRows([
@@ -1111,7 +1120,7 @@ function npcAttrRows(n) {
 function denizenRow(n) {
   const row = el("div", "listrow");
   const sub = `${(n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
-  row.innerHTML = `<div class="lr-ava ${n.demonic ? "tint-jade" : n.sectKey ? "tint-gold" : ""}">${portraitHtml(portraitUrlForNpc(n))}</div><div class="lr-main">
+  row.innerHTML = `<div class="lr-ava ${n.demonic ? "tint-jade" : n.sectKey ? "tint-gold" : ""}">${portraitForNpc(n, n.name, "", { compact: true })}</div><div class="lr-main">
     <div class="lr-title">${escapeHtml(n.name)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
   row.onclick = () => openDenizen(n);
   return row;
@@ -1120,7 +1129,11 @@ function openDenizen(n) {
   const c = state.c;
   const rootName = k => { const r = D.ROOT_TYPES.find(x => x[0] === k); return r ? r[1] : "—"; };
   openOverlay(n.name, body => {
-    body.appendChild(el("div", "dossier-art", portraitHtml(portraitUrlForNpc(n))));
+    const dDesc = describePortrait(n);
+    const visage = el("div", "dossier-visage");
+    visage.appendChild(el("div", "dossier-art", renderDynamicPortrait(dDesc, n.name)));
+    visage.insertAdjacentHTML("beforeend", portraitTraitsHtml(dDesc));
+    body.appendChild(visage);
     const arts = (n.techniques || []).filter(t => t !== "basic_breathing").map(t => D.TECHNIQUES[t][0]);
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
@@ -1148,7 +1161,7 @@ function openDenizen(n) {
       body.appendChild(el("div", "section-h", `Ties 缘 · ${ties.length}`));
       for (const t of ties.slice(0, 8)) {
         const row = el("div", "listrow");
-        row.innerHTML = `<div class="lr-ava ${BOND_LABEL[t.kind] ? BOND_LABEL[t.kind].tint : ""}">${portraitHtml(portraitUrlForNpc(t.npc))}</div><div class="lr-main">
+        row.innerHTML = `<div class="lr-ava ${BOND_LABEL[t.kind] ? BOND_LABEL[t.kind].tint : ""}">${portraitForNpc(t.npc, t.npc.name, "", { compact: true })}</div><div class="lr-main">
           <div class="lr-title">${escapeHtml(t.npc.name)}</div><div class="lr-sub">${BOND_LABEL[t.kind] ? BOND_LABEL[t.kind].label : t.kind} · ${E.npcRealmName(t.npc)}</div></div>`;
         row.onclick = () => openDenizen(t.npc);
         body.appendChild(row);
@@ -2772,10 +2785,10 @@ function renderOwnSect(c, body) {
   body.appendChild(el("div", "section-h", "Your Hierarchy 麾下"));
   const core = L.getDisciples(c).filter(n => n.alive);
   const ladder = el("div", "rankladder");
-  const row = (person, title, cls, url) => `<div class="rl-row ${cls}">${portraitHtml(url, "", "hierarchy-art")}<span class="rl-name">${escapeHtml(person.name)}</span><span class="rl-req">${escapeHtml(title)}</span></div>`;
-  let html = row(c, "Founder & Sect Master", "current", portraitUrlForPlayer(c));
+  const row = (person, title, cls, htmlPortrait) => `<div class="rl-row ${cls}">${htmlPortrait}<span class="rl-name">${escapeHtml(person.name)}</span><span class="rl-req">${escapeHtml(title)}</span></div>`;
+  let html = row(c, "Founder & Sect Master", "current", portraitForPlayer(c, c.name, "hierarchy-art", { compact: true }));
   core.slice(0, 6).forEach((n, i) => {
-    html += row(n, i < 2 ? "Grand Elder" : "Core Disciple", "past", portraitUrlForNpc(n));
+    html += row(n, i < 2 ? "Grand Elder" : "Core Disciple", "past", portraitForNpc(n, n.name, "hierarchy-art", { compact: true }));
   });
   ladder.innerHTML = html;
   body.appendChild(ladder);
@@ -2855,6 +2868,19 @@ function openGlossary(backFn) {
 function openSheet() {
   const c = state.c;
   openOverlay("Character Sheet", body => {
+    const pDesc = describePlayerPortrait(c);
+    const ep = E.activeEpithet(c);
+    const standingLine = c.awakened
+      ? `${E.realmLabel(c)}${c.sectKey ? ` · ${E.rankName(c).split(" (")[0]}` : " · Rogue Cultivator"}`
+      : `Unawakened · ${c.backgroundName.split(" (")[0]}`;
+    const visage = el("div", "sheet-visage");
+    visage.innerHTML = `<div class="sheet-visage-art">${renderDynamicPortrait(pDesc, c.name)}</div>
+      <div class="sheet-visage-info">
+        <div class="sheet-visage-name">${escapeHtml(c.name)}</div>
+        <div class="sheet-visage-sub">${ep ? `「${escapeHtml(ep.text)}」 · ` : ""}${escapeHtml(standingLine)}</div>
+        ${portraitTraitsHtml(pDesc)}
+      </div>`;
+    body.appendChild(visage);
     const gloss = el("button", "mbtn full"); gloss.innerHTML = "ⓘ Glossary<small>tap any stat below, or here, to learn what it means</small>";
     gloss.onclick = () => openGlossary(openSheet); body.appendChild(gloss);
     body.appendChild(infoRows([
@@ -2996,7 +3022,7 @@ function renderLifeChronicle(c, mode = "death") {
   const milestones = curateMilestones(c, 6);
   const card = el("section", `chronicle-card mode-${isAsc ? "ascension" : "death"}`);
   card.innerHTML = `<div class="chron-head">
-      <div class="chron-portrait">${portraitHtml(portraitUrlForPlayer(c), c.name, "chron-art")}</div>
+      <div class="chron-portrait">${portraitForPlayer(c, c.name, "chron-art")}</div>
       <div class="chron-id">
         <div class="chron-kicker">${isAsc ? "Immortal Ascension · 飞升" : "Heirloom Chronicle · 命录"}</div>
         <div class="chron-name">${escapeHtml(c.name)}</div>
@@ -3051,7 +3077,7 @@ function openHeirPicker(old, heirs) {
     body.appendChild(el("p", "note", "Which of your children will carry the bloodline onward?"));
     for (const k of heirs) {
       const row = el("div", "listrow");
-      row.innerHTML = `<div class="lr-ava">${portraitHtml(portraitUrlForNpc({ ...k, age: L.childAge(old, k) }))}</div><div class="lr-main"><div class="lr-title">${escapeHtml(k.name)}</div><div class="lr-sub">${k.kin}, age ${L.childAge(old, k)}${k._awakened ? " · awakened" : ""}</div></div>`;
+      row.innerHTML = `<div class="lr-ava">${portraitForNpc({ ...k, age: L.childAge(old, k) }, k.name, "", { compact: true })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(k.name)}</div><div class="lr-sub">${k.kin}, age ${L.childAge(old, k)}${k._awakened ? " · awakened" : ""}</div></div>`;
       row.onclick = () => beginHeir(old, k);
       body.appendChild(row);
     }
@@ -3222,7 +3248,21 @@ function creatorPreviewCard(c) {
   if (!c) return el("div");
   const wrap = el("div", "cr-preview");
   wrap.appendChild(el("span", "chop"));
-  wrap.appendChild(el("div", "cr-pv-top", `${D.avatarFor(c, 22)} <b>${escapeHtml(c.name)}</b> · ${c.sex === "female" ? "♀" : "♂"}`));
+  const adultPreview = {
+    ...c, age: 22, maxAge: 180, awakened: true, realm: 2, daoHeart: 50,
+    karma: c.backgroundKey === "demon" ? -120 : c.backgroundKey === "temple" ? 50 : c.karma || 0,
+  };
+  const adultDesc = describePlayerPortrait(adultPreview);
+  const visage = el("div", "cr-pv-visage");
+  visage.innerHTML = `<div class="cr-pv-portraits">
+      <div class="cr-pv-art">${portraitForPlayer(c, c.name, "", { compact: true })}<span class="cr-pv-art-cap">Child</span></div>
+      <div class="cr-pv-art">${renderDynamicPortrait(adultDesc, `${c.name} (grown)`, "", { compact: true })}<span class="cr-pv-art-cap">Grown</span></div>
+    </div>
+    <div class="cr-pv-meta">
+      <div class="cr-pv-top" style="margin-bottom:4px"><b>${escapeHtml(c.name)}</b> · ${c.sex === "female" ? "♀" : "♂"}</div>
+      ${portraitTraitsHtml(adultDesc)}
+    </div>`;
+  wrap.appendChild(visage);
   const tg = (field, attr) => { const t = D.attrTier(attr, c[field]); return `${c[field]} · ${t.name} (tier ${t.idx + 1}/${t.of})`; };
   const rows = [
     ["Spiritual Root", `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}`],
@@ -3788,15 +3828,15 @@ function startGridBattle(spec, onDone) {
   B.ui = {
     phase: "choose", skill: null, talisman: null,
     portraits: new Map(B.units.map(u => {
-      if (u.side === "player") return [u, portraitUrlForPlayer(state.c)];
+      if (u.side === "player") return [u, describePlayerPortrait(state.c)];
       if (u.kind === "beast" || u.kind === "tribulation") return [u, null];
       if (u.side === "ally") {
         const npc = (state.c.relationships || []).find(n => n.name === u.name);
-        return [u, portraitUrlForNpc(npc || { name: u.name, role: "companion" })];
+        return [u, describePortrait(npc || { name: u.name, role: "companion" })];
       }
       const def = spec.enemies.find(enemy => enemy.name === u.name);
       const npc = allNpcs.find(n => n.name === u.name);
-      return [u, portraitUrlForNpc({ ...def, ...npc, demonic: npc?.demonic || u.element === "Dark" })];
+      return [u, describePortrait({ ...def, ...npc, demonic: npc?.demonic || u.element === "Dark" })];
     })),
   };
   GC.advance(B);          // run any faster foes/allies until your turn (or a swift end)
@@ -3812,8 +3852,16 @@ function unitFallbackSvg(u) {
   return u.element ? `<span class="gc-fb-el">${C.elementIcon(u.element)}</span>` : icon(u.side === "player" ? "lotus" : "blade", { size: 18 });
 }
 function unitAvatarHtml(B, u, cls = "") {
-  const url = B.ui.portraits.get(u);
-  if (url) return portraitHtml(url, u.name, cls);
+  const baseDesc = B.ui.portraits.get(u);
+  if (baseDesc) {
+    const hpRatio = u.maxHp > 0 ? u.hp / u.maxHp : 1;
+    const liveDesc = {
+      ...baseDesc,
+      wounded: baseDesc.wounded || (u.hp > 0 && hpRatio <= 0.35),
+      deceased: u.hp <= 0,
+    };
+    return renderDynamicPortrait(liveDesc, u.name, cls, { compact: true, noTitle: true });
+  }
   return `<span class="gc-ava-fallback side-${u.side} kind-${u.kind || "unit"} ${cls}" aria-hidden="true">${unitFallbackSvg(u)}</span>`;
 }
 function groupedStatuses(u) {

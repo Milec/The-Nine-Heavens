@@ -1951,3 +1951,260 @@ body::after {
   .realm-census.saga-census { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .filter-pill { padding: 5px 8px; font-size: .67rem; }
 }
+
+/* ==================== dynamic living portraits ========================= */
+.dyn-portrait {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #0d121f;
+  isolation: isolate;
+}
+.dyn-portrait > .portrait-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter .35s ease, transform .35s ease;
+}
+.dyn-portrait > .pt-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+.dyn-portrait::before,
+.dyn-portrait::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.dyn-portrait::before { z-index: 1; }
+.dyn-portrait::after  { z-index: 3; }
+
+/* Explicit-size portrait variants */
+.dyn-portrait.hierarchy-art { width: 30px; height: 30px; flex: none; border-radius: 5px; }
+.dyn-portrait.gc-roster-art { width: 30px; height: 30px; flex: none; border-radius: 4px; }
+.dyn-portrait.gc-init-art   { width: 17px; height: 17px; flex: none; border-radius: 50%; }
+.dyn-portrait.gc-tok-art    { width: 100%; height: 100%; }
+
+/* Alignment ambient mood & soft inset rim */
+.dyn-portrait.pt-align-saintly::before {
+  background: radial-gradient(82% 72% at 50% 18%, rgba(250,224,148,.24), transparent 64%);
+  mix-blend-mode: screen;
+}
+.dyn-portrait.pt-align-saintly::after {
+  box-shadow: inset 0 0 0 1px rgba(246,216,136,.62), inset 0 0 16px rgba(246,216,136,.26);
+}
+.dyn-portrait.pt-align-righteous::before {
+  background: radial-gradient(85% 75% at 50% 16%, rgba(124,220,188,.15), transparent 62%);
+  mix-blend-mode: screen;
+}
+.dyn-portrait.pt-align-righteous::after {
+  box-shadow: inset 0 0 0 1px rgba(132,216,184,.42), inset 0 0 12px rgba(116,220,180,.14);
+}
+.dyn-portrait.pt-align-sinister::before {
+  background: linear-gradient(180deg, rgba(16,10,20,.10) 0%, rgba(74,14,32,.32) 100%);
+}
+.dyn-portrait.pt-align-sinister::after {
+  box-shadow: inset 0 0 0 1px rgba(196,68,94,.48), inset 0 0 16px rgba(108,14,34,.42);
+}
+.dyn-portrait.pt-align-demonic::before {
+  background:
+    radial-gradient(80% 70% at 50% 90%, rgba(188,24,62,.30), transparent 68%),
+    linear-gradient(180deg, rgba(24,8,20,.14) 0%, rgba(64,10,28,.28) 100%);
+}
+.dyn-portrait.pt-align-demonic::after {
+  box-shadow: inset 0 0 0 1px rgba(226,68,104,.64), inset 0 0 18px rgba(142,16,44,.48);
+}
+
+/* Beauty / presence luminescence & weathering */
+.dyn-portrait.pt-beauty-scarred::before {
+  background: radial-gradient(110% 110% at 50% 50%, transparent 48%, rgba(8,8,12,.52) 100%);
+}
+.dyn-portrait.pt-beauty-radiant::before {
+  background: radial-gradient(90% 80% at 50% 24%, rgba(255,214,228,.16), transparent 65%);
+  mix-blend-mode: screen;
+}
+.dyn-portrait.pt-beauty-immortal::before {
+  background:
+    radial-gradient(88% 78% at 50% 20%, rgba(255,244,204,.24), transparent 62%),
+    radial-gradient(70% 60% at 50% 88%, rgba(146,238,214,.14), transparent 68%);
+  mix-blend-mode: screen;
+}
+.dyn-portrait.pt-beauty-immortal::after {
+  box-shadow: inset 0 0 0 1px rgba(252,230,164,.62), inset 0 0 16px rgba(252,226,158,.24);
+}
+
+/* Lifespan aging & ascension states */
+.dyn-portrait.pt-stage-twilight::before {
+  background: radial-gradient(88% 88% at 50% 45%, transparent 48%, rgba(196,214,238,.24) 100%);
+}
+.dyn-portrait.pt-stage-twilight::after {
+  box-shadow: inset 0 0 0 1px rgba(196,210,232,.52), inset 0 0 18px rgba(16,22,36,.64);
+}
+.dyn-portrait.pt-ascended::after {
+  box-shadow: inset 0 0 0 1.2px rgba(248,220,136,.78), inset 0 0 20px rgba(132,236,204,.28);
+}
+.dyn-portrait.pt-realm-3:not(.pt-align-demonic):not(.pt-align-saintly)::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-el, #6fd6b3) 44%, transparent),
+              inset 0 0 12px color-mix(in srgb, var(--pt-el, #6fd6b3) 14%, transparent);
+}
+.dyn-portrait.pt-realm-4:not(.pt-align-demonic):not(.pt-align-saintly)::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-el, #e6c585) 58%, transparent),
+              inset 0 0 15px color-mix(in srgb, var(--pt-el, #e6c585) 22%, transparent);
+}
+
+/* Wounds, Heart-Demon unrest & Deceased */
+.dyn-portrait.pt-wounded::after {
+  box-shadow: inset 0 0 0 1px rgba(212,64,72,.62), inset 0 0 20px rgba(146,18,26,.54);
+}
+.dyn-portrait.pt-qidev::after {
+  box-shadow: inset 0 0 0 1px rgba(168,104,236,.56), inset 0 0 18px rgba(84,24,142,.44);
+}
+.dyn-portrait.pt-deceased::after {
+  box-shadow: inset 0 0 0 1.2px rgba(166,168,180,.42), inset 0 0 16px rgba(8,10,16,.68);
+}
+
+/* Compact thumbnails keep overlays clean */
+.dyn-portrait.pt-compact.pt-align-saintly::after,
+.dyn-portrait.pt-compact.pt-align-demonic::after,
+.dyn-portrait.pt-compact.pt-wounded::after {
+  box-shadow: inset 0 0 0 1.3px currentColor;
+}
+.dyn-portrait.pt-compact.pt-align-saintly { color: rgba(246,216,136,.85); }
+.dyn-portrait.pt-compact.pt-align-demonic { color: rgba(226,68,104,.88); }
+.dyn-portrait.pt-compact.pt-wounded       { color: rgba(224,72,78,.88); }
+
+/* Character Sheet Living Visage Hero Card */
+.sheet-visage {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  margin-bottom: 12px;
+  background:
+    radial-gradient(120% 90% at 12% 0%, rgba(230,197,133,.11), transparent 62%),
+    linear-gradient(180deg, rgba(24,31,48,.92), rgba(14,19,32,.96));
+  border: 1px solid var(--gold2);
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px rgba(184,147,74,.18), var(--shadow-sm);
+}
+.sheet-visage-art {
+  width: 92px;
+  height: 92px;
+  flex: none;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.55), 0 0 0 1.5px var(--accent2);
+  overflow: hidden;
+}
+.sheet-visage-info {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-visage-name {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.15;
+}
+.sheet-visage-sub {
+  font-size: .78rem;
+  color: var(--gold);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.pt-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.pt-trait {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: .66rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  background: rgba(20,27,44,.88);
+  border: 1px solid var(--line2);
+  color: var(--ink2);
+}
+.pt-trait.tone-gold    { color: var(--gold); border-color: rgba(230,197,133,.48); background: rgba(230,197,133,.10); }
+.pt-trait.tone-jade    { color: var(--jade); border-color: rgba(111,214,179,.42); background: rgba(111,214,179,.09); }
+.pt-trait.tone-rose    { color: #f6b8d0; border-color: rgba(246,184,208,.45); background: rgba(246,184,208,.10); }
+.pt-trait.tone-crimson { color: #f4868e; border-color: rgba(226,78,94,.52); background: rgba(186,28,48,.16); }
+.pt-trait.tone-violet  { color: #d3a6ff; border-color: rgba(186,120,250,.48); background: rgba(120,44,196,.16); }
+.pt-trait.tone-warn    { color: #f0bc74; border-color: rgba(236,174,84,.48); background: rgba(212,138,44,.12); }
+.pt-trait.tone-element { color: var(--pt-el, var(--jade)); border-color: color-mix(in srgb, var(--pt-el, #6fd6b3) 48%, transparent); background: color-mix(in srgb, var(--pt-el, #6fd6b3) 12%, transparent); }
+
+/* Dossier & Creator Dynamic Portrait Headers */
+.dossier-visage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.dossier-visage .dossier-art {
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 8px;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0,0,0,.5);
+}
+.dossier-visage .pt-traits {
+  justify-content: center;
+  margin-top: 2px;
+}
+.cr-pv-visage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cr-pv-portraits {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.cr-pv-art {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(0,0,0,.48);
+  position: relative;
+}
+.cr-pv-art-cap {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  font-size: .54rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  text-align: center;
+  padding: 1px 2px;
+  background: rgba(8,11,18,.78);
+  color: var(--ink2);
+  z-index: 4;
+}
+.cr-pv-meta {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 440px) {
+  .sheet-visage { gap: 11px; padding: 11px; }
+  .sheet-visage-art { width: 76px; height: 76px; }
+}
