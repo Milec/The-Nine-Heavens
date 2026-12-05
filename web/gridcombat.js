@@ -160,7 +160,7 @@ function buildEnemyUnit(def, daoMods, tribulation) {
   const hp = def.power * (def.hpMult || GRID_ENEMY_HP_MULT);
   const u = {
     side: "enemy", name: def.name, kind: def.kind, alive: true, statuses: [], shield: 0,
-    hp, maxHp: hp, qi: 0, maxQi: 0,
+    hp, maxHp: hp, qi: 30, maxQi: 30, spiritOwner: def.spiritOwner, daoMods: def.daoMods,
     atk: def.power, mitig: 0.08 + (def.kind === "rogue" ? 0.04 : 0), crit: 0.15, dodge: def.tribulation ? 0 : 0.06,
     element: def.element || null, rootElements: def.element ? [def.element] : [], attune: 0.08,
     move: def.kind === "beast" ? 4 : 3, ai: "enemy", boss: !!def.boss, reward: def.reward || 0,
@@ -250,7 +250,8 @@ export function targetCells(B, caster, skill, tx, ty) {
 const hostile = (a, b) => (a.side === "enemy") !== (b.side === "enemy");
 // Cells a unit can reach this turn (Dijkstra over terrain cost; blocked by walls,
 // chasms and other units). Returns Map "x,y" → cost.
-function reachCells(B, u, range, { avoidFlame = false } = {}) {
+function reachCells(B, u, range, { avoidFlame = false, predecessors } = {}) {
+  if (hasStatus(u, "arraySlow")) range = Math.max(0, range - 1);
   const dist = new Map(); dist.set(key(u.x, u.y), 0);
   const q = [{ x: u.x, y: u.y, c: 0 }];
   while (q.length) {
@@ -265,6 +266,7 @@ function reachCells(B, u, range, { avoidFlame = false } = {}) {
       if (nc > range) continue;
       if (dist.has(key(nx, ny)) && dist.get(key(nx, ny)) <= nc) continue;
       dist.set(key(nx, ny), nc); q.push({ x: nx, y: ny, c: nc });
+      predecessors?.set(key(nx, ny), cur);
     }
   }
   dist.delete(key(u.x, u.y));
@@ -311,11 +313,19 @@ function battleEvent(B, type, unit, { fromX = unit.x, fromY = unit.y, amount = 0
   (B.lastEvents ||= []).push({ type, x: unit.x, y: unit.y, fromX, fromY, amount, element, label });
 }
 
-function reposition(B, unit, x, y, type, label) {
+function reposition(B, unit, x, y, type, label, lines, path = [{ x, y }]) {
   if (x === unit.x && y === unit.y) return;
   const { x: fromX, y: fromY } = unit;
-  unit.x = x;
-  unit.y = y;
+  let spent = 0;
+  for (const cell of path) {
+    spent += terr(B, cell.x, cell.y).cost;
+    if (type === "move" && hasStatus(unit, "arraySlow") && spent > Math.max(0, unit.move - 1)) break;
+    const previous = { x: unit.x, y: unit.y };
+    unit.x = cell.x;
+    unit.y = cell.y;
+    triggerArrays(B, unit, "entry", lines, previous);
+    if (unit.hp <= 0 || (type !== "push" && hasStatus(unit, "arrayStun"))) break;
+  }
   battleEvent(B, type, unit, { fromX, fromY, label });
 }
 
@@ -345,6 +355,7 @@ function pushPath(B, att, def, steps, occupant = (x, y) => B.units.find(u => u.a
   let { x, y } = def;
   const dx = Math.sign(x - att.x), dy = Math.sign(y - att.y);
   let collision = null, flame = null;
+  const path = [];
   for (let i = 0; i < steps && (dx || dy); i++) {
     const nx = x + dx, ny = y + dy;
     if (!inb(nx, ny) || occupant(nx, ny) || !passable(B, nx, ny)) {
@@ -353,17 +364,20 @@ function pushPath(B, att, def, steps, occupant = (x, y) => B.units.find(u => u.a
     }
     x = nx;
     y = ny;
+    path.push({ x, y });
     if (!def.burnImmune && terr(B, x, y).hazard) flame ||= { x, y };
   }
-  return { x, y, collision, flame };
+  return { x, y, collision, flame, path };
 }
 
 function applyPush(B, att, def, skill, steps, lines) {
-  const { x, y, collision, flame } = pushPath(B, att, def, steps);
-  reposition(B, def, x, y, "push", skill.name);
+  const { x, y, collision, flame, path } = pushPath(B, att, def, steps);
+  reposition(B, def, x, y, "push", skill.name, lines, path);
+  if (def.hp <= 0) return;
   const impact = (type, damage, phrase, cell = def, element = skill.element || att.element) => {
     const amount = Math.round(damage);
     def.hp -= amount;
+    if (def === B.player && def.hp <= 0) B.fatalBoss = !!att.boss;
     battleEvent(B, type, cell, { fromX: att.x, fromY: att.y, amount, element, label: phrase });
     lines.push(`   ${def.name} ${phrase} for ${amount} damage!`);
   };
@@ -411,7 +425,7 @@ export function previewSkill(B, skill, tx, ty) {
   return result;
 }
 
-function dealHit(B, att, def, skill, lines) {
+function dealHit(B, att, def, skill, lines, spirit) {
   const rng = B.rng;
   const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1;
   const skEl = skill.element || att.element;
@@ -422,7 +436,8 @@ function dealHit(B, att, def, skill, lines) {
   if (executes) base *= skill.execute;
   const { matchup, mult, label } = elementalEffect(B, att, def, skEl);
   const flank = isFlanked(B, att, def);
-  const crit = rng.random() < (att.crit || 0);
+  base *= spirit?.multiplier || 1;
+  const crit = rng.random() < Math.min(1, (att.crit || 0) + (spirit?.crit || 0));
   base *= mult * (flank ? 1.20 : 1) * (crit ? 2 + (att.daoMods?.critDmg || 0) : 1) * rng.uniform(0.9, 1.1);
   if (rng.random() < clampN((def.dodge || 0) + coverDodge(B, def), 0, 0.85)) {
     lines.push(`${sentenceName(def)} slips aside, evading ${att.name}'s ${skill.name}!`);
@@ -436,12 +451,19 @@ function dealHit(B, att, def, skill, lines) {
   if (def.shield > 0) { const a = Math.min(def.shield, dmg); def.shield -= a; dmg -= a; }
   dmg = Math.max(0, Math.round(dmg)); if (!isFinite(dmg)) dmg = 0;    // never let a bad stat make a foe immortal
   def.hp -= dmg;
+  if (def === B.player && def.hp <= 0) B.fatalBoss = !!att.boss;
   battleEvent(B, "hit", def, { fromX: att.x, fromY: att.y, amount: dmg, element: skEl, label: skill.name });
   lines.push(`${sentenceName(att)}'s ${skill.name} hits ${def.name} — ${dmg}${crit ? " CRIT" : ""}${attuned ? " (attuned)" : ""}${executes ? " (execute)" : ""}${matchup > 1.05 ? " (advantage)" : matchup < 0.95 ? " (resisted)" : ""}${flank ? " (flanked)" : ""}${label}.`);
   const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0);
   if (lifeFrac && dmg > 0) { att.hp = Math.min(att.maxHp, att.hp + dmg * lifeFrac); }
   const cs = def.statuses.find(s => s.type === "counter");
-  if (cs && dmg > 0) { const refl = Math.round(dmg * cs.value); att.hp -= refl; def.statuses = def.statuses.filter(s => s !== cs); lines.push(`   ${def.name} reflects ${refl} back!`); }
+  if (cs && dmg > 0) {
+    const refl = Math.round(dmg * cs.value);
+    att.hp -= refl;
+    if (att === B.player && att.hp <= 0) B.fatalBoss = !!def.boss;
+    def.statuses = def.statuses.filter(s => s !== cs);
+    lines.push(`   ${def.name} reflects ${refl} back!`);
+  }
   return true;
 }
 function applyStatusTo(B, att, def, t, lines) {
@@ -465,12 +487,24 @@ function resolveArt(B, att, skill, tx, ty, lines) {
   const hits = skill.hits || 1, { push } = shapeOf(skill);
   for (const def of targets) {
     let landed = false;
+    const owner = att.spiritOwner || att.ref;
+    const spirit = C.natalSpiritProc(owner, att, def, "attack", B.rng, lines);
     for (let h = 0; h < hits && def.hp > 0; h++) {
-      if (dealHit(B, att, def, skill, lines)) landed = true;
+      if (dealHit(B, att, def, skill, lines, spirit)) landed = true;
     }
     applyStatusTo(B, att, def, skill.target, lines);
     applyStatusTo(B, att, def, skill.target2, lines);
-    if (landed) C.applyDaoProcs(att, t => applyStatusTo(B, att, def, t, lines));
+    if (landed) {
+      C.applyDaoProcs(att, t => applyStatusTo(B, att, def, t, lines));
+      if (spirit) {
+        lines.push(`✦ ${spirit.label} guides the strike.`);
+        battleEvent(B, "status", att, { label: spirit.label });
+      }
+      const burst = def.hp > 0 && C.natalSpiritProc(owner, att, def, "hit", B.rng, lines);
+      if (burst && def === B.player && def.hp <= 0) B.fatalBoss = !!att.boss;
+      if (burst) battleEvent(B, burst.type, def,
+        { fromX: att.x, fromY: att.y, amount: burst.amount, element: burst.element, label: burst.label });
+    }
     if (landed && push && def.hp > 0) applyPush(B, att, def, skill, push, lines);
     if (skill.sunder && def.hp > 0) { addStatus(def, "sunder", skill.sunder.turns + 1, skill.sunder.value); lines.push(`   ${def.name}'s guard is sundered!`); }
   }
@@ -479,6 +513,10 @@ function resolveArt(B, att, skill, tx, ty, lines) {
 
 /* ------------------------------ unit turns ------------------------------- */
 function tickStart(B, u, lines) {
+  const ward = C.natalSpiritProc(u.spiritOwner || u.ref, u, null, "turn", B.rng, lines);
+  if (ward) battleEvent(B, ward.type, u, { amount: ward.amount, label: ward.label });
+  triggerArrays(B, u, "start", lines);
+  if (u.hp <= 0) return false;
   for (const s of u.statuses) {
     if (s.type === "burn" && u.burnImmune) continue;
     if (s.type === "burn" || s.type === "bleed") {
@@ -489,7 +527,7 @@ function tickStart(B, u, lines) {
     }
     if (s.type === "regen") u.hp = Math.min(u.maxHp, u.hp + u.maxHp * s.value);
   }
-  const stunned = u.statuses.some(s => s.type === "stun" && s.turns > 1);
+  const stunned = u.statuses.some(s => (s.type === "stun" && s.turns > 1) || s.type === "arrayStun");
   for (const s of u.statuses) s.turns--;
   u.statuses = u.statuses.filter(s => s.turns > 0);
   // Standing terrain bites or blesses.
@@ -549,13 +587,17 @@ function positionForAttack(B, u, foes, kit, options) {
     }
     return best;
   };
-  let best = pickBest(reachCells(B, u, u.move, { avoidFlame: !u.burnImmune }));
+  const predecessors = new Map();
+  let best = pickBest(reachCells(B, u, u.move, { avoidFlame: !u.burnImmune, predecessors }));
   if (best === u && !u.burnImmune) {
     // If spirit-flame chokes off every safe step, allow crossing it rather than stalling.
-    best = pickBest(reachCells(B, u, u.move, { avoidFlame: false }));
+    predecessors.clear();
+    best = pickBest(reachCells(B, u, u.move, { predecessors }));
   }
   if (best === u) return false;
-  reposition(B, u, best.x, best.y, "move", u.name);
+  const path = [];
+  for (let cell = best; cell.x !== u.x || cell.y !== u.y; cell = predecessors.get(key(cell.x, cell.y))) path.push(cell);
+  reposition(B, u, best.x, best.y, "move", u.name, B.feed, path.reverse());
   return true;
 }
 
@@ -630,9 +672,11 @@ function aiTurn(B, u, lines) {
   });
   let options = plans();
   if (positionForAttack(B, u, foes, kit, options)) options = plans();
+  if (u.hp <= 0 || hasStatus(u, "arrayStun")) return;
   if (options.length) {
     const { m, aim } = B.rng.choices(options, options.map(p => p.w));
-    if (shapeOf(m).dash) reposition(B, u, aim.origin.x, aim.origin.y, "dash", m.name);
+    if (shapeOf(m).dash) reposition(B, u, aim.origin.x, aim.origin.y, "dash", m.name, lines);
+    if (u.hp <= 0 || hasStatus(u, "arrayStun")) return;
     resolveArt(B, u, m, aim.x, aim.y, lines);
   } else if (special) {
     lines.push("You slip beyond the ultimate's reach.");
@@ -647,7 +691,7 @@ function aiTurn(B, u, lines) {
 // spec: { enemies:[enemyDef...], danger, title, nonLethal, tribulation }
 export function createGridBattle(c, spec, rng) {
   const cells = genMap(rng, spec);
-  const B = { cells, rng, units: [], round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
+  const B = { cells, rng, units: [], arrays: [], round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
     tribulation: !!spec.tribulation, nonLethal: !!spec.nonLethal, noSpoils: !!spec.noSpoils,
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
@@ -701,6 +745,7 @@ export function advance(B) {
   while (guard++ < 400) {
     B.idx++;
     if (B.idx >= B.order.length) {
+      B.arrays = (B.arrays || []).filter(array => --array.turns > 0);
       B.idx = -1; B.round++; B.order = B.units.filter(u => u.alive);
       if (B.tribulation) for (const u of B.units) if (u.alive && u.side === "enemy") addStatus(u, "empower", 99, 0.06);   // the heavens' wrath mounts
       if (B.round > 30) {   // a battle cannot drag forever — terrain stalemates end in a withdrawal
@@ -723,6 +768,8 @@ export function advance(B) {
     if (stunned) {
       u.acted = true;
       B.feed.push(`${sentenceName(u)} is held fast and cannot act.`);
+      finishUnitTurn(B, u);
+      if (B.over) return { over: true };
       continue;
     }
     if (u.side === "player") {
@@ -731,11 +778,23 @@ export function advance(B) {
       return { await: true, unit: u };
     }
     aiTurn(B, u, B.feed);
-    markFallen(B, B.feed);
-    if (checkOver(B)) return { over: true };
+    finishUnitTurn(B, u);
+    if (B.over) return { over: true };
   }
   return { over: B.over };
 }
+function finishUnitTurn(B, unit) {
+  if (unit.hp > 0) triggerArrays(B, unit, "end", B.feed);
+  // An entry stun stops this action immediately. An end-of-turn stun survives
+  // until the target's next start, where normal upkeep consumes it.
+  for (const status of unit.statuses) {
+    if (status.type === "arrayStun" && status.source === "entry") status.turns = 0;
+  }
+  unit.statuses = unit.statuses.filter(status => status.turns > 0);
+  markFallen(B, B.feed);
+  checkOver(B);
+}
+
 function markFallen(B, lines) {
   for (const u of B.units) {
     if (!u.alive || u.hp > 0 || (u === B.player && B.nonLethal)) continue;
@@ -748,10 +807,123 @@ function markFallen(B, lines) {
 // ---- player actions ----
 const activePlayer = B => !B.over && B.cur === B.player && B.player.alive
   && !B.player.acted && !hasStatus(B.player, "stun");
+function arrayCharge(c, arrayKey) {
+  return c.battleArrays?.[arrayKey] || 0;
+}
+
+export function availableBattleArrays(c) {
+  return D.BATTLE_ARRAYS.filter(array =>
+    arrayCharge(c, array.key) > 0 || (c.arraySkill || 0) >= array.minSkill + 20);
+}
+
+export function arrayTargets(B, arrayKey) {
+  const array = availableBattleArrays(B.ref).find(a => a.key === arrayKey);
+  if (!activePlayer(B) || !array || B.player.qi < array.qiCost) return [];
+  const targets = [];
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    if (passable(B, x, y) && cheb(B.player, { x, y }) <= array.range) targets.push(key(x, y));
+  }
+  return targets;
+}
+
+export function previewArray(B, arrayKey, tx, ty) {
+  if (!Number.isInteger(tx) || !Number.isInteger(ty) || !arrayTargets(B, arrayKey).includes(key(tx, ty))) return { cells: [], targets: [] };
+  const array = D.BATTLE_ARRAY_BY_KEY[arrayKey], cells = [];
+  for (let y = Math.max(0, ty - array.radius); y <= Math.min(GH - 1, ty + array.radius); y++) {
+    for (let x = Math.max(0, tx - array.radius); x <= Math.min(GW - 1, tx + array.radius); x++) cells.push([x, y]);
+  }
+  const targets = cells.map(([x, y]) => unitAt(B, x, y)).filter(u => u &&
+    (array.kind === "sanctuary" ? !hostile(B.player, u) : hostile(B.player, u)));
+  return { cells, targets };
+}
+
+const containsCell = (array, x, y) => array.cells.some(([ax, ay]) => ax === x && ay === y);
+
+export function arrayAtCell(B, x, y) {
+  return (B.arrays || []).find(array => containsCell(array, x, y)) || null;
+}
+
+export function playerArray(B, arrayKey, tx, ty) {
+  const { cells } = previewArray(B, arrayKey, tx, ty);
+  if (!cells.length) return { lines: ["You cannot deploy that array on this cell."] };
+  B.lastEvents = [];
+  const { name, cn, element, kind, duration, qiCost } = D.BATTLE_ARRAY_BY_KEY[arrayKey];
+  const c = B.ref, u = B.player;
+  if (arrayCharge(c, arrayKey) > 0) c.battleArrays[arrayKey]--;
+  u.qi -= qiCost;
+  const array = { id: `${B.round}:${arrayKey}`, key: arrayKey, name, cn, element, kind, side: u.side,
+    cx: tx, cy: ty, cells, turns: duration, power: u.atk * (1 + (c.arraySkill || 0) / 100) };
+  (B.arrays ||= []).push(array);
+  battleEvent(B, "status", { x: tx, y: ty }, { fromX: u.x, fromY: u.y, element, label: name });
+  const result = completePlayerAction(B, [`✦ You deploy the ${name} (${cn}).`]);
+  if (!B.over) finishUnitTurn(B, u);
+  const previousFeedLength = B.feed.length;
+  return { ...result, ...advance(B), lines: [...result.lines, ...B.feed.slice(previousFeedLength)] };
+}
+
+function triggerArrays(B, unit, phase, lines, previous) {
+  for (const array of B.arrays || []) {
+    if (unit.hp <= 0 || !containsCell(array, unit.x, unit.y)) continue;
+    const enemy = hostile(array, unit);
+    const source = { x: array.cx, y: array.cy };
+    if (phase === "entry" && (!enemy || containsCell(array, previous.x, previous.y))) continue;
+    if (phase !== "entry" && phase !== (array.kind === "damage" ? "end" : "start")) continue;
+    if (array.kind === "sanctuary") {
+      if (enemy) continue;
+      const hp = restoreHp(B, unit, unit.maxHp * 0.10, array.name, source);
+      const shield = unit.maxHp * 0.08;
+      grantShield(B, unit, shield, array.name, source);
+      lines.push(`✦ ${array.name} shelters ${unit.name} (+${Math.round(hp)} HP, +${Math.round(shield)} shield).`);
+      continue;
+    }
+    if (!enemy) continue;
+    const scale = array.kind === "damage" ? 0.22 : array.kind === "trap" ? 0.12 : 0.15;
+    const raw = Math.max(1, Math.round(array.power * scale * C.elementMult(array.element, unit.element)
+      * (1 - Math.max(0, unit.mitig - sunderAmt(unit)))));
+    const absorbed = Math.min(unit.shield, raw);
+    unit.shield -= absorbed;
+    const amount = raw - absorbed;
+    unit.hp -= amount;
+    battleEvent(B, "hit", unit,
+      { fromX: source.x, fromY: source.y, amount, element: array.element, label: array.name });
+    lines.push(`✦ ${array.name} strikes ${unit.name} for ${amount} ${array.element} damage.`);
+    if (unit.hp <= 0) continue;
+    if (array.kind === "trap") {
+      refreshArrayStatus(unit, array, "arraySlow", 2, 1);
+      refreshArrayStatus(unit, array, "sunder", 2, 0.12);
+    } else if (array.kind === "damage" && B.rng.random() < 0.30) {
+      const status = refreshArrayStatus(unit, array, "arrayStun", 1, 0);
+      status.source = phase;
+      battleEvent(B, "status", unit, { fromX: source.x, fromY: source.y, label: "stun" });
+      lines.push(`   ${unit.name} is stunned by the thunder net!`);
+    } else if (array.kind === "drain") {
+      refreshArrayStatus(unit, array, "bleed", 2, 0.04);
+      refreshArrayStatus(unit, array, "weaken", 2, 0.12);
+      const caster = B.player;
+      const qi = Math.min(unit.qi || 0, caster.maxQi - caster.qi, 6);
+      if (qi > 0 && caster.hp > 0) {
+        unit.qi -= qi; caster.qi += qi;
+        lines.push(`   The seal returns ${Math.round(qi)} qi to ${caster.name}.`);
+      }
+    }
+  }
+}
+
+function refreshArrayStatus(unit, array, type, turns, value) {
+  let status = unit.statuses.find(s => s.type === type && s.arrayKey === array.key);
+  if (status) status.turns = Math.max(status.turns, turns);
+  else {
+    status = { type, turns, value, arrayKey: array.key };
+    unit.statuses.push(status);
+  }
+  return status;
+}
+
 export function playerMove(B, x, y) {
   const u = B.cur;
   if (!activePlayer(B) || u.moved || !reachCells(B, u, u.move).has(key(x, y))) return false;
-  u.x = x; u.y = y; u.moved = true; return true;
+  u.x = x; u.y = y; u.moved = true;
+  return true;
 }
 export function playerSkills(c) { return C.playerSkills(c); }
 
@@ -780,7 +952,7 @@ export function playerAct(B, skill, tx, ty) {
   if (shape.dash) {
     const landing = aimOrigin(B, u, shape, tx, ty);
     if (!landing) return { lines: ["There is nowhere to land."] };
-    reposition(B, u, landing.x, landing.y, "dash", skill.name);
+    reposition(B, u, landing.x, landing.y, "dash", skill.name, lines);
     u.moved = true;
   }
   u.qi -= skill.qi || 0;
@@ -855,7 +1027,7 @@ export function playerWithdraw(B) {
 // End the player's turn and run the queue until the next player turn or the end.
 export function endPlayerTurn(B) {
   B.lastEvents = [];
-  if (B.over) return { over: true };
+  if (!B.over && B.cur === B.player) finishUnitTurn(B, B.player);
   return advance(B);
 }
 
@@ -900,7 +1072,7 @@ export function finishGridBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils from the field.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12)); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12, B.fatalBoss ? "dao_fissure" : null, rng)); }
     else { c.alive = false; c.causeOfDeath = `cut down on the field of battle`; c.hp = 0; c.log.push([c.age, "Killed in a pitched battle."]); lines.push("☠ You fall upon the field. Your journey ends here."); }
   }
   if (c.alive) E.recomputeMaxHp(c);
