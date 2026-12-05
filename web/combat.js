@@ -62,6 +62,9 @@ export const SKILLS = {
   azure_formation: { id: "azure_array", tech: "azure_formation", name: "Azure Sword Formation", qi: 30, dmg: 0.34, hits: 3, element: "Metal", desc: "A formation of azure flying swords: three elemental strikes." },
   heavensword_myriad: { id: "myriad_return", tech: "heavensword_myriad", name: "Ten-Thousand Swords Return", qi: 38, dmg: 1.05, pierce: 0.5, element: "Metal", desc: "Every blade under heaven descends at once — a realm-shaking cut." },
   bloodcult_sea: { id: "blood_sea", tech: "bloodcult_sea", name: "Boundless Blood Sea", qi: 30, dmg: 0.66, element: "Dark", lifesteal: 0.6, karma: -2, desc: "A tide of blood that drowns the foe and heals you deeply. It stains the soul." },
+  pillpavilion_flame: { id: "pillpavilion_flame", tech: "pillpavilion_flame", name: "Nine-Cauldron Spirit Fire", qi: 29, dmg: 0.62, element: "Fire", range: 4, shape: "blast", radius: 1, target: { type: "burn", turns: 3, value: 0.06 }, desc: "Refining flames engulf an area and burn for 3 turns." },
+  frostpalace_domain: { id: "frostpalace_domain", tech: "frostpalace_domain", name: "Ten-Thousand Mile Frost", qi: 34, dmg: 0.55, element: "Ice", range: 3, shape: "blast", radius: 2, target: { type: "stun", turns: 1, value: 0 }, desc: "Flash-freeze a wide area, stunning enemies for one turn." },
+  starforge_descent: { id: "starforge_descent", tech: "starforge_descent", name: "Astral Starfall Array", qi: 38, dmg: 0.88, element: "Void", range: 5, shape: "blast", radius: 2, pierce: 0.45, desc: "Bring down distant stars in a blast that pierces 45% of defense." },
 };
 const SKILL_BY_TECH = {};
 for (const k in SKILLS) if (SKILLS[k].tech) SKILL_BY_TECH[SKILLS[k].tech] = SKILLS[k];
@@ -69,7 +72,7 @@ for (const k in SKILLS) if (SKILLS[k].tech) SKILL_BY_TECH[SKILLS[k].tech] = SKIL
 export function playerSkills(c) {
   const list = [SKILLS.strike, SKILLS.guard];
   for (const t of c.techniques) if (SKILL_BY_TECH[t]) list.push(SKILL_BY_TECH[t]);
-  for (const ct of (c.customTechs || [])) if (ct.skill) list.push(ct.skill);   // your own forged arts
+  for (const ct of (c.customTechs || [])) if (ct.skill) list.push(E.forgedSkill(ct.skill));   // your own forged arts
   return list;
 }
 
@@ -94,31 +97,31 @@ const BEAST_ELEM = { "Flame-Mane Lion": "Fire", "Frost Python": "Ice", "Thunder 
  * matches resolveSkill (dmg is a fraction of the enemy's power). */
 const KITS = {
   beast: { basic: { name: "Claw", dmg: 0.43 }, moves: [
-    { w: 5, m: { name: "Pounce", dmg: 0.70 } },
+    { w: 5, m: { name: "Pounce", range: 3, dash: true, dmg: 0.70 } },
     { w: 3, m: { name: "Feral Roar", type: "buff", self: { type: "empower", turns: 2, value: 0.25 } } },
     { w: 2, m: { name: "Rending Bite", dmg: 0.50, target: { type: "bleed", turns: 3, value: 0.05 } } },
   ] },
   rogue: { basic: { name: "Slash", dmg: 0.43 }, moves: [
-    { w: 5, m: { name: "Heavy Strike", dmg: 0.68 } },
+    { w: 5, m: { name: "Heavy Strike", push: 1, dmg: 0.68 } },
     { w: 3, m: { name: "Crippling Cut", dmg: 0.45, target: { type: "weaken", turns: 2, value: 0.2 } } },
     { w: 2, m: { name: "Smoke & Step", type: "defend", shield: 0.20 } },
   ] },
 };
 // Signature moves keyed by foe name, mixed into that foe's kit.
 const NAMED = {
-  "Corpse Refiner": { w: 4, m: { name: "Corpse Miasma", dmg: 0.42, element: "Dark", target: { type: "bleed", turns: 3, value: 0.06 } } },
+  "Corpse Refiner": { w: 4, m: { name: "Corpse Miasma", range: 3, shape: "blast", radius: 1, dmg: 0.42, element: "Dark", target: { type: "bleed", turns: 3, value: 0.06 } } },
   "Demonic Outrider": { w: 4, m: { name: "Blood Drain", dmg: 0.55, element: "Dark", lifesteal: 0.6 } },
   "Fallen Puppet": { w: 3, m: { name: "Iron Carapace", type: "defend", shield: 0.30 } },
-  "Flame-Mane Lion": { w: 4, m: { name: "Inferno Maw", dmg: 0.55, element: "Fire", target: { type: "burn", turns: 3, value: 0.06 } } },
-  "Frost Python": { w: 4, m: { name: "Frost Coil", dmg: 0.50, element: "Ice", target: { type: "stun", turns: 1, value: 0, chance: 0.5 } } },
-  "Thunder Roc": { w: 4, m: { name: "Thunderclap", dmg: 0.62, element: "Lightning" } },
+  "Flame-Mane Lion": { w: 4, m: { name: "Inferno Maw", range: 3, shape: "line", dmg: 0.55, element: "Fire", target: { type: "burn", turns: 3, value: 0.06 } } },
+  "Frost Python": { w: 4, m: { name: "Frost Coil", range: 2, shape: "blast", radius: 1, dmg: 0.50, element: "Ice", target: { type: "stun", turns: 1, value: 0, chance: 0.5 } } },
+  "Thunder Roc": { w: 4, m: { name: "Thunderclap", range: 5, shape: "blast", radius: 1, dmg: 0.62, element: "Lightning" } },
   "Venom Serpent": { w: 4, m: { name: "Venom Fang", dmg: 0.44, element: "Wood", target: { type: "bleed", turns: 4, value: 0.05 } } },
-  "Abyssal Drake": { w: 4, m: { name: "Drowning Surge", dmg: 0.56, element: "Water", target: { type: "weaken", turns: 2, value: 0.22 } } },
-  "Stone-Hide Rhino": { w: 4, m: { name: "Avalanche Charge", dmg: 0.66, element: "Earth", target: { type: "stun", turns: 1, value: 0, chance: 0.35 } } },
-  "Tide-Maned Hippocamp": { w: 3, m: { name: "Tidal Crash", dmg: 0.52, element: "Water" } },
-  "Gale Talon Eagle": { w: 4, m: { name: "Cyclone Dive", dmg: 0.58, element: "Wind" } },
-  "Poison-Hand Assassin": { w: 4, m: { name: "Creeping Toxin", dmg: 0.40, element: "Wood", target: { type: "bleed", turns: 4, value: 0.06 } } },
-  "Renegade Sword-Cultivator": { w: 4, m: { name: "Sword Storm", dmg: 0.30, hits: 2, element: "Metal" } },
+  "Abyssal Drake": { w: 4, m: { name: "Drowning Surge", range: 4, shape: "line", push: 1, dmg: 0.56, element: "Water", target: { type: "weaken", turns: 2, value: 0.22 } } },
+  "Stone-Hide Rhino": { w: 4, m: { name: "Avalanche Charge", range: 3, dash: true, push: 2, dmg: 0.66, element: "Earth", target: { type: "stun", turns: 1, value: 0, chance: 0.35 } } },
+  "Tide-Maned Hippocamp": { w: 3, m: { name: "Tidal Crash", range: 3, shape: "blast", radius: 1, push: 2, dmg: 0.52, element: "Water" } },
+  "Gale Talon Eagle": { w: 4, m: { name: "Cyclone Dive", range: 4, dash: true, push: 1, dmg: 0.58, element: "Wind" } },
+  "Poison-Hand Assassin": { w: 4, m: { name: "Creeping Toxin", range: 3, shape: "line", dmg: 0.40, element: "Wood", target: { type: "bleed", turns: 4, value: 0.06 } } },
+  "Renegade Sword-Cultivator": { w: 4, m: { name: "Sword Storm", range: 4, shape: "line", dmg: 0.30, hits: 2, element: "Metal" } },
 };
 function buildKit(kind, name) {
   const base = KITS[kind] || KITS.rogue;
@@ -144,7 +147,7 @@ function npcKit(npc) {
   const moves = [];
   for (const t of (npc.techniques || [])) {
     const s = SKILL_BY_TECH[t]; if (!s || !s.dmg) continue;
-    moves.push({ w: 3, m: { name: s.name, dmg: s.dmg * 0.9, element: s.element, target: s.target, hits: s.hits, lifesteal: s.lifesteal, pierce: s.pierce } });
+    moves.push({ w: 3, m: { tech: s.tech, name: s.name, dmg: s.dmg * 0.9, element: s.element, target: s.target, hits: s.hits, lifesteal: s.lifesteal, pierce: s.pierce, range: s.range, shape: s.shape, radius: s.radius } });
   }
   return moves.length ? { basic: { name: "Qi Strike", dmg: 0.42 }, moves } : buildKit("rogue", "");
 }
@@ -172,9 +175,9 @@ export function makeBoss(c, rng, opts = {}) {
     reward: Math.floor((c.realm + 2) * rng.randint(20, 40)) });
   // A boss draws on a richer, deadlier kit.
   e.kit = { basic: { name: "Strike", dmg: 0.46 }, moves: [
-    { w: 5, m: { name: "Crushing Blow", dmg: 0.72 } },
-    { w: 3, m: { name: "Domain Pressure", dmg: 0.5, element, target: { type: "weaken", turns: 2, value: 0.25 } } },
-    { w: 3, m: { name: "Soul Lash", dmg: 0.55, element: "Dark", target: { type: "stun", turns: 1, value: 0, chance: 0.4 } } },
+    { w: 5, m: { name: "Crushing Blow", push: 1, dmg: 0.72 } },
+    { w: 3, m: { name: "Domain Pressure", range: 4, shape: "blast", radius: 1, dmg: 0.5, element, target: { type: "weaken", turns: 2, value: 0.25 } } },
+    { w: 3, m: { name: "Soul Lash", range: 3, shape: "line", dmg: 0.55, element: "Dark", target: { type: "stun", turns: 1, value: 0, chance: 0.4 } } },
     { w: 2, m: { name: "Blood Recovery", type: "heal", heal: 0.14 } },
   ] };
   e.ultName = opts.ultName || ULTIMATES[element] || "Annihilation Strike";
@@ -186,10 +189,10 @@ export function makeTribulation(c, rng) {
   // A survival race: endure the heavenly lightning while dispersing the cloud.
   const power = E.power(c) * (0.70 + c.realm * 0.04);
   const e = makeEnemy(c, rng, { kind: "tribulation", name: "Heavenly Tribulation", power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
-  e.kit = { basic: { name: "Heavenly Bolt", dmg: 0.50, element: "Lightning" }, moves: [
-    { w: 5, m: { name: "Forked Lightning", dmg: 0.66, element: "Lightning" } },
-    { w: 2, m: { name: "Heart-Demon Surge", dmg: 0.40, element: "Dark", target: { type: "weaken", turns: 2, value: 0.2 } } },
-    { w: 1, m: { name: "TRIBULATION THUNDER", dmg: 1.0, element: "Lightning" } },
+  e.kit = { basic: { name: "Heavenly Bolt", range: 5, dmg: 0.50, element: "Lightning" }, moves: [
+    { w: 5, m: { name: "Forked Lightning", range: 5, shape: "blast", radius: 1, dmg: 0.66, element: "Lightning" } },
+    { w: 2, m: { name: "Heart-Demon Surge", range: 5, shape: "line", dmg: 0.40, element: "Dark", target: { type: "weaken", turns: 2, value: 0.2 } } },
+    { w: 1, m: { name: "TRIBULATION THUNDER", range: 6, shape: "blast", radius: 1, dmg: 1.0, element: "Lightning" } },
   ] };
   return e;
 }
@@ -232,7 +235,7 @@ export function playerCombatStats(c) {
     daoPierce: dm.pierce || 0,
     healBonus: ph.healBonus || 0, vsDemon: ph.vsDemon || 0, burnImmune: !!ph.burnImmune,
     // A tempered Dao Heart shrugs off mind-afflictions (stun/weaken) in battle.
-    mentalResist: E.mentalResist(c),
+    mentalResist: clampN(E.mentalResist(c) + dm.mentalResist, 0, 1),
     element: rootEls.length ? rootEls[0] : null, rootElements: rootEls, attune,
     daoShieldFrac: dm.shield || 0, daoRegen: dm.regen || 0, daoMods: dm,
   };
@@ -249,7 +252,7 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
     atk: S.atk, mitig: S.mitig, crit: S.crit, dodge: S.dodge,
     equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce,
     healBonus: S.healBonus, vsDemon: S.vsDemon, burnImmune: S.burnImmune,
-    mentalResist: S.mentalResist,
+    mentalResist: S.mentalResist, daoMods: S.daoMods,
     element: S.element, rootElements: S.rootElements, attune: S.attune,
     shield: 0, statuses: [], beast: E.beastPower(c),
     beastElement: (c.beast && c.beast.alive) ? (c.beast.element || null) : null,
@@ -329,6 +332,28 @@ function tickStart(B, u, lines) {
 }
 const icon = u => u.isPlayer ? "🧘" : (elementIcon(u.element));
 
+// Roll once per landed attack against each target, including multi-hit arts.
+export function applyDaoProcs(att, applyTarget) {
+  const dm = att.daoMods;
+  if (dm?.burnProc) applyTarget({ type: "burn", turns: 3, value: 0.04, chance: dm.burnProc });
+  if (dm?.sunderProc) applyTarget({ type: "sunder", turns: 2, value: 0.10, chance: dm.sunderProc });
+}
+
+export function dreamCounter(def, att, lines) {
+  const value = def.daoMods?.dreamCounter;
+  if (!value) return;
+  const existing = att.statuses.find(s => s.source === "dream");
+  if (existing) existing.turns = 3;
+  else att.statuses.push({ type: "weaken", turns: 3, value, source: "dream" });
+  lines.push(`   ${att.name} reels from ${def.name}'s dream counter (weakened).`);
+}
+
+export function bossUltimate(boss) {
+  const element = boss.ultElement || boss.element;
+  const shape = ["Metal", "Lightning", "Thunder"].includes(element) ? "line" : "blast";
+  return { id: "boss_ultimate", name: boss.ultName || "Ultimate", dmg: 1.05, element, pierce: 0.25, range: 5, shape };
+}
+
 export function masteryMultiplier(c, skill) {
   if (!skill || !skill.tech || !c || !c.mastery) return 1;
   return 1 + D.masteryRank(c.mastery[skill.tech] || 0)[2];
@@ -362,6 +387,7 @@ function resolveSkill(B, att, def, skill, lines) {
   const hits = skill.hits || 1;
   const demonFoe = !att.isPlayer ? false : (def.element === "Dark" || /demon|corpse|blood|ghost|devil|fiend|abyss/i.test(def.name || ""));
   const demonBonus = (att.vsDemon && demonFoe) ? (1 + att.vsDemon) : 1;
+  let landed = false;
   for (let h = 0; h < hits; h++) {
     if (def.hp <= 0) break;
     const skEl = skill.element || att.element;
@@ -370,11 +396,16 @@ function resolveSkill(B, att, def, skill, lines) {
     // Execute: a reaping art falls catastrophically on a foe near death.
     const exec = skill.execute && def.hp <= def.maxHp * 0.30;
     if (exec) base *= skill.execute;
-    let mult = elementMult(skEl, def.element);
+    const mult = elementMult(skEl, def.element);
     const crit = rng.random() < att.crit;
-    if (crit) mult *= 2;
-    base *= mult * rng.uniform(0.9, 1.1);
-    if (rng.random() < def.dodge) { lines.push(`${icon(def)} ${def.name} evades${hits > 1 ? ` hit ${h + 1}` : ""} — dodged!`); continue; }
+    const fanned = att.daoMods?.vsBurn && hasStatus(def, "burn");
+    base *= mult * (crit ? 2 + (att.daoMods?.critDmg || 0) : 1) * (1 + (fanned || 0)) * rng.uniform(0.9, 1.1);
+    if (rng.random() < def.dodge) {
+      lines.push(`${icon(def)} ${def.name} evades${hits > 1 ? ` hit ${h + 1}` : ""} — dodged!`);
+      dreamCounter(def, att, lines);
+      continue;
+    }
+    landed = true;
     // Sunder debuffs the foe's mitigation; pierce ignores a fraction of what's left.
     const effMitig = Math.max(0, def.mitig - sunderAmt(def));
     let dmg = base * (1 - effMitig * (1 - clampN((skill.pierce || 0) + (att.daoPierce || 0), 0, 0.9)));
@@ -383,7 +414,7 @@ function resolveSkill(B, att, def, skill, lines) {
     if (def.shield > 0) { const a = Math.min(def.shield, dmg); def.shield -= a; dmg -= a; }
     dmg = Math.max(0, Math.round(dmg));
     def.hp -= dmg;
-    lines.push(`${icon(att)} ${att.name} — ${skill.name}${hits > 1 ? ` (${h + 1}/${hits})` : ""}${attuned ? " 🜂" : ""}${exec ? " ☠EXECUTE" : ""}${mult > 1.05 && !crit ? " 🔆" : ""}${crit ? " 💥CRIT" : ""} → ${dmg} dmg${attuned ? " (attuned)" : ""}${mult > 1.05 ? " (advantage)" : mult < 0.95 ? " (resisted)" : ""}.`);
+    lines.push(`${icon(att)} ${att.name} — ${skill.name}${hits > 1 ? ` (${h + 1}/${hits})` : ""}${attuned ? " 🜂" : ""}${exec ? " ☠EXECUTE" : ""}${fanned ? " (fanned)" : ""}${mult > 1.05 && !crit ? " 🔆" : ""}${crit ? " 💥CRIT" : ""} → ${dmg} dmg${attuned ? " (attuned)" : ""}${mult > 1.05 ? " (advantage)" : mult < 0.95 ? " (resisted)" : ""}.`);
     const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0);
     if (lifeFrac && dmg > 0) { const hh = dmg * lifeFrac; att.hp = Math.min(att.maxHp, att.hp + hh); lines.push(`   ${att.name} drains ${Math.round(hh)} HP.`); }
     // Counter / reflect: a defender in a reflecting stance turns force back.
@@ -402,6 +433,7 @@ function resolveSkill(B, att, def, skill, lines) {
   };
   applyTarget(skill.target);
   applyTarget(skill.target2);
+  if (landed) applyDaoProcs(att, applyTarget);
   // Sunder rends the foe's defense for a few turns (stacks with other sunders).
   if (skill.sunder && def.hp > 0) { addStatus(def, "sunder", skill.sunder.turns + 1, skill.sunder.value); lines.push(`   ${def.name}'s defense is rent — armour sundered!`); }
 }
@@ -506,7 +538,7 @@ function takeRound(B, actionId) {
     // Release the telegraphed ultimate.
     En._charging = false;
     lines.push(`⚡ ${En.name} unleashes ${En.ultName || "its ultimate"}!`);
-    resolveSkill(B, En, P, { name: En.ultName || "Ultimate", dmg: 1.05, element: En.ultElement || En.element, pierce: 0.25 }, lines);
+    resolveSkill(B, En, P, bossUltimate(En), lines);
   } else {
     const choice = enemyChoose(B);
     if (choice.enrage) { addStatus(En, "empower", 99, 0.30); lines.push(`🔥 ${En.name} ENRAGES — its aura erupts!`); }
@@ -521,7 +553,7 @@ function takeRound(B, actionId) {
   // --- end of round upkeep ---
   tickStart(B, P, lines);
   // Qi recovers each round; a deep spiritual sea (soul) replenishes it the faster.
-  P.qi = Math.min(P.maxQi, P.qi + P.maxQi * 0.10 + 4 + (P.ref && P.ref.soul ? P.ref.soul : 0) * 0.05);
+  P.qi = Math.min(P.maxQi, P.qi + P.maxQi * (0.10 + P.daoMods.qiRegen) + 4 + (P.ref && P.ref.soul ? P.ref.soul : 0) * 0.05);
   B.turn++;
 
   if (P.hp <= 0) {

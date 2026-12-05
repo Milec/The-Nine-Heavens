@@ -118,9 +118,9 @@ export const BIRTH_OMENS = [
   ["A wandering monk left a single copper coin in your swaddling and walked away without a word.", 0, 0, 1, 2, 14],
 ];
 
-export const SURNAMES = ["Li","Wang","Zhang","Han","Mu","Lin","Ye","Xiao","Chu","Bai","Gu","Jiang","Yun","Ji","Su","Tang","Feng","Ling","Shen","Qin"];
-export const GIVEN_FIRST = ["Tian","Yun","Xuan","Ling","Chen","Yu","Hao","Jian","Wu","Zhen","Bei","Fei","Qing","Han","Yan","Mo","Xi","Lan","Rou","Shu"];
-export const GIVEN_SECOND = ["feng","long","yu","xue","er","ming","yan","shan","hai","chuan","yao","xin","zhi","ge","yi","lei","guang","yin","lou","ce"];
+export const SURNAMES = ["Li","Wang","Zhang","Han","Mu","Lin","Ye","Xiao","Chu","Bai","Gu","Jiang","Yun","Ji","Su","Tang","Feng","Ling","Shen","Qin","Ning","Xu","Cao","Luo","Xie","Pei","Meng","Zhou","Gongsun","Murong","Ouyang","Sikong","Wei","Qi","Song","Lu","Yuan","Lian","He","Duan"];
+export const GIVEN_FIRST = ["Tian","Yun","Xuan","Ling","Chen","Yu","Hao","Jian","Wu","Zhen","Bei","Fei","Qing","Han","Yan","Mo","Xi","Lan","Rou","Shu","Zhi","Yue","Zhao","Rui","Zhu","Ning","Wen","Qiu","Kun","Jin","Shuang","Ran","Heng","Xing","Lian","Zuo","Ying","Tong","Chao","Zong"];
+export const GIVEN_SECOND = ["feng","long","yu","xue","er","ming","yan","shan","hai","chuan","yao","xin","zhi","ge","yi","lei","guang","yin","lou","ce","ru","qiu","lan","he","bai","wen","shuang","ning","zhao","lin","que","zhen","xiang","ting","xing","yuan","chen","ran","mu","jing"];
 
 // key -> [display, tier, qiMultBonus, atkBonus, blurb]
 export const TECHNIQUES = {
@@ -151,6 +151,9 @@ export const TECHNIQUES = {
   azure_formation: ["Azure Sword Formation (青云剑阵)", 3, 0.55, 26, "The Azure Cloud Sect's grand formation of ten thousand azure flying swords."],
   heavensword_myriad: ["Ten-Thousand Swords Return (万剑归宗)", 3, 0.60, 30, "The Heavenly Sword Sect's supreme art — every blade under heaven heeds your call."],
   bloodcult_sea: ["Boundless Blood Sea (血海无边)", 3, 0.45, 22, "Drown the world in a sea of blood that feeds your every wound. The heavens recoil."],
+  pillpavilion_flame: ["Nine-Cauldron Spirit Fire", 3, 0.44, 22, "Open nine alchemical furnaces at once and loose their refining flames."],
+  frostpalace_domain: ["Ten-Thousand Mile Frost", 3, 0.48, 20, "Draw down the stillness of the glacial moon, freezing every foe in reach."],
+  starforge_descent: ["Astral Starfall Array", 3, 0.58, 28, "Anchor an array to distant stars and call their force through armor and wards."],
 };
 
 /* Movement arts (轻功): a light-body discipline letting a cultivator skim rivers
@@ -193,6 +196,12 @@ export const SECTS = [
     "An elite sword sect of cold-eyed killers that admits only the very sharpest blades. To wear its crest is to be feared."],
   ["bloodcult", "Blood Demon Cult (血魔教)", "demonic", "Dark", 2, 1, 1, 0.55, -20,
     "A hunted devil-path cult. Power comes fast and red, but every righteous sect under heaven will want your head."],
+  ["pillpavilion", "Myriad Pill Pavilion (万丹阁)", "neutral", "Fire", 3, 1, 2, 0.38, 13,
+    "Its alchemists hold open lessons in the Cloud Marsh and guard the secret of nine spirit furnaces."],
+  ["frostpalace", "Glacial Moon Palace (寒月宫)", "righteous", "Ice", 3, 2, 3, 0.44, 18,
+    "Wardens of a spring beneath the Frost Peaks, whose disciples study the silence of the winter moon."],
+  ["starforge", "Starfall Observatory (摘星楼)", "neutral", "Void", 4, 2, 4, 0.56, 23,
+    "Star-readers track the rifts over Starfall and bind the force of falling stars into formations."],
 ];
 export const SECT_BY_KEY = Object.fromEntries(SECTS.map(s => [s[0], s]));
 
@@ -225,6 +234,9 @@ export const SECT_ARTS = {
   azure:       [["azure_cloud", 0, 45], ["sword_rain", 1, 140], ["flowing_light", 2, 250], ["great_void", 3, 430], ["azure_formation", 4, 820]],
   heavensword: [["sword_rain", 0, 55], ["thunder_step", 1, 150], ["flowing_light", 2, 250], ["heaven_slash", 3, 440], ["heavensword_myriad", 4, 920]],
   bloodcult:   [["blood_refine", 0, 45], ["spirit_bind", 1, 120], ["soul_reap", 2, 260], ["samsara_palm", 3, 440], ["bloodcult_sea", 3, 480]],
+  pillpavilion: [["nine_yang", 0, 60], ["vajra_body", 1, 140], ["pillpavilion_flame", 3, 550]],
+  frostpalace: [["frost_lotus", 0, 50], ["moon_mirror", 1, 130], ["spirit_bind", 2, 250], ["frostpalace_domain", 3, 590]],
+  starforge: [["spirit_bind", 0, 60], ["thunder_step", 1, 155], ["great_void", 2, 320], ["starforge_descent", 4, 900]],
 };
 
 // [name, minRank, contribution, stones, danger, blurb, reward?]
@@ -536,12 +548,12 @@ export const daoTierName = lvl => DAO_TIERS[daoTierClamp(lvl)][0];
  * Consummation (tier 4). The label shows on a Dao's card; the numbers live in
  * one place, engine.daoBattleMods, so combat just reads the aggregate. */
 export const DAO_MANIFEST = {
-  sword:     "Sword-heart — a keener edge: +crit in battle.",
-  flame:     "Burning law — searing strikes: +crit.",
-  thunder:   "Heaven's wrath — punishing blows: +crit and armour-pierce.",
-  space:     "Folded space — your form blurs: +dodge.",
-  dream:     "Illusion — the foe's eyes deceive them: +dodge.",
-  time:      "Stretched moments: +dodge in battle, faster cultivation.",
+  sword:     "Sword-heart increases critical chance and critical damage.",
+  flame:     "Burning law can ignite foes on a landed attack and deals more damage to burning foes.",
+  thunder:   "Heaven's wrath increases critical chance and armour penetration. Landed attacks can sunder armour.",
+  space:     "Folded space grants evasion and one extra grid movement point. Consummation extends grid targeting range by one.",
+  dream:     "Illusion grants evasion and mental resistance. Foes you dodge are weakened for two turns.",
+  time:      "Stretched moments grant evasion, qi recovery, earlier grid initiative, and faster cultivation.",
   vitality:  "Life unending: +battle HP and steady regeneration.",
   void:      "Void edge: your strikes pierce more of the foe's defense.",
   devour:    "Ravenous law: passive lifesteal on every blow.",
