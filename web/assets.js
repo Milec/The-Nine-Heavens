@@ -8,6 +8,21 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const image = (src, alt, cls, style = "") =>
   `<img class="game-art ${escape(cls)}" src="${escape(src)}" alt="${escape(alt)}" width="256" height="256" decoding="async"${style ? ` style="${escape(style)}"` : ""}>`;
 
+export const PORTRAIT_FACES = [
+  "child", "youth", "plain", "scarred", "rogue", "cultivator", "companion",
+  "peerless", "noble", "sword", "alchemist", "frost", "astral", "saint",
+  "sinister", "demon", "sectmaster", "elder", "twilight", "immortal",
+];
+
+function stableHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 const APPEARANCE_BEAUTY_OFFSET = {
   hideous: -36, plain: -14, weathered: -10, ordinary: 0,
   comely: 16, roguish: 22, striking: 30, ethereal: 40, peerless: 46, immortal: 68,
@@ -157,23 +172,79 @@ export function describePortrait(subject = {}) {
     (realm >= 2 && Number(s.daoHeart) < 18) || (Number(s.karma || 0) <= -30 && Number(s.daoHeart) < 25)
   );
 
-  // 6) Base painted portrait selection
-  const isSword = /sword|sabre|saber/i.test(identity)
-    || s.root?.key === "swordroot" || s.geno?.rootKey === "swordroot"
-    || s.sectKey === "heavensword"
+  // 6) Base painted portrait selection across all 20 archetypes x 2 sexes (40 portraits)
+  const rootKey = s.root?.key || s.geno?.rootKey || "";
+  const bgKey = s.backgroundKey || "";
+  const isAlchemist = s.sectKey === "pillpavilion" || bgKey === "physician"
+    || (s.alchemySkill || 0) >= 35
+    || /alchemist|pill|physician|apothecary|herbal|cauldron/i.test(identity);
+  const isFrost = s.sectKey === "frostpalace" || rootKey === "iceroot"
+    || element === "Ice" || /frost|glacial|winter|snow|moon palace/i.test(identity);
+  const isAstral = s.sectKey === "starforge" || rootKey === "voidroot"
+    || element === "Void" || bgKey === "scholar"
+    || /star|astral|astronom|void|scholar|scribe|observatory/i.test(identity);
+  const isSword = s.sectKey === "heavensword" || rootKey === "swordroot"
+    || /sword|sabre|saber|blade/i.test(identity)
     || (Array.isArray(s.techniques) && s.techniques.some(key => /sword|flowing_light/.test(key)));
+  const isNoble = bgKey === "royal" || bgKey === "noble"
+    || (s.reputation || 0) >= 85
+    || /imperial|royal|prince|princess|marquis|emperor|empress|noble/i.test(identity);
+  const isRogueLike = appearanceKey === "roguish"
+    || bgKey === "corsair" || bgKey === "nomad" || bgKey === "hunter"
+    || s.role === "rogue" || /wander|rogue|vagabond|drifter|bandit|corsair/i.test(identity);
+  const isHumbleMortal = !awakened && realm === 0 && (bgKey === "peasant" || bgKey === "beggar" || bgKey === "slave");
+
   let face = "cultivator";
-  if (lifeStage === "child") face = "child";
-  else if (alignment === "demonic" && (age == null || age >= 12)) face = "demon";
-  else if (lifeStage === "twilight") face = "elder";
-  else if (s.role === "sectmaster" || /sect master|patriarch|matriarch/i.test(identity)) face = "sectmaster";
-  else if (lifeStage === "venerable" || ((s.role === "elder" || s.role === "master" || /elder|abbot/i.test(identity)) && (lifeRatio == null || lifeRatio >= 0.45))) face = "elder";
-  else if (lifeStage === "youth") face = "youth";
-  else if ((beautyTier === "radiant" || beautyTier === "immortal") && !isSword && beautyTier !== "scarred") face = "companion";
-  else if (s.role === "companion" && beautyTier !== "scarred") face = "companion";
-  else if (isSword) face = "sword";
-  else if (lifeStage === "young_adult" && beautyTier === "comely") face = "youth";
-  else if (lifeStage === "young_adult" && realm <= 2 && beautyTier !== "scarred" && beautyTier !== "plain") face = "youth";
+  if (lifeStage === "child") {
+    face = "child";
+  } else if (lifeStage === "youth") {
+    face = (alignment === "demonic" && age != null && age >= 12) ? "demon" : "youth";
+  } else if (ascended) {
+    face = alignment === "demonic" ? "demon" : "immortal";
+  } else if (lifeStage === "twilight") {
+    face = "twilight";
+  } else if (alignment === "demonic") {
+    face = "demon";
+  } else if (beautyTier === "scarred") {
+    face = "scarred";
+  } else if (s.role === "sectmaster" || /sect master|patriarch|matriarch/i.test(identity)) {
+    face = alignment === "saintly" ? "saint" : alignment === "sinister" ? "sinister" : "sectmaster";
+  } else if (alignment === "saintly") {
+    face = "saint";
+  } else if (lifeStage === "venerable" || ((s.role === "elder" || s.role === "master" || /elder|abbot/i.test(identity)) && (lifeRatio == null || lifeRatio >= 0.45))) {
+    face = "elder";
+  } else if (alignment === "sinister") {
+    face = "sinister";
+  } else if (beautyTier === "immortal" || (beautyTier === "radiant" && (appearanceKey === "peerless" || appearanceKey === "ethereal" || appearanceKey === "immortal" || (rawCharm != null && rawCharm >= 90)))) {
+    face = "peerless";
+  } else if (isAlchemist) {
+    face = "alchemist";
+  } else if (isFrost) {
+    face = "frost";
+  } else if (isAstral) {
+    face = "astral";
+  } else if (isSword) {
+    face = "sword";
+  } else if (isNoble) {
+    face = "noble";
+  } else if (beautyTier === "plain" || isHumbleMortal) {
+    face = "plain";
+  } else if (beautyTier === "radiant" || s.role === "companion" || (lifeStage === "young_adult" && beautyTier === "comely")) {
+    face = "companion";
+  } else if (isRogueLike) {
+    face = "rogue";
+  } else if (lifeStage === "young_adult" && realm <= 1) {
+    face = "youth";
+  } else if (s.nid != null || s.role === "world" || s.role === "genius" || s.role === "disciple") {
+    // Deterministic variety for living-world NPCs so crowds & boards look richly diverse
+    const pool = realm >= 5
+      ? ["cultivator", "noble", "astral", "alchemist", "companion"]
+      : realm >= 2
+        ? ["cultivator", "rogue", "companion", "alchemist", "frost", "astral"]
+        : ["cultivator", "plain", "rogue", "youth"];
+    const key = String(s.nid != null ? s.nid : (s.name || ""));
+    face = pool[stableHash(key) % pool.length];
+  }
 
   const beautyLabel = beautyTier === "plain" && appearanceKey === "weathered"
     ? "Weathered"

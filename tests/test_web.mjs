@@ -1894,11 +1894,11 @@ function testDynamicPortraits() {
 
   c.age = 74; c.realm = 0; c.maxAge = 80;
   d = Assets.describePlayerPortrait(c);
-  assert(d.lifeStage === "twilight" && d.face === "elder", `mortal 74/80 should look twilight (${d.lifeStage}/${d.face})`);
+  assert(d.lifeStage === "twilight" && d.face === "twilight", `mortal 74/80 should look twilight (${d.lifeStage}/${d.face})`);
 
   c.age = 65; c.realm = 3; c.maxAge = 600;
   d = Assets.describePlayerPortrait(c);
-  assert(d.lifeStage === "young_adult" && d.face !== "elder", `Foundation 65/600 should stay youthful (${d.lifeStage}/${d.face})`);
+  assert(d.lifeStage === "young_adult" && d.face !== "elder" && d.face !== "twilight", `Foundation 65/600 should stay youthful (${d.lifeStage}/${d.face})`);
 
   // Breakthrough from Foundation (480/600 = 80%) to Nascent Soul (480/2000 = 24%) visually rejuvenates!
   c.age = 480; c.realm = 3; c.maxAge = 600;
@@ -1908,36 +1908,40 @@ function testDynamicPortraits() {
   const afterBt = Assets.describePlayerPortrait(c);
   assert(afterBt.lifeStage === "young_adult" && afterBt.face !== "elder", `480/2000 Nascent Soul should rejuvenate (${afterBt.lifeStage})`);
 
-  // Ascended Immortal stays ageless even at 80,000 years
+  // Ascended Immortal stays ageless even at 80,000 years and uses immortal face
   c.age = 80000; c.realm = 10; c.maxAge = 1000000000; c.ascended = true;
   d = Assets.describePlayerPortrait(c);
-  assert(d.lifeStage === "immortal" && d.ascended && d.realmTier === 5, `ascended immortal stage (${d.lifeStage}/tier ${d.realmTier})`);
+  assert(d.lifeStage === "immortal" && d.face === "immortal" && d.ascended && d.realmTier === 5, `ascended immortal stage (${d.lifeStage}/${d.face}/tier ${d.realmTier})`);
   c.ascended = false;
 
-  // 2) Full 5-band alignment spectrum
+  // 2) Full 5-band alignment spectrum & distinct alignment faces
   c.age = 28; c.realm = 4; c.maxAge = 800; c.sectKey = null; c.ownSect = null; c.demonic = false;
   c.karma = 140;
-  assert(Assets.describePlayerPortrait(c).alignment === "saintly", "karma +140 -> saintly");
+  d = Assets.describePlayerPortrait(c);
+  assert(d.alignment === "saintly" && d.face === "saint", `karma +140 -> saintly/saint (${d.alignment}/${d.face})`);
   c.karma = 60;
   assert(Assets.describePlayerPortrait(c).alignment === "righteous", "karma +60 -> righteous");
   c.karma = 0;
   assert(Assets.describePlayerPortrait(c).alignment === "neutral", "karma 0 -> neutral");
   c.karma = -65;
-  assert(Assets.describePlayerPortrait(c).alignment === "sinister", "karma -65 -> sinister");
+  d = Assets.describePlayerPortrait(c);
+  assert(d.alignment === "sinister" && d.face === "sinister", `karma -65 -> sinister/sinister (${d.alignment}/${d.face})`);
   c.karma = -140;
   d = Assets.describePlayerPortrait(c);
-  assert(d.alignment === "demonic" && d.face === "demon", `karma -140 -> demonic (${d.alignment}/${d.face})`);
+  assert(d.alignment === "demonic" && d.face === "demon", `karma -140 -> demonic/demon (${d.alignment}/${d.face})`);
   c.karma = 0;
 
-  // 3) Beauty / charm spectrum (innate appearanceKey + charm refinement)
+  // 3) Beauty / charm spectrum (innate appearanceKey + charm refinement -> dedicated base faces)
   c.techniques = ["basic_breathing"];
   c.root = { key: "triple", elements: ["Fire"] };
+  c.backgroundKey = "peasant"; c.reputation = 0; c.alchemySkill = 0;
   c.appearanceKey = "hideous"; c.charm = 12;
   d = Assets.describePlayerPortrait(c);
-  assert(d.beautyTier === "scarred" && d.face !== "companion", `hideous/12 -> scarred (${d.beautyTier}/${d.face})`);
+  assert(d.beautyTier === "scarred" && d.face === "scarred", `hideous/12 -> scarred (${d.beautyTier}/${d.face})`);
 
   c.appearanceKey = "plain"; c.charm = 20;
-  assert(Assets.describePlayerPortrait(c).beautyTier === "plain", "plain/20 -> plain");
+  d = Assets.describePlayerPortrait(c);
+  assert(d.beautyTier === "plain" && d.face === "plain", `plain/20 -> plain (${d.beautyTier}/${d.face})`);
 
   c.appearanceKey = "ordinary"; c.charm = 24;
   assert(Assets.describePlayerPortrait(c).beautyTier === "ordinary", "ordinary/24 -> ordinary");
@@ -1947,12 +1951,29 @@ function testDynamicPortraits() {
 
   c.appearanceKey = "peerless"; c.charm = 60;
   d = Assets.describePlayerPortrait(c);
-  assert(d.beautyTier === "radiant" && d.face === "companion", `peerless/60 -> radiant/companion (${d.beautyTier}/${d.face})`);
+  assert(d.beautyTier === "radiant" && d.face === "peerless", `peerless/60 -> radiant/peerless (${d.beautyTier}/${d.face})`);
 
   c.appearanceKey = "ordinary"; c.charm = 125;
-  assert(Assets.describePlayerPortrait(c).beautyTier === "immortal", "ordinary refined to charm 125 -> immortal beauty");
+  d = Assets.describePlayerPortrait(c);
+  assert(d.beautyTier === "immortal" && d.face === "peerless", `ordinary refined to charm 125 -> immortal/peerless (${d.beautyTier}/${d.face})`);
 
-  // 4) Wounds, Heart-Demon unrest, deceased memorial & HTML escaping safety
+  // 4) Sect, element, path & background archetypes
+  c.appearanceKey = "ordinary"; c.charm = 40;
+  c.sectKey = "pillpavilion";
+  assert(Assets.describePlayerPortrait(c).face === "alchemist", "pillpavilion -> alchemist face");
+  c.sectKey = "frostpalace";
+  assert(Assets.describePlayerPortrait(c).face === "frost", "frostpalace -> frost face");
+  c.sectKey = "starforge";
+  assert(Assets.describePlayerPortrait(c).face === "astral", "starforge -> astral face");
+  c.sectKey = "heavensword";
+  assert(Assets.describePlayerPortrait(c).face === "sword", "heavensword -> sword face");
+  c.sectKey = null; c.backgroundKey = "royal";
+  assert(Assets.describePlayerPortrait(c).face === "noble", "royal -> noble face");
+  c.backgroundKey = "corsair";
+  assert(Assets.describePlayerPortrait(c).face === "rogue", "corsair -> rogue face");
+  c.backgroundKey = "peasant";
+
+  // 5) Wounds, Heart-Demon unrest, deceased memorial & HTML escaping safety
   c.health = 22; c.daoHeart = 15; c.alive = true;
   d = Assets.describePlayerPortrait(c);
   assert(d.wounded && d.qiDeviation && !d.deceased, "low health + low daoHeart flags wounded & qiDeviation");
@@ -1964,15 +1985,26 @@ function testDynamicPortraits() {
   c.alive = false;
   assert(Assets.describePlayerPortrait(c).deceased === true, "dead character gets deceased portrait state");
 
-  // 5) World NPCs produce valid dynamic portraits across the full living population
+  // 6) All 40 portrait WebP files exist on disk and are precached in sw.js
+  assert(Assets.PORTRAIT_FACES.length === 20, `expected 20 portrait archetypes, got ${Assets.PORTRAIT_FACES.length}`);
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  for (const face of Assets.PORTRAIT_FACES) {
+    for (const sex of ["f", "m"]) {
+      const fileUrl = new URL(`../web/assets/portraits/${face}_${sex}.webp`, import.meta.url);
+      assert(existsSync(fileUrl), `missing portrait asset: ${face}_${sex}.webp`);
+      assert(swText.includes(`./assets/portraits/${face}_${sex}.webp`), `sw.js missing portrait: ${face}_${sex}.webp`);
+    }
+  }
+
+  // 7) World NPCs produce rich deterministic portrait variety across the living population
   E.ensurePopulation(c, rng);
-  let checked = 0;
-  for (const n of c.world.npcs.slice(0, 120)) {
+  const seenFaces = new Set();
+  for (const n of c.world.npcs.slice(0, 200)) {
     const nd = Assets.describePortrait(n);
     assert(nd.url.endsWith(".webp") && nd.traits.length >= 3, `NPC ${n.name} portrait valid`);
-    checked++;
+    seenFaces.add(nd.face);
   }
-  assert(checked === 120, "verified 120 world NPCs");
+  assert(seenFaces.size >= 10, `expected >=10 distinct NPC portrait faces across world, got ${seenFaces.size}: ${[...seenFaces].join(", ")}`);
 }
 
 /* ------------------------------- runner ---------------------------------- */
