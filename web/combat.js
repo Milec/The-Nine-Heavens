@@ -160,7 +160,7 @@ export function makeEnemyFromNpc(c, npc, rng, opts = {}) {
     element: npc.element != null ? npc.element : null,
     reward: opts.reward != null ? opts.reward : (c.realm + 1) * 6,
     kit: npcKit(npc), boss, hpMult: boss ? 2.8 : (opts.hpMult || 2.3),
-    realm: npc.realm,
+    realm: npc.realm, demonic: npc.demonic, aggression: D.temperamentOf(E.npcTemperament(npc)).aggression,
   };
 }
 
@@ -187,8 +187,14 @@ export function makeBoss(c, rng, opts = {}) {
 
 export function makeTribulation(c, rng) {
   // A survival race: endure the heavenly lightning while dispersing the cloud.
-  const power = E.power(c) * (0.70 + c.realm * 0.04);
-  const e = makeEnemy(c, rng, { kind: "tribulation", name: "Heavenly Tribulation", power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
+  const stance = D.TRIBULATION_STANCE_BY_KEY[c.tribulationStance];
+  const karmic = c.karma <= -70;
+  const karmaMult = karmic ? 1.12 : c.karma >= 90 ? 0.90 : 1;
+  const name = karmic ? "Karmic Blood-Lightning Tribulation" : "Heavenly Tribulation";
+  const power = E.power(c) * (0.70 + c.realm * 0.04) * (stance?.tribPowerMult ?? 1) * karmaMult
+    * (1 - (activeEpithetBoon(c)?.tribSoften || 0));
+  const e = makeEnemy(c, rng, { kind: "tribulation", name, power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
+  e.karmic = karmic;
   e.kit = { basic: { name: "Heavenly Bolt", range: 5, dmg: 0.50, element: "Lightning" }, moves: [
     { w: 5, m: { name: "Forked Lightning", range: 5, shape: "blast", radius: 1, dmg: 0.66, element: "Lightning" } },
     { w: 2, m: { name: "Heart-Demon Surge", range: 5, shape: "line", dmg: 0.40, element: "Dark", target: { type: "weaken", turns: 2, value: 0.2 } } },
@@ -247,7 +253,10 @@ function equippedArtifactKeys(c) {
 // physique, gear, elemental attunement, Dao manifestations, 轻功 evasion and
 // Dao-Heart resolve — shared by the classic battle and the tactical grid so the
 // two combat modes can never drift apart.
+const activeEpithetBoon = c => D.EPITHET_BOONS[c.activeEpithetId || E.activeEpithet?.(c)?.id];
+
 export function playerCombatStats(c) {
+  const boon = activeEpithetBoon(c);
   const ph = D.physEffect(c);                       // ongoing physique effects
   const keys = equippedArtifactKeys(c);
   const eq = E.equipmentEffects(c);
@@ -288,9 +297,9 @@ export function playerCombatStats(c) {
   return {
     maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0)) * (1 + (dm.hp || 0)),
     maxQi,
-    atk: P - E.beastPower(c),
-    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6], 0, 0.8),
-    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0), 0, 0.85),
+    atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0)),
+    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0), 0, 0.8),
+    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0), 0, 0.85),
     // A trained movement art (轻功) lends real evasion in battle, not just on the road.
     dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c), 0, 0.7),
     equipLifesteal: (eq.life || 0) + (dm.lifesteal || 0),
@@ -396,6 +405,24 @@ function tickStart(B, u, lines) {
 }
 const icon = u => u.isPlayer ? "🧘" : (elementIcon(u.element));
 
+export function flameCombatProc(c, att, def, rng, lines) {
+  const flame = D.FLAME_BY_KEY[c?.flame];
+  if (!flame?.combatBurn || !def || att.hp <= 0 || def.hp <= 0 || def.burnImmune) return null;
+  const { combatBurn, element, name: label } = flame;
+  const raw = Math.max(1, Math.round(att.atk * combatBurn * elementMult(element, def.element) * (rng?.uniform?.(0.9, 1.1) ?? 1)));
+  const absorbed = Math.min(def.shield || 0, raw);
+  if (absorbed) def.shield -= absorbed;
+  const amount = raw - absorbed;
+  def.hp -= amount;
+  const burn = def.hp > 0 ? combatBurn * 0.25 : 0;
+  if (burn) {
+    def.statuses = (def.statuses || []).filter(status => status.source !== "heavenlyFlame");
+    def.statuses.push({ type: "burn", turns: 2, value: burn, source: "heavenlyFlame", element });
+  }
+  lines.push(`✦ ${label} sears ${def.name} for ${amount} damage${burn ? " and ignites them" : ""}!`);
+  return { amount, element, label, burn };
+}
+
 // Attack modifiers are read by the caller. A landed hit or turn proc applies
 // its effect immediately and returns the data the grid uses for battle FX.
 export function natalSpiritProc(c, att, def, phase, rng, lines) {
@@ -494,11 +521,12 @@ function resolveSkill(B, att, def, skill, lines) {
     return;
   }
   if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value);
-  if (skill.karma && att.ref) att.ref.karma += skill.karma;
+  if (skill.karma && att.ref) att.ref.karma = (att.ref.karma ?? 0) + skill.karma;
   // Damage (supports multi-hit; each hit rolls its own crit and element).
   const hits = skill.hits || 1;
   const demonFoe = !att.isPlayer ? false : (def.element === "Dark" || /demon|corpse|blood|ghost|devil|fiend|abyss/i.test(def.name || ""));
   const demonBonus = (att.vsDemon && demonFoe) ? (1 + att.vsDemon) : 1;
+  const resonance = skill.karma < 0 ? (att.ref?.karmicAttackResonance || 0) : 0;
   let landed = false;
   const owner = att.spiritOwner || att.ref;
   const spirit = natalSpiritProc(owner, att, def, "attack", rng, lines);
@@ -506,7 +534,7 @@ function resolveSkill(B, att, def, skill, lines) {
     if (def.hp <= 0) break;
     const skEl = skill.element || att.element;
     const attuned = skEl && att.rootElements && att.rootElements.includes(skEl);   // your art rides your root's element
-    let base = att.atk * skill.dmg * statusAtkMult(att) * mm * demonBonus * (attuned ? 1 + att.attune : 1);
+    let base = att.atk * skill.dmg * statusAtkMult(att) * mm * demonBonus * (1 + resonance) * (attuned ? 1 + att.attune : 1);
     // Execute: a reaping art falls catastrophically on a foe near death.
     const exec = skill.execute && def.hp <= def.maxHp * 0.30;
     if (exec) base *= skill.execute;
@@ -550,6 +578,7 @@ function resolveSkill(B, att, def, skill, lines) {
   applyTarget(skill.target2);
   if (landed) {
     applyDaoProcs(att, applyTarget);
+    flameCombatProc(att.ref, att, def, rng, lines);
     if (def.hp > 0) natalSpiritProc(owner, att, def, "hit", rng, lines);
     if (spirit) lines.push(`✦ ${spirit.label} guides the strike.`);
   }
@@ -707,13 +736,18 @@ export function recoverFromFatalBlow(c, hpFraction, scarKey, rng) {
   return "⚡ Death brushed your throat — yet a hair's-breadth of fortune twists the fatal strike aside and drags you back alive!" + scarLine;
 }
 
-export function resolveTribulationOutcome(c, outcome, frac, rng) {
+export function resolveTribulationOutcome(c, outcome, frac, rng, karmic = c.karma <= -70) {
   const lines = [];
   if (outcome === "win") {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     c.qi += E.qiToNext(c) * 0.3;
     c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + rng.randint(2, 5));   // crossing the heavens steels the heart
     lines.push("⚡ You weather the Heavenly Tribulation! The clouds disperse and your new realm settles, unshakable.");
+    lines.push(...(E.consumeTribulationStance?.(c, true, rng) || []));
+    if (karmic) {
+      c.karmicAttackResonance = 0.15;
+      lines.push("The Blood-Red Karma Lightning settles into your meridians. Your demonic arts gain +15% attack resonance.");
+    }
   } else {
     if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
@@ -733,7 +767,7 @@ function finishBattle(B) {
   }
 
   // The Heavenly Tribulation is its own kind of trial.
-  if (En.tribulation) return resolveTribulationOutcome(c, B.outcome, frac, rng);
+  if (En.tribulation) return resolveTribulationOutcome(c, B.outcome, frac, rng, B.def.karmic);
 
   if (B.outcome === "win") {
     c.hp = Math.max(1, c.maxHp * Math.max(0.15, frac));

@@ -15,6 +15,7 @@
 import * as E from "./engine.js";
 import * as D from "./data.js";
 import * as C from "./combat.js";
+import * as Meta from "./meta.js";
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const GW = 7, GH = 6;                 // grid width / height
@@ -133,6 +134,19 @@ function buildBeastUnit(c) {
     },
   };
 }
+function buildPuppetUnit(c, player) {
+  const puppet = c.puppet;
+  if (!puppet || puppet.damaged || (puppet.hp != null && !(puppet.hp > 0))) return null;
+  const tier = D.puppetTierAt(puppet.tier) || D.PUPPET_TIERS[0];
+  const maxHp = puppet.maxHp > 0 ? puppet.maxHp : player.maxHp * tier.hpMult;
+  return {
+    side: "ally", kind: "puppet", name: puppet.name || tier.name, alive: true, statuses: [], shield: 0,
+    hp: Math.min(puppet.hp ?? maxHp, maxHp), maxHp, qi: 0, maxQi: 0,
+    atk: puppet.power ?? player.atk * tier.powerMult, mitig: 0.1, crit: 0.1, dodge: 0.05,
+    move: 2, element: "Metal",
+    kit: { basic: { name: "Puppet Strike", dmg: 0.55, element: "Metal" } },
+  };
+}
 // A bonded companion / disciple who fights at your side.
 function buildCompanionUnit(c, enemyDef) {
   if (enemyDef && enemyDef.tribulation) return null;
@@ -165,6 +179,7 @@ function buildEnemyUnit(def, daoMods, tribulation) {
     element: def.element || null, rootElements: def.element ? [def.element] : [], attune: 0.08,
     move: def.kind === "beast" ? 4 : 3, ai: "enemy", boss: !!def.boss, reward: def.reward || 0,
     kit: def.kit || { basic: { name: "Strike", dmg: 0.44 }, moves: [] },
+    demonic: def.demonic, aggression: def.aggression, karmic: def.karmic,
     ranged: def.ranged || 0, burnImmune: !!def.burnImmune, phase: 1, ultName: def.ultName, ultElement: def.ultElement, _charging: false,
   };
   if (daoMods.enemyWeaken) addStatus(u, "weaken", 99, clampN(daoMods.enemyWeaken, 0, 0.4));
@@ -251,7 +266,10 @@ const hostile = (a, b) => (a.side === "enemy") !== (b.side === "enemy");
 // Cells a unit can reach this turn (Dijkstra over terrain cost; blocked by walls,
 // chasms and other units). Returns Map "x,y" → cost.
 function reachCells(B, u, range, { avoidFlame = false, predecessors } = {}) {
-  if (hasStatus(u, "arraySlow")) range = Math.max(0, range - 1);
+  const domain = B.domain?.key;
+  if (u.side === "enemy" && (domain === "ice" || domain === "earth")) range--;
+  if (u.side !== "enemy" && domain === "time") range++;
+  if (hasStatus(u, "arraySlow")) range--;
   const dist = new Map(); dist.set(key(u.x, u.y), 0);
   const q = [{ x: u.x, y: u.y, c: 0 }];
   while (q.length) {
@@ -427,19 +445,29 @@ export function previewSkill(B, skill, tx, ty) {
 
 function dealHit(B, att, def, skill, lines, spirit) {
   const rng = B.rng;
+  const domain = B.domain?.key;
+  const ally = att.side !== "enemy";
+  const karmicFoe = !ally && (att.demonic || demonFoe(att) || att.aggression >= 0.7);
+  let domainAtk = 1;
+  if (ally && domain === "sword") domainAtk = 1.22;
+  if (!ally && (domain === "dream" || (domain === "karma" && karmicFoe))) domainAtk = 0.82;
+  if (!ally && domain === "ice") domainAtk = 0.90;
+  const resonance = skill.karma < 0 ? (att.ref?.karmicAttackResonance || 0) : 0;
   const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1;
   const skEl = skill.element || att.element;
   const attuned = skEl && att.rootElements && att.rootElements.includes(skEl);
   const demonBonus = (att.vsDemon && att.side !== "enemy" && demonFoe(def)) ? (1 + att.vsDemon) : 1;
-  let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * (attuned ? 1 + att.attune : 1);
+  let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * domainAtk * (1 + resonance) * (attuned ? 1 + att.attune : 1);
   const executes = skill.execute && def.hp <= def.maxHp * 0.30;
   if (executes) base *= skill.execute;
   const { matchup, mult, label } = elementalEffect(B, att, def, skEl);
   const flank = isFlanked(B, att, def);
   base *= spirit?.multiplier || 1;
-  const crit = rng.random() < Math.min(1, (att.crit || 0) + (spirit?.crit || 0));
+  const critBonus = ally && domain === "slaughter" ? 0.18 : 0;
+  const dodgeBonus = !ally && domain === "void" ? 0.15 : 0;
+  const crit = rng.random() < Math.min(1, (att.crit || 0) + (spirit?.crit || 0) + critBonus);
   base *= mult * (flank ? 1.20 : 1) * (crit ? 2 + (att.daoMods?.critDmg || 0) : 1) * rng.uniform(0.9, 1.1);
-  if (rng.random() < clampN((def.dodge || 0) + coverDodge(B, def), 0, 0.85)) {
+  if (rng.random() < clampN((def.dodge || 0) + coverDodge(B, def) + dodgeBonus, 0, 0.85)) {
     lines.push(`${sentenceName(def)} slips aside, evading ${att.name}'s ${skill.name}!`);
     battleEvent(B, "dodge", def, { fromX: att.x, fromY: att.y, element: skEl, label: skill.name });
     C.dreamCounter(def, att, lines);
@@ -448,13 +476,19 @@ function dealHit(B, att, def, skill, lines, spirit) {
   const effMitig = Math.max(0, (def.mitig || 0) - sunderAmt(def));
   let dmg = base * (1 - effMitig * (1 - clampN((skill.pierce || 0) + (att.daoPierce || 0), 0, 0.9)));
   if (skEl && def.rootElements && def.rootElements.includes(skEl)) dmg *= (1 - (def.attune || 0) * 0.5);
+  if (ally && domain === "void" && def.shield > 0) {
+    const shred = Math.min(def.shield, Math.round(dmg * 0.35));
+    def.shield -= shred;
+    if (shred) lines.push(`   The Shattered Void shreds ${Math.round(shred)} of ${def.name}'s shield.`);
+  }
   if (def.shield > 0) { const a = Math.min(def.shield, dmg); def.shield -= a; dmg -= a; }
   dmg = Math.max(0, Math.round(dmg)); if (!isFinite(dmg)) dmg = 0;    // never let a bad stat make a foe immortal
   def.hp -= dmg;
   if (def === B.player && def.hp <= 0) B.fatalBoss = !!att.boss;
   battleEvent(B, "hit", def, { fromX: att.x, fromY: att.y, amount: dmg, element: skEl, label: skill.name });
   lines.push(`${sentenceName(att)}'s ${skill.name} hits ${def.name} — ${dmg}${crit ? " CRIT" : ""}${attuned ? " (attuned)" : ""}${executes ? " (execute)" : ""}${matchup > 1.05 ? " (advantage)" : matchup < 0.95 ? " (resisted)" : ""}${flank ? " (flanked)" : ""}${label}.`);
-  const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0);
+  const domainDrain = ally && domain === "slaughter" && hasStatus(def, "bleed") ? 0.15 : 0;
+  const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0) + domainDrain;
   if (lifeFrac && dmg > 0) { att.hp = Math.min(att.maxHp, att.hp + dmg * lifeFrac); }
   const cs = def.statuses.find(s => s.type === "counter");
   if (cs && dmg > 0) {
@@ -463,6 +497,9 @@ function dealHit(B, att, def, skill, lines, spirit) {
     if (att === B.player && att.hp <= 0) B.fatalBoss = !!def.boss;
     def.statuses = def.statuses.filter(s => s !== cs);
     lines.push(`   ${def.name} reflects ${refl} back!`);
+  }
+  if (!ally && domain === "karma" && dmg > 0) {
+    domainHit(B, def, att, dmg * 0.12, lines);
   }
   return true;
 }
@@ -481,7 +518,7 @@ function resolveArt(B, att, skill, tx, ty, lines) {
   if (skill.type === "heal") { const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1; const heal = (att.maxHp * skill.heal + (att.ref ? att.ref.soul * 0.6 : 0)) * mm * (1 + (att.healBonus || 0)); restoreHp(B, att, heal, skill.name); if (skill.cleanse) att.statuses = att.statuses.filter(s => !["burn", "bleed", "weaken"].includes(s.type)); lines.push(`${att.name} — ${skill.name}: +${Math.round(heal)} HP.`); return; }
   if (skill.type === "buff") { if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value); lines.push(`${att.name} — ${skill.name}.`); return; }
   if (skill.self) addStatus(att, skill.self.type, skill.self.turns + 1, skill.self.value);
-  if (skill.karma && att.ref) att.ref.karma += skill.karma;
+  if (skill.karma && att.ref) att.ref.karma = (att.ref.karma ?? 0) + skill.karma;
   const cells = targetCells(B, att, skill, tx, ty);
   const targets = cells.map(([x, y]) => unitAt(B, x, y)).filter(u => u && hostile(att, u));
   const hits = skill.hits || 1, { push } = shapeOf(skill);
@@ -489,13 +526,23 @@ function resolveArt(B, att, skill, tx, ty, lines) {
     let landed = false;
     const owner = att.spiritOwner || att.ref;
     const spirit = C.natalSpiritProc(owner, att, def, "attack", B.rng, lines);
-    for (let h = 0; h < hits && def.hp > 0; h++) {
+    for (let h = 0; h < hits && def.hp > 0 && att.hp > 0; h++) {
       if (dealHit(B, att, def, skill, lines, spirit)) landed = true;
     }
     applyStatusTo(B, att, def, skill.target, lines);
     applyStatusTo(B, att, def, skill.target2, lines);
     if (landed) {
       C.applyDaoProcs(att, t => applyStatusTo(B, att, def, t, lines));
+      if (att.side !== "enemy" && B.domain?.key === "sword" && att.hp > 0 && def.hp > 0) {
+        domainHit(B, att, def, att.atk * 0.12, lines);
+      }
+      const flame = C.flameCombatProc(att.ref, att, def, B.rng, lines);
+      if (flame) {
+        const { amount, element, label, burn } = flame;
+        const from = { fromX: att.x, fromY: att.y, element, label };
+        battleEvent(B, "scorch", def, { ...from, amount });
+        if (burn) battleEvent(B, "status", def, { ...from, amount: burn });
+      }
       if (spirit) {
         lines.push(`✦ ${spirit.label} guides the strike.`);
         battleEvent(B, "status", att, { label: spirit.label });
@@ -522,7 +569,7 @@ function tickStart(B, u, lines) {
     if (s.type === "burn" || s.type === "bleed") {
       const amount = Math.round(u.maxHp * s.value);
       u.hp -= amount;
-      battleEvent(B, s.type, u, { amount, element: s.type === "burn" ? "Fire" : null, label: s.type });
+      battleEvent(B, s.type, u, { amount, element: s.element || (s.type === "burn" ? "Fire" : null), label: s.type });
       lines.push(`${u.name} suffers ${amount} ${s.type} damage.`);
     }
     if (s.type === "regen") u.hp = Math.min(u.maxHp, u.hp + u.maxHp * s.value);
@@ -691,13 +738,15 @@ function aiTurn(B, u, lines) {
 // spec: { enemies:[enemyDef...], danger, title, nonLethal, tribulation }
 export function createGridBattle(c, spec, rng) {
   const cells = genMap(rng, spec);
-  const B = { cells, rng, units: [], arrays: [], round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
+  const B = { cells, rng, units: [], arrays: [], domain: null, domainUsed: false, round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
     tribulation: !!spec.tribulation, nonLethal: !!spec.nonLethal, noSpoils: !!spec.noSpoils,
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
   const player = buildPlayerUnit(c, stats, spec.startHpFrac); B.units.push(player); B.player = player;
   // Honour duels, tournaments and the lone Tribulation are fought without allies.
   if (!spec.noAllies && !spec.tribulation) {
+    const puppet = buildPuppetUnit(c, player);
+    if (puppet) B.units.push(puppet);
     const beast = buildBeastUnit(c);
     if (beast) {
       B.units.push(beast);
@@ -746,7 +795,17 @@ export function advance(B) {
     B.idx++;
     if (B.idx >= B.order.length) {
       B.arrays = (B.arrays || []).filter(array => --array.turns > 0);
-      B.idx = -1; B.round++; B.order = B.units.filter(u => u.alive);
+      B.idx = -1; B.round++;
+      if (B.domain && --B.domain.turns <= 0) {
+        B.feed.push(`The ${B.domain.name} fades.`);
+        B.domain = null;
+      }
+      if (B.domain && B.round <= 30) {
+        pulseDomain(B, B.feed);
+        markFallen(B, B.feed);
+        if (checkOver(B)) return { over: true };
+      }
+      B.order = B.units.filter(u => u.alive);
       if (B.tribulation) for (const u of B.units) if (u.alive && u.side === "enemy") addStatus(u, "empower", 99, 0.06);   // the heavens' wrath mounts
       if (B.round > 30) {   // a battle cannot drag forever — terrain stalemates end in a withdrawal
         B.over = true;
@@ -855,10 +914,71 @@ export function playerArray(B, arrayKey, tx, ty) {
     cx: tx, cy: ty, cells, turns: duration, power: u.atk * (1 + (c.arraySkill || 0) / 100) };
   (B.arrays ||= []).push(array);
   battleEvent(B, "status", { x: tx, y: ty }, { fromX: u.x, fromY: u.y, element, label: name });
-  const result = completePlayerAction(B, [`✦ You deploy the ${name} (${cn}).`]);
-  if (!B.over) finishUnitTurn(B, u);
+  return advanceAfterPlayerAction(B, [`✦ You deploy the ${name} (${cn}).`]);
+}
+
+function advanceAfterPlayerAction(B, lines) {
   const previousFeedLength = B.feed.length;
-  return { ...result, ...advance(B), lines: [...result.lines, ...B.feed.slice(previousFeedLength)] };
+  completePlayerAction(B, lines);
+  if (!B.over) finishUnitTurn(B, B.player);
+  const result = advance(B);
+  return { ...result, lines: B.feed.slice(previousFeedLength) };
+}
+
+export function availableDaoDomains(c) {
+  if (!(c.realm >= 5)) return [];
+  return (c.daos || []).map(dao => D.DAO_DOMAINS[dao])
+    .filter(domain => domain?.qiCost && (E.daoTierOf?.(c, domain.key) ?? c.daoLevels?.[domain.key] ?? 1) >= 3);
+}
+
+export function playerDomain(B, daoKey) {
+  const domain = availableDaoDomains(B.ref).find(entry => entry.key === daoKey);
+  const player = B.player;
+  if (!activePlayer(B) || B.domainUsed || !domain || player.qi < domain.qiCost) {
+    return { lines: ["You cannot unleash that Dao Domain now."] };
+  }
+  const { key, name, cn, element, duration, qiCost } = domain;
+  B.lastEvents = [];
+  B.domain = { key, name, cn, element, side: player.side, turns: duration, ownerName: player.name };
+  B.domainUsed = true;
+  player.qi -= qiCost;
+  battleEvent(B, "status", player, { element, label: name });
+  const lines = [`✦ Your Dao unfurls across the battlefield — ${name} (${cn}).`];
+  const achievement = Meta.unlock?.("domain_lord");
+  if (achievement) lines.push(`✦ Achievement unlocked — ${achievement[1]}.`);
+  pulseDomain(B, lines);
+  return { domain, ...advanceAfterPlayerAction(B, lines) };
+}
+
+function domainHit(B, source, target, damage, lines) {
+  const { name, element } = B.domain;
+  const amount = Math.max(1, Math.round(damage));
+  target.hp -= amount;
+  battleEvent(B, "hit", target, { fromX: source.x, fromY: source.y, amount, element, label: name });
+  lines.push(`   The ${name} strikes ${target.name} for ${amount} damage.`);
+}
+
+function pulseDomain(B, lines) {
+  const { key, name } = B.domain;
+  const player = B.player;
+  for (const unit of B.units) {
+    if (!unit.alive || unit.hp <= 0) continue;
+    if (unit.side === "enemy") {
+      if (key === "flame" && !unit.burnImmune) domainHit(B, player, unit, player.atk * 0.12, lines);
+      if (key === "thunder") {
+        domainHit(B, player, unit, player.atk * 0.10, lines);
+        applyStatusTo(B, player, unit, { type: "stun", turns: 1, value: 0, chance: 0.25 }, lines);
+      }
+    } else if (key === "life") {
+      if (unit.hp < unit.maxHp) restoreHp(B, unit, unit.maxHp * 0.08, name, player);
+      unit.statuses = unit.statuses.filter(status => status.type !== "burn" && status.type !== "bleed");
+    } else if (key === "earth") {
+      const shield = unit.maxHp * 0.10 - unit.shield;
+      if (shield > 0) grantShield(B, unit, shield, name, player);
+    } else if (key === "time" || (key === "dream" && unit === player)) {
+      if (unit.maxQi) unit.qi = Math.min(unit.maxQi, unit.qi + unit.maxQi * 0.08);
+    }
+  }
 }
 
 function triggerArrays(B, unit, phase, lines, previous) {
@@ -1036,14 +1156,24 @@ export function finishGridBattle(B) {
   const frac = clampN(B.player.hp / B.player.maxHp, 0, 1);
   const slain = B.units.filter(u => u.side === "enemy");
   const boss = slain.find(u => u.boss);
+  const puppet = B.units.find(u => u.kind === "puppet" && u.side === "ally");
+  if (puppet && c.puppet) {
+    c.puppet.hp = Math.max(0, puppet.hp);
+    if (!puppet.alive || puppet.hp <= 0) {
+      c.puppet.hp = 0;
+      c.puppet.damaged = true;
+      lines.push(`☠ ${puppet.name} was destroyed on the field and needs repair.`);
+      c.log?.push([c.age, lines.at(-1)]);
+    }
+  }
   if (!B.tribulation && !B.nonLethal && c.realm >= 2 && slain.some(demonFoe)
       && E.armArc(c, "soulpoison", rng, 0.12 + (1 - frac) * 0.10)) {
     lines.push("A cold rot lingers where the demon's qi touched you. Something is wrong in your meridians.");
   }
   // The Heavenly Tribulation is its own kind of trial — no spoils, only survival.
-  if (B.tribulation) return C.resolveTribulationOutcome(c, B.outcome, frac, rng);
+  if (B.tribulation) return C.resolveTribulationOutcome(c, B.outcome, frac, rng, slain.find(u => u.kind === "tribulation")?.karmic);
   // A non-lethal bout (spar, rank trial, tournament) leaves only bruises.
-  if (B.outcome === "yield") { c.hp = Math.max(1, c.maxHp * 0.25); E.recomputeMaxHp(c); return ["The bout ends. You tend your bruises, a little wiser for it."]; }
+  if (B.outcome === "yield") { c.hp = Math.max(1, c.maxHp * 0.25); E.recomputeMaxHp(c); return [...lines, "The bout ends. You tend your bruises, a little wiser for it."]; }
   if (B.outcome === "win" && B.noSpoils) { c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac)); E.recomputeMaxHp(c); return [...lines, "🏆 You win the bout!"]; }
   if (B.outcome === "win") {
     c.hp = Math.max(1, c.maxHp * Math.max(0.15, frac));
