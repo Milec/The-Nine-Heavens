@@ -343,75 +343,61 @@ function portraitFilterCss(d) {
 }
 
 function portraitOverlaySvg(d, compact = false) {
+  const defs = [];
   const layers = [];
-  // 1) Realm / Immortal nimbus upper crown-arc (frames head without crossing the face)
-  if (d.realmTier >= 4 || d.ascended) {
-    layers.push(`<path d="M12 30 A44 44 0 0 1 88 30" fill="none" stroke="${d.ascended ? "#f6dc90" : "var(--pt-el)"}" stroke-width="${d.ascended ? "1.8" : "1.2"}" stroke-dasharray="${d.ascended ? "none" : "4 3"}" stroke-linecap="round" opacity="${d.ascended ? ".82" : ".58"}"/>`);
-    if (d.ascended && !compact) {
-      layers.push(`<path d="M50 3 L52.2 8.5 L50 12 L47.8 8.5 Z" fill="#fff0be" opacity=".92"/>`);
-    }
-  } else if (d.realmTier >= 2 && !compact) {
-    layers.push(`<path d="M16 92 Q50 99 84 92" fill="none" stroke="var(--pt-el)" stroke-width="1.3" stroke-linecap="round" opacity=".5"/>`);
-  }
 
-  // 2) Alignment aura overlays (framed around edges, never blocking face)
-  if (d.alignment === "saintly") {
-    layers.push(`<path d="M16 24 A40 40 0 0 1 84 24" fill="none" stroke="#f7df99" stroke-width="1.5" stroke-linecap="round" opacity=".78"/>`);
+  // Purely atmospheric soft-feathered glows & bokeh motes (no hard lines or geometric shapes)
+  if (d.ascended || d.alignment === "saintly") {
+    const gid = d.ascended ? "pt-halo-asc" : "pt-halo-snt";
+    defs.push(`<radialGradient id="${gid}" cx="50%" cy="14%" r="62%"><stop offset="0%" stop-color="#fff0bc" stop-opacity="${d.ascended ? ".38" : ".28"}"/><stop offset="55%" stop-color="#f0c86e" stop-opacity=".09"/><stop offset="100%" stop-color="#f0c86e" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#${gid})"/>`);
     if (!compact) {
-      layers.push(`<path d="M50 4 L52 9.5 L50 13 L48 9.5 Z" fill="#f7df99" opacity=".85"/>`);
-      layers.push(`<circle cx="16" cy="16" r="1.4" fill="#fff0be" opacity=".8"/><circle cx="84" cy="15" r="1.3" fill="#fff0be" opacity=".75"/>`);
+      defs.push(`<radialGradient id="pt-mote"><stop offset="0%" stop-color="#fff6d6" stop-opacity=".72"/><stop offset="45%" stop-color="#f5d482" stop-opacity=".24"/><stop offset="100%" stop-color="#f5d482" stop-opacity="0"/></radialGradient>`);
+      layers.push(`<circle cx="19" cy="18" r="4.8" fill="url(#pt-mote)"/><circle cx="82" cy="22" r="4" fill="url(#pt-mote)"/><circle cx="76" cy="12" r="2.8" fill="url(#pt-mote)"/>`);
     }
   } else if (d.alignment === "righteous" && !compact) {
-    layers.push(`<path d="M22 10 Q50 3 78 10" fill="none" stroke="#8adfc2" stroke-width="1.2" stroke-linecap="round" opacity=".58"/>`);
-  } else if (d.alignment === "sinister") {
-    layers.push(`<path d="M0 100 L0 74 Q25 84 50 78 T100 72 L100 100 Z" fill="rgba(92,14,34,.36)"/>`);
-    if (!compact) {
-      layers.push(`<path d="M9 94 Q14 74 7 58 M91 94 Q86 74 93 58" fill="none" stroke="#d94868" stroke-width="1.4" stroke-linecap="round" opacity=".58"/>`);
-    }
-  } else if (d.alignment === "demonic") {
-    layers.push(`<path d="M0 100 L0 68 Q28 82 52 74 T100 66 L100 100 Z" fill="rgba(128,12,40,.42)"/>`);
-    if (!compact) {
-      layers.push(`<path d="M8 92 Q15 66 7 42 M92 90 Q84 64 93 40" fill="none" stroke="#e4466c" stroke-width="1.5" stroke-linecap="round" opacity=".64"/>`);
-      layers.push(`<circle cx="14" cy="24" r="1.2" fill="#ff6685" opacity=".7"/><circle cx="86" cy="22" r="1.2" fill="#ff6685" opacity=".68"/>`);
+    defs.push(`<radialGradient id="pt-jade" cx="50%" cy="6%" r="58%"><stop offset="0%" stop-color="#a8ebd4" stop-opacity=".20"/><stop offset="100%" stop-color="#6fd6b3" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-jade)"/>`);
+  }
+
+  if (d.alignment === "demonic" || d.alignment === "sinister") {
+    const gid = d.alignment === "demonic" ? "pt-miasma-dem" : "pt-miasma-sin";
+    const peak = d.alignment === "demonic" ? ".42" : ".26";
+    defs.push(`<radialGradient id="${gid}" cx="50%" cy="100%" r="68%"><stop offset="0%" stop-color="#9e1436" stop-opacity="${peak}"/><stop offset="58%" stop-color="#4e0c22" stop-opacity=".12"/><stop offset="100%" stop-color="#200612" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#${gid})"/>`);
+    if (d.alignment === "demonic" && !compact) {
+      defs.push(`<radialGradient id="pt-ember"><stop offset="0%" stop-color="#ff7a96" stop-opacity=".68"/><stop offset="50%" stop-color="#c92850" stop-opacity=".20"/><stop offset="100%" stop-color="#c92850" stop-opacity="0"/></radialGradient>`);
+      layers.push(`<circle cx="16" cy="82" r="4.2" fill="url(#pt-ember)"/><circle cx="85" cy="76" r="3.8" fill="url(#pt-ember)"/><circle cx="24" cy="64" r="2.6" fill="url(#pt-ember)"/>`);
     }
   }
 
-  // 3) Beauty overlays (weathered ink corners for scarred vs drifting petals & starlight for radiant/immortal)
-  if (d.beautyTier === "scarred") {
-    layers.push(`<path d="M0 0 L22 0 L0 22 Z M100 0 L78 0 L100 22 Z" fill="rgba(8,8,12,.45)"/>`);
-    if (!compact) {
-      layers.push(`<path d="M7 76 L17 88 M11 72 L20 82 M84 78 L93 88" fill="none" stroke="rgba(176,144,132,.38)" stroke-width="1.2" stroke-linecap="round"/>`);
-    }
-  } else if (d.beautyTier === "radiant" || d.beautyTier === "immortal") {
-    if (!compact) {
-      layers.push(`<ellipse cx="15" cy="24" rx="3.1" ry="1.5" transform="rotate(-28 15 24)" fill="#f8c8d8" opacity=".78"/>`);
-      layers.push(`<ellipse cx="86" cy="28" rx="2.7" ry="1.3" transform="rotate(32 86 28)" fill="#f8c8d8" opacity=".70"/>`);
-      layers.push(`<ellipse cx="80" cy="82" rx="2.6" ry="1.3" transform="rotate(-18 80 82)" fill="#f5d8b2" opacity=".65"/>`);
-    }
+  if ((d.beautyTier === "radiant" || d.beautyTier === "immortal") && !compact) {
+    const bid = d.beautyTier === "immortal" ? "pt-blush-imm" : "pt-blush-rad";
+    const col = d.beautyTier === "immortal" ? "#fff0cc" : "#f9cedc";
+    defs.push(`<radialGradient id="${bid}"><stop offset="0%" stop-color="${col}" stop-opacity=".64"/><stop offset="50%" stop-color="${col}" stop-opacity=".18"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<circle cx="15" cy="24" r="5.2" fill="url(#${bid})"/><circle cx="85" cy="30" r="4.2" fill="url(#${bid})"/>`);
     if (d.beautyTier === "immortal") {
-      layers.push(`<path d="M18 12 L19.4 16 L23.4 17.4 L19.4 18.8 L18 22.8 L16.6 18.8 L12.6 17.4 L16.6 16 Z" fill="#fff3cc" opacity=".9"/>`);
-      if (!compact) {
-        layers.push(`<path d="M84 12 L85 14.6 L87.6 15.6 L85 16.6 L84 19.2 L83 16.6 L80.4 15.6 L83 14.6 Z" fill="#d9f7ee" opacity=".84"/>`);
-      }
+      layers.push(`<circle cx="80" cy="78" r="3.8" fill="url(#${bid})"/><circle cx="22" cy="76" r="3.2" fill="url(#${bid})"/>`);
     }
   }
 
-  // 4) Conditions: wounded / qi deviation / deceased
   if (d.wounded) {
-    layers.push(`<path d="M0 0 L22 0 L0 22 Z M100 100 L76 100 L100 76 Z" fill="rgba(196,34,46,.55)"/>`);
-    if (!compact) {
-      layers.push(`<path d="M10 80 L20 90 M13 88 L19 82" stroke="#f05a65" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`);
-    }
+    defs.push(`<radialGradient id="pt-wound" cx="50%" cy="50%" r="68%"><stop offset="52%" stop-color="#8c101c" stop-opacity="0"/><stop offset="86%" stop-color="#9e1624" stop-opacity=".32"/><stop offset="100%" stop-color="#6b0a14" stop-opacity=".58"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-wound)"/>`);
   }
+
   if (d.qiDeviation) {
-    layers.push(`<path d="M0 28 L10 35 L5 45 L13 53 M100 24 L90 33 L95 43 L87 51" fill="none" stroke="#c07cff" stroke-width="1.5" stroke-linecap="round" opacity=".75"/>`);
+    defs.push(`<radialGradient id="pt-qidev" cx="50%" cy="50%" r="66%"><stop offset="54%" stop-color="#3c1466" stop-opacity="0"/><stop offset="88%" stop-color="#6a2eb0" stop-opacity=".28"/><stop offset="100%" stop-color="#2c0b4e" stop-opacity=".52"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-qidev)"/>`);
   }
+
   if (d.deceased) {
-    layers.push(`<path d="M14 94 Q20 78 15 62 M86 94 Q80 78 85 62" fill="none" stroke="rgba(215,212,202,.38)" stroke-width="1.4" stroke-linecap="round"/>`);
+    defs.push(`<linearGradient id="pt-haze" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stop-color="#141822" stop-opacity=".46"/><stop offset="45%" stop-color="#c8c4b8" stop-opacity=".08"/><stop offset="100%" stop-color="#141822" stop-opacity="0"/></linearGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-haze)"/>`);
   }
 
   if (!layers.length) return "";
-  return `<svg class="pt-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${layers.join("")}</svg>`;
+  return `<svg class="pt-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${layers.join("")}</svg>`;
 }
 
 export function renderDynamicPortrait(desc, alt = "", cls = "", opts = {}) {
