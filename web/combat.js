@@ -197,15 +197,78 @@ export function makeTribulation(c, rng) {
   return e;
 }
 
+export function makePastSelfPhantom(c, echo, rng) {
+  const { name = "Unknown Cultivator", epithet = "", realm = c.realm,
+    daos = [], customTechs = [], natalTreasure, weaponSpirit } = echo || {};
+  const profile = { name, realm, daos: daos || [], customTechs: customTechs || [] };
+  const spiritKey = (typeof natalTreasure === "string" ? natalTreasure : natalTreasure?.key) || "phantom_treasure";
+  const spiritOwner = { ...profile, natalTreasure: spiritKey, weaponSpirit,
+    equipment: { weapon: spiritKey }, daoLevels: Object.fromEntries(profile.daos.map(key => [key, 3])) };
+  const power = Math.max(E.basePower(c) * 0.9, E.npcPower(profile)) * (1 + E.daoPowerBonus(spiritOwner));
+  const phantom = makeBoss(c, rng, { name: `${name}'s Past-Self Phantom`, power, ultName: "Spirit-Will Manifestation" });
+  for (const art of profile.customTechs) {
+    if (art.skill) phantom.kit.moves.push({ w: 5, m: E.forgedSkill(art.skill) });
+  }
+  return { ...phantom, ...profile, name: phantom.name, echoName: name, epithet, weaponSpirit,
+    spiritOwner, daoMods: E.daoBattleMods(spiritOwner) };
+}
+
+export function makeBeastTideWave(c, rng) {
+  const vanguard = [0.35, 0.45, 0.55].map(factor => makeEnemy(c, rng, { kind: "beast", factor }));
+  const leader = makeBoss(c, rng, { name: "Alpha Beast", factor: 1.05, ultName: "Beast Tide Roar" });
+  leader.kind = "beast";
+  leader.kit = KITS.beast;
+  return { title: "Frontier Beast Tide", danger: 3, enemies: [...vanguard, leader] };
+}
+
+export function makeBountyTargetEnemy(c, npc, rng) {
+  return makeEnemyFromNpc(c, { ...npc, name: npc?.name || "Wanted Cultivator" }, rng,
+    { reward: (c.realm + 1) * 12 });
+}
+
+export function lookupArtifact(c, key) {
+  return (Object.hasOwn(D.ARTIFACT_BY_KEY, key) ? D.ARTIFACT_BY_KEY[key] : null)
+    || (Array.isArray(c.customArtifacts) ? c.customArtifacts.find(a => a?.key === key) : undefined);
+}
+
+function equippedArtifactKeys(c) {
+  const keys = Object.values(c.equipment || {}).filter(Boolean);
+  if (!keys.length && c.equippedArtifact) keys.push(c.equippedArtifact);
+  return keys;
+}
+
 /* ------------------- the player's derived battle stats ------------------- */
 // One place derives every battle stat a cultivator brings to a fight — power,
 // physique, gear, elemental attunement, Dao manifestations, 轻功 evasion and
 // Dao-Heart resolve — shared by the classic battle and the tactical grid so the
 // two combat modes can never drift apart.
 export function playerCombatStats(c) {
-  const P = E.power(c);
   const ph = D.physEffect(c);                       // ongoing physique effects
-  const eq = E.equipmentEffects(c);                 // summed equipment bonuses
+  const keys = equippedArtifactKeys(c);
+  const equipment = c.equipment || {};
+  // Let the engine handle catalog gear and set bonuses. Resolve forged items
+  // locally so an older engine and an engine with custom gear agree.
+  const catalogLoadout = {
+    ...c,
+    customArtifacts: [],
+    equipment: Object.fromEntries(Object.entries(equipment)
+      .filter(([, key]) => Object.hasOwn(D.ARTIFACT_BY_KEY, key))),
+    equippedArtifact: null,
+  };
+  if (!Object.keys(equipment).length && Object.hasOwn(D.ARTIFACT_BY_KEY, c.equippedArtifact)) {
+    catalogLoadout.equipment[D.artifactSlot(c.equippedArtifact)] = c.equippedArtifact;
+    catalogLoadout.equippedArtifact = c.equippedArtifact;
+  }
+  const eq = E.equipmentEffects(catalogLoadout);
+  const catalogAttack = eq.atk;
+  for (const key of keys) {
+    const a = lookupArtifact(c, key);
+    if (!a || Array.isArray(a)) continue;
+    const refine = 1 + E.refineLevel(c, key) * E.REFINE_PER_LEVEL;
+    for (const stat of Object.keys(eq)) eq[stat] += (a.effects?.[stat] || 0) * refine;
+  }
+  const P = E.power(catalogLoadout) + E.basePower(c) * (eq.atk - catalogAttack);
+
   // Your spiritual root's element(s) (plus any from a special physique) attune you:
   // bonus damage with matching-element arts, and resistance to that element.
   const rootEls = (c.awakened && c.root && c.root.elements && c.root.elements.length) ? c.root.elements.slice() : [];
@@ -216,7 +279,10 @@ export function playerCombatStats(c) {
   // Equipped treasures attune you to their element too — matching arts hit
   // harder and you resist that element. Gear grants a baseline attunement even
   // to a rootless cultivator, so a themed loadout always means something.
-  const gearEls = E.equipmentElements(c);
+  const gearEls = keys.map(key => {
+    const a = lookupArtifact(c, key);
+    return Array.isArray(a) ? D.artifactElement(key) : a?.element;
+  }).filter(Boolean);
   for (const el of gearEls) if (!rootEls.includes(el)) rootEls.push(el);
   if (gearEls.length && attune < 0.15) attune = 0.15;
   // A deeply-comprehended Dao (Great Mastery+) manifests in the fight: keener
@@ -273,6 +339,7 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
   const enemy = {
     isPlayer: false, name: enemyDef.name, kind: enemyDef.kind,
     maxHp: ep * hpMult, hp: ep * hpMult,
+    qi: 30, maxQi: 30, spiritOwner: enemyDef.spiritOwner, daoMods: enemyDef.daoMods,
     atk: ep, mitig: 0.08 + (enemyDef.kind === "rogue" ? 0.04 : 0),
     crit: 0.15, dodge: enemyDef.tribulation ? 0 : 0.06, element: enemyDef.element || null,
     shield: 0, statuses: [],
@@ -321,6 +388,7 @@ function hasStatus(u, t) { return u.statuses.some(s => s.type === t); }
 function sunderAmt(u) { return u.statuses.reduce((a, s) => a + (s.type === "sunder" ? s.value : 0), 0); }
 function addStatus(u, type, turns, value) { u.statuses.push({ type, turns, value }); }
 function tickStart(B, u, lines) {
+  natalSpiritProc(u.spiritOwner || u.ref, u, u === B.player ? B.enemy : B.player, "turn", B.rng, lines);
   // Damage-over-time and regen apply at the start of the unit's turn.
   for (const s of u.statuses) {
     if (s.type === "burn" && u.burnImmune) continue;  // Nine-Yang body shrugs off flame
@@ -331,6 +399,52 @@ function tickStart(B, u, lines) {
   u.statuses = u.statuses.filter(s => s.turns > 0);
 }
 const icon = u => u.isPlayer ? "🧘" : (elementIcon(u.element));
+
+// Attack modifiers are read by the caller. A landed hit or turn proc applies
+// its effect immediately and returns the data the grid uses for battle FX.
+export function natalSpiritProc(c, att, def, phase, rng, lines) {
+  const spirit = c?.weaponSpirit;
+  const treasure = typeof c?.natalTreasure === "string" ? c.natalTreasure : c?.natalTreasure?.key;
+  if (!spirit || spirit.active === false || !treasure || !equippedArtifactKeys(c).includes(treasure) || att.hp <= 0) return null;
+  const temperament = D.WEAPON_SPIRIT_TEMPERAMENTS[spirit.temperament];
+  const proc = temperament?.combatProc;
+  const level = Math.max(1, Number(spirit.level) || 1);
+  const label = spirit.name || `${temperament?.name || "Awakened"} Weapon Spirit`;
+
+  if (proc === "execute" && phase === "attack" && def && (def.atk > att.atk || def.hp >= def.maxHp * 0.75)) {
+    return { proc, label, crit: Math.min(0.25, 0.08 + level * 0.025), multiplier: 1 + Math.min(0.35, 0.08 + level * 0.035) };
+  }
+  if (proc === "ward" && phase === "turn" && att.hp < att.maxHp * 0.45 && !att.spiritWard) {
+    const amount = Math.round(att.maxHp * Math.min(0.3, 0.10 + level * 0.025));
+    att.spiritWard = true;
+    att.shield = (att.shield || 0) + amount;
+    att.statuses = (att.statuses || []).filter(s => !["burn", "bleed", "weaken"].includes(s.type));
+    lines.push(`✦ ${label} shields ${att.name} and cleanses afflictions (+${amount} shield).`);
+    return { proc, type: "shield", amount, label };
+  }
+  if (phase !== "hit" || !def || def.hp <= 0) return null;
+  if (proc === "siphon") {
+    const amount = Math.min(def.qi || 0, Math.max(0, (att.maxQi || 0) - (att.qi || 0)), 3 + 2 * level);
+    if (amount > 0) {
+      def.qi -= amount; att.qi += amount;
+      lines.push(`✦ ${label} siphons ${Math.round(amount)} qi from ${def.name}.`);
+      return { proc, type: "status", amount, label };
+    }
+    return null;
+  }
+  const daoCount = c.daos?.length || 0;
+  let element, scale;
+  if (proc === "cleave") { element = "Fire"; scale = 0.10 + 0.035 * level; }
+  else if (proc === "daoBurst" && daoCount) { element = "Void"; scale = 0.08 + daoCount * 0.045 + level * 0.025; }
+  else return null;
+  const raw = Math.max(1, Math.round(att.atk * scale * elementMult(element, def.element)));
+  const absorbed = Math.min(def.shield || 0, raw);
+  if (absorbed) def.shield -= absorbed;
+  const amount = raw - absorbed;
+  def.hp -= amount;
+  lines.push(`✦ ${label}'s ${proc === "cleave" ? "searing cleave" : "Dao resonance"} strikes ${def.name} for ${amount} damage.`);
+  return { proc, type: "hit", amount, element, label };
+}
 
 // Roll once per landed attack against each target, including multi-hit arts.
 export function applyDaoProcs(att, applyTarget) {
@@ -388,6 +502,8 @@ function resolveSkill(B, att, def, skill, lines) {
   const demonFoe = !att.isPlayer ? false : (def.element === "Dark" || /demon|corpse|blood|ghost|devil|fiend|abyss/i.test(def.name || ""));
   const demonBonus = (att.vsDemon && demonFoe) ? (1 + att.vsDemon) : 1;
   let landed = false;
+  const owner = att.spiritOwner || att.ref;
+  const spirit = natalSpiritProc(owner, att, def, "attack", rng, lines);
   for (let h = 0; h < hits; h++) {
     if (def.hp <= 0) break;
     const skEl = skill.element || att.element;
@@ -397,7 +513,8 @@ function resolveSkill(B, att, def, skill, lines) {
     const exec = skill.execute && def.hp <= def.maxHp * 0.30;
     if (exec) base *= skill.execute;
     const mult = elementMult(skEl, def.element);
-    const crit = rng.random() < att.crit;
+    base *= spirit?.multiplier || 1;
+    const crit = rng.random() < Math.min(1, att.crit + (spirit?.crit || 0));
     const fanned = att.daoMods?.vsBurn && hasStatus(def, "burn");
     base *= mult * (crit ? 2 + (att.daoMods?.critDmg || 0) : 1) * (1 + (fanned || 0)) * rng.uniform(0.9, 1.1);
     if (rng.random() < def.dodge) {
@@ -433,7 +550,11 @@ function resolveSkill(B, att, def, skill, lines) {
   };
   applyTarget(skill.target);
   applyTarget(skill.target2);
-  if (landed) applyDaoProcs(att, applyTarget);
+  if (landed) {
+    applyDaoProcs(att, applyTarget);
+    if (def.hp > 0) natalSpiritProc(owner, att, def, "hit", rng, lines);
+    if (spirit) lines.push(`✦ ${spirit.label} guides the strike.`);
+  }
   // Sunder rends the foe's defense for a few turns (stacks with other sunders).
   if (skill.sunder && def.hp > 0) { addStatus(def, "sunder", skill.sunder.turns + 1, skill.sunder.value); lines.push(`   ${def.name}'s defense is rent — armour sundered!`); }
 }
@@ -568,14 +689,24 @@ function takeRound(B, actionId) {
 // Settle a Heavenly Tribulation once the battle ends — survival steels the dao
 // heart; failure kills unless fortune (or undying flesh) intervenes. Shared by
 // the classic battle and the tactical grid.
-export function recoverFromFatalBlow(c, hpFraction) {
+export function recoverFromFatalBlow(c, hpFraction, scarKey, rng) {
   c.hp = c.maxHp * hpFraction;
   c.health = Math.max(5, (c.health ?? 60) - 10);
+  let scarLine = "";
+  const scar = Object.hasOwn(D.DAO_SCAR_TYPES, scarKey) ? D.DAO_SCAR_TYPES[scarKey] : null;
+  const hasScar = () => c.daoScars?.some(s => (typeof s === "string" ? s : s?.key) === scarKey);
+  if (scar && !hasScar()) {
+    E.inflictDaoScar?.(c, scarKey, rng);
+    if (!hasScar()) {
+      (c.daoScars ||= []).push({ ...scar });
+    }
+    scarLine = ` The ordeal leaves a Dao scar: ${scar.name} (${scar.cn}).`;
+  }
   if (D.physEffect(c).deathSave > 0) {
     const physique = (c.physiqueName || "undying physique").split(" (")[0];
-    return `⚡ The fatal blow should have ended you — yet your ${physique} refuses to yield, dragging you back from the brink!`;
+    return `⚡ The fatal blow should have ended you — yet your ${physique} refuses to yield, dragging you back from the brink!${scarLine}`;
   }
-  return "⚡ Death brushed your throat — yet a hair's-breadth of fortune twists the fatal strike aside and drags you back alive!";
+  return "⚡ Death brushed your throat — yet a hair's-breadth of fortune twists the fatal strike aside and drags you back alive!" + scarLine;
 }
 
 export function resolveTribulationOutcome(c, outcome, frac, rng) {
@@ -586,7 +717,7 @@ export function resolveTribulationOutcome(c, outcome, frac, rng) {
     c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + rng.randint(2, 5));   // crossing the heavens steels the heart
     lines.push("⚡ You weather the Heavenly Tribulation! The clouds disperse and your new realm settles, unshakable.");
   } else {
-    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1)); }
+    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
   }
   if (c.alive) E.recomputeMaxHp(c);
@@ -634,7 +765,7 @@ function finishBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.12)); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.12, En.boss ? "dao_fissure" : null, rng)); }
     else { c.alive = false; c.causeOfDeath = `slain by ${D.withIndef(En.name)}`; c.hp = 0; c.log.push([c.age, `Killed in battle by ${D.withIndef(En.name)}.`]); lines.push(`☠ The ${D.stripThe(En.name)} strikes you down. Your journey ends here.`); }
   }
   if (c.alive) E.recomputeMaxHp(c);
