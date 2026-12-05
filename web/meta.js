@@ -40,6 +40,11 @@ export const ACHIEVEMENTS = [
   ["bounty_hunter", "Heavenly Tracker", "Claim a live bounty through the Heavenly Secrets Pavilion."],
   ["clan_patriarch", "Pillar of the Clan", "Raise your ancestral cultivation clan to a Grand Immortal House."],
   ["past_will", "Echo of a Former Self", "Discover and overcome the Spirit-Will Inheritance of a past life."],
+  ["flame_tamer", "Sovereign of Heavenly Fire", "Subjugate and bond a Heavenly Flame to your dantian."],
+  ["puppet_master", "Thousand-Mechanism Artisan", "Construct an Earth-grade or higher Cultivation Battle Puppet."],
+  ["caravan_lord", "Guardian of the Spirit Roads", "Complete three Caravan Escort contracts across the realm."],
+  ["domain_lord", "Sovereign of a Dao Domain", "Unleash a full Dao Domain upon the tactical battlefield."],
+  ["merit_halo", "Golden Wheel of Merit", "Condense a Heavenly Merit Halo through righteous deeds across the realm."],
 ];
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a[0], a]));
 

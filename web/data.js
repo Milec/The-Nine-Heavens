@@ -1113,3 +1113,108 @@ export const BIOME_SPECIALTIES = [
 ];
 export const SPECIALTY_BY_KEY = Object.fromEntries(BIOME_SPECIALTIES.map(s => [s.key, s]));
 export const specialtiesForBiome = biome => BIOME_SPECIALTIES.filter(s => s.biome === biome);
+
+/* =========================================================================
+ * WAVE 4: IMMORTAL COSMOS CATALOGS (Features 11-20)
+ * 11. Heavenly Flames    12. Spirit Medicine Garden   13. Cultivation Puppets
+ * 14. Caravan Escorts    15. Spirit Tea/Wine/Banquets 16. Tribulation Stances
+ * 17. Sect Diplomacy & Soul Lanterns                  18. Fusion & Dao Domains
+ * 19. Ruin Cartography & Stele Fragments              20. Merit Halo & Epithet Boons
+ * ========================================================================= */
+
+// 11. Heavenly Flames & Spirit Fires (异火与灵火)
+export const HEAVENLY_FLAMES = [
+  { key: "earth_core",    name: "Earth-Core Flame",         cn: "地心灵火", tier: 1, minRealm: 2, difficulty: 32, alchemyBonus: 0.06, forgeBonus: 0.08, toxReduce: 2, combatBurn: 0.05, element: "Fire",
+    blurb: "Amber magma-fire drawn from deep fissures; steadies mortal furnaces and warms blade steel." },
+  { key: "azure_lotus",   name: "Azure Lotus Core Flame",   cn: "青莲地心火", tier: 2, minRealm: 3, difficulty: 48, alchemyBonus: 0.10, forgeBonus: 0.14, toxReduce: 4, combatBurn: 0.08, element: "Fire",
+    blurb: "A blooming emerald-jade flame that refines pill impurities into luminous morning dew." },
+  { key: "ghost_chill",   name: "Bone-Chilling Ghost Fire", cn: "骨灵冷火", tier: 3, minRealm: 4, difficulty: 64, alchemyBonus: 0.14, forgeBonus: 0.20, toxReduce: 5, combatBurn: 0.11, element: "Ice",
+    blurb: "Freezing-hot pale white fire born at the meeting of yin frost and nether-flame." },
+  { key: "sun_serpent",   name: "Nine-Serpent Sunfire",     cn: "九蛟焚天焰", tier: 4, minRealm: 5, difficulty: 78, alchemyBonus: 0.18, forgeBonus: 0.26, toxReduce: 7, combatBurn: 0.15, element: "Fire",
+    blurb: "Coiling golden solar flame whose heat can quench Heaven-grade natal armaments." },
+  { key: "void_star",     name: "Star-Devouring Void Flame",cn: "吞星虚无炎", tier: 5, minRealm: 6, difficulty: 92, alchemyBonus: 0.22, forgeBonus: 0.34, toxReduce: 9, combatBurn: 0.20, element: "Void",
+    blurb: "Silent violet fire that consumes ambient qi and burns straight through defensive arrays." },
+  { key: "chaos_ember",   name: "Primordial Chaos Ember",   cn: "混沌初开火", tier: 6, minRealm: 8, difficulty: 108, alchemyBonus: 0.28, forgeBonus: 0.45, toxReduce: 12, combatBurn: 0.26, element: "Light",
+    blurb: "A spark left over from the parting of Heaven and Earth; pills refined in it shed all mortal dregs." },
+];
+export const FLAME_BY_KEY = Object.fromEntries(HEAVENLY_FLAMES.map(f => [f.key, f]));
+
+// 12. Spirit Medicine Garden Seeds (灵田灵种)
+export const SPIRIT_SEEDS = [
+  { key: "spirit_grass",  name: "Centennial Spirit Grass", cn: "百年灵草", cost: 30,  years: 3, yieldHerbs: 10, yieldSpecialty: null,          toxPurge: 0,  insight: 0,  blurb: "Hardy spirit grass that yields lush batches of refined alchemy herbs." },
+  { key: "ice_lotus_seed",name: "Frostmere Lotus Seed",    cn: "寒渊冰莲种", cost: 65,  years: 4, yieldHerbs: 4,  yieldSpecialty: "frost_lotus", toxPurge: 10, insight: 0,  blurb: "Grows Frostmere Ice-Lotus petals prized for purging pill toxicity and cold forging." },
+  { key: "blood_ginseng", name: "Blood-Marrow Ginseng",    cn: "血髓灵参", cost: 90,  years: 5, yieldHerbs: 8,  yieldSpecialty: "cloud_jade",  toxPurge: 0,  insight: 0,  healBody: 18, blurb: "Crimson roots that nourish flesh, accelerate body tempering, and mend meridian strain." },
+  { key: "bodhi_leaf",    name: "Bodhi Enlightenment Leaf",cn: "悟道菩提叶", cost: 140, years: 6, yieldHerbs: 6,  yieldSpecialty: null,          toxPurge: 8,  insight: 28, clearWall: true, blurb: "Steeped into Enlightenment Tea, its fragrance quiets Heart Demons and dissolves bottlenecks." },
+  { key: "phoenix_bloom", name: "Phoenix-Ash Blossom",     cn: "凤烬仙葩", cost: 220, years: 7, yieldHerbs: 14, yieldSpecialty: "starfall_ore",toxPurge: 15, insight: 20, blurb: "An immortal-vein flower whose ashes condense starlight essence and heal Dao Scars." },
+];
+export const SEED_BY_KEY = Object.fromEntries(SPIRIT_SEEDS.map(s => [s.key, s]));
+
+// 13. Cultivation Puppets & Spirit Marionettes (傀儡之道)
+export const PUPPET_TIERS = [
+  { tier: 1, name: "Ironwood Spirit Puppet",  cn: "铁木战傀", minArray: 10, stones: 120, cores: 1, specialty: "azure_silk",   powerMult: 0.45, hpMult: 0.65, raidReduce: 0.06, repairCost: 30,  blurb: "A nimble hardwood marionette etched with basic guardian glyphs." },
+  { tier: 2, name: "Cloud-Jade Marionette",   cn: "云玉灵傀", minArray: 25, stones: 300, cores: 2, specialty: "cloud_jade",   powerMult: 0.62, hpMult: 0.85, raidReduce: 0.10, repairCost: 65,  blurb: "Jade-jointed battle construct that channels swift elemental strikes on the grid." },
+  { tier: 3, name: "Abyssal Blood-Iron Golem",cn: "血铁地傀", minArray: 45, stones: 750, cores: 3, specialty: "abyss_iron",   powerMult: 0.80, hpMult: 1.10, raidReduce: 0.15, repairCost: 140, blurb: "Heavy crimson war-puppet capable of holding a flank against sect elders." },
+  { tier: 4, name: "Starfall Sovereign Puppet",cn: "星陨天傀", minArray: 68, stones: 1800,cores: 4, specialty: "starfall_ore", powerMult: 1.00, hpMult: 1.35, raidReduce: 0.22, repairCost: 280, blurb: "Forged from celestial iron and formation cores — fights like a peerless Nascent Soul guardian." },
+];
+export const puppetTierAt = t => PUPPET_TIERS.find(p => p.tier === t) || null;
+
+// 15. Spirit Tea & Wine Brews (灵茶灵酒)
+export const SPIRIT_BREWS = [
+  { key: "cloud_tea",    name: "Cloud-Mist Spirit Tea",   cn: "云雾灵茶", herbs: 6,  stones: 35,  duration: 3, daoMult: 0.18, toxPurge: 12, breakBonus: 0.02, socialBonus: 8,  blurb: "Clears the meridians, purges pill toxicity, and sharpens Dao comprehension for 3 years." },
+  { key: "crimson_wine", name: "Hundred-Blossom Spirit Wine", cn: "百花灵酒", herbs: 8,  stones: 55,  duration: 3, qiBonus: 0.12,  toxPurge: 4,  breakBonus: 0.03, socialBonus: 16, blurb: "Fragrant immortal vintage that warms qi circulation and opens hearts at banquets." },
+  { key: "bodhi_brew",   name: "Bodhi Enlightenment Tea", cn: "悟道古茶", herbs: 12, stones: 120, duration: 4, daoMult: 0.30, toxPurge: 18, breakBonus: 0.06, socialBonus: 14, blurb: "Steeped with ancient serenity — steadies breakthroughs and wards off Heart Demons." },
+];
+export const BREW_BY_KEY = Object.fromEntries(SPIRIT_BREWS.map(b => [b.key, b]));
+
+// 16. Heavenly Tribulation Stances (渡劫筹备法)
+export const TRIBULATION_STANCES = [
+  { key: "standard",  name: "Meet Heaven Unbowed",      cn: "正身渡劫", tribPowerMult: 1.00, bodyGain: 0,   refineSpirit: false, blurb: "Face the Heavenly Tribulation directly with your own arts and resolve." },
+  { key: "array_anchor", name: "Anchor with Battle Array", cn: "引雷入阵", tribPowerMult: 0.80, bodyGain: 0,   refineSpirit: false, needsArray: true, blurb: "Expend 1 crafted Battle Array (or Abode Ward) to ground 20% of the tribulation's fury." },
+  { key: "lightning_body", name: "Lightning Body Tempering", cn: "雷劫淬体", tribPowerMult: 1.15, bodyGain: 180, refineSpirit: false, blurb: "Invite +15% harsher lightning into your flesh; victory surges Body Cultivation & hardens resistance." },
+  { key: "thunder_quench", name: "Thunder-Quench Natal Blade", cn: "天雷祭宝", tribPowerMult: 1.12, bodyGain: 0,   refineSpirit: true,  needsNatal: true, blurb: "Channel heavenly bolts into your Natal Treasure; victory refines it (+1) and levels its Weapon Spirit." },
+];
+export const TRIBULATION_STANCE_BY_KEY = Object.fromEntries(TRIBULATION_STANCES.map(s => [s.key, s]));
+
+// 18. Dao Domains for Tactical Grid Combat (道域 — Nascent Soul+ & Dao Tier 3+)
+export const DAO_DOMAINS = {
+  sword:     { key: "sword",     name: "Myriad-Sword Domain",  cn: "万剑道域", element: "Metal",     duration: 3, qiCost: 32, desc: "Razor sword-qi fills the field (+22% ally atk, piercing follow-ups each round)." },
+  flame:     { key: "flame",     name: "Scorching Heaven Domain", cn: "焚天道域", element: "Fire",   duration: 3, qiCost: 32, desc: "Sea of immortal fire sears every foe on the grid each turn." },
+  ice:       { key: "ice",       name: "Absolute Frost Domain",cn: "极寒道域", element: "Ice",       duration: 3, qiCost: 30, desc: "Glacial mist slows all enemies (-1 move) and chills their strikes." },
+  thunder:   { key: "thunder",   name: "Nine-Heavens Thunder Domain", cn: "九霄雷域", element: "Lightning", duration: 3, qiCost: 34, desc: "Crackling thunderbolts lash foes each round with stun pressure." },
+  void:      { key: "void",      name: "Shattered Void Domain",cn: "虚空道域", element: "Void",      duration: 3, qiCost: 34, desc: "Warps space — allies gain +15% evasion & attacks shred enemy shields." },
+  life:      { key: "life",      name: "Evergreen Life Domain",cn: "长生道域", element: "Wood",      duration: 3, qiCost: 28, desc: "Verdant vitality heals allies (+8% max HP) and cleanses burn/bleed each turn." },
+  slaughter: { key: "slaughter", name: "Asura Blood Domain",   cn: "修罗杀域", element: "Dark",      duration: 3, qiCost: 34, desc: "Blood-mist amplifies ally crits (+18%) and drains life from bleeding foes." },
+  dream:     { key: "dream",     name: "Illusory Dream Domain",cn: "太虚梦域", element: "Water",     duration: 3, qiCost: 30, desc: "Misty illusions weaken all enemies (-18% atk) and restore caster qi." },
+  earth:     { key: "earth",     name: "Immovable Mountain Domain", cn: "厚土道域", element: "Earth", duration: 3, qiCost: 28, desc: "Granite qi grants allies sturdy shields each round and roots foes." },
+  time:      { key: "time",      name: "River of Time Domain", cn: "岁月道域", element: "Light",     duration: 3, qiCost: 36, desc: "Dilates time — allies gain +1 move & faster qi recovery while foes falter." },
+  karma:     { key: "karma",     name: "Karmic Wheel Domain",  cn: "因果道域", element: "Light",     duration: 3, qiCost: 34, desc: "Reflects a portion of enemy aggression and weakens sinful/demonic foes." },
+};
+
+// 19. Ancient Stele Rubbings & Lost Scriptures (古碑拓印)
+export const ANCIENT_STELES = [
+  { key: "stele_flame",  name: "Emperor Yan's Flame Stele",    cn: "炎帝古碑", fragmentsNeeded: 3, rewardKind: "flame_clue", rewardKey: "azure_lotus", blurb: "Three charred jade rubbings pointing to an untamed Heavenly Flame." },
+  { key: "stele_puppet", name: "Thousand-Mechanism Blueprint", cn: "千机残卷", fragmentsNeeded: 3, rewardKind: "array_boost", rewardVal: 18, blurb: "Lost bronze-gear diagrams of an ancient puppet sect (+18 Array Mastery & Beast Cores)." },
+  { key: "stele_sword",  name: "Primordial Sword-Intent Stele",cn: "太古剑碑", fragmentsNeeded: 3, rewardKind: "dao_insight", rewardVal: 45, blurb: "Carved by a single sword-stroke across a cliff face (+45 Dao Insight & comprehension)." },
+];
+export const STELE_BY_KEY = Object.fromEntries(ANCIENT_STELES.map(s => [s.key, s]));
+
+// 20. Active Epithet Boons (称号加持 — makes earned epithets mechanically meaningful!)
+export const EPITHET_BOONS = {
+  pill_adept:      { toxMult: 0.85, desc: "−15% pill toxicity from pills." },
+  pill_sage:       { toxMult: 0.70, alchemy: 0.06, desc: "−30% pill toxicity & +6% alchemy precision." },
+  beastmaster:     { beastPower: 0.12, desc: "+12% spirit beast battle power." },
+  living_buddha:   { tribSoften: 0.10, daoHeart: 0.15, desc: "−10% tribulation fury & steadier Dao Heart." },
+  devil_sov:       { atk: 0.08, desc: "+8% demonic attack ferocity." },
+  blood_asura:     { atk: 0.07, crit: 0.04, desc: "+7% attack & +4% crit." },
+  iron_bone:       { mitig: 0.04, desc: "+4% battle mitigation." },
+  vajra:           { mitig: 0.07, desc: "+7% battle mitigation." },
+  war_god:         { atk: 0.06, mitig: 0.06, desc: "+6% attack & +6% mitigation." },
+  dao_born:        { cult: 0.08, desc: "+8% cultivation speed." },
+  child_fortune:   { marketDisc: 0.06, desc: "−6% market prices & sharper fortune." },
+  peerless_beauty: { social: 0.15, desc: "+15% social & fame resonance." },
+  living_legend:   { cult: 0.06, atk: 0.05, desc: "+6% cultivation speed & +5% combat power." },
+  peerless_uh:     { atk: 0.10, tribSoften: 0.08, desc: "+10% combat power & −8% tribulation fury." },
+  founder:         { cult: 0.05, desc: "+5% cultivation speed & sect aura." },
+  soul_of_ages:    { cult: 0.06, daoHeart: 0.10, desc: "+6% cultivation speed & resilient Dao Heart." },
+};
+export const epithetBoonOf = id => EPITHET_BOONS[id] || { cult: 0.03, desc: "+3% cultivation presence from your renowned moniker." };
