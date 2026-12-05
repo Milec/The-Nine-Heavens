@@ -227,8 +227,13 @@ export function makeBountyTargetEnemy(c, npc, rng) {
 }
 
 export function lookupArtifact(c, key) {
+  if (!key) return null;
+  if (typeof E.artifactMeta === "function") {
+    const meta = E.artifactMeta(c, key);
+    if (meta) return meta;
+  }
   return (Object.hasOwn(D.ARTIFACT_BY_KEY, key) ? D.ARTIFACT_BY_KEY[key] : null)
-    || (Array.isArray(c.customArtifacts) ? c.customArtifacts.find(a => a?.key === key) : undefined);
+    || (Array.isArray(c?.customArtifacts) ? c.customArtifacts.find(a => (Array.isArray(a) ? a[0] : a?.key) === key) : null);
 }
 
 function equippedArtifactKeys(c) {
@@ -245,29 +250,20 @@ function equippedArtifactKeys(c) {
 export function playerCombatStats(c) {
   const ph = D.physEffect(c);                       // ongoing physique effects
   const keys = equippedArtifactKeys(c);
-  const equipment = c.equipment || {};
-  // Let the engine handle catalog gear and set bonuses. Resolve forged items
-  // locally so an older engine and an engine with custom gear agree.
-  const catalogLoadout = {
-    ...c,
-    customArtifacts: [],
-    equipment: Object.fromEntries(Object.entries(equipment)
-      .filter(([, key]) => Object.hasOwn(D.ARTIFACT_BY_KEY, key))),
-    equippedArtifact: null,
-  };
-  if (!Object.keys(equipment).length && Object.hasOwn(D.ARTIFACT_BY_KEY, c.equippedArtifact)) {
-    catalogLoadout.equipment[D.artifactSlot(c.equippedArtifact)] = c.equippedArtifact;
-    catalogLoadout.equippedArtifact = c.equippedArtifact;
-  }
-  const eq = E.equipmentEffects(catalogLoadout);
-  const catalogAttack = eq.atk;
+  const eq = E.equipmentEffects(c);
+  let extraAtk = 0;
+  // Also honor object-shaped customArtifacts fixtures if any caller supplies them.
   for (const key of keys) {
     const a = lookupArtifact(c, key);
     if (!a || Array.isArray(a)) continue;
     const refine = 1 + E.refineLevel(c, key) * E.REFINE_PER_LEVEL;
-    for (const stat of Object.keys(eq)) eq[stat] += (a.effects?.[stat] || 0) * refine;
+    for (const stat of Object.keys(eq)) {
+      const add = (a.effects?.[stat] || 0) * refine;
+      eq[stat] += add;
+      if (stat === "atk") extraAtk += add;
+    }
   }
-  const P = E.power(catalogLoadout) + E.basePower(c) * (eq.atk - catalogAttack);
+  const P = E.power(c) + E.basePower(c) * extraAtk;
 
   // Your spiritual root's element(s) (plus any from a special physique) attune you:
   // bonus damage with matching-element arts, and resistance to that element.
@@ -281,7 +277,7 @@ export function playerCombatStats(c) {
   // to a rootless cultivator, so a themed loadout always means something.
   const gearEls = keys.map(key => {
     const a = lookupArtifact(c, key);
-    return Array.isArray(a) ? D.artifactElement(key) : a?.element;
+    return Array.isArray(a) ? (a[6] || D.artifactElement(key)) : a?.element;
   }).filter(Boolean);
   for (const el of gearEls) if (!rootEls.includes(el)) rootEls.push(el);
   if (gearEls.length && attune < 0.15) attune = 0.15;
@@ -419,7 +415,7 @@ export function natalSpiritProc(c, att, def, phase, rng, lines) {
     att.spiritWard = true;
     att.shield = (att.shield || 0) + amount;
     att.statuses = (att.statuses || []).filter(s => !["burn", "bleed", "weaken"].includes(s.type));
-    lines.push(`✦ ${label} shields ${att.name} and cleanses afflictions (+${amount} shield).`);
+    lines.push(`✦ 「${label}」 murmurs calmly, unfurling a veil of jade light that purges afflictions and shields ${att.name} (+${amount} shield).`);
     return { proc, type: "shield", amount, label };
   }
   if (phase !== "hit" || !def || def.hp <= 0) return null;
@@ -427,7 +423,7 @@ export function natalSpiritProc(c, att, def, phase, rng, lines) {
     const amount = Math.min(def.qi || 0, Math.max(0, (att.maxQi || 0) - (att.qi || 0)), 3 + 2 * level);
     if (amount > 0) {
       def.qi -= amount; att.qi += amount;
-      lines.push(`✦ ${label} siphons ${Math.round(amount)} qi from ${def.name}.`);
+      lines.push(`✦ 「${label}」 laughs softly in your sea of consciousness, stealing ${Math.round(amount)} wisps of qi from ${def.name}!`);
       return { proc, type: "status", amount, label };
     }
     return null;
@@ -442,7 +438,9 @@ export function natalSpiritProc(c, att, def, phase, rng, lines) {
   if (absorbed) def.shield -= absorbed;
   const amount = raw - absorbed;
   def.hp -= amount;
-  lines.push(`✦ ${label}'s ${proc === "cleave" ? "searing cleave" : "Dao resonance"} strikes ${def.name} for ${amount} damage.`);
+  lines.push(proc === "cleave"
+    ? `✦ 「${label}」 roars with battle-lust — a searing after-cleave tears into ${def.name} for ${amount} damage!`
+    : `✦ 「${label}」 hums with primordial Dao resonance, striking ${def.name} for ${amount} damage!`);
   return { proc, type: "hit", amount, element, label };
 }
 
@@ -698,9 +696,9 @@ export function recoverFromFatalBlow(c, hpFraction, scarKey, rng) {
   if (scar && !hasScar()) {
     E.inflictDaoScar?.(c, scarKey, rng);
     if (!hasScar()) {
-      (c.daoScars ||= []).push({ ...scar });
+      (c.daoScars ||= []).push(scarKey);
     }
-    scarLine = ` The ordeal leaves a Dao scar: ${scar.name} (${scar.cn}).`;
+    scarLine = ` The ordeal carves a lasting Dao Scar into your foundation: ${scar.name} (${scar.cn}).`;
   }
   if (D.physEffect(c).deathSave > 0) {
     const physique = (c.physiqueName || "undying physique").split(" (")[0];

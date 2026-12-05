@@ -775,27 +775,29 @@ function testWorldPopulationAndDenizens() {
   assert(L.denizenActions(c, d).some(a => a.id === "acquaint"), "a local denizen can be sought out");
   assert(L.denizenActions(c, { ...d, home: here + 999 }).length === 0, "a far-off denizen offers no interactions");
   const popBefore = pop.length;
-  let moved = false;
+  let moved = null;
   for (let i = 0; i < 20 && !moved; i++) {
-    const target = pop.find(n => n.alive && n.home === here);
+    const target = pop.find(n => n.alive && n.home === here && !c.relationships.some(r => r.nid === n.nid));
     if (!target) break;
     L.acquaintDenizen(c, target, rng);
-    if (c.relationships.includes(target)) { moved = true; assert(["friend", "rival", "master"].includes(target.role), "an acquaintance takes a bond role"); }
+    const rel = c.relationships.find(r => r === target || (target.nid != null && r.nid === target.nid));
+    if (rel) { moved = target; assert(["friend", "rival", "master"].includes(rel.role), "an acquaintance takes a bond role"); }
   }
-  assert(moved, "befriending a denizen moves them from the population into your relationships");
-  assert(pop.length < popBefore, "a befriended denizen leaves the world population");
+  assert(moved, "befriending a denizen links them into your relationships");
+  assert(pop.length === popBefore && pop.some(n => n.nid === moved.nid), "a befriended denizen remains in the unified world population with the same nid");
 
-  // A sect-founder can recruit an unaffiliated denizen as a disciple.
+  // A sect-founder can recruit an unaffiliated denizen as a disciple (staying unified in world.npcs).
   c.ownSect = { name: "Test Sect", members: 0, prestige: 20, founded: c.age, alignment: "neutral" };
   c.abode = 3;
-  let recruited = false;
+  let recruited = null;
   for (let i = 0; i < 20 && !recruited; i++) {
-    const r = pop.find(n => n.alive && n.home === here && !n.sectKey);
+    const r = pop.find(n => n.alive && n.home === here && !n.sectKey && !c.relationships.some(x => x.nid === n.nid));
     if (!r) break;
     L.recruitDenizen(c, r, rng);
-    if (r.role === "disciple" && c.relationships.includes(r)) recruited = true;
+    const rel = c.relationships.find(x => (x === r || (r.nid != null && x.nid === r.nid)) && x.role === "disciple");
+    if (rel) recruited = r;
   }
-  assert(recruited && c.ownSect.members >= 1, "recruiting a denizen swells your sect");
+  assert(recruited && c.ownSect.members >= 1 && pop.some(n => n.nid === recruited.nid), "recruiting a denizen swells your sect while keeping them in the unified world");
 
   // Ageing the population yields well-formed tidings and never crashes.
   let tidings = [];

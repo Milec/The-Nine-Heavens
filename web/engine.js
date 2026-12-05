@@ -3162,7 +3162,7 @@ export function tickGatherings(c, rng) {
       startAge, endAge: startAge + type.duration, hostSect: loc.controlSect || loc.sectKey || null,
       lots, resolved: false, attendees: [],
     });
-    const line = `${type.name} will begin in ${loc.name} in ${type.leadYears} years.`;
+    const line = `✦ Word ripples across the realm: the ${type.name} (${type.cn}) will convene at ${loc.name} in ${type.leadYears} years.`;
     worldNews(c, "gathering", line, type.icon);
     messages.push(line);
   }
@@ -3204,23 +3204,23 @@ export function joinDaoDebate(c) {
   gainFame(c, 5);
   satisfyEnlightenment(c, 4);
   satisfyEnlightenment(c, 6);
-  return ["You exchange insights with the gathered cultivators. (+20 Dao insight)"];
+  return [`✦ You exchange profound Dao insight beneath the assembly banners at the ${D.GATHERING_TYPES.dao_debate.cn}. (+20 Dao insight, renown rises)`];
 }
 
 export function defendBeastTide(c, rng) {
   const g = gatheringAtLoc(c, c.location, "beast_tide");
-  if (!g || g.resolved || !c.alive) return ["There is no Beast Tide to defend against here."];
+  if (!g || g.resolved || !c.alive) return ["There is no Beast Tide surging at this frontier."];
   const ward = c.abodeLocation === c.location ? abodeWardBonus(c, "raidReduce") : 0;
   if (rng.random() > clamp(0.46 + c.realm * 0.04 + ward, 0, 0.95)) {
     c.hp = Math.max(1, c.hp - c.maxHp * 0.25);
-    return ["The beasts drive you off the line, wounded."];
+    return ["The howling Beast Tide (兽潮) breaks the outer line — you fall back bloodied but alive."];
   }
   g.resolved = true;
   grantSpecialty(c, "beast_core", rng.randint(1, 3));
   gainFame(c, 9);
   World.shiftUnrest(World.currentLoc(c), -8);
   satisfyEnlightenment(c, 4);
-  return ["You hold the line against the Beast Tide. The defenders share their spirit beast cores."];
+  return ["✦ You hold the rampart against the surging Beast Tide (兽潮)! Grateful defenders share fresh Spirit Beast Cores (妖丹) as peace returns to the border."];
 }
 
 function centennialAttendees(c, gathering) {
@@ -3354,12 +3354,17 @@ export function checkEnlightenmentWall(c) {
   return wall && !c.enlightenmentDone?.[wall.key] ? wall : null;
 }
 
-export function satisfyEnlightenment(c, realm = c.realm) {
-  const wall = D.ENLIGHTENMENT_WALLS[realm];
-  if (c.realm < Number(realm) || !wall || c.enlightenmentDone?.[wall.key]) return [];
+export function satisfyEnlightenment(c, realmOrKey = c.realm) {
+  let reqRealm = Number(realmOrKey);
+  let wall = Number.isFinite(reqRealm) ? D.ENLIGHTENMENT_WALLS[reqRealm] : null;
+  if (!wall && typeof realmOrKey === "string") {
+    const entry = Object.entries(D.ENLIGHTENMENT_WALLS).find(([, w]) => w.key === realmOrKey);
+    if (entry) { reqRealm = Number(entry[0]); wall = entry[1]; }
+  }
+  if (!wall || c.realm < reqRealm || c.enlightenmentDone?.[wall.key]) return [];
   (c.enlightenmentDone ||= {})[wall.key] = true;
-  note(c, `Overcame the enlightenment wall: ${wall.name}.`);
-  return [`Your experience brings enlightenment: ${wall.name}.`];
+  note(c, `Shattered the心境 bottleneck: ${wall.name} (${wall.cn}).`.replace("the心境", "the heart-state"));
+  return [`✦ A quiet clarity washes through your sea of consciousness — the bottleneck 「${wall.name} · ${wall.cn}」 dissolves before you.`];
 }
 
 export function artifactMeta(c, key) {
@@ -3411,7 +3416,8 @@ export function awakenWeaponSpirit(c, rng, name = "", temperament = null) {
     level: 1, mood: 50, awakenedAt: c.age,
   };
   Meta.unlock("weapon_spirit");
-  return [`The ${art[1]} awakens. ${c.weaponSpirit.name} answers your call.`];
+  const temp = D.WEAPON_SPIRIT_TEMPERAMENTS[c.weaponSpirit.temperament];
+  return [`✦ Qi light coils around ${art[1]} as a sentient Weapon Spirit (器灵) awakens! 「${c.weaponSpirit.name}」 (${temp.name} · ${temp.cn}) answers your soul's call.`];
 }
 
 export const activeBounties = c => (c.world?.bounties || []).filter(b => !b.resolved && c.age < b.expiresAge);
@@ -3792,7 +3798,7 @@ export function conquerPastEcho(c, id, rng) {
     c.techniques.push(art.key);
   }
   Meta.unlock("past_will");
-  return [`You overcome the will of ${echo.name}.`, ...(echo.willMessage ? [echo.willMessage] : []),
+  return [`✦ Your Dao-heart stands firm and overcomes the ancient will of ${echo.name} (前世道统)!`, ...(echo.willMessage ? [`  「${echo.willMessage}」`] : []),
     ...satisfyEnlightenment(c, 6), ...satisfyEnlightenment(c, 8)];
 }
 
@@ -3801,7 +3807,7 @@ export function recordLifeEcho(c) {
   const { name, realm, age, ascended, abode, daos, customTechs, natalTreasure, spiritWillSealed, willMessage } = c;
   return Meta.recordEcho({
     name, realm, age, ascended, abode, daos, customTechs, natalTreasure, spiritWillSealed, willMessage,
-    epithet: activeEpithet(c)?.name || "", abodeName: c.abode ? World.locById(c, c.abodeLocation)?.name : "",
+    epithet: activeEpithet(c)?.text || "", abodeName: c.abode ? World.locById(c, c.abodeLocation)?.name : "",
     weaponSpirit: c.weaponSpirit ? { ...c.weaponSpirit } : null,
   });
 }
