@@ -13,6 +13,7 @@
 
 import * as D from "./data.js";
 import * as E from "./engine.js";
+import * as World from "./world.js";
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
@@ -98,6 +99,123 @@ const sectShortName = k => (k && D.SECT_BY_KEY[k]) ? D.SECT_BY_KEY[k][1].split("
 // Scale a world foe into a fair-but-dangerous fight against the player's power.
 const foePower = (A, rng, raw, lo = 0.75, hi = 1.3) => { const p = A.power(); return Math.max(p * lo, Math.min(raw || p, p * hi)) * rng.uniform(0.95, 1.05); };
 const pills = c => c.pills || 0;
+
+/* ------------- Wave 3 living-cosmos helpers (safe fallbacks) ------------- */
+const curLoc = c => World.currentLoc?.(c) || (c.world?.locations?.[c.location || 0]) || null;
+const locName = c => curLoc(c)?.name || "the nearby prefecture";
+const shiftVeinSafe = (loc, d) => {
+  if (!loc) return 2;
+  if (World.shiftVein) return World.shiftVein(loc, d);
+  loc.vein = clampN(Math.round((loc.vein || 2) + d), 1, 5);
+  return loc.vein;
+};
+const shiftUnrestSafe = (loc, d) => {
+  if (!loc) return 0;
+  if (World.shiftUnrest) return World.shiftUnrest(loc, d);
+  loc.unrest = clampN(Math.round((loc.unrest || 0) + d), 0, 100);
+  return loc.unrest;
+};
+const shiftProsperitySafe = (loc, d) => {
+  if (!loc) return 50;
+  if (World.shiftProsperity) return World.shiftProsperity(loc, d);
+  loc.prosperity = clampN(Math.round((loc.prosperity != null ? loc.prosperity : 50) + d), 0, 100);
+  return loc.prosperity;
+};
+const bumpArray = (c, d) => { c.arraySkill = clampN((c.arraySkill || 0) + d, 0, 100); return c.arraySkill; };
+const bumpDaoInsight = (c, d) => { c.daoInsight = Math.max(0, (c.daoInsight || 0) + d); return c.daoInsight; };
+const grantSpecSafe = (c, key, amt = 1) => {
+  if (!D.SPECIALTY_BY_KEY?.[key]) return 0;
+  if (E.grantSpecialty) return E.grantSpecialty(c, key, amt);
+  const stock = c.specialties ||= {};
+  stock[key] = (stock[key] || 0) + amt;
+  return stock[key];
+};
+const addToxSafe = (c, delta) => {
+  if (E.addPillToxicity) return E.addPillToxicity(c, delta);
+  const amt = typeof delta === "number" ? delta : 4;
+  c.pillToxicity = clampN((c.pillToxicity || 0) + amt, 0, 100);
+  return c.pillToxicity;
+};
+const purgeToxSafe = (c, amt = 12) => {
+  if (E.purgeToxicity) return E.purgeToxicity(c, amt);
+  return addToxSafe(c, -Math.max(0, amt));
+};
+const inflictScarSafe = (c, key) => {
+  if (E.inflictDaoScar) return E.inflictDaoScar(c, key);
+  const scar = D.DAO_SCAR_TYPES?.[key];
+  if (!scar) return [];
+  const scars = c.daoScars ||= [];
+  if (!scars.includes(key)) scars.push(key);
+  return [`A lasting wound mars your foundation: ${scar.name} (${scar.cn}).`];
+};
+const satisfyWallSafe = (c, key) => {
+  if (E.satisfyEnlightenment) return E.satisfyEnlightenment(c, key);
+  const entry = Object.entries(D.ENLIGHTENMENT_WALLS || {}).find(([, w]) => w.key === key);
+  if (!entry || (c.realm || 0) < Number(entry[0])) return [];
+  const wall = entry[1];
+  if (c.enlightenmentDone?.[wall.key]) return [];
+  (c.enlightenmentDone ||= {})[wall.key] = true;
+  return [`✦ A quiet clarity washes through your sea of consciousness — 「${wall.name} · ${wall.cn}」 dissolves before you.`];
+};
+const fightWon = (c, res) => c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+const npcById = (c, nid) => (c.world?.npcs || []).find(n => n && n.nid === nid)
+  || (c.relationships || []).find(n => n && n.nid === nid) || null;
+const activeFeudEntry = c => (c.feuds || []).find(f => {
+  const n = npcById(c, f.nid);
+  return n && n.alive;
+}) || null;
+const feudAvenger = c => {
+  const f = activeFeudEntry(c);
+  return f ? npcById(c, f.nid) : null;
+};
+const feudFallenName = c => {
+  const f = activeFeudEntry(c);
+  if (!f) return "their fallen kinsman";
+  const src = (c.world?.npcs || []).find(n => n && n.nid === f.against)
+    || (c.relationships || []).find(n => n && n.nid === f.against);
+  return src?.name || "their fallen kinsman";
+};
+const clearFeud = (c, nid) => {
+  const n = npcById(c, nid);
+  if (n) n.vendetta = false;
+  if (Array.isArray(c.feuds)) c.feuds = c.feuds.filter(f => f.nid !== nid);
+};
+const favorDebtor = c => {
+  const seen = new Set();
+  for (const n of [...(c.relationships || []), ...(c.world?.npcs || [])]) {
+    if (!n || !n.alive || (n.favor || 0) < 1) continue;
+    const key = n.nid != null ? `nid:${n.nid}` : `name:${n.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    return n;
+  }
+  return null;
+};
+const ensureClanSafe = c => E.ensureClan?.(c) || (c.clan ||= {
+  name: `${(c.name || "Your").split(/\s+/)[0]} Clan`,
+  seatLoc: c.location || 0, standing: 0, wealth: 0, lastAided: null,
+});
+const natalArtifactKey = c => c.natalTreasure || c.equipped?.weapon || (c.artifacts || [])[0] || null;
+const natalArtifactName = c => {
+  const key = natalArtifactKey(c);
+  const meta = key ? (E.artifactMeta?.(c, key) || D.ARTIFACT_BY_KEY?.[key]) : null;
+  return meta ? meta[1] : "your Natal Treasure";
+};
+const spiritTempInfo = c => {
+  const k = c.weaponSpirit?.temperament;
+  return (k && D.WEAPON_SPIRIT_TEMPERAMENTS?.[k]) || D.WEAPON_SPIRIT_TEMPERAMENTS?.ancient
+    || { key: "ancient", name: "Ancient", cn: "太古" };
+};
+const offBiomeSpecialty = c => {
+  const biome = World.biomeKeyOf?.(curLoc(c)) || c.region || "azuredomain";
+  const list = (D.BIOME_SPECIALTIES || []).filter(s => s.biome !== biome);
+  return list[(c.age || 0) % Math.max(1, list.length)] || D.BIOME_SPECIALTIES?.[0]
+    || { key: "cloud_jade", name: "Cloudmarsh Spirit Jade", cn: "云泽灵玉", basePrice: 55 };
+};
+const ownedSpecialtyKey = c => Object.keys(c.specialties || {}).find(k => (c.specialties[k] || 0) >= 1 && D.SPECIALTY_BY_KEY?.[k]) || null;
+const unresolvedEcho = c => (c.world?.echoes || []).find(e => e && !e.resolved) || null;
+const rivalElderNpc = c => denizens(c).filter(n => !n.demonic && (n.realm || 0) >= Math.max(4, (c.realm || 0) - 1) && (!c.sectKey || n.sectKey !== c.sectKey))
+  .sort((a, b) => (b.realm || 0) - (a.realm || 0))[0] || rivalGenius(c) || ascendingElder(c) || null;
 
 // The stele spirit's three riddles: each answer opens the next node, carrying
 // the running score; after the third, the reward scales with what you got right.
@@ -3487,6 +3605,1459 @@ export const EVENTS = [
       { label: "Carve your name on your own floor and descend", result: (c, rng, A) => { const f = arcOf(c, "heavenlytrial")?.floor || 5; arcSet(c, "heavenlytrial", 99); A.karma(5); c.reputation += 4 + f * 2; A.happy(6); return [`You bow to the Sovereign, walk back down to the ${f}th floor, and carve your name there in neat, honest strokes. It is the floor you earned. A young climber watching from below decides, that day, that honesty is also a kind of summit.`]; } },
     ],
   },
+
+  /* =========================================================================
+   * WAVE 3: LIVING COSMOS REACTIVE EVENTS (盛会·灵脉·阵道·器灵·天机·因果·世家·丹毒·易物·道统)
+   * ========================================================================= */
+
+  // --- #1 Grand Gatherings (盛会) ---
+  {
+    id: "w3_auction_road_ambush", weight: 7, minRealm: 2, awakened: true, cooldown: 14,
+    cond: c => !!(c.pendingAuctionAmbush || E.gatheringAtLoc?.(c, c.location, "auction") || (E.activeGatherings?.(c) || []).some(g => g.type === "auction")),
+    speaker: c => {
+      const n = c.pendingAuctionAmbush ? npcById(c, c.pendingAuctionAmbush.nid) : null;
+      return n ? dzName(n) : "The Outbid Bidder in the Bamboo";
+    },
+    text: c => {
+      const amb = c.pendingAuctionAmbush;
+      const n = amb ? npcById(c, amb.nid) : null;
+      const item = amb?.key ? (E.artifactMeta?.(c, amb.key)?.[1] || D.ARTIFACT_BY_KEY?.[amb.key]?.[1] || "your newly won lot") : "the treasure won beneath the Grand Auction lanterns";
+      return `Ten li past the city gate, the bamboo grove falls unnaturally still. Not a cicada sings. Three shadows drop from the canopy, blocking the wet flagstone road — led by ${n ? dzName(n) : "a silk-sleeved bidder whose paddle fell one bid short at the Ten-Year Grand Auction (万宝拍卖会)"}. Their fingers curl over an unsheathed saber. "The auction hall keeps the peace," they murmur, eyes fixed on your sleeve. "This road does not. Hand over ${item}, Fellow Daoist, and walk away whole."`;
+    },
+    choices: [
+      { label: "Draw your weapon — settle it in the bamboo", result: (c, rng, A) => {
+        const amb = c.pendingAuctionAmbush;
+        const n = amb ? npcById(c, amb.nid) : null;
+        if (c.pendingAuctionAmbush) c.pendingAuctionAmbush = null;
+        const foeName = n ? n.name : "Outbid Auction Stalker";
+        const res = A.fight ? A.fight([foeName, foePower(A, rng, n?.power, 0.8, 1.18), (c.realm + 1) * 10, "rogue"]) : ["Steel flashes in the mist and you prevail."];
+        if (fightWon(c, res)) {
+          const spoils = rng.randint(45, 110) * Math.max(1, c.realm);
+          A.stones(spoils); c.reputation += 5;
+          if (n && E.alertNpcFeud) E.alertNpcFeud(c, n);
+          res.push(`Severed bamboo stalks rain down around you. You claim ${spoils} spirit stones from their pouch; word of the failed road-ambush teaches the market to respect your blade.`);
+        } else if (c.alive) {
+          A.heal(-8);
+          res.push("You break through their encirclement in a spray of splinters, clutching your goods while blood drips down your cuff.");
+        }
+        return ["\"You bid with stones in the hall,\" you answer coldly, \"and with your neck on the road.\""].concat(res);
+      } },
+      { label: "Trigger a counter-array hidden along your hem", cond: c => (c.arraySkill || 0) >= 15, result: (c, rng, A) => {
+        if (c.pendingAuctionAmbush) c.pendingAuctionAmbush = null;
+        if (rng.random() < 0.45 + (c.arraySkill || 0) / 140) {
+          bumpArray(c, 3); c.reputation += 4; A.stones(rng.randint(40, 90));
+          return ["You flick three jade array-pins into the mud before they finish speaking. A crackling net of golden lines snaps shut across the grove, tangling their sleeves while you stroll past unhurried. They drop a purse in their scramble to cut free. (Formation mastery rises.)"];
+        }
+        A.heal(-6); bumpArray(c, 1);
+        return ["Their lead blade shatters one of your pins mid-flight. The half-formed ward still buys you a breath of blinding mist — enough to vanish down the ridge with only a grazing cut."];
+      } },
+      { label: "Invoke Grand Auction etiquette and pay hush-stones (80 stones)", cond: c => (c.spiritStones || 0) >= 80, result: (c, rng, A) => {
+        if (c.pendingAuctionAmbush) c.pendingAuctionAmbush = null;
+        A.stones(-80); cap(c, "charm", 1); A.happy(-2);
+        return ["You toss eighty spirit stones onto a mossy boulder — neither surrender nor insult, merely tea-money for wounded pride. The bidder weighs the pouch, smiles sourly, and melts back into the bamboo. A wise traveler knows when coin is cheaper than blood."];
+      } },
+    ],
+  },
+  {
+    id: "w3_centennial_ruin_rival", weight: 7, minRealm: 2, awakened: true, cooldown: 16,
+    cond: c => !!(E.gatheringAtLoc?.(c, c.location, "secret_opening") || (E.centennialDelveRivals?.(c)?.length) || (E.activeGatherings?.(c) || []).some(g => g.type === "secret_opening")),
+    speaker: c => {
+      const r = E.centennialDelveRivals?.(c)?.[0] || rivalGenius(c);
+      return r ? dzName(r) : "A Prodigy of the Centennial Delve";
+    },
+    text: c => {
+      const r = E.centennialDelveRivals?.(c)?.[0] || rivalGenius(c);
+      return `Deep inside the Centennial Secret Realm (古秘境), starlight leaks through a cracked dome onto a dry jade pool. At its center rests a single bronze censer still trailing pale immortal smoke. Footsteps echo from the opposite archway: ${r ? dzName(r) : "a Heaven Board rival in dust-streaked brocade"} steps into the chamber at the exact same heartbeat. Neither of you reached the censer first — and the outer ceiling is already groaning.`;
+    },
+    choices: [
+      { label: "Contest the bronze censer by force", result: (c, rng, A) => {
+        const r = E.centennialDelveRivals?.(c)?.[0] || rivalGenius(c);
+        const res = A.fight ? A.fight([r ? r.name : "Secret Realm Rival", foePower(A, rng, r?.power, 0.85, 1.2), (c.realm + 1) * 12, "rogue"]) : ["Your qi clashes beneath the falling masonry."];
+        if (fightWon(c, res)) {
+          c.reputation += 6; bumpDaoInsight(c, 12);
+          if (r && E.alertNpcFeud) E.alertNpcFeud(c, r);
+          const sp = offBiomeSpecialty(c); grantSpecSafe(c, sp.key, 1);
+          res.push(`You drive them back through the archway and claim the censer before the dome collapses — discovering a sealed ${sp.name} (${sp.cn}) and wisps of ancient Dao-smoke within.`);
+          return ["\"In a secret realm, the sharpest sword reads the inscription first.\""].concat(res, A.giveArtifact ? A.giveArtifact(c.realm >= 5 ? "Heaven" : "Earth") : []);
+        }
+        if (c.alive) { A.heal(-9); res.push("Falling slate separates you both; you retreat empty-handed with ash in your lungs."); }
+        return ["Steel answers steel beneath the cracking dome."].concat(res);
+      } },
+      { label: "Propose a temporary pact to crack the inner vault together", result: (c, rng, A) => {
+        const r = E.centennialDelveRivals?.(c)?.[0] || rivalGenius(c);
+        if (rng.random() < 0.5 + (c.charm || 0) / 300) {
+          if (r && E.grantFavor) E.grantFavor(c, r, 1);
+          else if (r) r.favor = (r.favor || 0) + 1;
+          A.herbs(rng.randint(6, 14)); A.stones(rng.randint(80, 160)); bumpDaoInsight(c, 10);
+          return [`${r ? r.name : "Your rival"} studies your eyes, then laughs and sheaths their blade. Together you pry open the recessed vault beneath the pool before the ceiling drops, splitting ancient spirit herbs and stones evenly. They nod at the exit: an unspoken favor (人情) now links you both.`];
+        }
+        A.heal(-6); A.stones(rng.randint(25, 60));
+        return [`${r ? r.name : "Your rival"} agrees — then shoves a loose pillar across your path the moment the lid lifts! You snatch a handful of stones and vault clear, wiser about truces made in dark ruins.`];
+      } },
+      { label: "Read the ruin's side-prohibition and slip to the hidden niche", result: (c, rng, A) => {
+        if (rng.random() < 0.35 + (c.arraySkill || 0) / 140 + (c.comprehension || 0) / 400) {
+          bumpArray(c, 4); A.qi(0.35); cap(c, "comprehension", 1);
+          return ["While your rival eyes the censer, you notice the broken formation lines on the plinth. You step cleanly through a hair-thin gap in the prohibition and lift the true prize — an untouched cultivation jade slip hidden behind the false altar — before slipping out unseen."];
+        }
+        A.heal(-7);
+        return ["A dormant lightning rune bites your fingertips as you probe the wall. You pull back singed while your rival runs off with the censer."];
+      } },
+    ],
+  },
+  {
+    id: "w3_dao_debate_plaza", weight: 7, minRealm: 2, awakened: true, cooldown: 14,
+    cond: c => !!(E.gatheringAtLoc?.(c, c.location, "dao_debate") || (E.activeGatherings?.(c) || []).some(g => g.type === "dao_debate")),
+    speaker: c => {
+      const e = rivalElderNpc(c);
+      return e ? dzName(e) : "The White-Browed Debate Moderator";
+    },
+    text: c => {
+      const e = rivalElderNpc(c);
+      return `Silk banners snap above the marble terrace of the Dao Debate & Sword Assembly (论道大会). Hundreds of cultivators sit cross-legged around the central bronze bell, incense smoke coiling between them like pale dragons. Suddenly ${e ? dzName(e) : "a proud senior scholar in craneskin robes"} rises and points a folding fan squarely at your brow: "Younger Daoist — you carry a bold aura. Tell this assembly: does a cultivator bend to Heaven's Mandate (天命), or steal from it?"`;
+    },
+    choices: [
+      { label: "\"Cultivation IS theft — we steal longevity from an indifferent sky.\"", result: (c, rng, A) => {
+        if (rng.random() < 0.45 + (c.comprehension || 0) / 260 + (c.daoHeart || 0) / 400) {
+          bumpDaoInsight(c, 22); c.reputation += 8; dh(c, 3); cap(c, "comprehension", 2);
+          const wall = satisfyWallSafe(c, "dao_debate_epiphany");
+          return ["Your voice rings against the bronze bell until it hums in sympathy. Orthodox elders frown while sword-cultivators strike their scabbards in roaring approval. Even your challenger inclines their head: \"Sharp edge. Unapologetic Dao.\"", ...wall];
+        }
+        bumpDaoInsight(c, 8); dh(c, 1);
+        return ["Two elders pick apart your metaphors with merciless scripture citations, yet their rebuttals strike sparks against your own thoughts. You leave the plaza humbler, and sharper."];
+      } },
+      { label: "\"Neither — we are Heaven learning to see itself.\"", result: (c, rng, A) => {
+        if (rng.random() < 0.45 + (c.soul || 0) / 260 + (c.charm || 0) / 350) {
+          bumpDaoInsight(c, 24); c.reputation += 7; A.karma(5); cap(c, "soul", 2);
+          const wall = satisfyWallSafe(c, "dao_debate_epiphany");
+          return ["A hush falls over the marble terrace. Incense smoke curls straight upward as if listening. The moderator strikes the bell once — a clear, lingering tone — and gifts you a scroll of assembly annotations.", ...wall];
+        }
+        bumpDaoInsight(c, 10); A.happy(2);
+        return ["A few listeners murmur in admiration; others dismiss it as empty mysticism. Still, turning the phrase over in the silence after the bell deepens your poise."];
+      } },
+      { label: "Answer with half a sword-form instead of words", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Assembly Challenger", A.power() * rng.uniform(0.75, 1.12), (c.realm + 1) * 10, "rogue"]) : ["You exchange three crisp bouts beneath the bell."];
+        if (fightWon(c, res)) {
+          c.reputation += 9; bumpDaoInsight(c, 18);
+          const wall = satisfyWallSafe(c, "dao_debate_epiphany");
+          res.push("You halt your edge an inch from their sleeve, scattering three incense sticks cleanly in midair. The entire plaza erupts in applause.");
+          return ["\"Words bend,\" you say, stepping into the chalk circle. \"Let steel speak.\""].concat(res, wall);
+        }
+        if (c.alive) { A.heal(-6); bumpDaoInsight(c, 10); res.push("Your opponent parries cleanly and bows. Even in defeat, the clash clarifies a kink in your stance."); }
+        return ["You step into the chalk circle."].concat(res);
+      } },
+    ],
+  },
+
+  // --- #2 Living Geography (灵脉·动荡·势力版图) ---
+  {
+    id: "w3_spirit_vein_omen", weight: 6, minRealm: 1, awakened: true, cooldown: 15,
+    cond: c => !!curLoc(c),
+    text: c => {
+      const loc = curLoc(c);
+      const grade = World.veinGradeOf?.(loc) || loc?.vein || 2;
+      const vInfo = D.spiritVeinAt?.(grade) || [grade, "Spirit Vein", "灵脉"];
+      return grade >= 4
+        ? `At dusk around ${locName(c)}, dew beads turn luminous blue and wild cranes circle a dry gully seven times without landing. Beneath your boots, the ${vInfo[1]} (${vInfo[2]}) is surging — earth-qi roaring like a spring thaw through deep limestone.`
+        : `Across the hills of ${locName(c)}, the pine needles have yellowed out of season and the wells run faintly brackish. You press your palm to the bedrock and feel the ${vInfo[1]} (${vInfo[2]}) shuddering — its pulse thin, fractured by distant wars and reckless tapping.`;
+    },
+    choices: [
+      { label: "Pin the earth-vein with geomantic stakes (50 stones)", cond: c => (c.spiritStones || 0) >= 50, result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.stones(-50);
+        if (rng.random() < 0.45 + (c.arraySkill || 0) / 140) {
+          shiftVeinSafe(loc, 1); shiftProsperitySafe(loc, 5); World.syncLocation?.(c);
+          bumpArray(c, 3); A.karma(6); c.reputation += 4;
+          return [`You drive nine inscribed jade stakes along the ridge until the ground hums like a tuned zither. By morning, spring mist rises fresh over ${locName(c)} — the spirit vein (灵脉) stabilizes and rises a grade.`];
+        }
+        bumpArray(c, 2); A.karma(2);
+        return [`The subterranean current resists your pins, snapping two stakes in half. Still, your array slows the tremor before it can rupture the valley.`];
+      } },
+      { label: "Drink deeply from the exposed vein-marrow", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.qi(rng.uniform(0.45, 0.75)); A.karma(-7);
+        shiftVeinSafe(loc, -1); shiftUnrestSafe(loc, 6); World.syncLocation?.(c);
+        return [`You sit cross-legged over the fissure and draw a cyclone of raw earth-qi straight into your dantian. Your meridians sing with sudden fullness — while behind you the grass turns dry as straw and the local spirit vein dims a grade.`];
+      } },
+      { label: "Sit quietly and map the vein's tidal breath", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); bumpDaoInsight(c, 12); bumpArray(c, 2);
+        return ["You take nothing from the earth and force nothing upon it. Watching the rise and ebb of qi through stone teaches you how mountains breathe across centuries."];
+      } },
+    ],
+  },
+  {
+    id: "w3_unrest_refugee_caravan", weight: 7, minRealm: 1, awakened: true, cooldown: 14,
+    cond: c => (curLoc(c)?.unrest || 0) >= 35,
+    text: c => `Rain turns the cart-ruts outside ${locName(c)} to ochre mud. A ragged column of handcarts and soot-stained refugees — mortal farmers beside bruised Qi-Refining rogues — crawls along the ridge, fleeing raiders and sect skirmishes. Half a li back, torchlight bobs through the cedar trees where mounted bandits are closing in.`,
+    choices: [
+      { label: "Turn back the raiders and escort the caravan to safety", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const res = A.fight ? A.fight(["Border Raider Captain", A.power() * rng.uniform(0.65, 1.0), (c.realm + 1) * 8, "rogue"]) : ["You scatter the raiders into the rain."];
+        if (fightWon(c, res)) {
+          shiftUnrestSafe(loc, -12); shiftProsperitySafe(loc, 4); World.syncLocation?.(c);
+          A.karma(10); c.reputation += 6; A.happy(6);
+          const wall = satisfyWallSafe(c, "mortal_tempering");
+          res.push(`The bandit torches vanish into the fog. An old woman presses a warm sweet-potato into your palm with trembling hands; for a breath, the distance between immortal and mortal feels very small.`);
+          return ["You plant yourself across the muddy pass as the torches draw near."].concat(res, wall);
+        }
+        if (c.alive) { A.heal(-8); A.karma(4); res.push("You take a gash across the ribs, yet hold the bridge long enough for the last handcart to clear the bend."); }
+        return ["You step into the rain to meet the riders."].concat(res);
+      } },
+      { label: "Leave herbs and dry rations beside the lead wagon (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.herbs(-6); A.karma(8); A.happy(5); shiftUnrestSafe(loc, -6); World.syncLocation?.(c);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You boil a cauldron of cleansing decoction under a tarpaulin and press bundles of spirit-herbs into the elders' hands. Fever breaks before midnight; by dawn the caravan moves on with steadier steps.", ...wall];
+      } },
+      { label: "Exact a 'protection toll' from the wealthiest carts", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const g = rng.randint(40, 100) * Math.max(1, Math.min(4, c.realm));
+        A.stones(g); A.karma(-12); dh(c, -2); shiftUnrestSafe(loc, 8); shiftProsperitySafe(loc, -5); World.syncLocation?.(c);
+        return [`Your cultivation pressure pins the merchants in the mud until they hand over ${g} spirit stones' worth of hidden jade. The raiders still come at dusk — only now the caravan has even less to bargain with.`];
+      } },
+    ],
+  },
+  {
+    id: "w3_sect_border_patrol", weight: 6, minRealm: 1, awakened: true, cooldown: 14,
+    cond: c => { const l = curLoc(c); return !!(l && l.controlSect && l.controlSect !== "own" && l.controlSect !== c.sectKey); },
+    speaker: c => `Patrol Captain of the ${sectShortName(curLoc(c)?.controlSect)}`,
+    text: c => {
+      const sect = sectShortName(curLoc(c)?.controlSect);
+      return `Four flying swords whine overhead and drop in a crisp crescent around a moss-carved boundary stele outside ${locName(c)}. Cultivators in the livery of the ${sect} fan out with bronze inspection tallies raised. "These hills answer to the ${sect}," their captain says coolly, eyes sweeping your storage pouch. "Outsiders register their passage — and pay the mountain transit tithe."`;
+    },
+    choices: [
+      { label: "Pay the transit tithe cleanly (45 stones)", cond: c => (c.spiritStones || 0) >= 45, result: (c, rng, A) => {
+        A.stones(-45); c.reputation += 1;
+        return [`You count out forty-five spirit stones onto the captain's palm. He stamps a vermilion pass-mark on your sleeve and steps aside with a perfunctory bow. Orderly, expensive, and quiet.`];
+      } },
+      { label: "Release a sliver of your realm aura and stand your ground", result: (c, rng, A) => {
+        if (rng.random() < 0.35 + (c.realm || 0) * 0.08 + (c.reputation || 0) / 300) {
+          c.reputation += 4; dh(c, 2);
+          return ["Frost crackles across the boundary stele as your aura unfurls. The captain's flying sword shivers in its sheath; he swallows hard, folds his fists in a deep salute, and waves his patrol back into the clouds without another word."];
+        }
+        A.stones(-Math.min(c.spiritStones || 0, 60)); A.happy(-4);
+        return ["The captain doesn't flinch — he signals a hidden elder perched in the pines. Outnumbered, you pay a steeper fine and swallow the slight."];
+      } },
+      { label: "Break through their encirclement by force", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const res = A.fight ? A.fight([`${sectShortName(loc?.controlSect)} Patrol Captain`, A.power() * rng.uniform(0.8, 1.15), (c.realm + 1) * 10, "rogue"]) : ["You shatter their sword-formation."];
+        if (fightWon(c, res)) {
+          shiftUnrestSafe(loc, 8); World.syncLocation?.(c);
+          A.stones(rng.randint(50, 120)); c.reputation += 5; A.karma(-3);
+          res.push("You snap their bronze tally in half and leave it wedged in the boundary stele. Their sect will remember your face.");
+        } else if (c.alive) { A.heal(-10); res.push("Their formation drives you off the main road into the brambles, ribs aching."); }
+        return ["\"Roads belong to the feet that walk them.\""].concat(res);
+      } },
+    ],
+  },
+
+  // --- #3 Formation Arrays & Geomancy (阵法与风水) ---
+  {
+    id: "w3_ancient_geomantic_array", weight: 6, minRealm: 1, awakened: true, cooldown: 14,
+    text: c => `In a wind-scoured gorge near ${locName(c)}, you stumble upon nine sunken basalt pillars arranged in a broken Eight-Trigrams pattern (八卦残阵). Two pillars have tilted from an ancient quake, trapping a humming knot of pale earth-qi in the dead center where wild spirit-moss glows like lantern glass.`,
+    choices: [
+      { label: "Realign the Nine-Palace array-eye by geomantic art", result: (c, rng, A) => {
+        if (rng.random() < 0.35 + (c.arraySkill || 0) / 115 + (c.comprehension || 0) / 380) {
+          const sk = bumpArray(c, rng.randint(5, 8)); A.qi(0.35); A.herbs(rng.randint(5, 11));
+          const sp = offBiomeSpecialty(c); grantSpecSafe(c, sp.key, 1);
+          return [`You shift the Kun and Gen stones half a cun to the east. The entire gorge sighs like a drawn bowstring released — the ancient formation snaps into luminous harmony, expelling a cache of spirit herbs and a pristine ${sp.name} (${sp.cn}) from the unlocked centerpiece! (Formation mastery ${sk}/100.)`];
+        }
+        bumpArray(c, 2); A.heal(-7);
+        return ["You misjudge the seventh node by a hair. A pale arc of earth-lightning lashes your knuckles before the array settles back into silence. Even failure leaves crisp geomantic lines etched in your memory."];
+      } },
+      { label: "Pry loose the spirit-jade core stones directly", result: (c, rng, A) => {
+        const g = rng.randint(45, 110); A.stones(g); A.karma(-2);
+        if (rng.random() < 0.4) { A.heal(-8); return [`You shatter the central socket and pocket ${g} spirit stones' worth of jade cores — taking a sharp shock of rebounding qi across your forearms as the ancient array dies forever.`]; }
+        return [`You pry out ${g} spirit stones' worth of weathered array-jade cleanly before the remnant qi dissipates into the wind.`];
+      } },
+      { label: "Rub the pillar inscriptions onto jade slips to study", result: (c, rng, A) => {
+        const sk = bumpArray(c, rng.randint(3, 5)); cap(c, "comprehension", 1);
+        return [`You spend three days tracing every hairline glyph with charcoal and spirit-sense. The array remains sealed, yet its old master's brushwork in Formation Dao (阵道) is now yours. (Formation mastery ${sk}/100.)`];
+      } },
+    ],
+  },
+  {
+    id: "w3_ruin_ward_inversion", weight: 6, minRealm: 2, awakened: true, cooldown: 15,
+    cond: c => { const l = curLoc(c); return (c.arraySkill || 0) >= 10 || !!(l && (l.type === "ruin" || l.type === "sanctum" || l.type === "frontier")); },
+    text: () => "Stepping across a threshold of carved green bronze, you hear a faint metallic click beneath your boot. Scarlet sword-light cages the corridor — an intact ancient killing-ward (古杀阵)! Yet as the crimson runes wheel overhead, you spot the hairline flaw where its reversed formation-eye (阵眼) pulses once every three heartbeats.",
+    choices: [
+      { label: "Invert the formation-eye to turn the ward inside out", result: (c, rng, A) => {
+        const ok = E.disarmRuinHazard ? E.disarmRuinHazard(c, rng, 32) : (rng.random() < clampN(((c.arraySkill || 0) + 15) / 100, 0.12, 0.92));
+        if (ok) {
+          const sk = bumpArray(c, rng.randint(6, 10)); A.stones(rng.randint(80, 170)); bumpDaoInsight(c, 12);
+          return [`On the third heartbeat you drive a needle of qi straight through the inverted eye. The scarlet blades fold inward like a closing lotus, uncovering the builder's sealed treasury alcove behind the wall! (Formation mastery ${sk}/100.)`, ...(A.giveArtifact ? A.giveArtifact(c.realm >= 4 ? "Earth" : "Spirit") : [])];
+        }
+        bumpArray(c, 2); A.heal(-12);
+        return ["Your timing slips by a fraction of a breath. Crimson sword-light slices through your sleeve before you dive clear of the threshold, nursing scorched ribs — yet you saw how the eye turns."];
+      } },
+      { label: "Shatter the scarlet cage with sheer cultivation force", result: (c, rng, A) => {
+        if (rng.random() < 0.4 + (c.constitution || 0) / 260 + (c.realm || 0) * 0.04) {
+          A.stones(rng.randint(60, 130)); cap(c, "constitution", 2);
+          return ["You roar and drive both palms straight through the converging blades. The ancient bronze lintel cracks in half; the ward dies in a shower of sparks, leaving the inner shelf open to you."];
+        }
+        A.heal(-16);
+        const scar = rng.random() < 0.45 ? inflictScarSafe(c, "meridian_tear") : [];
+        return ["The killing-ward answers brute force with tenfold edge. You stagger out of the corridor drenched in sweat and blood, meridians screaming.", ...scar];
+      } },
+      { label: "Step cleanly back through the three-beat breath-gap", result: (c, rng, A) => {
+        const sk = bumpArray(c, 2); dh(c, 1);
+        return [`You count the pulse, exhale, and glide backwards out of the bronze frame untouched. Knowing when a ward is not worth your blood is half of Formation Dao (阵道). (Formation mastery ${sk}/100.)`];
+      } },
+    ],
+  },
+
+  // --- #4 Artifact Forging & Weapon Spirits (炼器与器灵) ---
+  {
+    id: "w3_midnight_forging_epiphany", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
+    cond: c => (c.artifacts?.length || 0) > 0 || !!c.natalTreasure || Object.values(c.specialties || {}).some(v => v > 0),
+    text: c => `At the third watch of a windless night, the brazier beside your meditation mat gutters from orange to clear lotus-blue. Listening to the faint ring of ${natalArtifactName(c)} cooling in the dark, a sudden insight into Artificing (炼器) strikes you like a hammer on hot steel: metal is not dead stone, only slow-flowing qi waiting for the right cadence.`,
+    choices: [
+      { label: "Temper your finest treasure in the fleeting blue flame (5 herbs)", cond: c => (c.herbs || 0) >= 5 && !!natalArtifactKey(c), result: (c, rng, A) => {
+        A.herbs(-5);
+        const key = natalArtifactKey(c);
+        c.refinement = c.refinement || {};
+        c.refinement[key] = (c.refinement[key] || 0) + 1;
+        if (c.weaponSpirit) c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 10, 0, 100);
+        cap(c, "comprehension", 1);
+        return [`You draw ${natalArtifactName(c)} through the blue lotus-fire nine times, sprinkling powdered spirit-herbs with every pass. When dawn silvers the shutters, its spirit-grain gleams clearer and sharper than before. (+1 refinement to ${natalArtifactName(c)}.)`];
+      } },
+      { label: "Record the forging cadence and distill stray ore", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); bumpDaoInsight(c, 10);
+        const sp = offBiomeSpecialty(c); grantSpecSafe(c, sp.key, 1);
+        return [`You sketch forty-nine hammer rhythms onto a jade slip before the vision fades, then purify the slag at the bottom of your hearth into a usable ingot of ${sp.name} (${sp.cn}).`];
+      } },
+      { label: "Draw the lingering furnace-heat into your own bones", result: (c, rng, A) => {
+        A.heal(-5); cap(c, "constitution", 2); A.qi(0.25);
+        return ["Why forge only iron when flesh is a vessel too? You inhale the blue ember-qi until sweat hisses off your shoulders, hardening your frame and tightening your dantian."];
+      } },
+    ],
+  },
+  {
+    id: "w3_weapon_spirit_quiet_hours", weight: 7, minRealm: 4, awakened: true, cooldown: 14,
+    cond: c => !!c.weaponSpirit,
+    speaker: c => c.weaponSpirit?.name || "Your Weapon Spirit",
+    text: c => {
+      const ws = c.weaponSpirit;
+      const t = spiritTempInfo(c);
+      const moodLine = {
+        proud: "\"You hesitated half a breath in our last clash, Master,\" it murmurs, arms folded in crisp pale light. \"Do not blunt my edge with mercy.\"",
+        fierce: "\"The night is too quiet,\" it growls, sparks snapping off its translucent collar. \"When do we drink lightning again?\"",
+        serene: "\"Your pulse ran hurried all season,\" it says softly, sleeves trailing like mist over the tea table. \"Sit. Let steel and heart cool together.\"",
+        mischievous: "\"Still hoarding spirit stones like an old squirrel?\" it teases, perched cross-legged on the rafters with a bright grin. \"Feed me something shiny and I'll tell you a secret.\"",
+        ancient: "\"I dreamed of a sky with three moons tonight,\" it whispers, voice like bronze bells underwater. \"Your Dao reminds me of an age before the sects.\"",
+      }[t.key] || "\"The night is long, Master. Speak with me.\"";
+      return `In the hushed hour before dawn, ${natalArtifactName(c)} hums softly on its rack. Pale spirit-light curls from the hilt and gathers into the translucent silhouette of ${ws.name} (${t.name} · ${t.cn}). ${moodLine}`;
+    },
+    choices: [
+      { label: "Pour spirit-tea beside the weapon rack and listen", result: (c, rng, A) => {
+        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 12, 0, 100);
+        dh(c, 3); cap(c, "soul", 1); A.happy(5);
+        return [`You set a steaming cup beside ${natalArtifactName(c)} and trade quiet truths until the roosters crow. ${c.weaponSpirit.name}'s glow deepens from pale frost to warm jade; the bond between wielder and Weapon Spirit (器灵) settles deeper.`];
+      } },
+      { label: "Cross intent in the mind-palace to sharpen resonance", result: (c, rng, A) => {
+        A.heal(-4);
+        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 6, 0, 100);
+        bumpDaoInsight(c, 12);
+        return [`You close your eyes and clash wills with ${c.weaponSpirit.name} inside your sea of consciousness for a thousand phantom strokes. You wake sweating and grinning — ${c.weaponSpirit.name} advances to spirit-rank ${c.weaponSpirit.level}!`];
+      } },
+      { label: "Offer it a rare specialty material to nourish its spirit-core", cond: c => !!ownedSpecialtyKey(c), result: (c, rng, A) => {
+        const k = ownedSpecialtyKey(c);
+        c.specialties[k] = Math.max(0, (c.specialties[k] || 1) - 1);
+        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+        c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
+        const sp = D.SPECIALTY_BY_KEY[k];
+        return [`${c.weaponSpirit.name} inhales the essence of your ${sp.name} (${sp.cn}) like fine vintage wine. Its translucent silhouette turns vivid and crisp, resonating joyfully within ${natalArtifactName(c)} (spirit-rank ${c.weaponSpirit.level}).`];
+      } },
+    ],
+  },
+
+  // --- #5 Heavenly Secrets Pavilion & Bounties (天机阁与悬赏) ---
+  {
+    id: "w3_tianji_teahouse_slip", weight: 6, minRealm: 2, awakened: true, cooldown: 15,
+    speaker: () => "An Unsigned Ivory Slip",
+    text: () => "Rain beads along the eaves of an upstairs teahouse. When you lift your porcelain cup, a sliver of polished ivory lies beneath the saucer — stamped with the nine-star seal of the Heavenly Secrets Pavilion (天机阁). Six characters are inked along its edge: 'Clouds gather over your next gate. Leave sixty stones beneath the tray, and read the reverse.'",
+    choices: [
+      { label: "Leave sixty spirit stones and turn the ivory slip over", cond: c => (c.spiritStones || 0) >= 60, result: (c, rng, A) => {
+        A.stones(-60);
+        const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+        if (!intel.breakOmen) {
+          intel.breakOmen = true;
+          cap(c, "luck", 1);
+          return ["As your stones touch the lacquer tray, hidden silver ink blooms across the ivory's back: a precise hexagram charting the flaw in your coming bottleneck. By the time you look up, the teahouse waiter has vanished — yet the Pavilion's breakthrough omen (破境卦象) stays sharp in your mind."];
+        }
+        const sr = rng.choice(D.SECRET_REALMS);
+        intel.realmOmen = { theme: sr.key, guardian: sr.guardian, element: sr.element };
+        cap(c, "comprehension", 1);
+        return [`Silver ink blooms across the back of the slip, naming ${sr.guardian} inside the ${sr.name} (${sr.cn}) amid ${sr.element} qi. The Heavenly Secrets Pavilion never misses a coin — or a portent.`];
+      } },
+      { label: "Study the calligraphy's ink-grain to deduce the secret yourself", result: (c, rng, A) => {
+        if (rng.random() < 0.4 + (c.comprehension || 0) / 260) {
+          cap(c, "comprehension", 2); bumpDaoInsight(c, 14);
+          return ["You tilt the ivory into the rain-grey light and read the dry brush-strokes left by the seer's unseen second line. No stones spent, and a crisp sliver of celestial arithmetic lingers in your sea of consciousness."];
+        }
+        A.happy(-2);
+        return ["The silver ink dissolves into harmless soot the moment your spirit-sense probes it without payment. Somewhere in the street below, someone chuckles softly."];
+      } },
+      { label: "Slide the slip back under the saucer untouched", result: (c, rng, A) => {
+        dh(c, 3); cap(c, "soul", 1);
+        return ["Secrets bought in teahouses always carry a second price. You finish your jasmine tea calmly and step out into the rain, your Dao Heart unclouded."];
+      } },
+    ],
+  },
+  {
+    id: "w3_rival_bounty_hunter", weight: 6, minRealm: 2, awakened: true, cooldown: 15,
+    cond: c => (E.activeBounties?.(c)?.length || 0) > 0 || (c.karma || 0) < -10 || (c.reputation || 0) >= 20,
+    speaker: () => "Bronze-Tally Hunter Yan",
+    text: c => {
+      const b = E.activeBounties?.(c)?.[0];
+      return b
+        ? `At a wind-bitten stone bridge, a leather-cloaked bounty hunter flips a bronze Heavenly Secrets tally-plate across scarred knuckles. "You're tracking ${b.name} too, aren't you? That ${b.reward}-stone Pavilion bounty (赏金) has my name on it. Step off the trail — or prove your claim."`
+        : "At a wind-bitten stone bridge, a leather-cloaked bounty hunter with iron hooks at his belt steps out from behind a pine, weighing a bronze Pavilion tally-plate. \"You've made enough noise across the prefectures to draw quiet offers, Fellow Daoist. Care to see if your head is worth the coin?\"";
+    },
+    choices: [
+      { label: "Meet the hunter blade for blade", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Bronze-Tally Bounty Hunter", A.power() * rng.uniform(0.8, 1.15), (c.realm + 1) * 10, "rogue"]) : ["You clash beneath the pines."];
+        if (fightWon(c, res)) {
+          const g = rng.randint(60, 140); A.stones(g); c.reputation += 6;
+          res.push(`His bronze tally clatters onto the bridge stones. You claim ${g} spirit stones and his annotated tracking-map of the prefecture.`);
+        } else if (c.alive) { A.heal(-9); res.push("A smoke-pellet bursts between you; you disengage bloodied as the hunter vanishes into the gorge."); }
+        return ["\"Take your tally and try.\""].concat(res);
+      } },
+      { label: "Share trails and split the intelligence over wine", result: (c, rng, A) => {
+        if (rng.random() < 0.5 + (c.charm || 0) / 300) {
+          cap(c, "comprehension", 1); A.stones(rng.randint(30, 75)); c.reputation += 2;
+          return ["You toss him a gourd of sorghum liquor instead of a sword-beam. Over two bowls you trade hideout rumours and patrol timings; by nightfall both of you leave richer in leads and still holding all your fingers."];
+        }
+        A.stones(-Math.min(c.spiritStones || 0, 35)); A.happy(-3);
+        return ["He drinks your wine, feeds you a stale rumour, and slips away with your loose change. Never trust a man who wears his price on a bronze plate."];
+      } },
+      { label: "Let your killing-intent freeze the bridge and walk past", result: (c, rng, A) => {
+        if (rng.random() < 0.4 + (c.daoHeart || 0) / 250 + (c.realm || 0) * 0.05) {
+          dh(c, 2); c.reputation += 4;
+          return ["You do not even draw. One cold glance measures the gap between your realms; the hunter slowly pockets his tally-plate and steps aside against the parapet."];
+        }
+        A.heal(-6);
+        return ["He flicks three poisoned needles to test your nerve as you pass; you swat two away and take a stinging graze on the shoulder before putting distance between you."];
+      } },
+    ],
+  },
+
+  // --- #6 Unified NPCs, Blood Feuds & Favors (恩怨因果与人情) ---
+  {
+    id: "w3_blood_feud_avenger", weight: 8, minRealm: 2, awakened: true, cooldown: 14,
+    cond: c => !!feudAvenger(c),
+    speaker: c => dzName(feudAvenger(c)),
+    text: c => {
+      const av = feudAvenger(c);
+      const fallen = feudFallenName(c);
+      return `The courtyard tiles crack beneath a descending pillar of white sword-light! ${dzName(av)} lands twenty paces away, white mourning-hemp knotted around their brow, eyes bloodshot with sleepless cultivation. "You dare?! (尔敢！)" they thunder, voice vibrating through the roof-beams. "You struck down ${fallen} and thought the karma (血仇) ended in the dirt? Today your debt comes due!"`;
+    },
+    choices: [
+      { label: "Meet their blade — settle the blood-feud once and for all", result: (c, rng, A) => {
+        const av = feudAvenger(c);
+        const res = A.fight ? A.fight([av ? av.name : "Blood-Feud Avenger", foePower(A, rng, av?.power, 0.85, 1.22), (c.realm + 1) * 12, "rogue"]) : ["Steel and wrath collide in the courtyard."];
+        if (fightWon(c, res)) {
+          if (av) clearFeud(c, av.nid);
+          c.reputation += 7; dh(c, 3);
+          const w1 = satisfyWallSafe(c, "dao_debate_epiphany");
+          const w2 = satisfyWallSafe(c, "karmic_closure");
+          res.push(`Their mourning ribbon drifts down into the dust. The feud breaks at last — though every stroke reminds you how long karma's memory is.`);
+          return ["\"If blood demands blood, then step forward and collect.\""].concat(res, w1, w2);
+        }
+        if (c.alive) { A.heal(-12); res.push("Their desperate ferocity forces you through the garden wall; they vanish swearing the next meeting will be your grave."); }
+        return ["You draw and stand beneath the shattered eaves."].concat(res);
+      } },
+      { label: "Offer blood-restitution and bow before the dead's tablet (150 stones)", cond: c => (c.spiritStones || 0) >= 150, result: (c, rng, A) => {
+        const av = feudAvenger(c);
+        A.stones(-150); A.karma(8);
+        if (rng.random() < 0.45 + (c.charm || 0) / 300 + Math.max(0, c.karma || 0) / 300) {
+          if (av) clearFeud(c, av.nid);
+          dh(c, 4);
+          const w = satisfyWallSafe(c, "karmic_closure");
+          return [`You set down your weapon, light three sticks of sandalwood incense, and lay one hundred fifty spirit stones beside a carved memorial slip. ${av ? av.name : "The avenger"}'s blade trembles for a long, agonizing breath — then slides home into its scabbard. "The dead cannot spend jade," they whisper hoarsely. "Yet you knelt. Go." The blood-feud dissolves.`, ...w];
+        }
+        return [`${av ? av.name : "The avenger"} kicks the spirit stones aside in cold fury — yet your bow steals the madness from their strike. They leave without drawing steel today, warning that the debt is merely postponed.`];
+      } },
+      { label: "Mock their fallen kin to break their composure", result: (c, rng, A) => {
+        const av = feudAvenger(c);
+        A.karma(-10); dh(c, -2);
+        const res = A.fight ? A.fight([av ? av.name : "Enraged Avenger", foePower(A, rng, (av?.power || A.power()) * 0.9, 0.72, 1.05), (c.realm + 1) * 10, "rogue"]) : ["Their rage makes them reckless; you prevail."];
+        if (fightWon(c, res)) {
+          if (av) clearFeud(c, av.nid);
+          c.reputation += 4;
+          res.push("Blinded by grief, they walk straight into your counter. You end the vendetta ruthlessly — and the heavens mark the cruelty.");
+        } else if (c.alive) { A.heal(-10); res.push("Your taunt only fuels their desperate fury; you barely escape their wild barrage."); }
+        return ["\"Your kinsman died weak. Do you mean to follow?\""].concat(res);
+      } },
+    ],
+  },
+  {
+    id: "w3_favor_repaid_crisis", weight: 7, minRealm: 1, awakened: true, cooldown: 16,
+    cond: c => !!favorDebtor(c),
+    speaker: c => nm(favorDebtor(c), "An Old Ally"),
+    text: c => {
+      const ally = favorDebtor(c);
+      return `Trapped in a sudden rockslide-ambush along a narrow ravine, with three masked poison-darts whistling toward your blind side, a clear blade-chime cuts the fog! ${nm(ally, "A cultivator who owes you an old favor")} drops between you and the darts, sweeping them into the river with one effortless flick of their sleeve. "An old favor (人情) unpaid sits heavy on a Dao Heart," they call over their shoulder with a wry grin. "Stand back — today I clear my ledger!"`;
+    },
+    choices: [
+      { label: "Let them clear the debt and accept their parting gift", result: (c, rng, A) => {
+        const ally = favorDebtor(c);
+        if (ally) { ally.favor = Math.max(0, (ally.favor || 1) - 1); bumpAff(ally, 8); }
+        A.heal(8); A.herbs(rng.randint(5, 12)); A.stones(rng.randint(50, 120)); A.happy(6);
+        return [`${nm(ally, "Your ally")} drives the masked stalkers down the gorge in ten breaths, then presses a bundle of cleansing herbs and stones into your hand before clasping fists. "Even at last, Fellow Daoist. May our next meeting be over wine, not steel."`];
+      } },
+      { label: "Step beside them — refuse to let them face the ambush alone", result: (c, rng, A) => {
+        const ally = favorDebtor(c);
+        if (ally) bumpAff(ally, 16);
+        c.reputation += 5; A.karma(5); A.happy(8);
+        return [`You step shoulder to shoulder with ${nm(ally, "your ally")}, matching breath for breath until the ambushers scatter in panic. "Stubborn fool," they laugh, wiping sweat from their brow. "Now I still owe you half a favour — and a jar of good wine."`];
+      } },
+      { label: "Ask them to shield the wounded travellers on the road behind you", result: (c, rng, A) => {
+        const ally = favorDebtor(c);
+        if (ally) { ally.favor = Math.max(0, (ally.favor || 1) - 1); bumpAff(ally, 12); }
+        A.karma(12); dh(c, 3); c.reputation += 6;
+        return [`${nm(ally, "Your ally")} pauses a heartbeat in admiration, then sweeps off to shelter the stranded carters while you hold the ravine mouth. When the dust clears, every mortal lives — and karma (因果) settles lightly on your shoulders.`];
+      } },
+    ],
+  },
+
+  // --- #7 Ancestral Clans & Mortal-Immortal Divide (世家与仙凡之隔) ---
+  {
+    id: "w3_clan_envoy_visit", weight: 7, minRealm: 2, awakened: true, cooldown: 15,
+    cond: c => !!c.clan || (c.realm || 0) >= 3,
+    speaker: c => `Envoy of the ${c.clan?.name || `${(c.name || "Your").split(/\s+/)[0]} Clan`}`,
+    text: c => {
+      const st = c.clan?.standing || 0;
+      const cname = c.clan?.name || `${(c.name || "Your").split(/\s+/)[0]} Clan`;
+      const tier = D.clanTierOf?.(st) || [0, "Clan", "世家"];
+      return st >= 100
+        ? `A lacquered carriage bearing the crimson banner of the ${cname} (${tier[1]} · ${tier[2]}) halts at the foot of your peak. A grey-bearded clan elder climbs the stone steps carrying a brocade box of tribute and a joyful memorial scroll: "Ancestor! Under your shadow, three young shoots of our house awakened clean spirit-roots this spring! The elders beg to know how the clan should spend this year's surplus."`
+        : `A dust-stained courier from your ancestral house, the ${cname} (${tier[1]} · ${tier[2]}), kneels outside your gate with cracked boots and a damp letter sealed in red wax. "Forgive the intrusion, Immortal Kin — a rival gentry house has choked our spirit-rice canals and poached our apothecary apprentices. Without a word or token from you, the ancestral hall may not survive the winter."`;
+    },
+    choices: [
+      { label: "Send eighty spirit stones and a signed talisman of protection", cond: c => (c.spiritStones || 0) >= 80, result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        A.stones(-80);
+        clan.standing = (clan.standing || 0) + 20;
+        clan.wealth = (clan.wealth || 0) + 80;
+        A.karma(8); c.reputation += 4;
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return [`You press eighty spirit stones and a jade slip carrying your sword-aura into the envoy's trembling hands. Within a month the ${clan.name}'s rivals back down in haste, and incense smoke rises thicker before the ancestral tablets. (Clan standing ${clan.standing}.)`, ...wall];
+      } },
+      { label: "Write three pages of cultivation annotations for the clan's youth", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing = (clan.standing || 0) + 14;
+        cap(c, "comprehension", 1); A.karma(5); A.happy(5);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return [`You spend the evening distilling hard-won breath-refining principles into plain ink that even a clumsy twelve-year-old can grasp. Teaching the roots reminds you how tall the tree has grown. (Clan standing ${clan.standing}.)`, ...wall];
+      } },
+      { label: "Accept the clan's tribute coolly and remind them of the immortal divide", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        const g = rng.randint(45, 95) + Math.floor((clan.standing || 0) / 4);
+        A.stones(g); A.herbs(rng.randint(3, 7));
+        clan.standing = Math.max(0, (clan.standing || 0) - 8);
+        dh(c, 2); A.karma(-3);
+        return [`You accept ${g} spirit stones and a bundle of mountain herbs without descending the steps. "A cultivator walks toward heaven; a mortal clan tends the soil." The envoy bows low and withdraws into the autumn mist.`];
+      } },
+    ],
+  },
+  {
+    id: "w3_mortal_court_kowtow", weight: 6, minRealm: 5, awakened: true, cooldown: 20,
+    speaker: () => "The Young Mortal Emperor",
+    text: () => "Passing ten zhang above a walled mortal capital on a bank of autumn cloud, your Nascent Soul aura inadvertently parts the smog. Below, bronze bells toll nine times in sudden panic and awe. The imperial carriage halts on the Vermilion Avenue; a young emperor in dragon-silk steps barefoot onto the cobblestones and kowtows beside three hundred trembling ministers. \"Forefather of the Azure Clouds (元婴老祖)!\" his voice quavers upward. \"Three provinces wither in drought — spare one breath of grace for ten million mortals!\"",
+    choices: [
+      { label: "Part your sleeve and summon three days of gentle spirit-rain", result: (c, rng, A) => {
+        A.qi(-0.08); A.karma(18); c.reputation += 12; A.happy(8);
+        shiftProsperitySafe(curLoc(c), 8); shiftUnrestSafe(curLoc(c), -10); World.syncLocation?.(c);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You draw a single water-seal across the sky. Clouds gather soft as washed cotton, spilling cool, qi-laced rain across cracked rice paddies for three days. Down below, weeping crowds light incense toward empty sky; the weight of gratitude warms your Dao Heart.", ...wall];
+      } },
+      { label: "Descend for one cup of tea and counsel the emperor on restraint", result: (c, rng, A) => {
+        A.stones(rng.randint(120, 240)); A.karma(8); dh(c, 3); c.reputation += 6;
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You sit opposite the mortal sovereign in his cedar pavilion and drink coarse palace tea. You speak only ten sentences — of granaries, lighter taxes, and the brevity of crowns — before accepting a modest casket of imperial spirit-jade and vanishing on the breeze.", ...wall];
+      } },
+      { label: "Pass overhead without looking down — mortal kingdoms are dust", result: (c, rng, A) => {
+        A.qi(0.25); dh(c, 4); cap(c, "soul", 2);
+        return ["The Immortal-Mortal Divide (仙凡之隔) exists for a reason. You fold your sleeves and drift into the higher clouds; before you finish your next seclusion, that young emperor will be bones beneath a grassy mound."];
+      } },
+    ],
+  },
+  {
+    id: "w3_dynastic_war_karma", weight: 6, minRealm: 4, awakened: true, cooldown: 18,
+    text: () => "Smoke smudges the river-plain for forty li. Two mortal kingdoms are tearing each other apart across a breached levee, while thousands of mud-caked peasants cling to the willow-dykes. At dusk, a general's envoy climbs your hill bearing a cedar chest of ancient tomb-jades: \"One palm-strike on the enemy's main camp, Immortal Master, and the war ends by sunrise. Two hundred spirit stones — and our king's eternal shrines!\"",
+    choices: [
+      { label: "Raise a stone embankment to save the refugees and scatter both vanguards", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.karma(24); c.reputation += 10; dh(c, 4);
+        shiftUnrestSafe(loc, -15); World.syncLocation?.(c);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You sweep both sleeves downward. Bedrock rises thirty feet to seal the flooded levee, while a thunderous pressure pins both armies' war-horses to their knees until the generals drop their banners. Neither king wins glory — and ten thousand farmers live to see autumn.", ...wall];
+      } },
+      { label: "Take the warlord's tomb-jades and shatter the opposing camp", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const g = rng.randint(200, 340);
+        A.stones(g); A.karma(-28); dh(c, -3); c.reputation -= 3;
+        shiftUnrestSafe(loc, 16); World.syncLocation?.(c);
+        return [`One sweeping sword-beam turns the rival camp into a trench of glass and cinders. The victorious envoy bows so low his forehead bruises, presenting ${g} spirit stones. Yet the screaming carries uphill on the night wind, and your karma darkens like storm-water.`];
+      } },
+      { label: "Refuse the chest — Heaven's wheel turns without your hand", result: (c, rng, A) => {
+        dh(c, 4); cap(c, "soul", 2); A.happy(-2);
+        return ["You close the cedar lid with one finger and send the envoy back down the slope. Empires burn and sprout like hillside grass; an immortal who picks sides in mortal blood seldom leaves clean."];
+      } },
+    ],
+  },
+
+  // --- #8 Cultivation Physiology, Scars & Mortal Tempering (丹毒·道伤·红尘炼心) ---
+  {
+    id: "w3_pill_toxicity_flare", weight: 9, minRealm: 1, awakened: true, cooldown: 10,
+    cond: c => (c.pillToxicity || 0) >= 35,
+    text: c => `Midnight circulation goes violently awry. Slag-heavy Pill Toxicity (丹毒, ${Math.round(c.pillToxicity || 0)}/100) from past elixirs congeals along your twelve meridians like cooled cinnabar wax! Your palms flush fever-red, your tongue tastes of scorched sulfur, and the qi in your dantian bucks against its walls.`,
+    choices: [
+      { label: "Fast in cold mountain water and sweat the dross out", result: (c, rng, A) => {
+        purgeToxSafe(c, 20); A.heal(-7); cap(c, "constitution", 2); dh(c, 2);
+        return [`For nine days you sit neck-deep in a snowmelt stream, forcing black-grey medicinal grease out through every pore until the water runs clear again. Your frame aches fiercely, yet your channels sing cleanly once more. (Pill Toxicity now ${Math.round(c.pillToxicity || 0)}/100.)`];
+      } },
+      { label: "Quench the flare with a Frostmere Ice-Lotus or cleansing herbs", cond: c => (c.specialties?.frost_lotus || 0) >= 1 || (c.herbs || 0) >= 12, result: (c, rng, A) => {
+        if ((c.specialties?.frost_lotus || 0) >= 1) {
+          c.specialties.frost_lotus--;
+          purgeToxSafe(c, 38); A.heal(6);
+          return [`You steep a crystalline Frostmere Ice-Lotus (寒渊冰莲) in spring water and drink it down. Cool silver clarity sweeps every meridian clean, dissolving years of stubborn pill-dross without a trace of pain. (Pill Toxicity now ${Math.round(c.pillToxicity || 0)}/100.)`];
+        }
+        A.herbs(-12); purgeToxSafe(c, 28); A.heal(2);
+        return [`You decoct twelve bitter cleansing herbs into a dark green draught. By dawn the sulfur taste is gone and your meridians run cool and supple. (Pill Toxicity now ${Math.round(c.pillToxicity || 0)}/100.)`];
+      } },
+      { label: "Crush the flare with brute qi and force it into cultivation", result: (c, rng, A) => {
+        A.qi(0.35); addToxSafe(c, 8); A.heal(-12);
+        const scar = rng.random() < 0.35 ? inflictScarSafe(c, "meridian_tear") : [];
+        return [`You refuse to lose a single day of progress, hammering the turbulent dross straight into your core. Your realm nudges forward — at a vicious cost to your channels. (Pill Toxicity rises to ${Math.round(c.pillToxicity || 0)}/100.)`, ...scar];
+      } },
+    ],
+  },
+  {
+    id: "w3_dao_scar_autumn_rain", weight: 8, minRealm: 2, awakened: true, cooldown: 12,
+    cond: c => (c.daoScars?.length || 0) > 0,
+    text: c => {
+      const k = c.daoScars[0];
+      const sc = D.DAO_SCAR_TYPES?.[k] || { name: "Dao Scar", cn: "道伤" };
+      return `Cold autumn rain drums steadily across the clay roof-tiles. Whenever the wind turns north, your old ${sc.name} (${sc.cn}) wakes up — a dull, jagged ache deep inside your foundation where ordinary healing qi slides off like water off oiled paper. Even the lamp flame seems to shiver in sympathy.`;
+    },
+    choices: [
+      { label: "Bind the fracture overnight with spirit-herbs and patient breath (10 herbs)", cond: c => (c.herbs || 0) >= 10, result: (c, rng, A) => {
+        A.herbs(-10);
+        if (rng.random() < 0.45 + (c.alchemySkill || 0) / 180 + (c.constitution || 0) / 400) {
+          const removed = c.daoScars.shift();
+          const sc = D.DAO_SCAR_TYPES?.[removed] || { name: "Dao Scar", cn: "道伤" };
+          E.recomputeMaxHp?.(c);
+          A.heal(8); A.happy(8);
+          return [`Hour by hour you coax warm herb-steam into the hairline crack until the jagged edges knit smooth. When the autumn rain clears at dawn, your ${sc.name} (${sc.cn}) has healed at last!`];
+        }
+        A.heal(4); cap(c, "constitution", 1);
+        return ["The scar does not vanish, yet the poultice stills its throbbing until sunrise. You sleep deeply for the first time in months."];
+      } },
+      { label: "Sit upright inside the pain and study the flaw it reveals", result: (c, rng, A) => {
+        A.heal(-5); dh(c, 4); cap(c, "comprehension", 2); bumpDaoInsight(c, 16);
+        return ["You refuse to numb it. Tracing the exact contour of your Dao Scar (道伤) shows you where your old circulation was brittle — turning an old wound into a merciless teacher."];
+      } },
+      { label: "Share warm rice-wine with a roadside watchman until the rain ends", result: (c, rng, A) => {
+        A.happy(7); A.heal(-2); cap(c, "soul", 1);
+        return ["You climb down to a smoky noodle-stall, buy two bowls of ginger-heated yellow wine, and listen to an old watchman complain about his knees. Strange how mortal company makes an immortal's wound feel bearable."];
+      } },
+    ],
+  },
+  {
+    id: "w3_mortal_tempering_ferry", weight: 8, minRealm: 4, awakened: true, cooldown: 18,
+    speaker: () => "Old Ferryman Zhou",
+    text: () => "Sealing your spiritual pressure beneath a coarse hemp coat to temper your heart in the mortal world (红尘炼心), you pause at a misty river-crossing in late winter. An old ferryman with frost in his brows poles a leaky wooden punt back and forth through drifting slush — two copper coins a crossing, fifty years on the same grey stretch of water. He squints at your unlined face and chuckles. \"Cold out here, young master. Looking for the far bank, or just running from this one?\"",
+    choices: [
+      { label: "Take his bamboo pole and ferry travellers beside him until spring thaw", result: (c, rng, A) => {
+        dh(c, 5); A.karma(8); cap(c, "comprehension", 2); bumpDaoInsight(c, 18); A.happy(6);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["For three months you do not draw a single wisp of spirit-qi. Your palms blister; salt-peddlers, brides, and weeping widows step on and off your wet planks. On the morning the river ice breaks, you suddenly hear the Great Dao moving inside the creak of a wet oar.", ...wall];
+      } },
+      { label: "Ask why he never grew tired of crossing the same muddy river", result: (c, rng, A) => {
+        dh(c, 4); cap(c, "soul", 3); bumpDaoInsight(c, 16); A.happy(5);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["\"Same river?\" Old Zhou laughs, tapping the pole against the gunwale. \"Never once been the same water, child. And never once the same passenger.\" Something tight around your Golden Core loosens cleanly, like a winter knot untied.", ...wall];
+      } },
+      { label: "Tuck a warm spirit-pebble beneath his charcoal brazier and depart at dawn", result: (c, rng, A) => {
+        A.karma(10); A.happy(5); dh(c, 3);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["Before sunrise you leave a low-grade warmth-jade hidden among his coals — gentle enough to keep rheumatism off his joints for thirty winters without ever startling him. You walk away lighter than you have felt in decades.", ...wall];
+      } },
+    ],
+  },
+  {
+    id: "w3_mortal_tempering_wedding", weight: 8, minRealm: 4, awakened: true, cooldown: 18,
+    text: () => "Wandering incognito through a lantern-lit market lane to temper your heart in the red dust (红尘炼心), you stop beneath the rain-slick eaves between two doorways facing each other across ten paces of cobblestone. To your left, crimson silk lanterns sway over a carpenter's loud wedding feast — suona horns braying, children scrambling for sesame sweets. To your right, white paper money flutters softly from an old potter's funeral brazier while his daughter weeps in hemp robes. Birth, marriage, age, and parting: all in a single narrow alley.",
+    choices: [
+      { label: "Toast the young bridegroom, then bow and burn three sticks of incense across the lane", result: (c, rng, A) => {
+        dh(c, 6); A.karma(7); A.happy(5); bumpDaoInsight(c, 20);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You drink one sweet cup beneath the red lanterns and offer three quiet bows beside the white ash. Joy does not cancel grief, nor does grief spoil joy — both belong to the same river of days. Clarity rings through your sea of consciousness like a temple bell.", ...wall];
+      } },
+      { label: "Buy the old potter's last crooked clay bowl to keep on your peak", result: (c, rng, A) => {
+        A.stones(-Math.min(c.spiritStones || 0, 5));
+        cap(c, "comprehension", 3); cap(c, "soul", 2); bumpDaoInsight(c, 18);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["You press five spirit-copper bits into the grieving daughter's palm and carry away a lopsided blue-glazed bowl still bearing the potter's thumbprint. Among your heavenly treasures, nothing will remind you more sharply of what it means to be alive.", ...wall];
+      } },
+      { label: "Sit on the upstairs tea-balcony until both lanterns and brazier burn down", result: (c, rng, A) => {
+        dh(c, 4); A.qi(0.25); cap(c, "soul", 2);
+        const wall = satisfyWallSafe(c, "mortal_tempering");
+        return ["By midnight the suona falls quiet and the funeral embers turn grey. Sitting motionless above the empty street, you feel the restless mortal dust inside your own chest settle clear as winter well-water.", ...wall];
+      } },
+    ],
+  },
+
+  // --- #9 Regional Specialties & High-Realm Barter (区域特产与以物易物) ---
+  {
+    id: "w3_specialty_caravan", weight: 6, minRealm: 1, awakened: true, cooldown: 14,
+    speaker: () => "Caravan Master Lu",
+    text: c => {
+      const sp = offBiomeSpecialty(c);
+      return `Bronze camel-bells jingle outside the courier post of ${locName(c)}. A dust-caked trade caravan from distant frontiers unloads waxed crates smelling of strange mountains and foreign resin. Caravan Master Lu wipes sweat from his jaw and lifts a velvet cloth to show you freshly sealed ${sp.name} (${sp.cn}). "Hard roads this year, Fellow Daoist. Buy straight off the axle — or lend a sword for the next pass!"`;
+    },
+    choices: [
+      { label: c => { const sp = offBiomeSpecialty(c); const cost = Math.max(25, Math.round((sp.basePrice || 60) * 0.75)); return `Buy a sealed crate of ${sp.name} (${cost} stones)`; }, cond: c => { const sp = offBiomeSpecialty(c); return (c.spiritStones || 0) >= Math.max(25, Math.round((sp.basePrice || 60) * 0.75)); }, result: (c, rng, A) => {
+        const sp = offBiomeSpecialty(c);
+        const cost = Math.max(25, Math.round((sp.basePrice || 60) * 0.75));
+        A.stones(-cost); grantSpecSafe(c, sp.key, 1);
+        return [`You count out ${cost} spirit stones and stow a prime parcel of ${sp.name} (${sp.cn}) in your sleeve — far cheaper than the city brokers charge, and gleaming with pure ${sp.element || "spirit"} essence.`];
+      } },
+      { label: "Guard the wagons across the next mountain pass for a share of cargo", result: (c, rng, A) => {
+        const sp = offBiomeSpecialty(c);
+        const res = A.fight ? A.fight(["Pass Ambush Beast", A.power() * rng.uniform(0.7, 1.02), (c.realm + 1) * 9, "beast"]) : ["You clear the pass safely."];
+        if (fightWon(c, res)) {
+          grantSpecSafe(c, sp.key, 2); A.karma(4); c.reputation += 3;
+          res.push(`Master Lu clasps his hands in hearty relief and loads two fine parcels of ${sp.name} (${sp.cn}) into your keeping.`);
+        } else if (c.alive) {
+          A.heal(-7); grantSpecSafe(c, sp.key, 1);
+          res.push(`A bruised journey, yet the wagons make it through — Master Lu still honours you with one parcel of ${sp.name} (${sp.cn}).`);
+        }
+        return ["You walk point ahead of the ox-carts as dusk gathers in the defile."].concat(res);
+      } },
+      { label: "Swap road tidings and price rumours over spiced tea", result: (c, rng, A) => {
+        cap(c, "comprehension", 1); A.stones(rng.randint(15, 45)); A.happy(3);
+        return ["Master Lu laughs and trades three prefectures' worth of price-ledgers for your notes on the road ahead — tossing in a small finder's fee of spirit stones for the warning."];
+      } },
+    ],
+  },
+  {
+    id: "w3_elder_tea_barter", weight: 6, minRealm: 5, awakened: true, cooldown: 16,
+    speaker: () => "Old Monster Qinghe",
+    text: () => "Inside a quiet bamboo pavilion ringed by a sound-muffling ward, a white-browed Nascent Soul elder pours amber cliff-oolong without touching the pot. Three sandalwood boxes rest on the low lacquer table between you. \"Spirit stones are merely gravel to people of our realm, Fellow Daoist,\" he murmurs with a knowing smile. \"True treasures move only by the old rule — item for item (以物易物). Show me what rare regional goods you carry.\"",
+    choices: [
+      { label: "Barter a regional specialty for a rarer frontier treasure", cond: c => !!ownedSpecialtyKey(c), result: (c, rng, A) => {
+        const giveKey = ownedSpecialtyKey(c);
+        const giveSp = D.SPECIALTY_BY_KEY[giveKey];
+        c.specialties[giveKey] = Math.max(0, (c.specialties[giveKey] || 1) - 1);
+        const prizeKey = giveKey === "starfall_ore" ? "frost_lotus" : "starfall_ore";
+        const prizeSp = D.SPECIALTY_BY_KEY[prizeKey] || offBiomeSpecialty(c);
+        grantSpecSafe(c, prizeSp.key, 1);
+        bumpDaoInsight(c, 10); c.reputation += 3;
+        return [`You slide your ${giveSp.name} (${giveSp.cn}) across the lacquer tray. Old Monster Qinghe's eyes gleam; he taps the largest sandalwood box open, revealing a shard of ${prizeSp.name} (${prizeSp.cn}) humming with celestial weight. A clean barter (以物易物) between equals.`];
+      } },
+      { label: "Trade fifteen spirit-herbs and a cultivation note for Starfall Ore", cond: c => (c.herbs || 0) >= 15, result: (c, rng, A) => {
+        A.herbs(-15);
+        grantSpecSafe(c, "starfall_ore", 1);
+        cap(c, "comprehension", 1);
+        return ["He sniffs your herbs approvingly, reads your three-line margin note twice, and slides a heavy cloth-wrapped ingot of Starfall Meteoric Ore (星陨天铁) across the table. \"Fair measure.\""];
+      } },
+      { label: "Decline the boxes — drink cliff-oolong and speak of the realm", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); c.reputation += 3; A.happy(5);
+        return ["The sandalwood lids stay shut, yet the afternoon flows easily as water. Speaking without guards between Nascent Soul peers leaves both of you sharper than any trade."];
+      } },
+    ],
+  },
+
+  // --- #10 Generational Echoes & Post-Ascension Suppression (前世道统与天道压制) ---
+  {
+    id: "w3_past_life_ruin_whispers", weight: 6, minRealm: 3, awakened: true, cooldown: 18,
+    cond: c => !!unresolvedEcho(c) || (c.generation || 1) >= 2 || (c.realm || 0) >= 4,
+    text: c => {
+      const echo = unresolvedEcho(c);
+      return echo
+        ? `Walking past a mist-choked cliff face, your sleeves tug inward as if caught by an invisible tide. Carved half-erased into the wet slate is a seal you somehow recognise in your marrow — the lingering resonance of ${echo.name}${echo.epithet ? `, ${echo.epithet}` : ""}, whose Past-Life Cave Abode Ruin (前世洞府) still hums in a forgotten ruin of this realm.`
+        : "Walking past a moss-veiled cliff face at twilight, your qi slips out of its usual rhythm and mirrors an older, grander cadence — as if some past-life self once sat on this very stone watching the same clouds turn gold. A weathered lintel half-buried in ferns whispers of a vanished Spirit-Will Inheritance (前世道统).";
+    },
+    choices: [
+      { label: "Sit before the weathered gate and answer the resonance", result: (c, rng, A) => {
+        const echo = unresolvedEcho(c);
+        bumpDaoInsight(c, 22); cap(c, "comprehension", 2); A.qi(0.35);
+        const locHint = echo && World.locById?.(c, echo.locId)?.name;
+        return [`You close your eyes and let the ancient rhythm carry your breath for a full watch. Broken impressions surface — a forge-fire, a mountain bell, a vow left unfinished.${locHint ? ` As the mist parts, a clear pull points you toward the ruins of ${locHint}.` : " When you rise, your own Dao feels centuries deeper."}`];
+      } },
+      { label: "Search the collapsed herb-terrace for remnants of that era", result: (c, rng, A) => {
+        A.herbs(rng.randint(8, 16));
+        const sp = offBiomeSpecialty(c); grantSpecSafe(c, sp.key, 1);
+        return [`Beneath toppled flagstones you uncover wild descendants of an ancient herb garden — and a dust-sealed jar holding ${sp.name} (${sp.cn}), untouched since an earlier heaven.`];
+      } },
+      { label: "Burn three incense sticks for the soul who walked before you", result: (c, rng, A) => {
+        A.karma(8); dh(c, 4); cap(c, "soul", 2);
+        return ["Whether they were once you or simply a senior on the same endless road, their footsteps smoothed the stone. The evening wind carries the incense smoke straight into the dark doorway, almost like a sigh of thanks."];
+      } },
+    ],
+  },
+  {
+    id: "w3_upper_realm_envoy_suppression", weight: 9, minRealm: 8, awakened: true, cooldown: 14,
+    cond: c => !!c.ascended && (c.heavenlySuppression || 0) >= 25,
+    speaker: () => "Silver-Armored Envoy of the Upper Realm",
+    text: c => `The sky above ${locName(c)} fractures like thin winter ice. Down a seam of blinding silver descends an armored Envoy of the Upper Realm (上界使者), a celestial decree unrolling like thunder in his fist. Around your boots, flagstones crack under the growing weight of Heavenly Suppression (天道压制, ${Math.round(c.heavenlySuppression || 0)}%). "True Immortal," the Envoy intones without warmth. "You have lingered below the Nine Heavens too long. Every breath you draw bends the lower cosmos's ley-lines. Fold your domain and ascend — or endure Heaven's weight."`,
+    choices: [
+      { label: "Compress your immortal aura inward to ease the lower realm's strain", result: (c, rng, A) => {
+        c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 16, 0, 100);
+        A.heal(-6); A.karma(14); dh(c, 5);
+        return [`You lock seven-tenths of your immortal cultivation behind self-carved meridian seals until the trembling hills settle still. Blood beads at the corner of your mouth, yet the Envoy inclines his armored helm in grudging respect before the sky-seam closes. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+      } },
+      { label: "Draw steel — no clerk of Heaven dictates when you leave", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Silver-Armored Upper-Realm Envoy", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 18, "rogue"]) : ["Immortal lightning tears the clouds."];
+        if (fightWon(c, res)) {
+          c.reputation += 22; A.qi(0.8);
+          c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 6, 0, 100);
+          res.push("His silver decree burns to bright ash; the Envoy retreats through the closing rift with a cracked pauldron. The lower realm trembles at your defiance — and Heaven's gaze grows heavier still.");
+          return ["\"Tell the Upper Realm I will climb the stairs when I choose.\""].concat(res, A.giveArtifact ? A.giveArtifact("Heaven") : []);
+        }
+        if (c.alive) { A.heal(-14); res.push("A pillar of celestial lightning drives you to one knee before the rift seals shut, leaving the smell of ozone in your hair."); }
+        return ["You meet celestial authority with your own Dao."].concat(res);
+      } },
+      { label: "Offer a tribute of five hundred spirit stones to purchase a grace-decade", cond: c => (c.spiritStones || 0) >= 500, result: (c, rng, A) => {
+        A.stones(-500);
+        c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 22, 0, 100);
+        cap(c, "charm", 2);
+        return [`Even heavenly clerks respect an orderly settlement. Five hundred refined spirit stones dissolve into a golden seal stabilizing the local ley-lines; the Envoy stamps a ten-year respite onto the clouds and departs. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+      } },
+    ],
+  },
+
+  /* =========================================================================
+   * WAVE 3: FOUR MULTI-TURN BRANCHING DIALOGUES (器灵·天机·血仇·论道)
+   * ========================================================================= */
+
+  // 1. Philosophical conversation with your Awakened Weapon Spirit (器灵论道)
+  {
+    id: "dlg_weapon_spirit_dao", weight: 6, minRealm: 4, awakened: true, cooldown: 22,
+    cond: c => !!c.weaponSpirit,
+    speaker: c => c.weaponSpirit?.name || "Your Weapon Spirit",
+    text: c => {
+      const ws = c.weaponSpirit;
+      const t = spiritTempInfo(c);
+      return `Snow falls silently across your terrace. Beside the cold hearth, ${natalArtifactName(c)} slips an inch out of its scabbard and ${ws.name} (${t.name} · ${t.cn}) steps forth in robes spun from clear blade-light. It studies its own translucent hands for a long moment. "Master," it asks quietly, "when all your enemies are dust and the final gate opens above the clouds — what becomes of a weapon when there is nothing left to cut?"`;
+    },
+    choices: [
+      { label: "\"You were never merely an edge. You are my companion on the Dao.\"", result: () => ({
+        speaker: c => c.weaponSpirit?.name || "Your Weapon Spirit",
+        text: "The blade-light ripples like a pond touched by a warm breeze. \"Companion,\" it repeats slowly, testing the weight of the word. \"Yet you forged me to obey your wrist. If a day comes when my judgment of a strike differs from yours — will you let me choose?\"",
+        choices: [
+          { label: "\"When our hearts are one, your strike IS my choice.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 18, 0, 100);
+            c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 1);
+            dh(c, 4); bumpDaoInsight(c, 16);
+            return [`${c.weaponSpirit.name} bows — not as servant to lord, but as sword-brother to sword-brother. The resonance humming through ${natalArtifactName(c)} leaps a full octave, clear as mountain ice. (Weapon Spirit advances to rank ${c.weaponSpirit.level}!)`];
+          } },
+          { label: "\"Even companions must keep one hand on the rudder — I will guide, you will sharpen.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 8, 0, 100);
+            dh(c, 3); cap(c, "soul", 2);
+            return [`${c.weaponSpirit.name} inclines its head with a faint, satisfied smile. "Honest, and steady. A wild blade cuts its own master first." It folds back into ${natalArtifactName(c)}, humming softly through the snow.`];
+          } },
+        ],
+      }) },
+      { label: "\"Then you will cut illusions — and the chains of Heaven itself.\"", result: () => ({
+        speaker: c => c.weaponSpirit?.name || "Your Weapon Spirit",
+        text: "Sparks leap across its eyes like dry pine catching fire! \"Cut Heaven?\" it laughs, a sound like ringing bronze. \"Now THAT is an answer worthy of a Natal Treasure (本命法宝)! Tell me, Master — do you fear the tribulation that follows such pride?\"",
+        choices: [
+          { label: "\"Let the Nine Heavens send lightning; we will quench our edge in it.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 15, 0, 100);
+            A.qi(0.35); dh(c, 4); cap(c, "comprehension", 2);
+            return [`${c.weaponSpirit.name} throws back its head and rings like a war-bell, shaking snow from the cedar boughs! A sliver of fierce sword-clarity sinks into your dantian and settles there like cold fire.`];
+          } },
+          { label: "\"I fear it enough to respect it — that is why we will survive.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 10, 0, 100);
+            dh(c, 5); cap(c, "soul", 2);
+            return [`The sparks soften into steady silver light. "Courage without blindness," ${c.weaponSpirit.name} murmurs approvingly. "Then we shall climb very high indeed."`];
+          } },
+        ],
+      }) },
+      { label: "\"When the road ends, I will unbind you and set you free.\"", result: () => ({
+        speaker: c => c.weaponSpirit?.name || "Your Weapon Spirit",
+        text: "For ten heartbeats the terrace is utterly silent except for falling snow. \"Free?\" it whispers, almost startled. \"Without a wielder's qi, an unbound spirit drifts like smoke. Why would you offer me loneliness?\"",
+        choices: [
+          { label: "\"Not loneliness — the right to choose whether to stay.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 22, 0, 100);
+            A.karma(6); dh(c, 5); A.happy(6);
+            return [`${c.weaponSpirit.name} stares at you, then laughs softly and presses its luminous palm against your sleeve. "Then I choose now, Master. Wherever the Nine Heavens lead, I stay."`];
+          } },
+          { label: "\"Because nothing with a soul should remain a tool forever.\"", result: (c, rng, A) => {
+            c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 14, 0, 100);
+            A.karma(8); cap(c, "soul", 3);
+            return [`"A rare mortal heart inside an immortal chest," ${c.weaponSpirit.name} murmurs as it returns to ${natalArtifactName(c)}. All winter, its light feels noticeably warmer against your hand.`];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  // 2. Bargaining with a Heavenly Secrets Pavilion Seer (天机阁议价)
+  {
+    id: "dlg_tianji_seer", weight: 5, minRealm: 2, awakened: true, cooldown: 22,
+    speaker: () => "The Blindfolded Seer of Tianji Pavilion",
+    text: () => "Behind a beaded curtain smelling of bitter mugwort and old sandalwood sits a seer of the Heavenly Secrets Pavilion (天机阁), seven tortoise-shell coins turning lazily in midair around a brass oil lamp. A strip of grey silk hides their eyes. \"Step inside, Fellow Daoist,\" they say without pausing the coins. \"Everyone enters my booth wanting to buy tomorrow. Few know what they are willing to trade for it.\"",
+    choices: [
+      { label: "\"I want an omen for my next bottleneck.\"", result: () => ({
+        speaker: "The Blindfolded Seer",
+        text: "Three coins drop flat onto the mahogany board with a crisp clack. \"Heaven's secrets cannot be leaked for nothing (天机不可泄露) — the backlash falls on the speaker unless weighed down with an equal price. Will you pay in clean spirit stones, or in a piece of your own fortune?\"",
+        choices: [
+          { label: "Lay down ninety spirit stones on the star-chart", cond: c => (c.spiritStones || 0) >= 90, result: (c, rng, A) => {
+            A.stones(-90);
+            const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+            intel.breakOmen = true;
+            cap(c, "comprehension", 1);
+            return ["The coins sweep your stones beneath the sleeve of the table in a single silver arc. The Seer traces a cool glyph over your brow: \"Avoid haste on the third exhale of your next breakthrough. Look inward, not upward.\" (Breakthrough Omen acquired.)"];
+          } },
+          { label: "Trade a rare regional specialty instead", cond: c => !!ownedSpecialtyKey(c), result: (c, rng, A) => {
+            const k = ownedSpecialtyKey(c);
+            const sp = D.SPECIALTY_BY_KEY[k];
+            c.specialties[k] = Math.max(0, (c.specialties[k] || 1) - 1);
+            const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+            intel.breakOmen = true;
+            bumpDaoInsight(c, 14);
+            return [`The Seer inhales the scent of your ${sp.name} (${sp.cn}) and smiles beneath the blindfold. "Far cleaner than coin." They hand you a folded hexagram slip that hums warmly against your heart. (Breakthrough Omen & Dao insight gained.)`];
+          } },
+          { label: "Pledge a drop of spirit-blood to bear the backlash yourself", result: (c, rng, A) => {
+            A.heal(-10);
+            const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+            intel.breakOmen = true;
+            dh(c, 2);
+            return ["Your blood hisses against the hot brass lamp. The flame turns emerald for one heartbeat, printing a crystal-clear portent of your coming gate directly into your eyes. Painful — and priceless."];
+          } },
+        ],
+      }) },
+      { label: "\"Divine the secrets of a hidden realm for me.\"", result: () => ({
+        speaker: "The Blindfolded Seer",
+        text: "The remaining four coins spin faster until they blur into pale rings. \"Secret realms shift like clouds, yet their guardians leave tracks in the five elements. Pay sixty stones for the chart — or test your wits against my hexagram for free.\"",
+        choices: [
+          { label: "Pay sixty spirit stones for the exact divination", cond: c => (c.spiritStones || 0) >= 60, result: (c, rng, A) => {
+            A.stones(-60);
+            const sr = rng.choice(D.SECRET_REALMS);
+            const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+            intel.realmOmen = { theme: sr.key, guardian: sr.guardian, element: sr.element };
+            return [`The Seer taps one stopping coin with a long fingernail. "Seek the ${sr.name} (${sr.cn}) — prepare for ${sr.element} qi and beware ${sr.guardian}." (Secret Realm Omen recorded.)`];
+          } },
+          { label: "Read the spinning coins yourself to answer their hexagram", result: (c, rng, A) => {
+            if (rng.random() < 0.4 + (c.comprehension || 0) / 260 + (c.arraySkill || 0) / 300) {
+              const sr = rng.choice(D.SECRET_REALMS);
+              const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+              intel.realmOmen = { theme: sr.key, guardian: sr.guardian, element: sr.element };
+              cap(c, "comprehension", 2); bumpArray(c, 2);
+              return [`"Water over Mountain — Obstruction turning to Opening," you say evenly. The Seer laughs in genuine delight and slides the secret-realm omen (${sr.name} · ${sr.element}) across the table without charging a single stone.`];
+            }
+            A.happy(-3);
+            return ["You name the wrong trigram; the coins drop dead with a dry rattle. \"Close,\" the Seer sighs, \"but close gets cultivators buried in ruins.\" They usher you politely through the curtain."];
+          } },
+        ],
+      }) },
+      { label: "\"If Heaven's secrets are already written, why does the Pavilion sell ink?\"", result: () => ({
+        speaker: "The Blindfolded Seer",
+        text: "The coins freeze in midair. Beneath the grey silk, the Seer's smile sharpens. \"Because ink dries slowly, Fellow Daoist. A cultivator who knows where the cliff drops may still choose to grow wings. Tell me — would you rather know the date of your triumph, or the name of the enemy who will test you?\"",
+        choices: [
+          { label: "\"Neither. Tell me which habit of mine will betray me.\"", result: (c, rng, A) => {
+            dh(c, 5); cap(c, "soul", 2); bumpDaoInsight(c, 15);
+            return ["The Seer lowers their head in rare respect. \"Impatience dressed up as ambition,\" they whisper softly. \"Remember that when the thunder gathers.\" You step back into the street feeling oddly awake."];
+          } },
+          { label: "\"Name the enemy — I prefer meeting knives face to face.\"", result: (c, rng, A) => {
+            cap(c, "luck", 2); c.reputation += 3;
+            return ["The Seer writes a single surname in tea-water on the table — it evaporates in three seconds, yet its shadow lingers in your memory like a warning bell."];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  // 3. Parleying with a Blood-Feud Avenger before steel is drawn (雪恨之约)
+  {
+    id: "dlg_feud_avenger_parley", weight: 6, minRealm: 2, awakened: true, cooldown: 22,
+    cond: c => !!feudAvenger(c) || !!livingNemesis(c),
+    speaker: c => {
+      const av = feudAvenger(c) || livingNemesis(c);
+      return av ? dzName(av) : "The White-Robed Avenger";
+    },
+    text: c => {
+      const av = feudAvenger(c);
+      const nem = av || livingNemesis(c);
+      const fallen = av ? feudFallenName(c) : "those who fell before your rise";
+      return `Mist curls off the dark canal beneath an arched stone bridge. Standing at the center span in plain white mourning linen is ${nem ? dzName(nem) : "a scarred sword-cultivator"}, thumb resting against a cold iron guard — blade still three inches inside its sheath. "Do not reach for your sword yet," they say, voice raw as scraped flint. "Before we bleed into this river over ${fallen}, I want to look you in the eye and ask one thing: do you even remember their face?"`;
+    },
+    choices: [
+      { label: "\"I remember. Every life crossed on this road leaves a weight.\"", result: () => ({
+        speaker: c => { const n = feudAvenger(c) || livingNemesis(c); return n ? dzName(n) : "The Avenger"; },
+        text: "Their grip on the hilt tightens until their knuckles turn pale as bone. \"Honesty is harder to kill than arrogance,\" they grate out. \"If you truly carry that weight, then tell me — how does a blood-feud (血仇) end without one of us floating face-down by morning?\"",
+        choices: [
+          { label: "\"Let us settle it with three restrained forms — first blood, not death.\"", result: (c, rng, A) => {
+            const av = feudAvenger(c);
+            const nem = av || livingNemesis(c);
+            const res = A.fight ? A.fight([nem ? nem.name : "White-Robed Avenger", foePower(A, rng, nem?.power, 0.8, 1.15), (c.realm + 1) * 10, "rogue"]) : ["Three crisp sword-forms ring across the bridge."];
+            if (fightWon(c, res)) {
+              if (av) clearFeud(c, av.nid);
+              else if (nem) { nem.role = "rival"; nem.affinity = clampN((nem.affinity || -40) + 30, -100, 100); }
+              A.karma(8); dh(c, 5);
+              const w = satisfyWallSafe(c, "karmic_closure");
+              res.push("Your edge halts a hair's breadth from their collarbone, slicing only a stray lock of white ribbon. They drop their guard, exhale a long bitter breath, and walk away into the mist — the blood-feud broken without another corpse.");
+              return ["You step forward under the bridge lanterns, blade held clean and level."].concat(res, w);
+            }
+            if (c.alive) { A.heal(-9); res.push("Their third stroke slices across your forearm; they step back panting, honour partially satisfied, yet the shadow between you remains."); }
+            return ["Steel rings across the fog-wrapped bridge."].concat(res);
+          } },
+          { label: "\"Take my oath and two hundred stones to guard their surviving kin.\"", cond: c => (c.spiritStones || 0) >= 200, result: (c, rng, A) => {
+            const av = feudAvenger(c);
+            const nem = av || livingNemesis(c);
+            A.stones(-200); A.karma(12); dh(c, 4);
+            if (av) clearFeud(c, av.nid);
+            else if (nem) { nem.role = "rival"; nem.affinity = clampN((nem.affinity || -40) + 35, -100, 100); }
+            const w = satisfyWallSafe(c, "karmic_closure");
+            return [`${nem ? nem.name : "The avenger"} stares down at the heavy pouch on the parapet, jaw working silently. At last they sweep it up, bow stiffly toward the dark river, and murmur: "For the living, then — not for you." The cycle of vengeance (冤冤相报) stops tonight.`, ...w];
+          } },
+        ],
+      }) },
+      { label: "\"Vengeance only breeds another avenger. Lay down the linen.\"", result: () => ({
+        speaker: c => { const n = feudAvenger(c) || livingNemesis(c); return n ? dzName(n) : "The Avenger"; },
+        text: "A bitter laugh rattles across the water. \"Easy wisdom from the one still breathing! Tell me, sage — if someone slew the dearest bond in your life, would you preach karma (因果) to them?\"",
+        choices: [
+          { label: "\"No. I would hunt them too — which is why I do not blame you for coming.\"", result: (c, rng, A) => {
+            const av = feudAvenger(c);
+            const nem = av || livingNemesis(c);
+            if (rng.random() < 0.45 + (c.daoHeart || 0) / 220) {
+              if (av) clearFeud(c, av.nid);
+              else if (nem) bumpAff(nem, 18);
+              dh(c, 5); cap(c, "soul", 2);
+              const w = satisfyWallSafe(c, "karmic_closure");
+              return [`Silence settles over the bridge for a full minute. ${nem ? nem.name : "They"} slowly unknot the hemp band from their brow and let the wind carry it downstream. "Then we understand each other at last," they whisper, and turn back toward the shore.`, ...w];
+            }
+            dh(c, 2); A.happy(-3);
+            return [`"Then you know why my sword cannot stay sheathed forever," ${nem ? nem.name : "they"} reply quietly. They depart before dawn without striking tonight — leaving a cold promise hanging in the fog.`];
+          } },
+          { label: "\"Then draw and stop talking.\"", result: (c, rng, A) => {
+            const av = feudAvenger(c);
+            const nem = av || livingNemesis(c);
+            const res = A.fight ? A.fight([nem ? nem.name : "Blood-Feud Avenger", foePower(A, rng, nem?.power, 0.88, 1.22), (c.realm + 1) * 12, "rogue"]) : ["Blades clash above the dark canal."];
+            if (fightWon(c, res)) {
+              if (av) clearFeud(c, av.nid);
+              c.reputation += 6;
+              res.push("Lanterns shatter into the canal; when the ripples still, only you remain standing on the span.");
+            } else if (c.alive) { A.heal(-12); res.push("You plunge off the low parapet into the icy canal to escape their killing thrust."); }
+            return ["Your sleeve snaps back and your weapon clears leather."].concat(res);
+          } },
+        ],
+      }) },
+      { label: "\"I remember nothing of the weak. Step aside.\"", result: (c, rng, A) => {
+        const av = feudAvenger(c);
+        const nem = av || livingNemesis(c);
+        A.karma(-10);
+        const res = A.fight ? A.fight([nem ? nem.name : "Furious Avenger", foePower(A, rng, nem?.power, 0.85, 1.2), (c.realm + 1) * 12, "rogue"]) : ["Steel explodes across the bridge."];
+        if (fightWon(c, res)) { if (av) clearFeud(c, av.nid); c.reputation += 4; res.push("Your ruthlessness ends the parley in three brutal breaths."); }
+        else if (c.alive) { A.heal(-11); res.push("Their fury nearly splits your shoulder before you break away down the embankment."); }
+        return ["Cold contempt is its own provocation."].concat(res);
+      } },
+    ],
+  },
+
+  // 4. Debating the Great Dao with a rival Sect Elder (名宿论道)
+  {
+    id: "dlg_rival_elder_dao", weight: 5, minRealm: 4, awakened: true, cooldown: 22,
+    speaker: c => {
+      const e = rivalElderNpc(c);
+      return e ? dzName(e) : "Elder Shen of the Azure Cliff";
+    },
+    text: c => {
+      const e = rivalElderNpc(c);
+      return `Wind combs the crooked pines beside a cliff-edge stone weiqi pavilion. ${e ? dzName(e) : "Elder Shen, a famed Dao-scholar of a rival sect,"} sets a white stone upon the weathered board without looking up. "Your name has crossed three prefectures, Fellow Daoist. Sit. Our sects may keep separate mountain gates, yet the sky above them is one. Answer me honestly: when a cultivator climbs past Golden Core, what is the deadliest snare on the Great Dao (大道)?"`;
+    },
+    choices: [
+      { label: "\"Forgetting why you stepped onto the road — losing the mortal heart.\"", result: () => ({
+        speaker: c => { const e = rivalElderNpc(c); return e ? dzName(e) : "Elder Shen"; },
+        text: "The elder pauses with a black stone pinched between two fingers. \"Sentimental,\" they murmur — not unkindly. \"Yet mortal loves wither in eighty summers while a Daoist walks eight thousand. If you keep your mortal heart whole, how do you bear burying every spring you ever loved?\"",
+        choices: [
+          { label: "\"By letting grief temper the heart instead of turning it to stone.\"", result: (c, rng, A) => {
+            dh(c, 5); cap(c, "comprehension", 2); bumpDaoInsight(c, 22); c.reputation += 6;
+            const w = satisfyWallSafe(c, "dao_debate_epiphany");
+            return ["The elder drops the black stone gently back into the bowl and laughs — a clear, resonant sound that scatters pine needles down the cliff. \"Well spoken! Iron quenched in cold water is stronger than iron that never knew fire.\" They trade three priceless annotations with you before parting.", ...w];
+          } },
+          { label: "\"By walking high enough that even time must yield.\"", result: (c, rng, A) => {
+            A.qi(0.3); dh(c, 3); bumpDaoInsight(c, 16); c.reputation += 4;
+            return ["\"Bold,\" the elder muses, eyes bright with sudden respect. \"Most elders preach detachment because they lack the strength to keep what they hold. Show the Nine Heavens whether you can back those words.\""];
+          } },
+        ],
+      }) },
+      { label: "\"Mistaking scripture and orthodox form for the living Dao itself.\"", result: () => ({
+        speaker: c => { const e = rivalElderNpc(c); return e ? dzName(e) : "Elder Shen"; },
+        text: "Their eyebrows lift sharply; the wind around the pavilion turns noticeably cooler. \"Bold words from a junior to a sect elder! Without lineage and scripture (道统), half the realm would shatter their own meridians before Foundation. Would you tear down the lantern simply because it is not the sun?\"",
+        choices: [
+          { label: "\"Keep the lantern for the climb — then set it down when dawn breaks.\"", result: (c, rng, A) => {
+            cap(c, "comprehension", 3); bumpDaoInsight(c, 24); c.reputation += 7;
+            const w = satisfyWallSafe(c, "dao_debate_epiphany");
+            return ["For a breath the elder glares — then bursts out laughing and bows over the stone board! \"A boat is carried until the river is crossed, never onto the mountain! You have sharper clarity than half my sect's hall masters.\"", ...w];
+          } },
+          { label: "\"A true prodigy needs no lantern — only their own eyes.\"", result: (c, rng, A) => {
+            dh(c, 3); cap(c, "soul", 2); bumpDaoInsight(c, 12);
+            return ["\"Arrogant — yet every great founder sounded arrogant before they succeeded,\" the elder remarks dryly, sliding a white stone across the board to concede the corner."];
+          } },
+        ],
+      }) },
+      { label: "\"Mistaking quiet endurance for courage — fearing the leap.\"", result: () => ({
+        speaker: c => { const e = rivalElderNpc(c); return e ? dzName(e) : "Elder Shen"; },
+        text: "The elder tilts their head, studying your meridians as if measuring a bowstring. \"Then test your leap on this board. One move to break my three-corner encirclement — show me your Dao without speaking another word.\"",
+        choices: [
+          { label: "Place a stone boldly in the dead center of their eye", result: (c, rng, A) => {
+            if (rng.random() < 0.45 + (c.comprehension || 0) / 240 + (c.arraySkill || 0) / 300) {
+              cap(c, "comprehension", 3); bumpDaoInsight(c, 22); c.reputation += 8;
+              const w = satisfyWallSafe(c, "dao_debate_epiphany");
+              return ["Clack! Your single black stone splits their grand encirclement into two dying tails. The elder stares at the board in silence, then rises and salutes you as a peer of the Dao.", ...w];
+            }
+            bumpDaoInsight(c, 12); cap(c, "comprehension", 1);
+            return ["Your daring stroke falls one liberty short — yet the elder nods warmly, resetting the corner to show you the hidden sequence that breaks the trap."];
+          } },
+          { label: "Sweep a single breath of qi to bow — and let the game remain unfinished", result: (c, rng, A) => {
+            dh(c, 4); cap(c, "soul", 2); A.happy(4);
+            return ["\"A board unfinished leaves room for a second meeting,\" the elder smiles, pouring you a cup of snow-water tea as twilight golds the peaks."];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  /* =========================================================================
+   * WAVE 3: THREE MULTI-STAGE SAGAS (器灵初醒 · 凡尘帝业 · 前世道统)
+   * ========================================================================= */
+
+  // — The Awakening Blade (器灵初醒) — awakening & tempering your Natal Treasure's
+  //   sentient Weapon Spirit (器灵) through resonance, tribulation, and naming.
+  {
+    id: "weaponspirit_start", arc: true, weight: 7, minRealm: 3, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "weaponspirit") === 0 && (!!c.natalTreasure || (c.artifacts?.length || 0) > 0),
+    speaker: c => `A Murmur from ${natalArtifactName(c)}`,
+    text: c => `At the stillness of midnight, ${natalArtifactName(c)} rings once in its resting stand — a clear, lonely note with no wind to stir it. Pale hairline arcs of qi curl along its length like frost ferns blooming on winter glass. Inside the cold metal, something small and fiercely awake brushes against your spiritual sense for the first time: the embryonic stirrings of a Weapon Spirit (器灵).`,
+    choices: [
+      { label: "Feed it three drops of heart-blood to bind its nascent pulse", result: (c, rng, A) => {
+        A.heal(-6); cap(c, "soul", 1);
+        arcSet(c, "weaponspirit", 1, { path: "blood" });
+        return [`Your blood sizzles into the spirit-grain of ${natalArtifactName(c)} without leaving a stain. The faint humming steadies into a rhythm matching your own heartbeat. (The Awakening Blade begins: nourish the newborn spirit.)`];
+      } },
+      { label: "Pack it in rare spirit-herbs and forge-ash to temper its shell (8 herbs)", cond: c => (c.herbs || 0) >= 8, result: (c, rng, A) => {
+        A.herbs(-8); cap(c, "comprehension", 1);
+        arcSet(c, "weaponspirit", 1, { path: "forge" });
+        return [`You build a quiet charcoal bed beneath ${natalArtifactName(c)} and feed it medicinal vapour until dawn. The pale light inside shifts from flickering spark to steady ember. (The Awakening Blade begins: temper its vessel.)`];
+      } },
+      { label: "Hold it across your knees in silent meditation and simply listen", result: (c, rng, A) => {
+        dh(c, 3); bumpDaoInsight(c, 10);
+        arcSet(c, "weaponspirit", 1, { path: "harmony" });
+        return [`You force neither blood nor flame upon it. All night you breathe gently over the cold hilt until the faint presence relaxes and leans back against your awareness like a waking child. (The Awakening Blade begins: walk in harmony.)`];
+      } },
+      { label: "Suppress the stirring with a sealing talisman — a tool must stay silent", result: (c, rng, A) => {
+        arcSet(c, "weaponspirit", 99); dh(c, 1);
+        return [`You slap a yellow quieting-charm across the scabbard. The ringing dies with a small, plaintive sigh; ${natalArtifactName(c)} remains obedient, sharp, and forever mute.`];
+      } },
+    ],
+  },
+  {
+    id: "weaponspirit_trial", arc: true, weight: 22, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "weaponspirit") === 1 && arcYears(c, "weaponspirit") >= 2,
+    speaker: () => "The Unshaped Weapon Spirit",
+    text: c => {
+      const p = arcOf(c, "weaponspirit")?.path;
+      return `Two years of nourishment reach their tipping point beneath a bruised thunder-sky. ${natalArtifactName(c)} leaps unbidden from your grasp and hovers ten feet overhead, drawing silver lightning straight down onto the ridge — an Artifact Heart Tribulation (器劫)! ${p === "blood" ? "Drunk on your heart-blood, the nascent spirit roars like a wild colt trying to throw its rider." : p === "forge" ? "White-hot forging qi swirls around the blade, threatening to crack its core unless properly channelled." : "Inside the lightning-ring, a pale silhouette tests whether your Dao Heart is broad enough to shelter a second mind."}`;
+    },
+    choices: [
+      { label: "Meet the spirit's fierce projection in your sea of consciousness", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Unbridled Weapon-Spirit Projection", A.power() * rng.uniform(0.82, 1.15), (c.realm + 1) * 10, "rogue"]) : ["Blade-intent and Dao Heart clash amid silver lightning."];
+        if (fightWon(c, res)) {
+          arcSet(c, "weaponspirit", 2, { temp: "proud" }); dh(c, 4); bumpDaoInsight(c, 15);
+          res.push("Your will pins the lightning-wreathed phantom to one knee. It laughs proudly — acknowledging you as its true master — and collapses back into the treasure in a torrent of purified brilliance.");
+        } else if (c.alive) {
+          arcSet(c, "weaponspirit", 2, { temp: "fierce" }); A.heal(-10);
+          res.push("Lightning scorches your sleeves before you wrestle the blade back to earth. The spirit respects your stubbornness, fierce and half-tamed, awaiting its final naming.");
+        }
+        return ["You close your eyes and step straight into the storm inside your own mind."].concat(res);
+      } },
+      { label: "Steady the Artifact Tribulation with spirit stones and array-pins (120 stones)", cond: c => (c.spiritStones || 0) >= 120, result: (c, rng, A) => {
+        A.stones(-120); bumpArray(c, 3);
+        arcSet(c, "weaponspirit", 2, { temp: "serene" });
+        return ["You scatter a ring of spirit stones around the terrace to ground the surplus thunder. The raging arcs tame into a gentle curtain of blue light, cradling the fledgling spirit safely through its trial."];
+      } },
+      { label: "Drop your guard and open your dantian to share the lightning equally", result: (c, rng, A) => {
+        A.heal(-8); cap(c, "soul", 3); dh(c, 4);
+        arcSet(c, "weaponspirit", 2, { temp: "ancient" });
+        return ["You raise no shield. Half the tribulation-bolt slams through your own shoulders while the other half tempers the blade. Staggering upright through rising steam, you feel the fledgling spirit wrap around your meridians in fierce, quiet devotion."];
+      } },
+    ],
+  },
+  {
+    id: "weaponspirit_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "weaponspirit") === 2 && arcYears(c, "weaponspirit") >= 2,
+    speaker: c => `${natalArtifactName(c)}'s Awakening Spirit`,
+    text: c => `Dawn breaks over clear mountain air. ${natalArtifactName(c)} floats gently before your brow, its spirit-grain luminous as spun starlight. A fully formed Weapon Spirit (器灵) steps out of the gleam and kneels upon a drifting wisp of qi. "The tribulation is past, Master," it speaks in a voice crisp as struck jade. "Give me my path — and let the Nine Heavens hear our resonance."`,
+    choices: [
+      { label: "Crown it with a sovereign, conquering edge", result: (c, rng, A) => {
+        arcSet(c, "weaponspirit", 99);
+        const key = natalArtifactKey(c);
+        if (key && !c.natalTreasure) c.natalTreasure = key;
+        if (key) { c.refinement = c.refinement || {}; c.refinement[key] = (c.refinement[key] || 0) + 2; }
+        if (!c.weaponSpirit) {
+          c.weaponSpirit = { name: `${natalArtifactName(c)}'s Spirit`, temperament: "fierce", level: 2, mood: 75, awakenedAt: c.age };
+        } else {
+          c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 2);
+          c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 25, 0, 100);
+        }
+        c.reputation += 12; dh(c, 4);
+        A.note(`Awakened the sovereign Weapon Spirit of ${natalArtifactName(c)} (器灵初醒).`);
+        return [`A pillar of golden blade-qi pierces the morning clouds! ${c.weaponSpirit.name} rises with laughing, indomitable eyes and merges back into ${natalArtifactName(c)}, raising its refinement and spirit-rank to ${c.weaponSpirit.level}.`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.35 }) : [])];
+      } },
+      { label: "Bind it in serene harmony — shield and sword in one breath", result: (c, rng, A) => {
+        arcSet(c, "weaponspirit", 99);
+        const key = natalArtifactKey(c);
+        if (key && !c.natalTreasure) c.natalTreasure = key;
+        if (key) { c.refinement = c.refinement || {}; c.refinement[key] = (c.refinement[key] || 0) + 1; }
+        if (!c.weaponSpirit) {
+          c.weaponSpirit = { name: `${natalArtifactName(c)}'s Spirit`, temperament: "serene", level: 2, mood: 85, awakenedAt: c.age };
+        } else {
+          c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 2);
+          c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 30, 0, 100);
+        }
+        dh(c, 6); cap(c, "soul", 3); cap(c, "comprehension", 2);
+        A.note(`Tempered a serene Weapon Spirit in ${natalArtifactName(c)} (器灵初醒).`);
+        return [`Clear lotus-light washes across the courtyard. ${c.weaponSpirit.name} bows deeply, its presence calm as a high mountain tarn, knitting seamlessly into your Dao Heart (spirit-rank ${c.weaponSpirit.level}).`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.35 }) : [])];
+      } },
+      { label: "Let the spirit choose its own ancient temperament and bond", result: (c, rng, A) => {
+        const pref = arcOf(c, "weaponspirit")?.temp || "ancient";
+        arcSet(c, "weaponspirit", 99);
+        const key = natalArtifactKey(c);
+        if (key && !c.natalTreasure) c.natalTreasure = key;
+        if (!c.weaponSpirit) {
+          c.weaponSpirit = { name: `${natalArtifactName(c)}'s Spirit`, temperament: D.WEAPON_SPIRIT_TEMPERAMENTS?.[pref] ? pref : "ancient", level: 2, mood: 90, awakenedAt: c.age };
+        } else {
+          c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 1) + 2);
+          c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 35, 0, 100);
+        }
+        cap(c, "luck", 3); A.karma(8); bumpDaoInsight(c, 20);
+        A.note(`Granted freedom of temperament to ${c.weaponSpirit.name} (器灵初醒).`);
+        return [`"You give me myself?" ${c.weaponSpirit.name} whispers in wonder. Ancient runes blossom along the length of ${natalArtifactName(c)} as it settles beside your soul — fierce, loyal, and utterly its own (spirit-rank ${c.weaponSpirit.level}).`];
+      } },
+    ],
+  },
+
+  // — The Mortal Throne (凡尘帝业) — a besieged mortal dynasty begs a Nascent Soul+
+  //   cultivator to serve as State Preceptor (国师), weighing Karma vs attachment.
+  {
+    id: "mortalcrown_start", arc: true, weight: 7, minRealm: 5, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "mortalcrown") === 0,
+    speaker: () => "Crown Prince Zhao of the Fallen Banner",
+    text: () => "Three days of sleet have glazed your mountain stairs. At dusk, a gaunt mortal youth in torn dragon-brocade drags himself to your threshold on bleeding knees, flanked by two shivering old ministers clutching a cracked imperial jade seal. \"Great Ancestor,\" the prince gasps, forehead pressed to the frozen flagstones. \"Rebel dukes and a rogue demon-cultivator have ringed our capital. Ten million subjects wait behind crumbling brick. Descend as our State Preceptor (国师) — name any treasury, any mountain vein, only save the dynasty!\"",
+    choices: [
+      { label: "Accept the jade seal and descend openly as State Preceptor (国师)", result: (c, rng, A) => {
+        if (!c.statePreceptor) {
+          if (E.acceptStatePreceptor) E.acceptStatePreceptor(c);
+          if (!c.statePreceptor) c.statePreceptor = { locId: c.location || 0, since: c.age };
+        }
+        A.karma(8); c.reputation += 6;
+        arcSet(c, "mortalcrown", 1, { path: "preceptor" });
+        return ["You lift the cracked imperial seal; warmth melts the sleet around the prince's knees. When your cloud-chariot descends into the besieged capital, every bronze bell on the walls rings at once. (The Mortal Throne begins: you wear the mantle of State Preceptor.)"];
+      } },
+      { label: "Refuse the title, yet walk into the besieged city incognito to guard the people", result: (c, rng, A) => {
+        A.karma(10); dh(c, 3);
+        arcSet(c, "mortalcrown", 1, { path: "shadow" });
+        return ["\"Keep your robes and titles,\" you tell the trembling prince. \"I answer to no throne — only to the living behind your walls.\" You follow them down the mountain wrapped in plain grey hemp. (The Mortal Throne begins: a hidden guardian walks the capital.)"];
+      } },
+      { label: "Accept — in exchange for their imperial spirit-vein and palace vaults", result: (c, rng, A) => {
+        A.stones(150); A.karma(-8); c.reputation += 4;
+        arcSet(c, "mortalcrown", 1, { path: "tyrant" });
+        return ["The ministers blanch, then bow so low their caps hit the ice. Imperial tribute-wagons roll toward your peak before the moon rises. Every mortal throne has a price. (The Mortal Throne begins: the dynasty is yours to bend.)"];
+      } },
+      { label: "Close the mountain gate — mortal crowns turn to ash in a blink", result: (c, rng, A) => {
+        arcSet(c, "mortalcrown", 99); dh(c, 3); A.happy(-2);
+        return ["You leave the prince kneeling in the sleet. Before winter ends, riders bring word that the old dynasty's capital burned for seven nights. You tell yourself that an immortal cannot mend every anthill."];
+      } },
+    ],
+  },
+  {
+    id: "mortalcrown_trial", arc: true, weight: 22, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "mortalcrown") === 1 && arcYears(c, "mortalcrown") >= 2,
+    speaker: () => "The Rebel Army's Blood-Banner Advisor",
+    text: c => {
+      const p = arcOf(c, "mortalcrown")?.path;
+      return `Two years into the siege, black smoke hangs low over the imperial palace tiles. Outside the South Gate, the rebel warlord's hired demonic cultivator floats atop a banner of stitched bones, hammering the city's ancient stone walls with crimson thunder — while inside the court, frightened ministers whisper of opening the gates to save their own skins.${p === "tyrant" ? " Even the young emperor eyes your gilded seat with mingled awe and terror." : ""}`;
+    },
+    choices: [
+      { label: "Rise above the battlements and duel the demonic advisor", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Blood-Banner Demonic Advisor", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 14, "rogue"]) : ["Immortal light splits the storm above the battlements."];
+        if (fightWon(c, res)) {
+          arcSet(c, "mortalcrown", 2, { merit: "valor" });
+          A.karma(12); c.reputation += 10; shiftUnrestSafe(curLoc(c), -12); World.syncLocation?.(c);
+          res.push("The bone-banner burns to grey cinders across the sky. Seeing their immortal patron fall, fifty thousand rebel soldiers drop their spears and flee across the river.");
+        } else if (c.alive) {
+          arcSet(c, "mortalcrown", 2, { merit: "scarred" }); A.heal(-12);
+          res.push("Your clash shatters half the outer bastion; both of you withdraw bloodied, yet the rebel assault stalls in terror beneath your surviving aura.");
+        }
+        return ["You step off the vermilion watchtower straight onto the storm-wind."].concat(res);
+      } },
+      { label: "Weave a grand protective array over the capital and open the granaries", result: (c, rng, A) => {
+        if (rng.random() < 0.4 + (c.arraySkill || 0) / 130 + (c.comprehension || 0) / 320) {
+          bumpArray(c, 5); A.karma(15); c.reputation += 8; shiftUnrestSafe(curLoc(c), -15); World.syncLocation?.(c);
+          arcSet(c, "mortalcrown", 2, { merit: "shield" });
+          return ["You anchor four corner-wards at the cardinal gates, lifting a dome of clear golden light that turns crimson thunder to harmless rain. Inside the walls, hot millet-porridge steams in every ward until the besiegers starve and scatter."];
+        }
+        A.heal(-9); A.karma(8); bumpArray(c, 2);
+        arcSet(c, "mortalcrown", 2, { merit: "shield" });
+        return ["Holding a mortal city's ward nearly drains your dantian dry, cracking your lips with frost — yet the outer wall holds until autumn rains wash out the rebel camp."];
+      } },
+      { label: "Purge the treacherous ministers and force the court to fight with iron fear", result: (c, rng, A) => {
+        A.stones(180); A.karma(-14); dh(c, -2); shiftUnrestSafe(curLoc(c), 10); World.syncLocation?.(c);
+        arcSet(c, "mortalcrown", 2, { merit: "iron" });
+        return ["Three heads roll down the marble palace steps before noon. No minister speaks of surrender again; terrified generals drive the rebels back across the river in a desperate midnight sally, leaving the treasury wide open to your hand."];
+      } },
+    ],
+  },
+  {
+    id: "mortalcrown_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "mortalcrown") === 2 && arcYears(c, "mortalcrown") >= 2,
+    speaker: () => "Emperor Zhao",
+    text: () => "Peace returns to the river-plains. In the great Hall of Supreme Harmony, the young Emperor Zhao kneels before a towering gilded statue carved in your likeness, offering a golden decree: \"Because of you, our dynasty endures. Let every prefecture raise incense-shrines to our Eternal State Preceptor (国师) — binding the realm's mortal fate-luck (王朝气运) to your name forever!\" Yet as the incense smoke rises, you feel it curling like silk chains around your Nascent Soul: heavy with mortal karma, sweet and perilous.",
+    choices: [
+      { label: "Shatter the golden statue and depart cleanly — let mortals rule mortals", result: (c, rng, A) => {
+        arcSet(c, "mortalcrown", 99);
+        A.karma(22); dh(c, 7); cap(c, "soul", 3); c.reputation += 14;
+        const w1 = satisfyWallSafe(c, "mortal_tempering");
+        const w2 = satisfyWallSafe(c, "karmic_closure");
+        A.note("Saved a mortal dynasty, then refused its shrines to keep the Dao clear (凡尘帝业).");
+        return ["One flick of your sleeve crumbles the gilded idol into harmless gold dust. \"Build granaries, not temples,\" you tell the stunned court, and step upward into the bright morning clouds. Unbound by crowns yet warmed by ten million grateful hearts, your Dao Heart rings clear as glass.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
+      } },
+      { label: "Accept the Eternal Preceptor's seal and bind your ancestral clan to the realm", result: (c, rng, A) => {
+        arcSet(c, "mortalcrown", 99);
+        if (!c.statePreceptor) c.statePreceptor = { locId: c.location || 0, since: c.age };
+        const clan = ensureClanSafe(c);
+        clan.standing = (clan.standing || 0) + 45;
+        clan.wealth = (clan.wealth || 0) + 300;
+        A.stones(420); c.reputation += 18; A.karma(8);
+        const w = satisfyWallSafe(c, "mortal_tempering");
+        A.note("Crowned Eternal State Preceptor (国师), uplifting your ancestral clan.");
+        return [`You accept the golden decree. Across twelve prefectures, incense rises to your name, tribute streams into your vaults (420 spirit stones), and the ${clan.name} ascends overnight into an untouchable pillar of the mortal realm. (Clan standing ${clan.standing}.)`, ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.35 }) : [])];
+      } },
+      { label: "Harvest the dynasty's gathered dragon-fortune straight into your cultivation", result: (c, rng, A) => {
+        arcSet(c, "mortalcrown", 99);
+        A.qi(1.2); A.karma(-26); dh(c, -4); c.reputation -= 6;
+        A.note("Siphoned a mortal dynasty's fate-luck into your own cultivation.");
+        return ["You breathe in — and the shimmering golden cloud of imperial luck above the palace collapses straight into your dantian! Your cultivation surges violently forward, while below you the gilded statue cracks down the middle and the young emperor shivers in sudden, inexplicable winter chill."];
+      } },
+    ],
+  },
+
+  // — Echo of a Former Heaven (前世道统) — tracking karmic ripples to a past self's
+  //   Spirit-Will Inheritance across forgotten ruins and reincarnation echoes.
+  {
+    id: "pastwill_start", arc: true, weight: 7, minRealm: 4, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "pastwill") === 0,
+    speaker: () => "An Echo Across Reincarnation",
+    text: c => {
+      const echo = unresolvedEcho(c);
+      return echo
+        ? `Three nights running, the same dream wakes you before dawn: a cold hand — your own, yet scarred differently — carving a luminous seal into black basalt above a sea of clouds. You wake with a name humming behind your ribs: ${echo.name}${echo.epithet ? `, ${echo.epithet}` : ""}. Karmic ripples (因果涟漪) are pulling you toward a Past-Life Spirit-Will Inheritance (前世道统) buried somewhere in this realm.`
+        : "Three nights running, the same dream wakes you before dawn: a lone cultivator standing on a rain-washed cliff, sealing a sliver of unyielding Dao-will inside a bronze bell before the sky shatters overhead. When you wake, the scent of ancient pine-smoke lingers on your pillow and your meridians hum with an unfamiliar cadence — the distant call of a Past-Life Spirit-Will Inheritance (前世道统).";
+    },
+    choices: [
+      { label: "Follow the karmic thread across the realm's forgotten ruins", result: (c, rng, A) => {
+        arcSet(c, "pastwill", 1, { path: "seek" }); cap(c, "soul", 1);
+        return ["You pack dried rations and trace the faint pull southward wherever mountain fog gathers thickest. Every old ruin-stone you pass seems to answer your footsteps with a quiet sigh. (Echo of a Former Heaven begins: trace the past will.)"];
+      } },
+      { label: "Enter deep seclusion to reconstruct the dream's forgotten seal first", result: (c, rng, A) => {
+        arcSet(c, "pastwill", 1, { path: "introspect" }); cap(c, "comprehension", 2); bumpDaoInsight(c, 12);
+        return ["For seven weeks you transcribe every half-remembered glyph onto silk until a crude map of ley-lines emerges from your own handwriting. (Echo of a Former Heaven begins: unlock the memory.)"];
+      } },
+      { label: "Burn incense and sever the echo — this life belongs only to you", result: (c, rng, A) => {
+        arcSet(c, "pastwill", 99); dh(c, 4);
+        return ["You sweep the dream out of your sea of consciousness like last autumn's leaves. Whoever walked in an earlier heaven had their chance; this Dao is yours alone."];
+      } },
+    ],
+  },
+  {
+    id: "pastwill_trial", arc: true, weight: 22, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "pastwill") === 1 && arcYears(c, "pastwill") >= 2,
+    text: c => {
+      const echo = unresolvedEcho(c);
+      return `Two years of tracking lead you into a sunless gorge where a moss-choked stone doorway stands flush against the cliff — the sealed cave-abode of ${echo ? echo.name : "your forgotten former self"}. Across its threshold coils a decaying Nine-Cycles Prohibition Array, while three greedy tomb-raiders perch on the opposite crag, blades half-drawn, waiting for you to spring the traps for them.`;
+    },
+    choices: [
+      { label: "Step up and answer the stone gate with your own Dao-rhythm", result: (c, rng, A) => {
+        if (rng.random() < 0.45 + (c.soul || 0) / 260 + (c.comprehension || 0) / 300) {
+          bumpDaoInsight(c, 18); arcSet(c, "pastwill", 2, { entry: "resonance" });
+          return ["You press your palm to the cold basalt and circulate the cadence from your dream. The ancient prohibition recognises your spirit-frequency without a spark of hostility — parting smoothly like water while locking the stalking raiders outside in sudden blinding fog!"];
+        }
+        A.heal(-9); arcSet(c, "pastwill", 2, { entry: "bruised" });
+        return ["Your rhythm falters on the seventh turn; pale lightning throws you back against the moss. Bleeding at the lip, you adjust the cadence and slip through the narrowing crack before the gate snaps shut."];
+      } },
+      { label: "Turn and drive the shadowing scavengers out of the gorge first", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Tomb-Raider Elder", A.power() * rng.uniform(0.85, 1.18), (c.realm + 1) * 12, "rogue"]) : ["You clear the gorge of scavengers."];
+        if (fightWon(c, res)) {
+          A.stones(rng.randint(120, 240)); c.reputation += 5;
+          arcSet(c, "pastwill", 2, { entry: "valor" });
+          res.push("With the scavengers scattered across the scree, you cross the ancient threshold unharried.");
+        } else if (c.alive) {
+          A.heal(-10); arcSet(c, "pastwill", 2, { entry: "bruised" });
+          res.push("You trade harsh blows along the cliff ledge until a loose rockslide forces both sides apart, letting you dive inside the stone portal alone.");
+        }
+        return ["\"Vultures do not enter an ancestor's hall.\""].concat(res);
+      } },
+      { label: "Dismantle the Nine-Cycles Prohibition Array stone by stone", result: (c, rng, A) => {
+        const ok = E.disarmRuinHazard ? E.disarmRuinHazard(c, rng, 34) : (rng.random() < clampN(((c.arraySkill || 0) + 18) / 100, 0.15, 0.92));
+        if (ok) {
+          const sk = bumpArray(c, 6); arcSet(c, "pastwill", 2, { entry: "array" });
+          return [`Working with calm precision, you unpick all nine nested rings until the ancient ward folds open like an unlocked fan — and leaves a subtle tripping-snare behind for the raiders. (Formation mastery ${sk}/100.)`];
+        }
+        bumpArray(c, 2); A.heal(-8); arcSet(c, "pastwill", 2, { entry: "bruised" });
+        return ["Two outer rings detonate in stinging gravel, yet the breach is wide enough for you to enter the dark sanctum beyond."];
+      } },
+    ],
+  },
+  {
+    id: "pastwill_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "pastwill") === 2 && arcYears(c, "pastwill") >= 2,
+    speaker: c => { const echo = unresolvedEcho(c); return echo ? `Spirit-Will of ${echo.name}` : "The Spirit-Will of a Former Heaven"; },
+    text: c => {
+      const echo = unresolvedEcho(c);
+      const quote = echo?.willMessage ? ` 「${echo.willMessage}」` : "";
+      return `At the heart of the candleless sanctum sits a figure woven from cracked porcelain-white light, cross-legged beside a dry stone tea-tray. When it lifts its eyes, they mirror your own gaze across a gulf of centuries.${quote} "You followed the ripple all the way home," the Spirit-Will (前世道统) murmurs softly. "One question before this remnant scatters: have you come to wear my old robes — or to walk past where I fell?"`;
+    },
+    choices: [
+      { label: "\"I honour your road — and I will break past its ceiling.\"", result: (c, rng, A) => {
+        const echo = unresolvedEcho(c);
+        if (echo) echo.resolved = true;
+        arcSet(c, "pastwill", 99);
+        A.qi(0.95); bumpDaoInsight(c, 35); cap(c, "comprehension", 4); dh(c, 6);
+        const t = A.learnTech ? A.learnTech() : null;
+        const w1 = satisfyWallSafe(c, "dao_debate_epiphany");
+        const w2 = satisfyWallSafe(c, "karmic_closure");
+        A.note("Inherited and surpassed a Past-Life Spirit-Will (前世道统).");
+        return [`The porcelain-white silhouette smiles — a radiant, unburdened grin — and shatters into ten thousand motes of clear Dao-light that pour straight into your brow! ${t ? `Among the ancient memories, you comprehend ${t}.` : "Forgotten insights crystallize into pure strength inside your core."}`, ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
+      } },
+      { label: "Kneel and receive the Former Will's legacy in quiet reverence", result: (c, rng, A) => {
+        const echo = unresolvedEcho(c);
+        if (echo) echo.resolved = true;
+        arcSet(c, "pastwill", 99);
+        A.qi(0.65); cap(c, "soul", 4); dh(c, 5); A.karma(10);
+        const w = satisfyWallSafe(c, "karmic_closure");
+        A.note("Received the Past-Life Spirit-Will Inheritance in reverence (前世道统).");
+        return ["You light the last dry stick of incense on the stone tray and bow three times. The Spirit-Will lays a cool, luminous palm atop your crown, entrusting its remaining treasure and calm wisdom into your keeping before fading like morning frost.", ...(A.giveArtifact ? A.giveArtifact("Heaven") : []), ...w];
+      } },
+      { label: "Leave a sliver of your own Spirit-Will beside it for a future age", result: (c, rng, A) => {
+        const echo = unresolvedEcho(c);
+        if (echo) echo.resolved = true;
+        arcSet(c, "pastwill", 99);
+        if (E.sealSpiritWill && !c.spiritWillSealed && ((c.realm || 0) >= 6 || c.ascended)) {
+          E.sealSpiritWill(c, "Walk further than I did — the Nine Heavens are only a doorway.");
+        }
+        A.karma(14); dh(c, 6); c.reputation += 12; bumpDaoInsight(c, 25);
+        const w = satisfyWallSafe(c, "karmic_closure");
+        A.note("Carved a living continuation beside an ancient Spirit-Will (前世道统).");
+        return ["You carve a single fresh line beneath the old seal on the sanctum wall: a lantern passed forward from one heaven to the next. The Former Will bows in deep contentment and dissolves into quiet golden rain across your shoulders.", ...w];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */
@@ -3732,6 +5303,9 @@ export const ARC_META = {
   auctionhouse: { name: "The Shadow Auction", cn: "幽冥大拍", stages: { 1: "A black-bone invitation summons you to the Netherworld Pavilion.", 2: "The sealed primordial casket knocks in your quarters." } },
   ancientclan: { name: "The Fallen Clan Heirloom", cn: "古族遗脉", stages: { 1: "The last Xuanhuang heir is hunted by the great sects.", 2: "The Xuanhuang ancestral vault lies open before you." } },
   heavenlytrial: { name: "The Nine-Layer Star Tower", cn: "九层星塔", stages: { 1: "Climbing the illusory floors of the Star Tower.", 2: "The summit and the Star-Sovereign's projection await." } },
+  weaponspirit:  { name: "The Awakening Blade", cn: "器灵初醒", stages: { 1: "An embryonic Weapon Spirit stirs inside your Natal Treasure.", 2: "Having weathered its Artifact Tribulation, the spirit awaits its final bond." } },
+  mortalcrown:   { name: "The Mortal Throne", cn: "凡尘帝业", stages: { 1: "A besieged mortal dynasty looks to you as State Preceptor.", 2: "The siege breaks; the mortal court offers shrines and dynastic fate-luck." } },
+  pastwill:      { name: "Echo of a Former Heaven", cn: "前世道统", stages: { 1: "Karmic ripples guide you toward a past self's buried cave-abode.", 2: "Within the sealed sanctum, a Former Heaven's Spirit-Will awaits your answer." } },
 };
 // Active sagas (started, not yet resolved), newest first, with a status line.
 export function activeSagas(c) {
