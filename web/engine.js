@@ -1317,7 +1317,7 @@ export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined
   const msgs = [];
   if (!c.alive) return msgs;
   let pillMult = 1.0;
-  if (usePill && c.pills > 0) { c.pills -= 1; consumePillGrade(c, "qi"); pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
+  if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   const epiphany = rng.random() < (c.luck / 1500.0 + c.comprehension / 4000.0);
   let gain = cultivationSpeed(c, loc) * intensity * pillMult * rng.uniform(0.85, 1.2);
   if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
@@ -1335,7 +1335,7 @@ export function cultivate(c, rng, years = 1, usePill = false) {
   const msgs = [];
   if (!c.alive) return ["You are dead. The dao is closed to you."];
   let pillMult = 1.0;
-  if (usePill && c.pills > 0) { c.pills -= 1; pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
+  if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   for (let i = 0; i < years; i++) {
     if (!c.alive) break;
     const epiphany = rng.random() < (c.luck / 1500.0 + c.comprehension / 4000.0);
@@ -1927,6 +1927,14 @@ export function refine(c, rng, recipeKey) {
 // Apply a pill's effect, scaled by a quality multiplier (1 = ordinary).
 function consumePillGrade(c, key) {
   addPillToxicity(c, c.pillGrades?.[key]?.shift() || "normal");
+}
+const PILL_STOCK_FIELD = { qi: "pills", heal: "healingPills", breakthrough: "breakthroughPills" };
+export function consumePill(c, key = "qi") {
+  const field = PILL_STOCK_FIELD[key];
+  if (!field || !((c?.[field] || 0) > 0)) return false;
+  c[field] -= 1;
+  consumePillGrade(c, key);
+  return true;
 }
 
 export function grantPill(c, key, rng, mult = 1, source = "refine") {
@@ -3156,9 +3164,10 @@ export function tickGatherings(c, rng) {
     const loc = rng.choice(world.locations.filter(l => type.locTypes.includes(l.type)));
     if (!loc) continue;
     const lots = type.key === "auction" ? [...new Set(Array.from({ length: 3 }, () =>
-      randomArtifact(c, rng, c.realm >= 5 ? "Heaven" : "Earth")))].filter(Boolean).map(key => ({
-      key, minimum: Math.round(priceTreasure(c, key) * 0.7), sold: false,
-    })) : [];
+      randomArtifact(c, rng, c.realm >= 5 ? "Heaven" : "Earth")))].filter(Boolean).map(key => {
+      const minimum = Math.round(priceTreasure(c, key) * 0.7);
+      return { key, minimum, ceiling: Math.ceil(minimum * rng.uniform(1.05, 1.55)), attempts: 0, sold: false };
+    }) : [];
     world.gatherings.push({
       id, type: type.key, locId: loc.id, name: type.name, announceAge: c.age,
       startAge, endAge: startAge + type.duration, hostSect: loc.controlSect || loc.sectKey || null,
@@ -3185,9 +3194,24 @@ export function bidAtAuction(c, key, bid, rng) {
   const g = gatheringAtLoc(c, c.location, "auction");
   const lot = g?.lots.find(l => l.key === key);
   if (!lot || lot.sold) return ["That auction lot is unavailable."];
+  if ((lot.attempts || 0) >= 2) {
+    lot.sold = true;
+    g.resolved = g.lots.every(l => l.sold);
+    return ["The gavel falls before you can raise your paddle again — the lot goes to another jade box."];
+  }
   if (!Number.isSafeInteger(bid) || bid < lot.minimum || bid > c.spiritStones)
     return [`The lot opens at ${lot.minimum} stones. Make an affordable bid.`];
-  if (bid < Math.ceil(lot.minimum * rng.uniform(1, 1.6))) return ["A rival bidder beats your offer."];
+  if (lot.ceiling == null) lot.ceiling = Math.ceil(lot.minimum * rng.uniform(1.05, 1.55));
+  lot.attempts = (lot.attempts || 0) + 1;
+  if (bid < lot.ceiling) {
+    lot.minimum = Math.min(lot.ceiling, Math.max(bid + 10, Math.ceil(lot.minimum * 1.15)));
+    if (lot.attempts >= 2) {
+      lot.sold = true;
+      g.resolved = g.lots.every(l => l.sold);
+      return [`A rival elder raises their paddle to ${lot.ceiling} stones and claims the lot as the gavel falls.`];
+    }
+    return [`A rival bidder counters your offer — the price climbs to ${lot.minimum} stones (one final bid remains).`];
+  }
   c.spiritStones -= bid;
   lot.sold = true;
   g.resolved = g.lots.every(l => l.sold);
@@ -3398,9 +3422,10 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   let index = artifacts.length;
   let key = `forged_artifact_${suffix}_${index}`;
   while (artifactMeta(c, key)) key = `forged_artifact_${suffix}_${++index}`;
-  const field = ({ weapon: "atk", armor: "def", accessory: "dodge", ring: "qi" })[slot] || "qiMax";
+  const field = ({ weapon: "atk", treasure: "qiMax", robe: "def", headpiece: "crit", boots: "dodge", ring: "qi" })[slot] || "atk";
+  const val = ({ def: 0.03 + tier * 0.025, dodge: 0.03 + tier * 0.025, crit: 0.03 + tier * 0.03 })[field] ?? (0.04 + tier * 0.045);
   artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
-    { [field]: 0.04 + tier * 0.045 }, `Forged from ${spec.name}.`, spec.element]));
+    { [field]: +val.toFixed(3) }, `Forged from ${spec.name}.`, spec.element]));
   return acquireArtifact(c, key);
 }
 
@@ -3430,12 +3455,13 @@ export function awakenWeaponSpirit(c, rng, name = "", temperament = null) {
   return [`✦ Qi light coils around ${art[1]} as a sentient Weapon Spirit (器灵) awakens! 「${c.weaponSpirit.name}」 (${temp.name} · ${temp.cn}) answers your soul's call.`];
 }
 
-export const activeBounties = c => (c.world?.bounties || []).filter(b => !b.resolved && c.age < b.expiresAge);
+const bountyAliveOrClaimable = (c, b) => !!b && !b.resolved && c.age < b.expiresAge && (b.defeatedByPlayer || !!npcByNid(c, b.nid));
+export const activeBounties = c => (c.world?.bounties || []).filter(b => bountyAliveOrClaimable(c, b));
 
 export function ensureBounties(c, rng = new RNG()) {
   const world = ensureCosmos(c.world);
-  world.bounties = world.bounties.filter(b => !b.resolved && c.age < b.expiresAge + 2);
-  if (world.bounties.some(b => !b.posted && !b.resolved && c.age < b.expiresAge)) return world.bounties;
+  world.bounties = world.bounties.filter(b => !b.resolved && c.age < b.expiresAge + 2 && (b.defeatedByPlayer || !!npcByNid(c, b.nid)));
+  if (world.bounties.some(b => !b.posted && bountyAliveOrClaimable(c, b))) return world.bounties;
   const targets = (world.npcs || []).filter(n => n.alive && (n.demonic || (n.deeds?.kills || 0) >= 2));
   const target = rng.choice(targets);
   if (target) world.bounties.push({
@@ -3510,12 +3536,17 @@ export function buyIntel(c, key, target = null, rng = new RNG()) {
 
 export function syncUnifiedNpcs(c) {
   const world = c.world;
-  if (!world || !c.relationships?.some(n => n.nid != null)) return;
+  if (!world || !c.relationships?.some(n => n.nid != null || (n.role === "nemesis" && n.alive))) return;
   ensureNids(world);
   const pop = world.npcs;
   if (!Array.isArray(pop)) return;
   const slots = new Map(pop.map((n, i) => [n.nid, i]));
   for (const relation of c.relationships) {
+    if (relation.role === "nemesis" && relation.alive && relation.nid == null) {
+      relation.home ??= c.location;
+      relation.nid = world._nid++;
+      relation.favor ??= 0;
+    }
     if (relation.nid == null) continue;
     const slot = slots.get(relation.nid);
     const denizen = pop[slot];
@@ -3677,19 +3708,29 @@ export function tickClan(c) {
   return [];
 }
 
-export function acceptStatePreceptor(c) {
-  const loc = World.currentLoc(c);
+export function acceptStatePreceptor(c, preferredLocId = null) {
   if (c.statePreceptor) return ["You already serve as a State Preceptor."];
-  if (c.realm < 4 || !loc || !World.typeOf(loc).settle) return ["A mortal settlement seeks a Golden Core cultivator as State Preceptor."];
+  if (c.realm < 4) return ["A mortal court seeks a Golden Core+ cultivator as State Preceptor (国师)."];
+  const cur = preferredLocId != null ? World.locById(c, preferredLocId) : World.currentLoc(c);
+  const loc = (cur && World.typeOf(cur).settle) ? cur
+    : (c.world?.locations?.find(l => l.type === "city") || c.world?.locations?.find(l => World.typeOf(l).settle) || null);
+  if (!loc) return ["No mortal settlement stands ready to offer a State Preceptor's seal."];
   c.statePreceptor = { locId: loc.id, since: c.age };
   ensureClan(c);
-  return [`You accept the duties of State Preceptor in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
+  return [`✦ You accept the jade seal of State Preceptor (国师) in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
+}
+
+export function canInterveneMortalWar(c) {
+  if (!c?.alive || c.realm < 4 || c.mortalWarAge === c.age) return false;
+  const loc = World.locById(c, c.statePreceptor?.locId ?? c.location);
+  if (!loc || !World.typeOf(loc).settle) return false;
+  return (loc.unrest || 0) >= 25;
 }
 
 export function interveneMortalWar(c, choice = "protect") {
+  if (!canInterveneMortalWar(c))
+    return ["The mortal realm is at peace this year — there is no active dynastic conflict to intervene in."];
   const loc = World.locById(c, c.statePreceptor?.locId ?? c.location);
-  if (c.realm < 4 || !loc || !World.typeOf(loc).settle || c.mortalWarAge === c.age)
-    return ["There is no mortal war you can intervene in here this year."];
   if (choice !== "protect" && choice !== "exploit") return ["Choose whether to protect the mortals or exploit the war."];
   const protect = choice === "protect";
   c.mortalWarAge = c.age;

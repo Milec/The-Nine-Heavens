@@ -195,7 +195,7 @@ const ensureClanSafe = c => E.ensureClan?.(c) || (c.clan ||= {
   name: `${(c.name || "Your").split(/\s+/)[0]} Clan`,
   seatLoc: c.location || 0, standing: 0, wealth: 0, lastAided: null,
 });
-const natalArtifactKey = c => c.natalTreasure || c.equipped?.weapon || (c.artifacts || [])[0] || null;
+const natalArtifactKey = c => c.natalTreasure || c.equipment?.weapon || c.equippedArtifact || (c.artifacts || [])[0] || null;
 const natalArtifactName = c => {
   const key = natalArtifactKey(c);
   const meta = key ? (E.artifactMeta?.(c, key) || D.ARTIFACT_BY_KEY?.[key]) : null;
@@ -4869,7 +4869,10 @@ export const EVENTS = [
       { label: "Accept the jade seal and descend openly as State Preceptor (国师)", result: (c, rng, A) => {
         if (!c.statePreceptor) {
           if (E.acceptStatePreceptor) E.acceptStatePreceptor(c);
-          if (!c.statePreceptor) c.statePreceptor = { locId: c.location || 0, since: c.age };
+          if (!c.statePreceptor) {
+            const seat = c.world?.locations?.find(l => l.type === "city") || c.world?.locations?.find(l => World.typeOf?.(l)?.settle);
+            c.statePreceptor = { locId: seat ? seat.id : 0, since: c.age };
+          }
         }
         A.karma(8); c.reputation += 6;
         arcSet(c, "mortalcrown", 1, { path: "preceptor" });
@@ -4945,7 +4948,13 @@ export const EVENTS = [
       } },
       { label: "Accept the Eternal Preceptor's seal and bind your ancestral clan to the realm", result: (c, rng, A) => {
         arcSet(c, "mortalcrown", 99);
-        if (!c.statePreceptor) c.statePreceptor = { locId: c.location || 0, since: c.age };
+        if (!c.statePreceptor) {
+          if (E.acceptStatePreceptor) E.acceptStatePreceptor(c);
+          if (!c.statePreceptor) {
+            const seat = c.world?.locations?.find(l => l.type === "city") || c.world?.locations?.find(l => World.typeOf?.(l)?.settle);
+            c.statePreceptor = { locId: seat ? seat.id : 0, since: c.age };
+          }
+        }
         const clan = ensureClanSafe(c);
         clan.standing = (clan.standing || 0) + 45;
         clan.wealth = (clan.wealth || 0) + 300;

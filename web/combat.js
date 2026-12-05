@@ -577,7 +577,7 @@ function takeRound(B, actionId) {
     if (B.rng.random() < chance) { B.over = true; B.outcome = "flee"; lines.push("🏃 You break away and escape the fight."); return { lines, over: true, outcome: "flee" }; }
     lines.push("🏃 You fail to escape — the foe gets a free strike!");
   } else if (actionId === "pill") {
-    if (c.healingPills > 0) { c.healingPills--; P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.4); lines.push("💊 You swallow a Spirit Healing Pill (+40% HP)."); }
+    if (E.consumePill ? E.consumePill(c, "heal") : (c.healingPills > 0 && (c.healingPills--, true))) { P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.4); lines.push("💊 You swallow a Spirit Healing Pill (+40% HP)."); }
   } else if (actionId.indexOf("tali:") === 0) {
     const key = actionId.slice(5), t = D.TALISMANS[key], have = (c.talismans && c.talismans[key]) || 0;
     if (!t || have <= 0) { lines.push("You have no such talisman."); }

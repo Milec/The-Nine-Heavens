@@ -970,8 +970,7 @@ export function playerPill(B) {
   B.lastEvents = [];
   if (!activePlayer(B)) return { lines: [] };
   const u = B.player, c = u.ref;
-  if (!(c.healingPills > 0)) return { lines: ["No healing pills."] };
-  c.healingPills--;
+  if (!(E.consumePill ? E.consumePill(c, "heal") : (c.healingPills > 0 && (c.healingPills--, true)))) return { lines: ["No healing pills."] };
   restoreHp(B, u, u.maxHp * 0.4, "Spirit Healing Pill");
   return completePlayerAction(B, ["💊 You swallow a Spirit Healing Pill (+40% HP)."]);
 }

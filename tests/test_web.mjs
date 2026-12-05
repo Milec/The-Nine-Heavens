@@ -2121,9 +2121,10 @@ function testWave3LivingCosmosSystems() {
   c.location = 0; // central city
   E.acceptStatePreceptor(c);
   assert(c.statePreceptor, "Nascent Soul+ cultivator can serve as State Preceptor");
+  W.locById(c, c.statePreceptor.locId).unrest = 40;
   const k0 = c.karma;
   E.interveneMortalWar(c, "protect");
-  assert(c.karma === k0 + 35, "mortal war intervention shifts karma heavily");
+  assert(c.karma === k0 + 35, "mortal war intervention shifts karma heavily during active unrest");
 
   // 8. Cultivation Physiology: Pill Toxicity, Dao Scars & Enlightenment Walls
   E.addPillToxicity(c, 50);
@@ -2174,29 +2175,144 @@ function testWave3NarrativeAndSagas() {
   }
   const w3Events = EVENTS.filter(e => /^(w3_|weaponspirit_|mortalcrown_|pastwill_|dlg_(weapon_spirit_dao|tianji_seer|feud_avenger_parley|rival_elder_dao))/.test(e.id));
   assert(w3Events.length >= 38, `expected >= 38 Wave 3 narrative entries, got ${w3Events.length}`);
-  const c = L.bornCharacter(rng, "Shen Qinghe", "female");
-  W.ensureWorld(c, rng, true);
-  E.ensurePopulation(c, rng);
-  c.awakened = true; c.age = 60; c.realm = 5; c.spiritStones = 1500; c.herbs = 40;
-  c.natalTreasure = "iron_sword"; c.artifacts.push("iron_sword"); E.equipArtifact(c, "iron_sword");
-  E.awakenWeaponSpirit(c, rng, "Qingfeng", "serene");
-  E.ensureClan(c);
-  const A = {
-    fight: () => ({ outcome: "win", lines: ["won"] }),
-    spar: () => ({ outcome: "win", lines: ["spar"] }),
-    gridFight: () => ({ outcome: "win", lines: ["grid"] }),
-  };
-  for (const ev of w3Events) {
-    const ch = typeof ev.choices === "function" ? ev.choices(c, rng) : ev.choices;
-    assert(Array.isArray(ch) && ch.length > 0, `Wave 3 event ${ev.id} has choices`);
+  const base = L.bornCharacter(rng, "Shen Qinghe", "female");
+  W.ensureWorld(base, rng, true);
+  E.ensurePopulation(base, rng);
+  base.awakened = true; base.age = 60; base.realm = 5; base.spiritStones = 1500; base.herbs = 40; base.health = 75; base.happiness = 65;
+  base.natalTreasure = "iron_sword"; base.artifacts.push("iron_sword"); E.equipArtifact(base, "iron_sword");
+  E.awakenWeaponSpirit(base, rng, "Qingfeng", "serene");
+  E.ensureClan(base);
+  E.grantSpecialty(base, "frost_lotus", 2);
+  base.pillToxicity = 45;
+  base.daoScars = ["meridian_tear"];
+  base.feuds = [{ nid: base.world.npcs[0].nid, avengerName: base.world.npcs[0].name, slainName: "Old Foe", since: 55 }];
+  const mkFresh = () => structuredClone(base);
+  const mkApi = c => ({
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health ?? 75) + n)); },
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness ?? 65) + n)); },
+    qi: f => { c.qi += E.qiToNext(c) * f; },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    karma: n => { c.karma += n; },
+    herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
+    note: s => { c.log.push([c.age, s]); },
+    power: () => E.power(c),
+    fight: () => ["Victory!"],
+    spar: () => ["Victory!"],
+    gridFight: () => ["Victory!"],
+  });
+  let leavesRun = 0;
+  const runChoices = (node, evId, depth = 0) => {
+    assert(depth < 8, `dialogue recursion depth safe in ${evId}`);
+    const probe = mkFresh();
+    const ch = typeof node.choices === "function" ? node.choices(probe, rng) : node.choices;
+    assert(Array.isArray(ch) && ch.length > 0, `Wave 3 event ${evId} has choices`);
     for (const opt of ch) {
-      if (typeof opt.effect === "function") {
-        const res = opt.effect(c, rng, A);
-        assert(res !== undefined || true, `effect ran for ${ev.id}`);
-        assert(c.health >= 0 && c.health <= 100, `health stayed on 0-100 scale after ${ev.id} (${c.health})`);
+      assert(typeof opt.result === "function", `Wave 3 choice in ${evId} has result handler`);
+      const c = mkFresh();
+      const res = opt.result(c, rng, mkApi(c));
+      assert(c.health >= 0 && c.health <= 100, `health stayed on 0-100 scale after ${evId} (${c.health})`);
+      if (res && !Array.isArray(res) && Array.isArray(res.choices)) {
+        runChoices(res, evId, depth + 1);
+      } else {
+        assert(Array.isArray(res) && res.length > 0, `terminal result returns narrative lines in ${evId}`);
+        leavesRun++;
       }
     }
+  };
+  for (const ev of w3Events) runChoices(ev, ev.id);
+  assert(leavesRun >= 115, `expected >= 115 Wave 3 narrative leaf paths executed, ran ${leavesRun}`);
+}
+
+function testWave3ReviewFixes() {
+  const rng = new E.RNG(778899);
+  const c = L.bornCharacter(rng, "Gu Yan", "male");
+  W.ensureWorld(c, rng, true);
+  E.ensurePopulation(c, rng);
+  c.awakened = true; c.age = 50; c.realm = 5; c.spiritStones = 4000; c.herbs = 50;
+
+  // 1. Unified pill consumption across gridcombat, combat & cultivate (crude pill adds toxicity & drains queue)
+  c.healingPills = 0; c.pillGrades = {}; c.pillToxicity = 0;
+  E.grantPill(c, "heal", rng, 0.7);
+  assert(c.healingPills === 1 && c.pillGrades.heal.length === 1, "crude healing pill queued grade");
+  const B = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng)], danger: 1 }, rng);
+  G.advance(B);
+  B.player.hp = B.player.maxHp * 0.5;
+  G.playerPill(B);
+  assert(c.healingPills === 0 && c.pillGrades.heal.length === 0 && c.pillToxicity > 0, "grid playerPill consumes pill grade & adds toxicity");
+  c.pills = 0; c.pillGrades.qi = []; c.pillToxicity = 0;
+  E.grantPill(c, "qi", rng, 0.7);
+  E.cultivate(c, rng, 1, true);
+  assert(c.pills === 0 && c.pillGrades.qi.length === 0 && c.pillToxicity > 0, "cultivate consumes qi pill grade & adds toxicity");
+
+  // 2. Migrated legacy ownSect seat keeps controlSect = 'own' (not overwritten by cloudmist)
+  const leg = L.bornCharacter(rng, "Old Founder", "male");
+  W.ensureWorld(leg, rng, true);
+  for (const l of leg.world.locations) delete l.controlSect;
+  const openNode = leg.world.locations.find(l => !l.sectKey && l.id !== 0);
+  leg.abode = 3; leg.abodeLocation = openNode.id;
+  leg.ownSect = { name: "Cloudstep Hall", members: 30, prestige: 50, founded: 30, alignment: "righteous" };
+  E.migrateSave(leg, rng);
+  assert(W.locById(leg, openNode.id).controlSect === "own", "legacy ownSect seat preserves own controlSect on migration");
+
+  // 3. Peaceful settlement cannot farm mortal war karma; unrest >= 25 enables it
+  c.location = 0;
+  W.locById(c, 0).unrest = 0;
+  E.acceptStatePreceptor(c);
+  assert(!E.canInterveneMortalWar(c), "peaceful settlement blocks mortal war intervention");
+  const kPeace = c.karma;
+  E.interveneMortalWar(c, "protect");
+  assert(c.karma === kPeace, "peaceful settlement yields zero mortal war karma");
+  W.locById(c, 0).unrest = 30;
+  assert(E.canInterveneMortalWar(c), "unrest >= 25 enables mortal war intervention");
+
+  // 4. Dead unfulfilled public bounty target is pruned and replaced
+  E.ensureBounties(c, rng);
+  const firstB = E.activeBounties(c)[0];
+  if (firstB) {
+    const tgt = E.npcByNid(c, firstB.nid);
+    if (tgt) tgt.alive = false;
+    assert(!E.activeBounties(c).some(b => b.id === firstB.id), "dead unfulfilled public bounty expires immediately");
+    E.ensureBounties(c, rng);
+    assert(E.activeBounties(c).every(b => b.defeatedByPlayer || E.npcByNid(c, b.nid)?.alive), "replacement bounty targets a living NPC");
   }
+
+  // 5. State Preceptor accepted at a ruin resolves to a valid settlement (not the ruin)
+  const ruin = c.world.locations.find(l => l.type === "ruin");
+  if (ruin) {
+    c.statePreceptor = null;
+    c.location = ruin.id;
+    E.acceptStatePreceptor(c);
+    assert(c.statePreceptor && W.typeOf(W.locById(c, c.statePreceptor.locId)).settle, "State Preceptor anchors to a valid settlement even when accepted at a ruin");
+  }
+
+  // 6. Personal nemeses are linked into world.npcs so Post Bounty works
+  const nem = { name: "Duan Xie", role: "nemesis", kin: "Nemesis", alive: true, affinity: -50, realm: 4, age: 40, maxAge: 200 };
+  c.relationships.push(nem);
+  E.syncUnifiedNpcs(c);
+  assert(nem.nid != null && E.npcByNid(c, nem.nid) === nem, "personal nemesis links into unified world with nid");
+  const postRes = E.postBounty(c, nem, 80);
+  assert(E.activeBounties(c).some(b => b.posted && b.nid === nem.nid) && postRes.length, "Post Bounty accepts linked personal nemesis");
+
+  // 7. Forged robe & boots grant real def & dodge stats in both combat modes
+  E.grantSpecialty(c, "azure_silk", 2);
+  E.forgeArtifact(c, rng, "azure_silk", "robe", "Azure Cloud Robe");
+  const robeKey = c.customArtifacts.find(a => a.slot === "robe")?.key;
+  assert(robeKey && E.artifactMeta(c, robeKey)?.[4]?.def > 0, "forged robe grants defense (def)");
+  E.forgeArtifact(c, rng, "azure_silk", "boots", "Azure Step Boots");
+  const bootsKey = c.customArtifacts.find(a => a.slot === "boots")?.key;
+  assert(bootsKey && E.artifactMeta(c, bootsKey)?.[4]?.dodge > 0, "forged boots grant evasion (dodge)");
+
+  // 8. Auction lot persists ceiling & caps attempts (no infinite free reroll)
+  c.world.gatherings = [{
+    id: "auction_rev", type: "auction", locId: c.location, name: "Grand Auction",
+    announceAge: c.age - 2, startAge: c.age, endAge: c.age + 2,
+    lots: [{ key: "jade_pendant", minimum: 100, ceiling: 180, attempts: 0, sold: false }],
+    resolved: false, attendees: [],
+  }];
+  E.bidAtAuction(c, "jade_pendant", 100, rng);
+  assert(c.world.gatherings[0].lots[0].attempts === 1 && !c.world.gatherings[0].lots[0].sold, "first low bid uses attempt 1 and raises floor");
+  E.bidAtAuction(c, "jade_pendant", 120, rng);
+  assert(c.world.gatherings[0].lots[0].sold === true, "second failed bid closes the lot cleanly");
 }
 
 /* ------------------------------- runner ---------------------------------- */
@@ -2245,6 +2361,7 @@ try {
   test("dynamic portraits respond to lifespan ratio, alignment, beauty/charm, realm, element, wounds, and NPC traits", testDynamicPortraits);
   test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
   test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
+  test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

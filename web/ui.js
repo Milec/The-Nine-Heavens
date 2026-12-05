@@ -987,8 +987,8 @@ function openPeople(filter = "All") {
         if (c.realm >= 4) {
           if (!c.statePreceptor) {
             cg.mk("Accept State Preceptor 国师", "mortal court homage · +20 💎/yr", () => { logMessages(E.acceptStatePreceptor(c)); renderProfile(); openPeople(filter); }, { full: true });
-          } else if (c.mortalWarAge !== c.age) {
-            cg.mk("Shield Mortal Realm 护凡 (+35 Karma)", "calm unrest · righteous merit", () => { logMessages(E.interveneMortalWar(c, "protect")); renderProfile(); openPeople(filter); });
+          } else if (E.canInterveneMortalWar(c)) {
+            cg.mk("Shield Mortal Realm 护凡 (+35 Karma)", "calm active unrest · righteous merit", () => { logMessages(E.interveneMortalWar(c, "protect")); renderProfile(); openPeople(filter); });
             cg.mk("Exploit Dynastic War 趁乱 (−35 Karma)", "+100 💎 · heavy karmic sin", () => { logMessages(E.interveneMortalWar(c, "exploit")); renderProfile(); openPeople(filter); });
           }
         }
@@ -1623,21 +1623,20 @@ function openAuctionGathering(g) {
   const c = state.c;
   openOverlay(`${g.name} · 万宝拍卖会`, body => {
     const rivals = (g.attendees || []).map(id => E.npcByNid(c, id)).filter(Boolean);
-    body.appendChild(el("p", "note", `Lanterns blaze beneath the auction dome. Your purse: <b>${c.spiritStones} spirit stones</b>.${rivals.length ? ` Notable rivals seated in the jade boxes: ${rivals.slice(0, 4).map(r => escapeHtml(r.name)).join(", ")}.` : ""}`));
+    body.appendChild(el("p", "note", `Lanterns blaze beneath the auction dome. Your purse: <b>${c.spiritStones} spirit stones</b>.${rivals.length ? ` Notable rivals seated in the jade boxes: ${rivals.slice(0, 4).map(r => escapeHtml(r.name)).join(", ")}.` : ""} Each lot allows up to two bids before the gavel falls.`));
     for (const lot of g.lots || []) {
       const meta = E.artifactMeta(c, lot.key);
       if (!meta) continue;
       const bidHigh = Math.ceil(lot.minimum * 1.35);
+      const left = Math.max(0, 2 - (lot.attempts || 0));
       const row = el("div", "listrow" + (lot.sold ? " disabled" : ""));
-      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", lot.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(meta[1])} (${escapeHtml(meta[3])})${lot.sold ? " · SOLD" : ""}</div><div class="lr-sub">${lot.sold ? "Hammer fallen" : `Opening ${lot.minimum} 💎 · Strong bid ${bidHigh} 💎 · ${escapeHtml(E.artifactEffectText(lot.key, c))}`}</div></div>`;
-      if (!lot.sold) {
-        row.onclick = () => {
-          const offer = c.spiritStones >= bidHigh ? bidHigh : lot.minimum;
-          logMessages(E.bidAtAuction(c, lot.key, offer, state.rng));
-          renderProfile(); openAuctionGathering(g);
-        };
-      }
+      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", lot.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(meta[1])} (${escapeHtml(meta[3])})${lot.sold ? " · SOLD" : ""}</div><div class="lr-sub">${lot.sold ? "Hammer fallen" : `Min ${lot.minimum} 💎 · Strong ${bidHigh} 💎 · ${left} bid${left === 1 ? "" : "s"} left · ${escapeHtml(E.artifactEffectText(lot.key, c))}`}</div></div>`;
       body.appendChild(row);
+      if (!lot.sold && left > 0) {
+        const bg = leafGrid(body);
+        bg.mk(`Bid ${lot.minimum} 💎`, "opening offer", () => { logMessages(E.bidAtAuction(c, lot.key, lot.minimum, state.rng)); renderProfile(); openAuctionGathering(g); }, { disabled: c.spiritStones < lot.minimum });
+        bg.mk(`Bid ${bidHigh} 💎`, "decisive raise", () => { logMessages(E.bidAtAuction(c, lot.key, bidHigh, state.rng)); renderProfile(); openAuctionGathering(g); }, { primary: true, disabled: c.spiritStones < bidHigh });
+      }
     }
     sheetBack(actAdventure);
   });
@@ -1995,7 +1994,7 @@ function openMarket(tab = "Market") {
   }
   if (!state.market || state.market.year !== c.age || state.market.loc !== c.location) state.market = genMarket(c);
   const M = state.market;
-  openOverlay(tab === "Secrets & Bounties" ? "Heavenly Secrets Pavilion 天机阁" : "Market 坊市", body => {
+  openOverlay(tab === "Secrets & Bounties" ? "Secrets Pavilion 天机阁" : "Market 坊市", body => {
     segments(body, "Market & Pavilion", ["Market", "Secrets & Bounties"], tab, openMarket);
     marketHeader(c, body);
     const row = (wrap, art, title, sub, can, fn) => {
@@ -2032,18 +2031,36 @@ function openMarket(tab = "Market") {
         body.appendChild(pb);
       }
       body.appendChild(el("div", "section-h", "Buy Intelligence 买天机"));
+      const eligibleSects = c.ownSect
+        ? E.sectWarRivals(c).map(r => ({ key: r.key, name: r.sect[1].split(" (")[0] }))
+        : D.SECTS.filter(s => s[0] !== c.sectKey).map(s => ({ key: s[0], name: s[1].split(" (")[0] }));
+      if (!state._intelSect || !eligibleSects.some(s => s.key === state._intelSect)) {
+        state._intelSect = eligibleSects[0]?.key || D.SECTS[0][0];
+      }
       for (const offer of D.INTEL_OFFERS) {
         const afford = c.spiritStones >= offer.cost;
-        row(body, icon("scroll", { size: 16 }), `${offer.name} (${offer.cn})`, `${offer.cost} stones · ${offer.blurb}`, afford, () => {
+        const targetSectName = eligibleSects.find(s => s.key === state._intelSect)?.name || "";
+        const sub = offer.key === "sect_weakness" && targetSectName
+          ? `${offer.cost} stones · Target: ${targetSectName} · ${offer.blurb}`
+          : `${offer.cost} stones · ${offer.blurb}`;
+        row(body, icon("scroll", { size: 16 }), `${offer.name} (${offer.cn})`, sub, afford, () => {
           let target = null;
           if (offer.key === "locate_npc") {
             target = postable[0] || E.activeBounties(c)[0]?.nid || (c.world?.npcs || []).find(n => n.alive && n.title);
           } else if (offer.key === "sect_weakness") {
-            const rival = D.SECTS.find(s => s[0] !== c.sectKey);
-            target = rival ? rival[0] : D.SECTS[0][0];
+            target = state._intelSect;
           }
           return E.buyIntel(c, offer.key, target, state.rng);
         });
+        if (offer.key === "sect_weakness" && eligibleSects.length > 1) {
+          const swWrap = el("div", "w3-pills");
+          for (const s of eligibleSects) {
+            const sb = el("button", "pill-btn" + (state._intelSect === s.key ? " active" : ""), escapeHtml(s.name));
+            sb.onclick = () => { state._intelSect = s.key; openMarket("Secrets & Bounties"); };
+            swWrap.appendChild(sb);
+          }
+          body.appendChild(swWrap);
+        }
       }
       sheetBack(openActivities);
       return;

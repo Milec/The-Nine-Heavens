@@ -360,6 +360,7 @@ export function ensureWorld(c, rng, fresh = false) {
     }
   }
   // Backfill Living Geography fields on legacy worlds
+  const hadControl = locs.some(l => l.controlSect !== undefined);
   for (const l of locs) {
     const band = biomeIndex(l.biome);
     if (l.vein == null) l.vein = initialVeinGrade(l.type, l.trait, band, rng);
@@ -367,7 +368,11 @@ export function ensureWorld(c, rng, fresh = false) {
     if (l.unrest == null) l.unrest = initialUnrest(l.type, band, rng);
     if (l.controlSect === undefined) l.controlSect = l.sectKey || null;
   }
-  if (!locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
+  if (!hadControl && c.ownSect && c.abodeLocation != null) {
+    const ownSeat = locById(c, c.abodeLocation);
+    if (ownSeat && !ownSeat.sectKey) ownSeat.controlSect = "own";
+  }
+  if (!hadControl || !locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;

@@ -63,6 +63,7 @@ function makeNemesis(c, rng, grudge) {
   // A nemesis is a true peer who shadows your strength.
   E.ensureNpcProfile(n, rng, { realm: c.realm, power: E.basePower(c) * rng.uniform(1.05, 1.25) + 2 });
   c.relationships.push(n);
+  E.linkWorldNpc(c, n);
   note(c, `${n.name} becomes your sworn nemesis.`);
   return n;
 }
