@@ -973,3 +973,143 @@ export function withIndef(s) {
   const name = stripThe(s);
   return (/^[aeiou]/i.test(name) ? "an " : "a ") + name;
 }
+
+/* =========================================================================
+ * WAVE 3: LIVING COSMOS CATALOGS
+ * 1. Grand Gatherings   2. Spirit Veins      3. Formation Arrays & Wards
+ * 4. Artifact Forging & Weapon Spirits       5. Heavenly Secrets / Bounties
+ * 7. Ancestral Clans    8. Physiology/Scars  9. Biome Specialties
+ * ========================================================================= */
+
+// 1. Grand Realm Gatherings (盛会与天时周期) — telegraphed 2-3 years ahead.
+export const GATHERING_TYPES = {
+  auction: {
+    key: "auction", name: "Ten-Year Grand Auction", cn: "万宝拍卖会", icon: "market",
+    locTypes: ["city"], duration: 2, leadYears: 2,
+    blurb: "Rare treasures, longevity pills, and lost manuals go under the hammer — while outbid rivals eye the road outside.",
+  },
+  secret_opening: {
+    key: "secret_opening", name: "Centennial Secret Realm Opening", cn: "古秘境开启", icon: "ruin",
+    locTypes: ["ruin", "sanctum"], duration: 2, leadYears: 3,
+    blurb: "An ancient prohibition weakens for two years, drawing Heaven Board prodigies and sect elders into the same delve.",
+  },
+  dao_debate: {
+    key: "dao_debate", name: "Dao Debate & Sword Assembly", cn: "论道大会", icon: "scroll",
+    locTypes: ["sect", "academy"], duration: 2, leadYears: 2,
+    blurb: "Ascendant sects open their plazas to trade Dao insight, test blades, and forge alliances across the realm.",
+  },
+  beast_tide: {
+    key: "beast_tide", name: "Frontier Beast Tide", cn: "兽潮", icon: "flame",
+    locTypes: ["frontier", "wild"], duration: 3, leadYears: 2,
+    blurb: "A surging horde of spirit-beasts pours out of the wilds; defenders who hold the line earn rare cores and renown.",
+  },
+};
+export const GATHERING_KEYS = Object.keys(GATHERING_TYPES);
+
+// 2. Living Geography — Spirit Vein Grades (灵脉等级)
+// [grade(1..5), name, cn, cultMultBonus, yieldMult]
+export const SPIRIT_VEIN_GRADES = [
+  [1, "Withered Vein",  "枯脉", -0.06, 0.75],
+  [2, "Thin Vein",      "微脉",  0.00, 1.00],
+  [3, "Verdant Vein",   "灵脉",  0.06, 1.20],
+  [4, "Abundant Vein",  "上脉",  0.12, 1.45],
+  [5, "Dragon Vein",    "龙脉",  0.20, 1.80],
+];
+export const spiritVeinAt = g => SPIRIT_VEIN_GRADES[Math.max(0, Math.min(SPIRIT_VEIN_GRADES.length - 1, Math.round(g || 2) - 1))];
+
+// 3. Formation Arrays & Geomancy (阵法与风水)
+// Abode / Sect Wards — passive installations that leverage c.arraySkill
+export const ABODE_WARDS = [
+  { key: "spirit_gather", name: "Spirit-Gathering Array", cn: "聚灵阵", minSkill: 0, stones: 80, herbs: 4,
+    cultBonus: 0.08, raidReduce: 0.04, breakBonus: 0.02,
+    blurb: "Draws ambient qi from the surrounding spirit vein, quickening cultivation and enriching the vein over time." },
+  { key: "concealment", name: "Mist-Veil Concealment Array", cn: "隐匿幻阵", minSkill: 15, stones: 120, herbs: 6,
+    cultBonus: 0.02, raidReduce: 0.22, breakBonus: 0.01,
+    blurb: "Folds mountain mist around your sanctuary, baffling raiders, bounty hunters, and vengeful rivals." },
+  { key: "killing_ward", name: "Nine-Sword Killing Array", cn: "九剑杀阵", minSkill: 30, stones: 180, herbs: 8,
+    cultBonus: 0.03, raidReduce: 0.16, siegeWeaken: 0.25, breakBonus: 0.02,
+    blurb: "Hidden sword-qi nodes shatter approaching raiders and cripple enemies besieging your mountain gate." },
+];
+export const ABODE_WARD_BY_KEY = Object.fromEntries(ABODE_WARDS.map(w => [w.key, w]));
+
+// Battle Arrays deployed onto grid tiles in web/gridcombat.js
+export const BATTLE_ARRAYS = [
+  { key: "five_elem_lock", name: "Five-Element Locking Array", cn: "五行锁灵阵", element: "Earth", minSkill: 0,
+    stones: 35, herbs: 2, qiCost: 22, range: 3, radius: 1, duration: 3, kind: "trap",
+    desc: "Pins enemies inside a 3×3 ward: slows movement, lowers defense, and deals earth qi damage each turn." },
+  { key: "thunder_net", name: "Nine-Heavens Thunder Net", cn: "九天雷网阵", element: "Lightning", minSkill: 18,
+    stones: 55, herbs: 3, qiCost: 26, range: 4, radius: 1, duration: 3, kind: "damage",
+    desc: "Crackling lightning field that zaps foes entering or ending their turn inside, with a chance to stun." },
+  { key: "lotus_sanctuary", name: "Jade Lotus Sanctuary", cn: "青莲护灵阵", element: "Wood", minSkill: 12,
+    stones: 45, herbs: 3, qiCost: 20, range: 3, radius: 1, duration: 3, kind: "sanctuary",
+    desc: "Restores HP and grants a protective shield to allies standing inside the lotus petals each turn." },
+  { key: "blood_seal", name: "Crimson Spirit-Draining Seal", cn: "血煞封元阵", element: "Dark", minSkill: 32,
+    stones: 75, herbs: 4, qiCost: 28, range: 3, radius: 1, duration: 3, kind: "drain",
+    desc: "Corrosive seal that bleeds and weakens foes on its tiles while siphoning qi back to the caster." },
+];
+export const BATTLE_ARRAY_BY_KEY = Object.fromEntries(BATTLE_ARRAYS.map(a => [a.key, a]));
+
+// 4. Artifact Forging (炼器), Natal Treasures (本命法宝) & Weapon Spirits (器灵)
+export const WEAPON_SPIRIT_TEMPERAMENTS = {
+  proud:       { key: "proud",       name: "Proud",       cn: "孤傲", combatProc: "execute",  blurb: "Disdains the weak and strikes with lethal precision against mightier foes (+crit/execute)." },
+  fierce:      { key: "fierce",      name: "Fierce",      cn: "暴烈", combatProc: "cleave",   blurb: "Thirsts for battle — unleashes searing follow-up bursts on hit." },
+  serene:      { key: "serene",      name: "Serene",      cn: "清静", combatProc: "ward",     blurb: "Calm as mountain water — raises a protective shield and cleanses debuffs when you falter." },
+  mischievous: { key: "mischievous", name: "Mischievous", cn: "狡黠", combatProc: "siphon",   blurb: "Playful and sly — twists enemy blows aside and siphons their qi." },
+  ancient:     { key: "ancient",     name: "Ancient",     cn: "太古", combatProc: "daoBurst", blurb: "Remembers forgotten eras — resonates with your comprehended Daos for devastating bursts." },
+};
+export const WEAPON_SPIRIT_KEYS = Object.keys(WEAPON_SPIRIT_TEMPERAMENTS);
+
+// 5. Heavenly Secrets Pavilion Intelligence Offerings (买天机)
+export const INTEL_OFFERS = [
+  { key: "locate_npc",   name: "Trace a Cultivator",    cn: "寻人天机", cost: 45,  blurb: "Pinpoint a named cultivator's current location (nemesis, master, bounty, or lost friend)." },
+  { key: "realm_omen",   name: "Divine Secret Realm",   cn: "秘境推演", cost: 60,  blurb: "Foretell the guardian, element, and hazards of your next Secret Realm delve (+loot & safer steps)." },
+  { key: "break_omen",   name: "Divine Breakthrough",   cn: "破境卦象", cost: 90,  blurb: "Read the celestial currents to steady your next realm breakthrough (+6% odds)." },
+  { key: "sect_weakness",name: "Expose Sect Weakness",  cn: "宗门暗桩", cost: 110, blurb: "Uncover a rival sect's internal rift, tipping sect war momentum or diplomacy in your favor." },
+];
+export const INTEL_BY_KEY = Object.fromEntries(INTEL_OFFERS.map(i => [i.key, i]));
+
+// 7. Ancestral Cultivation Clans (世家)
+// [tier(0..5), name, cn, minStanding, stonesPerYear, herbsPerYear]
+export const CLAN_TIERS = [
+  [0, "Ruined House",            "落魄旧族", 0,    0,  0],
+  [1, "Humble Lineage",          "寒微家族", 20,   8,  1],
+  [2, "Local Gentry Clan",       "一方豪族", 50,  20,  2],
+  [3, "Regional Cultivation Clan","修仙望族", 100, 48,  4],
+  [4, "Grand Immortal House",    "顶级世家", 180, 110, 7],
+  [5, "Sovereign Dynasty Clan",  "不朽仙族", 300, 240, 12],
+];
+export function clanTierOf(standing) {
+  let t = CLAN_TIERS[0];
+  for (const row of CLAN_TIERS) if ((standing || 0) >= row[3]) t = row;
+  return t;
+}
+
+// 8. Cultivation Physiology: Dao Scars (道伤) & Worldly Bottlenecks (心境瓶颈)
+export const DAO_SCAR_TYPES = {
+  meridian_tear: { key: "meridian_tear", name: "Torn Meridians",   cn: "经脉暗伤", qiPen: 0.16, hpPen: 0.08, healHerb: 12, healStones: 140, blurb: "Ragged qi channels slow cultivation until mended by rare herbs, a master, or a major breakthrough." },
+  spirit_crack:  { key: "spirit_crack",  name: "Cracked Sea of Consciousness", cn: "神识裂纹", qiPen: 0.10, hpPen: 0.14, healHerb: 14, healStones: 180, blurb: "A fracture in your spirit sense reduces max vitality and clouds breakthroughs." },
+  dao_fissure:   { key: "dao_fissure",   name: "Dao Foundation Fissure", cn: "道基裂痕", qiPen: 0.20, hpPen: 0.15, healHerb: 20, healStones: 280, blurb: "A severe wound to the Dao foundation from a lethal clash or botched tribulation." },
+};
+export const DAO_SCAR_KEYS = Object.keys(DAO_SCAR_TYPES);
+
+// High-realm experiential walls: realms 4 (Golden Core->Nascent Soul), 6 (Void->Fusion), 8 (Mahayana->Tribulation)
+export const ENLIGHTENMENT_WALLS = {
+  4: { key: "mortal_tempering", name: "Temper the Heart in the Mortal World", cn: "红尘炼心",
+       hint: "Walk among mortals (mingle, aid your ancestral clan, attend a Grand Gathering, or experience a mortal-world event) to shatter the Golden Core wall." },
+  6: { key: "dao_debate_epiphany", name: "Witness the Clashing of Daos", cn: "论道悟真",
+       hint: "Attend a Dao Debate, settle a deep feud, defeat a boss-tier foe, or deepen a Great Dao to dissolve the Void Refining bottleneck." },
+  8: { key: "karmic_closure", name: "Sever or Reconcile Earthly Karma", cn: "了结因果",
+       hint: "Settle a blood-feud, conquer a Secret Realm / Past-Life Ruin, or attain Dao Consummation to cross into Tribulation Transcendence." },
+};
+
+// 9. Regional Biome Specialties (区域特产) — trade arbitrage, alchemy & artifact forging
+export const BIOME_SPECIALTIES = [
+  { key: "azure_silk",    name: "Azure Spirit Silk",      cn: "青灵天蚕丝", biome: "azuredomain", basePrice: 40,  element: "Metal",  forForge: true,  desc: "Woven by spirit-silkworms of the Azure Domain; light as mist, prized by robe-forgers far abroad." },
+  { key: "cloud_jade",    name: "Cloudmarsh Spirit Jade", cn: "云泽灵玉",   biome: "cloudmarsh",  basePrice: 55,  element: "Water",  forForge: true,  desc: "Translucent green jade condensed in wetland spirit springs; steadies arrays and alchemical furnaces." },
+  { key: "frost_lotus",   name: "Frostmere Ice-Lotus",    cn: "寒渊冰莲",   biome: "frostpeaks",  basePrice: 80,  element: "Ice",    forForge: true,  desc: "A crystal-petalled lotus that purges pill toxicity and cools fiery artifact cores." },
+  { key: "abyss_iron",    name: "Abyssal Blood-Iron",     cn: "幽冥血铁",   biome: "demonwastes", basePrice: 110, element: "Dark",   forForge: true,  desc: "Heavy crimson ore tempered by demonic miasma; yields razor-sharp blades and ferocious weapon spirits." },
+  { key: "starfall_ore",  name: "Starfall Meteoric Ore",  cn: "星陨天铁",   biome: "starfall",    basePrice: 160, element: "Light",  forForge: true,  desc: "Fallen celestial iron from an ancient immortal battlefield — the supreme metal for Heaven-grade artifacts." },
+  { key: "beast_core",    name: "Spirit Beast Core",      cn: "妖丹",       biome: "cloudmarsh",  basePrice: 70,  element: "Fire",   forForge: true,  desc: "A condensed core harvested from fierce spirit-beasts or Beast Tides; fuels forging and pill refinement." },
+];
+export const SPECIALTY_BY_KEY = Object.fromEntries(BIOME_SPECIALTIES.map(s => [s.key, s]));
+export const specialtiesForBiome = biome => BIOME_SPECIALTIES.filter(s => s.biome === biome);

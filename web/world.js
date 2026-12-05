@@ -131,6 +131,10 @@ export function generateWorld(rng) {
       ...(wildFrontier ? { secondaryType: "wild" } : {}),
       name: uniqueName(rng, NAME_PRE, NAME_SUF[type], " ", names),
       cn: uniqueName(rng, CN_PRE, CN_SUF[type], "", cnNames),
+      vein: initialVeinGrade(type, trait, band, rng),
+      prosperity: initialProsperity(type, band, rng),
+      unrest: initialUnrest(type, band, rng),
+      controlSect: sectKey || null,
     });
   };
   addPlace({ type: "city" }, { x: 50, y: 50 }, 0);
@@ -142,7 +146,37 @@ export function generateWorld(rng) {
     }
   }
   buildLinks(locs);
+  seedSpheresOfInfluence(locs);
   return { locations: locs, start: 0 };
+}
+
+function initialVeinGrade(type, trait, band, rng) {
+  let g = 2;
+  if (trait === "spirit_vein" || type === "sanctum" || type === "sect") g = 4;
+  else if (type === "city" || type === "academy" || type === "ruin") g = 3;
+  else if (type === "frontier") g = band >= 4 ? 4 : 2;
+  if (rng && rng.random() < 0.2) g += rng.random() < 0.5 ? 1 : -1;
+  return Math.max(1, Math.min(5, g));
+}
+function initialProsperity(type, band, rng) {
+  const base = type === "city" ? 72 : type === "town" ? 58 : type === "academy" || type === "sect" ? 64 : type === "village" ? 44 : 25;
+  const jitter = rng ? rng.randint(-8, 8) : 0;
+  return Math.max(10, Math.min(95, base - band * 5 + jitter));
+}
+function initialUnrest(type, band, rng) {
+  const base = type === "frontier" ? 38 : type === "ruin" ? 32 : type === "wild" ? 26 : type === "city" ? 10 : 14;
+  const jitter = rng ? rng.randint(-5, 6) : 0;
+  return Math.max(0, Math.min(90, base + band * 6 + jitter));
+}
+export function seedSpheresOfInfluence(locs) {
+  if (!Array.isArray(locs)) return;
+  for (const l of locs) if (l.sectKey) l.controlSect = l.sectKey;
+  for (const seat of locs.filter(l => l.sectKey)) {
+    for (const nid of seat.links || []) {
+      const nb = locs[nid];
+      if (nb && !nb.sectKey && !nb.controlSect) nb.controlSect = seat.sectKey;
+    }
+  }
 }
 
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -219,9 +253,49 @@ export const biomeKeyOf = loc => (loc && loc.biome) || "azuredomain";
 export const hasMarket = c => { const l = currentLoc(c); return !!(l && typeOf(l).market); };
 export const canDelveHere = c => { const l = currentLoc(c); return !!(l && typeOf(l).delve > 0); };
 export const sectSeat = (c, key) => c.world ? c.world.locations.find(l => l.sectKey === key) : null;
-// A market in a richer, safer place trades a touch cheaper than a far-flung one.
-const priceAt = l => [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] * (LOC_TRAITS[l.trait]?.priceMult || 1);
-export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l) : 1; };
+// A market in a richer, safer place trades a touch cheaper than a far-flung one;
+// Living Geography (unrest spikes prices; prosperity eases them; friendly sect control trims tariffs).
+const priceAt = (l, c = null) => {
+  const base = [0.9, 1.0, 1.12, 1.28, 1.45][biomeIndex(l.biome)] * (LOC_TRAITS[l.trait]?.priceMult || 1);
+  const unrestMult = 1 + Math.max(0, ((l.unrest || 0) - 20) / 220);
+  const prospMult = 1 - Math.max(-0.08, Math.min(0.10, ((l.prosperity != null ? l.prosperity : 50) - 50) / 500));
+  let sectMult = 1;
+  if (c && l.controlSect) {
+    if (l.controlSect === "own" || (c.sectKey && l.controlSect === c.sectKey)) sectMult = 0.92;
+  }
+  return +(base * unrestMult * prospMult * sectMult).toFixed(3);
+};
+export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l, c) : 1; };
+
+/* Living Geography helpers (灵脉·繁荣·动荡·势力版图) */
+export const veinGradeOf = l => Math.max(1, Math.min(5, Math.round((l && l.vein) || 2)));
+export const veinInfoOf = l => D.spiritVeinAt(veinGradeOf(l));
+export const veinCultBonus = l => (veinInfoOf(l) ? veinInfoOf(l)[3] : 0);
+export const veinYieldMult = l => (veinInfoOf(l) ? veinInfoOf(l)[4] : 1);
+export function shiftVein(l, delta) {
+  if (!l) return 2;
+  l.vein = Math.max(1, Math.min(5, Math.round((l.vein || 2) + delta)));
+  return l.vein;
+}
+export function shiftUnrest(l, delta) {
+  if (!l) return 0;
+  l.unrest = Math.max(0, Math.min(100, Math.round((l.unrest || 0) + delta)));
+  return l.unrest;
+}
+export function shiftProsperity(l, delta) {
+  if (!l) return 50;
+  l.prosperity = Math.max(0, Math.min(100, Math.round((l.prosperity != null ? l.prosperity : 50) + delta)));
+  return l.prosperity;
+}
+export function setControlSect(l, sectKey) {
+  if (!l) return null;
+  l.controlSect = sectKey || null;
+  return l.controlSect;
+}
+export function sectTerritory(c, sectKey) {
+  if (!c || !c.world || !Array.isArray(c.world.locations) || !sectKey) return [];
+  return c.world.locations.filter(l => l.controlSect === sectKey);
+}
 // Straight-line distance, in (rough) years of travel: near is 1, the far edge ~3.
 export function travelYears(c, toId) {
   const a = currentLoc(c), b = locById(c, toId);
@@ -285,6 +359,15 @@ export function ensureWorld(c, rng, fresh = false) {
       seated.add(key);
     }
   }
+  // Backfill Living Geography fields on legacy worlds
+  for (const l of locs) {
+    const band = biomeIndex(l.biome);
+    if (l.vein == null) l.vein = initialVeinGrade(l.type, l.trait, band, rng);
+    if (l.prosperity == null) l.prosperity = initialProsperity(l.type, band, rng);
+    if (l.unrest == null) l.unrest = initialUnrest(l.type, band, rng);
+    if (l.controlSect === undefined) l.controlSect = l.sectKey || null;
+  }
+  if (!locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;
