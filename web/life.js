@@ -72,6 +72,7 @@ export function bornCharacter(rng, name, sex, opts) {
 }
 
 export function reincarnateLife(old, rng, name) {
+  E.recordLifeEcho(old);
   const c = E.reincarnate(old, rng, name);
   augment(c, rng);
   // The arts you passed to students and kin echo across the wheel of rebirth.
@@ -80,6 +81,16 @@ export function reincarnateLife(old, rng, name) {
     c.comprehension = Math.min(160, c.comprehension + Math.min(20, inherited * 2));
     note(c, `${inherited === 1 ? "An art you passed down in a former life sharpens" : `The ${inherited} arts you passed down in a former life sharpen`} your innate insight.`);
   }
+  if (old.weaponSpirit) {
+    c.weaponSpirit = { ...old.weaponSpirit };
+    const key = old.natalTreasure, art = E.artifactMeta(old, key);
+    if (art) {
+      if (!D.ARTIFACT_BY_KEY[key]) c.customArtifacts.push(structuredClone(art));
+      if (!c.artifacts.includes(key)) E.acquireArtifact(c, key);
+      c.natalTreasure = key;
+    }
+  }
+  E.seedWorldEchoes(c);
   carryLegacySect(c, old, rng);
   c.era = old.era; c.eraYears = old.eraYears;   // the world keeps turning across rebirth
   // A soul you were bound to most fiercely may be reborn into this turning of the
@@ -136,6 +147,7 @@ function carryLegacySect(c, old, rng) {
 
 // Free social action (no year cost): go out and meet someone new.
 export function mingle(c, rng) {
+  E.satisfyEnlightenment(c, 4);
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 20 : 0);
   const roll = rng.random();
   // Romance blooms once you've come of age; you may gather more than one love.
@@ -262,6 +274,7 @@ export const childrenOf = c => c.relationships.filter(n => (n.kin === "Son" || n
 // Take a courted companion as your wedded dao companion. Harems welcome.
 export function marry(c, npc, rng) {
   if (npc.married) return [`You and ${npc.name} are already wed.`];
+  E.linkWorldNpc(c, npc);
   npc.married = true;
   npc.kin = D.spouseLabel(npc);
   npc.affinity = clampN(npc.affinity + 15, -100, 100);
@@ -441,6 +454,13 @@ export function ageUp(c, rng) {
   const A = makeApi(c, rng);
   c.age += 1;
   const events = [];
+  const worldEvent = (id, lines) => {
+    if (lines.length) events.push({ id: id + "_" + c.age, auto: true, text: lines });
+  };
+  E.syncUnifiedNpcs(c);
+  if (c.ascended) c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 2, 0, 100);
+  E.tickGeography(c, rng);
+  E.tickClan(c, rng);
 
   // The world turns: an era runs its course and gives way to the next.
   c.eraYears = (c.eraYears == null ? 30 : c.eraYears) - 1;
@@ -497,6 +517,9 @@ export function ageUp(c, rng) {
   // and heroes' risings thread through the realm — recorded in the Annals (风云录),
   // and the most striking carried to your ears as word from afar.
   const annals = E.simulateSociety(c, rng);
+  worldEvent("gatherings", E.tickGatherings(c, rng));
+  if (c.awakened) E.ensureBounties(c, rng);
+  worldEvent("vendetta", E.tickFeuds(c, rng));
   if (annals.length) {
     const loud = annals.find(a => a.kind === "demon" || a.kind === "hero") || annals[rng.randint(0, annals.length - 1)];
     if (loud && (loud.kind === "demon" || loud.kind === "hero" || rng.random() < 0.5))
@@ -680,6 +703,7 @@ export function restAndRecover(c, rng) {
   if (!c.alive) return ["You are dead."];
   c.health = clampN(c.health + 14, 0, 100); c.happiness = clampN(c.happiness + 10, 0, 100);
   if (c.hp < c.maxHp) c.hp = c.maxHp;
+  E.purgeToxicity(c, 8);
   const msgs = ["You rest in hot springs and take warm food. Body and spirit mend."];
   checkDeedHealth(c, msgs);
   return msgs;
@@ -984,6 +1008,7 @@ export function doRelationAction(c, npc, action, rng) {
     case "gift":
       if (c.spiritStones < 5) return ["You cannot spare even 5 spirit stones."];
       c.spiritStones -= 5; adj(rng.randint(6, 12)); happy(2);
+      if (npc.nid != null) E.grantFavor(c, npc);
       return [voiced(c, npc, "gift", rng, [
         `You leave a pouch of spirit stones with ${npc.name}, who promises to put them to good use.`,
         `${npc.name} accepts your gift of spirit stones and bows warmly.`,
@@ -1165,13 +1190,18 @@ export function doRelationAction(c, npc, action, rng) {
 }
 
 // Take a disciple to carry your arts onward (free; Golden Core and up).
-export function takeDisciple(c, rng) {
+export function takeDisciple(c, rng, denizen = null) {
   if (c.realm < 4) return ["You must reach the Golden Core before any youth will kneel to you as master."];
   if (getDisciples(c).length >= MAX_DISCIPLES) return ["You already shepherd three disciples — enough for any master."];
-  const n = mkNpc("disciple", E.npcName(rng), 55);
-  n.kin = "Disciple"; n.learned = [];
-  E.ensureNpcProfile(n, rng, { realm: Math.max(0, c.realm - rng.randint(2, 4)) });
-  c.relationships.push(n);
+  if (denizen && (!atYourLocation(c, denizen) || denizen.realm >= c.realm || denizen.married))
+    return ["Choose a local cultivator of a lower realm who can become your disciple."];
+  const n = denizen || mkNpc("disciple", E.npcName(rng), 55);
+  n.role = "disciple";
+  n.affinity = Math.max(55, n.affinity || 0);
+  n.kin = "Disciple"; n.learned ||= [];
+  E.ensureNpcProfile(n, rng, { realm: n.realm ?? Math.max(0, c.realm - rng.randint(2, 4)) });
+  if (!c.relationships.includes(n)) c.relationships.push(n);
+  E.linkWorldNpc(c, n);
   c.happiness = clampN(c.happiness + 4, 0, 100);
   note(c, `Took ${n.name} as a disciple.`);
   return [rng.choice(DISCIPLE_LINES)(n.name)];
@@ -1179,22 +1209,17 @@ export function takeDisciple(c, rng) {
 
 /* ----------------- the wider realm: meeting its cultivators --------------- */
 // The world population is not mere scenery: a cultivator dwelling where you stand
-// can be sought out as a bond (or even a master), recruited into a sect you lead,
-// or challenged. Winning them over MOVES them out of the population and into your
-// relationships, where the ordinary relationship system takes over.
+// can be sought out as a bond, recruited, or challenged. The same cultivator
+// participates in the world simulation and in the player's relationships.
 const atYourLocation = (c, npc) => !!(npc && npc.alive && npc.home != null && npc.home === c.location);
-
-function removeDenizen(c, npc) {
-  const pop = c.world && c.world.npcs;
-  if (pop) { const i = pop.indexOf(npc); if (i >= 0) pop.splice(i, 1); }
-}
+const hasBond = (c, npc) => c.relationships.some(n => n === npc || (npc.nid != null && n.nid === npc.nid));
 
 // The interactions available with a world denizen (only where you both stand).
 export function denizenActions(c, npc) {
   const acts = [];
   if (!atYourLocation(c, npc)) return acts;
-  acts.push({ id: "acquaint", label: "Seek their acquaintance" });
-  if (c.ownSect && !npc.sectKey) acts.push({ id: "recruit", label: "Recruit to your sect" });
+  if (!hasBond(c, npc)) acts.push({ id: "acquaint", label: "Seek their acquaintance" });
+  if (c.ownSect && !npc.sectKey && !npc.married) acts.push({ id: "recruit", label: "Recruit to your sect" });
   if (c.awakened && c.age >= D.ageMin("duel") && (npc.power || 0) <= E.power(c) * 3.2)
     acts.push({ id: "challenge", label: "Challenge to a duel" });
   return acts;
@@ -1205,14 +1230,14 @@ export function denizenActions(c, npc) {
 // taken with you, a Master); on failure they remain a stranger of the realm.
 export function acquaintDenizen(c, npc, rng) {
   if (!atYourLocation(c, npc)) return [`${npc.name} is not here to be met.`];
+  if (hasBond(c, npc)) return [`You already know ${npc.name}.`];
   E.ensureNpcProfile(npc, rng);
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 15 : 0);
   const gap = (npc.realm || 0) - (c.realm || 0);
   const chance = clampN(0.42 + pull / 220 + c.reputation / 600 + (npc.sectKey && npc.sectKey === c.sectKey ? 0.2 : 0) - Math.max(0, gap) * 0.07, 0.08, 0.95);
   if (rng.random() >= chance)
     return [`${npc.name} hears you out with cool courtesy, but no rapport takes. Raise your renown and seek them again another year.`];
-  removeDenizen(c, npc);
-  delete npc.title;                                   // a bond, not a board-listing
+
   let role = "friend", aff = 16 + Math.floor(pull / 8), line;
   if (gap >= 3 && c.reputation >= 25 && !E.findNpc(c, "master") && rng.random() < 0.55) {
     role = "master"; aff = 30;
@@ -1224,6 +1249,7 @@ export function acquaintDenizen(c, npc, rng) {
   npc.role = role; npc.affinity = clampN(aff, -100, 100); npc.met = true;
   if (!line) line = `You strike up an acquaintance with ${npc.name}. A new bond enters your life. (${E.npcStatus(npc)})`;
   c.relationships.push(npc);
+  E.linkWorldNpc(c, npc);
   c.happiness = clampN(c.happiness + 3, 0, 100);
   note(c, `Made the acquaintance of ${npc.name}${role === "master" ? ", who became your master" : ""}.`);
   return [line];
@@ -1234,27 +1260,30 @@ export function acquaintDenizen(c, npc, rng) {
 export function recruitDenizen(c, npc, rng) {
   if (!c.ownSect) return ["You lead no sect to recruit into."];
   if (!atYourLocation(c, npc)) return [`${npc.name} is not here.`];
-  if (npc.sectKey) return [`${npc.name} already wears another sect's crest.`];
+  if (npc.sectKey) return [`${npc.name} already wears a sect crest.`];
+  if (npc.married) return [`${npc.name} is already your Dao companion.`];
   const cap = sectCapacity(c);
   if (c.ownSect.members >= cap) return [`Your halls are full (${c.ownSect.members}/${cap}). Expand your abode to make room for more.`];
   E.ensureNpcProfile(npc, rng);
   const chance = clampN(0.4 + c.charm / 250 + c.reputation / 500 + (E.power(c) > (npc.power || 0) ? 0.18 : -0.12), 0.1, 0.92);
   if (rng.random() >= chance)
     return [`${npc.name} declines to bend the knee to a fledgling banner. Win greater renown, and such talents will come of their own accord.`];
-  removeDenizen(c, npc);
-  delete npc.title;
+  npc.sectKey = "own";
   npc.role = "disciple"; npc.kin = "Disciple"; npc.learned = npc.learned || [];
   npc.affinity = clampN(42 + Math.floor(c.charm / 10), -100, 100); npc.resides = false;
-  c.relationships.push(npc);
+  if (!hasBond(c, npc)) c.relationships.push(npc);
+  E.linkWorldNpc(c, npc);
   c.ownSect.members += 1; c.ownSect.prestige += 2 + (npc.realm || 0);
   note(c, `Recruited ${npc.name} into the ${c.ownSect.name}.`);
   return [`✦ ${npc.name} pledges to your banner — a new disciple of the ${c.ownSect.name}. (+1 member, +prestige)`];
 }
 
-// Settle a won challenge against a local cultivator: renown rises, and the bested
-// foe (slain or driven off) leaves the realm's roster.
+// Settle a won challenge. The humiliated cultivator survives and their
+// allies may seek vengeance.
 export function defeatDenizen(c, npc, rng) {
-  removeDenizen(c, npc);
+  E.alertNpcFeud(c, npc);
+  const exits = World.currentLoc(c)?.links || [];
+  if (exits.length) npc.home = rng.choice(exits);
   const fame = E.gainFame(c, 4 + (npc.realm || 0));   // a public victory; your presence spreads it
   c.happiness = clampN(c.happiness + 4, 0, 100);
   note(c, `Bested ${npc.name} in a duel.`);
@@ -1302,8 +1331,9 @@ function abodeYearly(c, rng, events) {
     const aus = E.beastTraitOf(c.beast) === "auspicious" ? 2 : 1;
     herbs += ((c.beast.rank || 1) + Math.floor((c.abode || 0) / 2)) * aus; stones += Math.floor(c.abode || 0) * aus;
   }
-  c.herbs += Math.round(herbs * danger);
-  c.spiritStones += Math.round(stones * danger);
+  const yieldMult = World.veinYieldMult(World.locById(c, c.abodeLocation ?? c.location));
+  c.herbs += Math.round(herbs * danger * yieldMult);
+  c.spiritStones += Math.round(stones * danger * yieldMult);
   // Living among your own spirit vein steadies the heart; resident disciples
   // grow stronger in the abode's dense qi.
   if (residents.some(n => n.role === "companion")) c.happiness = clampN(c.happiness + 1, 0, 100);
@@ -1346,7 +1376,7 @@ export function secludeInAbode(c, rng, usePill = false) {
     ? `You and ${mate.name} seal yourselves within your ${abode[1]} and cultivate as one, qi entwined.`
     : `You seal the entrance of your ${abode[1]} and sink into deep seclusion.`];
   if (mate) { c.happiness = clampN(c.happiness + 3, 0, 100); mate.affinity = clampN(mate.affinity + 2, -100, 100); }
-  return msgs.concat(E.gainQi(c, rng, intensity, usePill));
+  return msgs.concat(E.gainQi(c, rng, intensity, usePill, World.locById(c, c.abodeLocation ?? c.location)));
 }
 
 /* --------------------------- your own sect ------------------------------- */
@@ -1375,6 +1405,7 @@ export function foundSect(c, rng, name) {
   const alignment = c.karma <= -40 ? "demonic" : c.karma >= 40 ? "righteous" : "neutral";
   const core = c.relationships.filter(n => n.alive && n.role === "disciple").length;
   c.ownSect = { name: sectName, prestige: 0, members: 5 + core * 4, founded: c.age, alignment, _tier: null, library: [] };
+  World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
   // your resident disciples become the founding core — settle them at the seat
   for (const n of c.relationships) if (n.alive && n.role === "disciple") n.resides = true;
   c.reputation += 10;
@@ -1467,6 +1498,7 @@ export function reclaimSect(c, rng) {
   const lg = c.legacySect;
   c.spiritStones -= RECLAIM_SECT_COST;
   c.ownSect = { name: lg.name, prestige: lg.prestige, members: Math.min(sectCapacity(c), lg.members), founded: c.age, alignment: lg.alignment, _tier: null, library: lg.library || [] };
+  World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
   c.legacySect = null;
   c.reputation += 8;
   if (!c.titles.includes("Founder")) c.titles.push("Founder");
@@ -1478,6 +1510,9 @@ export function disbandSect(c) {
   if (!c.ownSect) return ["You lead no sect."];
   const nm = c.ownSect.name;
   c.ownSect = null;
+  c.sectWard = null;
+  for (const loc of World.sectTerritory(c, "own")) World.setControlSect(loc, loc.sectKey);
+  for (const npc of c.world.npcs || []) if (npc.sectKey === "own") npc.sectKey = null;
   c.reputation = Math.max(-200, c.reputation - 8);
   note(c, `Disbanded the ${nm}.`);
   return [`You lower the banner of the ${nm} and disband it. Its disciples scatter to the four winds. (−Reputation)`];
