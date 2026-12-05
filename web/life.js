@@ -85,7 +85,10 @@ export function reincarnateLife(old, rng, name) {
     c.weaponSpirit = { ...old.weaponSpirit };
     const key = old.natalTreasure, art = E.artifactMeta(old, key);
     if (art) {
-      if (!D.ARTIFACT_BY_KEY[key]) c.customArtifacts.push(structuredClone(art));
+      if (!D.ARTIFACT_BY_KEY[key]) {
+        const [key, name, slot, grade, effects, desc, element] = art;
+        c.customArtifacts.push({ key, name, slot, grade, effects: { ...effects }, desc, element });
+      }
       if (!c.artifacts.includes(key)) E.acquireArtifact(c, key);
       c.natalTreasure = key;
     }

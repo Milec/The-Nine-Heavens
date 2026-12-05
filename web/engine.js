@@ -400,6 +400,7 @@ export function migrateSave(c, rng = new RNG()) {
   const defaults = cosmosDefaults();
   for (const [key, value] of Object.entries(defaults)) c[key] ??= value;
   c.intel = { ...defaults.intel, ...c.intel };
+  c.customArtifacts = c.customArtifacts.map(customArtifactRecord);
   for (const key of ["arraySkill", "pillToxicity", "heavenlySuppression"])
     c[key] = clamp(Number.isFinite(c[key]) ? c[key] : 0, 0, 100);
   ensureEquipment(c);
@@ -1627,7 +1628,8 @@ function evRuin(c, rng) {
   if (omen) {
     c.intel.realmOmen = null;
     c.herbs += 3;
-    msgs.push(`The Pavilion's omen guides you past the wards of ${omen.guardian} to a cache of herbs.`);
+    const guardian = omen.guardian ? ` of ${omen.guardian}` : "";
+    msgs.push(`The Pavilion's omen guides you past the wards${guardian} to a cache of herbs.`);
   }
   const ally = c.favorAid?.delve;
   if (ally) {
@@ -3191,7 +3193,9 @@ export function bidAtAuction(c, key, bid, rng) {
   g.resolved = g.lots.every(l => l.sold);
   const rival = centennialAttendees(c, g).find(n => n.realm >= c.realm - 1);
   if (rival && !c.pendingAuctionAmbush && rng.random() < 0.35)
-    c.pendingAuctionAmbush = { nid: rival.nid, locId: g.locId, key };
+    c.pendingAuctionAmbush = {
+      nid: rival.nid, locId: g.locId, key, rivalName: rival.name, lotName: artifactMeta(c, key)?.[1],
+    };
   satisfyEnlightenment(c, 4);
   return acquireArtifact(c, key);
 }
@@ -3354,22 +3358,28 @@ export function checkEnlightenmentWall(c) {
   return wall && !c.enlightenmentDone?.[wall.key] ? wall : null;
 }
 
-export function satisfyEnlightenment(c, realmOrKey = c.realm) {
-  let reqRealm = Number(realmOrKey);
-  let wall = Number.isFinite(reqRealm) ? D.ENLIGHTENMENT_WALLS[reqRealm] : null;
-  if (!wall && typeof realmOrKey === "string") {
-    const entry = Object.entries(D.ENLIGHTENMENT_WALLS).find(([, w]) => w.key === realmOrKey);
-    if (entry) { reqRealm = Number(entry[0]); wall = entry[1]; }
-  }
-  if (!wall || c.realm < reqRealm || c.enlightenmentDone?.[wall.key]) return [];
+export function satisfyEnlightenment(c, realm = c.realm) {
+  const byKey = Object.entries(D.ENLIGHTENMENT_WALLS).find(([, wall]) => wall.key === realm);
+  const required = Number(byKey?.[0] ?? realm);
+  const wall = D.ENLIGHTENMENT_WALLS[required];
+  if (!wall || c.realm < required || c.enlightenmentDone?.[wall.key]) return [];
   (c.enlightenmentDone ||= {})[wall.key] = true;
-  note(c, `Shattered the心境 bottleneck: ${wall.name} (${wall.cn}).`.replace("the心境", "the heart-state"));
+  note(c, `Shattered the heart-state bottleneck: ${wall.name} (${wall.cn}).`);
   return [`✦ A quiet clarity washes through your sea of consciousness — the bottleneck 「${wall.name} · ${wall.cn}」 dissolves before you.`];
 }
 
+function customArtifactRecord(artifact) {
+  if (!Array.isArray(artifact)) return artifact;
+  const [key, name, slot, grade, effects, desc, element] = artifact;
+  return { key, name, slot, grade, effects, desc, element };
+}
+
 export function artifactMeta(c, key) {
-  return (Object.hasOwn(D.ARTIFACT_BY_KEY, key) ? D.ARTIFACT_BY_KEY[key] : null) ||
-    c?.customArtifacts?.find(a => a[0] === key) || null;
+  if (Object.hasOwn(D.ARTIFACT_BY_KEY, key)) return D.ARTIFACT_BY_KEY[key];
+  const art = c?.customArtifacts?.find(a => a?.key === key || (Array.isArray(a) && a[0] === key));
+  if (!art) return null;
+  const { name, slot, grade, effects, desc, element } = customArtifactRecord(art);
+  return [key, name, slot, grade, effects, desc, element];
 }
 
 export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
@@ -3389,8 +3399,8 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   let key = `forged_artifact_${suffix}_${index}`;
   while (artifactMeta(c, key)) key = `forged_artifact_${suffix}_${++index}`;
   const field = ({ weapon: "atk", armor: "def", accessory: "dodge", ring: "qi" })[slot] || "qiMax";
-  artifacts.push([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
-    { [field]: 0.04 + tier * 0.045 }, `Forged from ${spec.name}.`, spec.element]);
+  artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
+    { [field]: 0.04 + tier * 0.045 }, `Forged from ${spec.name}.`, spec.element]));
   return acquireArtifact(c, key);
 }
 
@@ -3549,8 +3559,8 @@ export function alertNpcFeud(c, defeated) {
     if (!n.alive || n.nid === source.nid) continue;
     if (!allies.has(n.nid) && !n.bonds?.some(b => b.nid === source.nid && b.kind !== "nemesis" && b.kind !== "rival")) continue;
     n.vendetta = true;
-    if (feuds.some(f => f.nid === n.nid)) continue;
-    feuds.push({ nid: n.nid, against: source.nid, since: c.age });
+    if (feuds.some(f => f.nid === n.nid && !f.resolved && !f.settled)) continue;
+    feuds.push({ nid: n.nid, against: source.nid, avengerName: n.name, slainName: source.name, since: c.age });
     worldNews(c, "feud", `${n.name} swears vengeance over the defeat of ${source.name}.`, "flame");
   }
 }
@@ -3566,7 +3576,7 @@ export function callFavor(c, npc, purpose, rng) {
   const bond = npc?.nid == null ? npc : npcByNid(c, npc.nid);
   if (!bond?.alive || !(bond.favor >= 1)) return ["This cultivator owes you no favor."];
   if (!["defense", "delve", "mediate"].includes(purpose)) return ["Choose defense, a delve, or mediation."];
-  const feud = purpose === "mediate" && c.feuds?.find(f => npcByNid(c, f.nid)?.vendetta);
+  const feud = purpose === "mediate" && c.feuds?.find(f => !f.resolved && !f.settled && npcByNid(c, f.nid)?.vendetta);
   if (purpose === "mediate" && !feud) return ["There is no feud to mediate."];
   const aid = c.favorAid ||= {};
   if (purpose !== "mediate" && aid[purpose]) return ["A cultivator has already promised aid for this purpose."];
@@ -3590,7 +3600,13 @@ export function tickFeuds(c, rng) {
   const location = World.currentLoc(c);
   const ambush = auctioneer && (pending.locId === c.location || location?.links?.includes(pending.locId) || auctioneer.home === c.location);
   if (!ambush && !c.feuds?.length) return [];
-  const rivals = (c.feuds || []).map(f => npcByNid(c, f.nid)).filter(n => n?.vendetta);
+  const open = (c.feuds || []).filter(f => !f.resolved && !f.settled);
+  const rivals = open.map(f => npcByNid(c, f.nid)).filter(n => n?.vendetta);
+  for (const f of c.feuds || []) {
+    if ((!f.resolved && !f.settled) || open.some(other => other.nid === f.nid)) continue;
+    const avenger = npcByNid(c, f.nid);
+    if (avenger) avenger.vendetta = false;
+  }
   c.feuds = (c.feuds || []).filter(f => rivals.some(n => n.nid === f.nid));
   const enemy = ambush ? auctioneer : rivals.find(n => n.home === c.location || location?.links?.includes(n.home));
   if (!enemy || rng.random() >= Math.max(0.05, 0.42 - (c.abodeLocation === c.location ? abodeWardBonus(c, "raidReduce") : 0))) return [];
@@ -3783,7 +3799,7 @@ export function seedWorldEchoes(c) {
 }
 
 export function conquerPastEcho(c, id, rng) {
-  const echo = c.world?.echoes?.find(e => e.id === (id?.id ?? id) && e.locId === c.location && !e.resolved);
+  const echo = c.world?.echoes?.find(e => e.id === (id?.id ?? id) && e.locId === c.location && !e.resolved && !e.conquered);
   if (!echo || !c.alive) return ["There is no unconquered past-life echo here."];
   const trial = clamp(0.5 + (c.realm - echo.realm) * 0.07 + c.soul / 500 + (echo.spiritWillSealed ? 0.12 : 0), 0.15, 0.95);
   if (rng.random() >= trial) {
@@ -3791,6 +3807,8 @@ export function conquerPastEcho(c, id, rng) {
     return [`The will of ${echo.name} repels you.`];
   }
   echo.resolved = true;
+  echo.conquered = true;
+  echo.conqueredAge = c.age;
   c.daoInsight += 20 + echo.realm * 5;
   for (const art of echo.customTechs || []) {
     if (c.techniques.includes(art.key)) continue;
