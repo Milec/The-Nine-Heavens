@@ -293,6 +293,7 @@ export function marry(c, npc, rng) {
   note(c, `Wed ${npc.name}${n > 1 ? ` (now ${n} dao companions)` : ""}.`);
   const others = n > 1 ? ` Your other ${n - 1} dao companion${n - 1 > 1 ? "s" : ""} look on — some glowing with joy, some with a flicker of jealousy.` : "";
   const out = [`✦ Beneath a silver full moon, you and ${npc.name} pledge to walk the long road to immortality together — bound as Dao Companions.${others}`];
+  out.push(...E.checkVowIntegrity(c, "marry"));
   // The heavens are jealous of a love too deep; a great bond can invite a love
   // tribulation. Arms the Star-Crossed Love arc (only from Foundation up).
   if (c.realm >= 2 && E.armArc(c, "tragedy", rng, 0.25))
@@ -321,19 +322,63 @@ export function succeedAsHeir(old, child, rng) {
   c.awakened = true;                                   // a grown heir is long past the Awakening
   c.age = Math.max(16, childAge(old, child));
   c.generation = (old.generation || 1) + 1;
+  if (old.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, old.bloodline.key)) {
+    const purity = clampN(Math.floor((old.bloodline.purity || 0) * 0.6), 0, 100);
+    c.bloodline = { key: old.bloodline.key, rank: 1 + Math.floor(purity / 25), purity };
+  }
   c.era = old.era; c.eraYears = old.eraYears;          // the same world the forebear knew
   // inherit the family estate and a share of the fortune (re-rooted in the new realm)
   c.abode = old.abode || 0;
   if (c.abode > 0) { c.abodeLocation = c.location; c.abodeRegion = c.region; } else { c.abodeLocation = null; c.abodeRegion = null; }
-  if (old.ownSect) c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
+  if (old.ownSect) {
+    c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
+    World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
+  }
+  if (old.clan) {
+    const oc = E.ensureClan(old);
+    const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
+    const tablets = (oc.ancestralTablets || []).slice(-7);
+    tablets.push({ name: old.name, title: old.titles?.[0] || E.realmLabel(old), realm: old.realm || 0, generation: old.generation || 1 });
+    c.clan = {
+      name: oc.name,
+      seatLoc: seat?.id ?? c.location,
+      standing: Math.round((oc.standing || 0) * 0.85),
+      wealth: Math.round((oc.wealth || 0) * 0.70),
+      hallTier: oc.hallTier || 0,
+      manuals: (oc.manuals || []).slice(),
+      vault: structuredClone(oc.vault || []),
+      ancestralTablets: tablets,
+      kinsmen: (oc.kinsmen || []).filter(k => k.alive).map(k => ({ ...k, recruited: false, lastNurturedAge: -99 })),
+      rivalClans: structuredClone(oc.rivalClans || {}),
+      crisis: null,
+      lastAided: null,
+      lastWorshipAge: -99,
+      lastAwakeningAge: -99,
+      lastDrawAge: -99,
+      lastDuelAge: -99,
+    };
+    E.ensureClan(c);
+    // Heir learns up to 2 clan manuals enshrined in the ancestral scripture pavilion
+    let learned = 0;
+    for (const tk of c.clan.manuals) {
+      if (learned >= 2) break;
+      if (D.TECHNIQUES[tk] && !c.techniques.includes(tk)) { c.techniques.push(tk); learned++; }
+    }
+  }
   c.spiritStones += Math.floor((old.spiritStones || 0) * 0.6);
   c.herbs += Math.floor((old.herbs || 0) * 0.5);
   c.pills += old.pills || 0;
-  // The heir inherits the parent's equipped loadout, refinement and all.
+  // The heir inherits the parent's equipped loadout, refinement and custom artifact definitions intact.
   E.ensureEquipment(old); E.ensureEquipment(c);
   for (const key of E.equippedKeys(old)) {
+    const customRec = (old.customArtifacts || []).find(a => (a?.key ?? a?.[0]) === key);
+    if (customRec && !(c.customArtifacts || []).some(a => (a?.key ?? a?.[0]) === key)) {
+      (c.customArtifacts ||= []).push(structuredClone(customRec));
+    }
     if (!c.artifacts.includes(key)) c.artifacts.push(key);
-    c.equipment[D.artifactSlot(key)] = key;
+    const meta = E.artifactMeta(c, key);
+    const slot = meta ? meta[2] : D.artifactSlot(key);
+    if (slot) c.equipment[slot] = key;
     if (old.refinement && old.refinement[key]) c.refinement[key] = old.refinement[key];
   }
   E.ensureEquipment(c);
@@ -467,7 +512,11 @@ export function ageUp(c, rng) {
   E.syncUnifiedNpcs(c);
   if (c.ascended) c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 2, 0, 100);
   E.tickGeography(c, rng);
-  E.tickClan(c, rng);
+  const clanLines = E.tickClan(c, rng);
+  if (clanLines?.length) events.push({ id: "clan_tick_" + c.age, auto: true, text: clanLines });
+  worldEvent("celestial", E.tickCelestialYear(c, rng));
+  worldEvent("soul_avatar", E.tickSoulAvatar(c, rng).messages);
+  worldEvent("territory", E.tickTerritoryTribute(c).messages);
 
   // The world turns: an era runs its course and gives way to the next.
   c.eraYears = (c.eraYears == null ? 30 : c.eraYears) - 1;
@@ -492,6 +541,7 @@ export function ageUp(c, rng) {
   // Your cave abode yields herbs and stones — scaled by its region's wildness,
   // its resident disciples (who tend the fields) and a foraging spirit beast.
   abodeYearly(c, rng, events);
+  worldEvent("spirit_insects", E.tickSpiritInsects(c, rng).messages);
   worldEvent("garden", E.tickGarden(c));
   if (c.activeBrew && c.age >= c.activeBrew.untilAge) c.activeBrew = null;
 
@@ -783,6 +833,13 @@ export function trainTechnique(c, rng, techKey) {
   const rank = D.masteryRank(c.mastery[techKey]);
   const msgs = [`You drill ${name} until the forms bite deeper. (+${gain} mastery)`];
   if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
+  if (typeof E.gainWeaponIntent === "function") {
+    const inferred = (c.weaponIntent?.exp || 0) === 0
+      ? (/sabre|saber|blade/i.test(name) ? "sabre" : /spear|halberd|staff/i.test(name) ? "spear" : /palm|fist|body/i.test(name) ? "fist" : "sword")
+      : null;
+    const wi = E.gainWeaponIntent(c, rng.randint(4, 7), inferred);
+    if (wi.messages?.length) msgs.push(...wi.messages.map(m => `  ✦ ${m}`));
+  }
   checkDeedHealth(c, msgs);
   return msgs;
 }
@@ -1385,10 +1442,12 @@ export function secludeInAbode(c, rng, usePill = false) {
   const abode = D.abodeAt(c.abode || 0);
   if (!abode) return ["You have no abode to seclude yourself in. Establish one first."];
   const mate = abodeResidents(c).find(n => n.role === "companion");
-  const intensity = abode[7] * (mate ? 1.15 : 1);
+  const grotto = E.grottoBonus ? E.grottoBonus(c) : { tier: 0, dilation: 1 };
+  const grottoMult = 1 + Math.max(0, (grotto.dilation || 1) - 1) * 0.25;
+  const intensity = abode[7] * (mate ? 1.15 : 1) * grottoMult;
   const msgs = [mate
-    ? `You and ${mate.name} seal yourselves within your ${abode[1]} and cultivate as one, qi entwined.`
-    : `You seal the entrance of your ${abode[1]} and sink into deep seclusion.`];
+    ? `You and ${mate.name} seal yourselves within your ${abode[1]}${grotto.tier ? ` (${grotto.name}, ×${grotto.dilation} flow)` : ""} and cultivate as one, qi entwined.`
+    : `You seal the entrance of your ${abode[1]}${grotto.tier ? ` and step inside your ${grotto.name} (×${grotto.dilation} flow)` : ""} to sink into deep seclusion.`];
   if (mate) { c.happiness = clampN(c.happiness + 3, 0, 100); mate.affinity = clampN(mate.affinity + 2, -100, 100); }
   return msgs.concat(E.gainQi(c, rng, intensity, usePill, World.locById(c, c.abodeLocation ?? c.location)));
 }
@@ -1475,7 +1534,11 @@ export function holdRecruitment(c, rng) {
   const cap = sectCapacity(c);
   const room = Math.max(0, cap - s.members);
   if (room <= 0) return [`The halls of the ${s.name} are already full to its seat's capacity (${s.members}/${cap}). Expand your abode to take in more.`];
-  const drew = Math.min(room, rng.randint(5, 15) + Math.floor(Math.max(0, c.reputation) / 20));
+  const abodeLoc = World.locById(c, c.abodeLocation ?? c.location);
+  const sentBonus = (E.regionalSentiment?.(c, abodeLoc?.id)?.score || 0) >= 15 ? 4 : 0;
+  const landmarkBonus = abodeLoc?.landmark?.key === "dao_academy" ? 5 : 0;
+  const tenetBonus = c.lineageTenet ? 3 : 0;
+  const drew = Math.min(room, rng.randint(5, 15) + Math.floor(Math.max(0, c.reputation) / 20) + sentBonus + landmarkBonus + tenetBonus);
   s.members += drew; s.prestige += 3 + drew * 0.2;
   const msgs = [`You throw open the gates of the ${s.name}. ${drew} hopefuls flock to your banner. (${s.members}/${cap} members)`];
   if (c.realm >= 4 && getDisciples(c).length < MAX_DISCIPLES && rng.random() < 0.45) {

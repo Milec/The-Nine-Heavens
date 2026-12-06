@@ -15,6 +15,7 @@ import * as L from "../web/life.js";
 import * as D from "../web/data.js";
 import * as C from "../web/combat.js";
 import * as G from "../web/gridcombat.js";
+import * as MG from "../web/minigames.js";
 import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
 import * as W from "../web/world.js";
@@ -3014,6 +3015,993 @@ function testWave5ReviewFixes() {
   Meta.clearWorldLegacy();
 }
 
+function testWave6CelestialSystems() {
+  Meta.clearAscendedImmortals();
+  Meta.clearLineageCodices();
+  Meta.clearAssemblyChampions();
+  const rng = new E.RNG(66001);
+  const c = L.bornCharacter(rng, "Starborn Lin", "male", { rootKey: "heavenly", physiqueKey: "astral", bgKey: "scholar" });
+  c.awakened = true; c.age = 40; c.realm = 6; c.spiritStones = 6000; c.herbs = 120; c.soul = 95; c.luck = 90; c.daoHeart = 80;
+  c.daos = ["sword"]; c.daoLevels = { sword: 3 }; c.techniques = ["azure_sword"];
+  c.specialties = { ...(c.specialties || {}), beast_core: 3 };
+  W.ensureWorld(c, rng);
+
+  // F31: Constellations & Star-Chart Divination
+  const c0 = E.currentConstellation(c);
+  assert(c0 && D.CONSTELLATION_BY_KEY[c0.key], "current constellation valid");
+  const div = E.divineStarChart(c, rng, "auspice_blade");
+  assert(div.ok && E.activeOmen(c)?.key === "auspice_blade", "divination seals active omen");
+  assert(!E.divineStarChart(c, rng).ok, "divination limited to once per year");
+
+  // F32: Starfall Crater spawn & harvest
+  const sf = E.spawnStarfall(c, c.location, rng);
+  assert(sf && W.starfallAt(c, c.location)?.id === sf.id, "starfall spawned at current node");
+  const harv = E.harvestStarfall(c, c.location, rng, "core");
+  assert(harv.ok && c.starCores >= 1, "harvesting starfall grants Star-Cores");
+
+  // F33: Bloodline Awakening, Tempering & Tactical Bloodline Burst
+  const aw = E.awakenBloodline(c, rng, "sword_bone");
+  assert(aw.ok && c.bloodline?.key === "sword_bone" && c.bloodline.rank === 1, "bloodline awakened");
+  c.starCores += 6;
+  for (let i = 0; i < 6 && c.bloodline.purity < 100; i++) assert(E.temperBloodline(c, rng).ok, "bloodline tempers cleanly");
+  assert(c.bloodline.rank >= 3, "bloodline rank rises through tempering");
+
+  // F34: Heavenly Vows & Karma Links + Unbroken Blade grid withdrawal enforcement
+  assert(E.swearHeavenlyVow(c, "unbroken_blade").ok, "swore Vow of the Unbroken Blade");
+  assert(E.swearHeavenlyVow(c, "merciful_hand").ok, "swore second vow");
+  assert(!E.swearHeavenlyVow(c, "solitary_peak").ok, "max 2 active vows enforced");
+  const kl = E.recordKarmaLink(c, "Elder Mo", "boon", "Saved his disciple");
+  assert(kl && E.settleKarmaLink(c, kl.id, rng).ok && kl.settled, "karmic boon settles cleanly");
+
+  // F35: Pocket Grotto expansion + combat suppression
+  c.starCores += 4;
+  assert(E.expandPocketGrotto(c, rng).ok && c.grotto.tier === 1, "grotto formed tier 1");
+  assert(E.grottoBonus(c).suppressPct > 0, "grotto combat suppression active");
+
+  // F36: Dao Companion Dual Cultivation & Resonance Shield
+  const mate = { nid: 99101, name: "Su Qingwan", role: "companion", married: true, alive: true, realm: 4, qi: 10, daoHeart: 40, affinity: 85, element: "Water" };
+  c.relationships.push(mate);
+  c.dualCultResonance[mate.nid] = { rank: 3, age: c.age - 1 };
+  const dual = E.dualCultivate(c, mate, rng);
+  assert(dual.ok && E.companionResonanceOf(c, mate) === 4, "dual cultivation raises resonance to 4");
+
+  // Tactical Grid Combat integration (Bloodline Burst, Grotto Suppression, Companion Resonance, 4 enemy builders, Unbroken Blade)
+  for (const enemy of [C.makeInnerDemonEnemy(c, rng), C.makeAssemblyRivalEnemy(c, 2, rng), C.makeStarfallRivalEnemy(c, rng), C.makeAscensionGuardianEnemy(c, 2, rng)]) {
+    assert(enemy && enemy.name && enemy.power > 0, `Wave 6 enemy builder valid (${enemy?.name})`);
+  }
+  const B = G.createGridBattle(c, { enemies: [C.makeStarfallRivalEnemy(c, rng)], map: "peaks" }, rng);
+  assert(B.grottoSuppressed > 0, "Pocket Grotto suppresses foes in grid combat");
+  assert(B.player.shield > 0, "Dao Companion Resonance grants opening shield");
+  G.advance(B);
+  assert(G.canBloodlineBurst(B), "Bloodline Burst available on player turn");
+  const hpBeforeBurst = B.player.hp;
+  const burstRes = G.playerBloodlineBurst(B);
+  assert(burstRes.lines.length > 0 && B.player.hp < hpBeforeBurst && !G.canBloodlineBurst(B), "Bloodline Burst spends HP and is once per battle");
+  // Non-spar withdrawal shatters Vow of the Unbroken Blade via finishGridBattle
+  G.playerWithdraw(B);
+  B.over = true; B.outcome = "flee";
+  G.finishGridBattle(B);
+  assert(!c.vows.some(v => (typeof v === "string" ? v : v.key) === "unbroken_blade"), "withdrawing shatters Vow of the Unbroken Blade");
+  assert(c.brokenVows.some(v => (typeof v === "string" ? v : v.key) === "unbroken_blade") && c.heartDemonHaze > 0, "broken vow adds Heart-Demon Haze");
+
+  // F37: Grand Daoist Assembly
+  c.world.assembly = { nextYear: c.age, locId: c.location, locName: W.currentLoc(c).name, active: true, attendedYear: null, championName: null };
+  const asmRes = E.competeAssemblyBracket(c, "martial", rng);
+  assert(asmRes.ok && asmRes.rounds === 3, "martial assembly bracket returns 3 rounds");
+  const asmWin = E.resolveAssemblyVictory(c, "martial", rng);
+  assert(asmWin.ok && Meta.listAssemblyChampions().length >= 1, "assembly victory recorded in Meta Roll of Honor");
+
+  // F38: Living Lineage Hall, Codex & Disciple Dispatch
+  c.ownSect = { name: "Starfall Pavilion", prestige: 200, members: 12, alignment: "righteous", founded: c.age - 2, library: [] };
+  assert(E.setLineageTenet(c, "sword_hall").ok, "lineage tenet adopted");
+  const codexRes = E.inscribeLineageCodex(c, "Starfall Sword Sutra", "azure_sword", "sword");
+  assert(codexRes.ok && Meta.listLineageCodices().length >= 1, "lineage codex persisted in Meta");
+  const disc = { nid: 99102, name: "Chen Fan", role: "disciple", alive: true, realm: 3, affinity: 70 };
+  c.relationships.push(disc);
+  assert(E.dispatchDisciple(c, disc.nid, "ruin_scout").ok && c.discipleDispatches.length === 1, "disciple dispatched");
+  c.age += 1;
+  const dispLines = E.tickDiscipleDispatches(c, rng);
+  assert(dispLines.length >= 1 && c.discipleDispatches.length === 0, "disciple returns after 1 year");
+
+  // F39: Heart-Demon Crucible & Severing the Three Corpses
+  assert(E.prepareInnerDemonCrucible(c, rng).ok, "Inner Demon Crucible opens with broken vow/haze");
+  assert(E.resolveInnerDemonVictory(c, rng).ok && c.heartDemonHaze === 0 && c.brokenVows.length === 0, "winning Crucible purges haze & broken vows");
+  assert(E.severCorpse(c, "avarice", rng).ok && c.severedCorpses.includes("avarice"), "Corpse of Avarice severed at Realm 6+");
+
+  // F40: Upper Nine Heavens Ascension Gate & Immortal Hall Ancestor Blessing
+  c.realm = 9; c.daoHeart = 90; c.heartDemonHaze = 0;
+  assert(E.senseUpperHeavens(c).ok, "Mahayana cultivator senses Upper Nine Heavens");
+  for (let layer = 1; layer <= 3; layer++) assert(E.resolveAscensionLayer(c, layer, true, rng).ok, `cleared Ascension Layer ${layer}`);
+  assert(c.ascensionProgress.ascendedUpper && Meta.listAscendedImmortals().length >= 1, "Ascended Immortal enshrined in Meta Hall");
+
+  // Heir Bloodline inheritance & future-life Ancestor prayer
+  const child = { nid: 99103, name: "Lin Xiao", kin: "Son", role: "family", alive: true, born: c.age - 18, geno: { rootKey: "heavenly", physiqueKey: "astral" } };
+  c.relationships.push(child);
+  const heir = L.succeedAsHeir(c, child, rng);
+  assert(heir.bloodline?.key === "sword_bone" && heir.bloodline.rank >= 1, "heir inherits ancestral bloodline");
+  const imm = Meta.listAscendedImmortals()[0];
+  assert(E.invokeAscendedAncestor(heir, imm.id, rng).ok && heir.ancestorInvoked, "future life can invoke Ascended Ancestor once");
+  assert(!E.invokeAscendedAncestor(heir, imm.id, rng).ok, "Ancestor prayer limited to once per life");
+}
+
+function testWave6NarrativeAndArt() {
+  const w6Events = EVENTS.filter(e => e.id.startsWith("w6_"));
+  const w6Dlgs = EVENTS.filter(e => e.id.startsWith("dlg_w6_"));
+  assert(w6Events.length >= 28, `expected >= 28 Wave 6 events, got ${w6Events.length}`);
+  assert(w6Dlgs.length >= 3, `expected >= 3 Wave 6 dialogues, got ${w6Dlgs.length}`);
+  for (const arcKey of ["starfall_destiny", "nine_heavens_ascension"]) {
+    assert(Ev.ARC_META[arcKey], `missing Wave 6 saga ARC_META: ${arcKey}`);
+    const sp = Assets.eventSplashKey(arcKey);
+    assert(sp.startsWith("saga_"), `Wave 6 saga ${arcKey} should map to saga_* splash, got ${sp}`);
+  }
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newArts = [
+    "events/ev_starfall_crater.webp",
+    "events/ev_grand_assembly.webp",
+    "events/saga_starfall_destiny.webp",
+    "events/saga_nine_heavens_ascension.webp",
+    "deeds/deed_star_divine.webp",
+    "deeds/deed_bloodline_awaken.webp",
+    "deeds/deed_pocket_grotto.webp",
+    "items/star_core.webp",
+  ];
+  for (const rel of newArts) {
+    const fileUrl = new URL(`../web/assets/${rel}`, import.meta.url);
+    assert(existsSync(fileUrl), `missing Wave 6 artwork: ${rel}`);
+    assert(swSrc.includes(`./assets/${rel}`), `sw.js missing precache entry for ${rel}`);
+  }
+}
+
+function testWave6ReviewFixes() {
+  Meta.clearAscendedImmortals();
+  Meta.clearLineageCodices();
+  const rng = new E.RNG(66099);
+
+  // P1-1 & P1-2 & P3-1 & P3-2: ui.js Meta ref, empty Annals Star-Chart, event splash URLs, valid map keys
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js must use lowercase meta.* (no undefined Meta.*)");
+  assert(!/map:\s*["']peaks["']/.test(uiSrc), "web/ui.js must not pass unsupported map: 'peaks'");
+  const annalsIdx = uiSrc.indexOf("function openAnnals(");
+  const starIdx = uiSrc.indexOf("E.currentConstellation(c)", annalsIdx);
+  const earlyRet = uiSrc.indexOf("sheetBack(actWorld); return;", annalsIdx);
+  assert(starIdx > annalsIdx && (earlyRet < 0 || starIdx < earlyRet), "openAnnals renders Star-Chart even when chronicle is empty");
+  assert(Assets.deedSplashUrl("ev_starfall_crater").includes("/events/ev_starfall_crater.webp"), "deedSplashUrl routes event splash keys to events/");
+  assert(Assets.deedSplashUrl("saga_nine_heavens_ascension").includes("/events/saga_nine_heavens_ascension.webp"), "deedSplashUrl routes saga splash keys to events/");
+
+  // P2-4 & P2-5: No double-stacking of celestial atk or Thunder-Shield tribulation softening
+  const cAtk = L.bornCharacter(rng, "Probe Lin", "male", { rootKey: "heavenly" });
+  cAtk.awakened = true; cAtk.age = 45; cAtk.realm = 5; cAtk.world.constellation = "black_tortoise"; // 0 atkBonus
+  const baseStats = C.playerCombatStats(cAtk);
+  cAtk.omenSeal = { key: "auspice_blade", age: cAtk.age };
+  const bladeStats = C.playerCombatStats(cAtk);
+  const atkRatio = bladeStats.atk / baseStats.atk;
+  assert(atkRatio > 1.09 && atkRatio < 1.11, `auspice_blade (+10%) must apply once, got ratio ${atkRatio.toFixed(4)}`);
+  cAtk.omenSeal = null;
+  const baseTrib = C.makeTribulation(cAtk, new E.RNG(11));
+  cAtk.omenSeal = { key: "auspice_ward", age: cAtk.age };
+  const wardTrib = C.makeTribulation(cAtk, new E.RNG(11));
+  const tribRatio = wardTrib.power / baseTrib.power;
+  assert(tribRatio > 0.87 && tribRatio < 0.89, `auspice_ward (-12%) must apply once, got ratio ${tribRatio.toFixed(4)}`);
+
+  // P2-3: Friendly spar flee must NOT shatter Vow of the Unbroken Blade
+  assert(E.swearHeavenlyVow(cAtk, "unbroken_blade").ok, "swore unbroken_blade");
+  E.sparReward(cAtk, rng, "flee");
+  assert(cAtk.vows.some(v => v.key === "unbroken_blade") && cAtk.brokenVows.length === 0, "spar flee does not break Unbroken Blade");
+
+  // P2-10: Lineage Codex re-inscription preserves ID and prevents infinite +12 study farming
+  cAtk.ownSect = { name: "Jade Star Sect", prestige: 200, members: 10, alignment: "righteous", founded: 40, library: [] };
+  cAtk.daos = ["sword"]; cAtk.daoLevels = { sword: 2 }; cAtk.techniques = ["azure_sword"];
+  E.setLineageTenet(cAtk, "sword_hall");
+  const ins1 = E.inscribeLineageCodex(cAtk, "Jade Sword Canon", "azure_sword", "sword");
+  const ins2 = E.inscribeLineageCodex(cAtk, "Jade Sword Canon", "azure_sword", "sword");
+  assert(ins1.codex.id === ins2.codex.id, "re-inscribing codex preserves canonical id");
+  assert(!E.studyLineageCodex(cAtk, ins1.codex.id).ok, "author cannot repeatedly study own newly inscribed codex");
+
+  // Shared event adapter
+  const mkAdap = c => ({
+    happy: () => {}, heal: () => {}, wound: () => {}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); }, karma: n => { c.karma += n; },
+    qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => [], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => null, kinAdjust: () => {}, nemesis: () => null, makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true }),
+    marry: () => [], spouses: () => [], lovers: () => [],
+  });
+
+  // P2-1: Oath-Broker shatters {key, age} vow & adds haze
+  const evVow = EVENTS.find(e => e.id === "w6_vow_temptation");
+  cAtk.heartDemonHaze = 0;
+  evVow.choices[1].result(cAtk, rng, mkAdap(cAtk));
+  assert(!cAtk.vows.some(v => v.key === "unbroken_blade") && cAtk.heartDemonHaze >= 20, "w6_vow_temptation breaks vow object & adds haze");
+
+  // P2-2: Dual-cultivation event writes nid-keyed {rank, age} object readable by engine
+  const mate = { nid: 77701, name: "Lin Yue", role: "companion", married: true, alive: true, affinity: 80, realm: 4 };
+  cAtk.relationships.push(mate);
+  const evDual = EVENTS.find(e => e.id === "w6_moonlit_dual_harmony");
+  evDual.choices[0].result(cAtk, rng, mkAdap(cAtk));
+  assert(E.companionResonanceOf(cAtk, mate) >= 1, "w6_moonlit_dual_harmony updates engine-readable nid resonance");
+
+  // P2-6: nine_heavens_ascension_climax must NOT put Realm 6 / low Dao Heart into Immortal Hall
+  const lowC = L.bornCharacter(rng, "Unready Qi", "male", { rootKey: "heavenly" });
+  lowC.awakened = true; lowC.age = 80; lowC.realm = 6; lowC.daoHeart = 34; lowC.heartDemonHaze = 10;
+  const evAsc = EVENTS.find(e => e.id === "nine_heavens_ascension_climax");
+  evAsc.choices[1].result(lowC, rng, mkAdap(lowC));
+  assert(!lowC.ascensionProgress?.ascendedUpper && Meta.listAscendedImmortals().length === 0, "Realm 6 cannot bypass Mahayana Gate into Immortal Hall");
+
+  // P2-7: Spatial seed respects grotto minRealm & Tier 4 cap
+  const r3 = L.bornCharacter(rng, "Young Seed", "female", { rootKey: "heavenly" });
+  r3.awakened = true; r3.age = 25; r3.realm = 3; r3.starCores = 2;
+  const evSeed = EVENTS.find(e => e.id === "w6_spatial_seed_find");
+  evSeed.choices[0].result(r3, rng, mkAdap(r3));
+  assert((r3.grotto?.tier || 0) === 0, "Realm 3 cannot bypass minRealm 4 for Grotto Tier 1");
+  r3.realm = 8; r3.grotto = { tier: 4, name: "Sovereign Inner World", essence: 100 };
+  assert(!evSeed.choices[1].cond(r3), "Tier 4 grotto cannot be charged Star-Core in w6_spatial_seed_find");
+
+  // P2-8: w6_starfall_descent marks spawned crater harvested so it cannot be double-harvested
+  const sfC = L.bornCharacter(rng, "Crater Probe", "male", { rootKey: "heavenly" });
+  sfC.awakened = true; sfC.age = 35; sfC.realm = 4; W.ensureWorld(sfC, rng);
+  const evSf = EVENTS.find(e => e.id === "w6_starfall_descent");
+  evSf.choices[0].result(sfC, rng, mkAdap(sfC));
+  assert(W.starfallAt(sfC, sfC.location) === null, "harvesting in w6_starfall_descent marks crater harvested");
+
+  // P2-9: Full 8-debt karma ledger does not evict unresolved debts
+  sfC.karmaLinks = Array.from({ length: 8 }, (_, i) => ({ id: `d_${i}`, npcName: `Elder ${i}`, kind: "debt", reason: "owed", age: 30, settled: false }));
+  const evDebt = EVENTS.find(e => e.id === "w6_karmic_debt_collector");
+  evDebt.choices[1].result(sfC, rng, mkAdap(sfC));
+  assert(sfC.karmaLinks.every(k => k.id.startsWith("d_")) && sfC.karmaLinks.length === 8, "full unresolved karma ledger never evicts existing debt");
+
+  // P2-11: w6_sect_hall_pilgrims respects 3-disciple cap
+  sfC.relationships = [
+    { name: "D1", role: "disciple", alive: true },
+    { name: "D2", role: "disciple", alive: true },
+    { name: "D3", role: "disciple", alive: true },
+  ];
+  const evPilg = EVENTS.find(e => e.id === "w6_sect_hall_pilgrims");
+  assert(!evPilg.choices[0].cond(sfC), "w6_sect_hall_pilgrims blocks taking a 4th disciple");
+
+  // P2-12 & P2-13: Bloodline purity/rank & HP sync + same-age omen not overwritten
+  const blC = L.bornCharacter(rng, "Blood Omen", "female", { rootKey: "heavenly" });
+  blC.awakened = true; blC.age = 30; blC.realm = 4;
+  E.divineStarChart(blC, rng, "auspice_ward");
+  const evObs = EVENTS.find(e => e.id === "w6_star_observatory");
+  evObs.choices[0].result(blC, rng, mkAdap(blC));
+  assert(blC.omenSeal.key === "auspice_ward", "w6_star_observatory does not overwrite an existing same-age omen");
+  const evBl = EVENTS.find(e => e.id === "w6_bloodline_stirring");
+  const hpBefore = blC.maxHp;
+  evBl.choices[0].result(blC, rng, mkAdap(blC));
+  assert(blC.bloodline && blC.bloodline.rank === Math.min(4, 1 + Math.floor(blC.bloodline.purity / 25)), "bloodline rank matches canonical purity formula");
+  assert(blC.maxHp >= hpBefore, "maxHp recomputed after bloodline event");
+}
+
+function testWave7ArcanaSystems() {
+  Meta.clearSamsaraVault();
+  Meta.clearAbyssRecord();
+  const rng = new E.RNG(77001);
+  const c = L.bornCharacter(rng, "Nether Yan", "male", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 45; c.realm = 6; c.spiritStones = 8000; c.herbs = 150; c.soul = 95; c.luck = 90;
+  c.alchemySkill = 75; c.arraySkill = 70; c.talismanSkill = 40; c.starCores = 3; c.netherEssence = 8;
+  c.specialties = { ...(c.specialties || {}), beast_core: 4, starfall_ore: 2 };
+  W.ensureWorld(c, rng);
+
+  // F41: Soul Avatar forge, post, upgrade, yearly tick, guard deployment & dormancy
+  assert(E.forgeSoulAvatar(c, "sword_shadow").ok && c.soulAvatar?.key === "sword_shadow", "forged Soul Avatar");
+  assert(E.upgradeSoulAvatar(c).ok && c.soulAvatar.tier === 2, "upgraded Soul Avatar to tier 2");
+  assert(E.setAvatarPost(c, "guard").ok && c.soulAvatar.post === "guard", "set Soul Avatar post to guard");
+  assert(E.tickSoulAvatar(c, rng).ok, "tickSoulAvatar runs cleanly");
+
+  // F42: Spirit-Insect Swarm capture, feed, jade bees tick & active insect
+  assert(E.captureSpiritInsect(c, "gold_beetle").ok && c.activeInsectKey === "gold_beetle", "captured Gold-Devouring Beetles");
+  assert(E.captureSpiritInsect(c, "jade_bees").ok, "captured Jade-Cloud Spirit Bees");
+  assert(E.feedSpiritInsect(c, "gold_beetle", rng).ok && c.spiritInsects[0].exp > 0, "fed Spirit-Insect Swarm");
+  const herbsBefore = c.herbs;
+  assert(E.tickSpiritInsects(c).ok && c.herbs > herbsBefore, "Jade-Cloud Bees yield yearly herbs");
+
+  // F43: Ancient Pill Formulas & Refining Cauldron
+  assert(E.learnAncientFormula(c, "clear_sky_lotus").ok, "learned Clear-Sky Heart-Lotus formula");
+  assert(E.upgradeCauldron(c).ok && c.cauldronTier === 1, "upgraded Cauldron to tier 1");
+  c.heartDemonHaze = 50;
+  const pillRes = E.refineAncientPill(c, "clear_sky_lotus", new E.RNG(12));
+  assert(pillRes.messages.length >= 1, "refineAncientPill resolves cleanly");
+
+  // F44: Weapon Intent scaling
+  const wiBefore = C.playerCombatStats(c).crit;
+  assert(E.gainWeaponIntent(c, 80, "sword").ok && E.weaponIntentInfo(c).tier >= 2, "Weapon Intent advances to Tier 2+");
+  assert(C.playerCombatStats(c).crit > wiBefore && C.playerCombatStats(c).weaponExecBonus > 0, "Weapon Intent boosts combat crit & execute");
+
+  // F45: Mystery Relic Appraisal & Consignment
+  assert(E.appraiseMysteryRelic(c, "sealed_casket", rng).ok, "appraised Mystery Relic");
+  assert(E.consignRelic(c, "specialty", "starfall_ore", rng).ok, "consigned specialty at auction markup");
+
+  // F46: Forbidden Taboo Arts
+  assert(E.learnForbiddenArt(c, "burn_lifespan").ok && c.forbiddenArts.includes("burn_lifespan"), "learned Forbidden Taboo Art");
+
+  // F47: Abyssal Chasm 9-floor progression & enemy builder
+  const abFloor = E.nextAbyssFloor(c);
+  assert(abFloor?.depth === 1 && E.canDelveAbyss(c), "Abyssal Chasm floor 1 accessible");
+  const abEnemy = C.makeAbyssalLordEnemy(c, 1, rng);
+  assert(abEnemy && abEnemy.name && abEnemy.power > 0, "Abyssal Lord enemy builder valid");
+  assert(E.resolveAbyssFloor(c, 1, true, rng).ok && c.abyssDepth === 1 && Meta.bestAbyssDepth().depth === 1, "Abyssal Chasm floor 1 cleared & recorded");
+
+  // F48: Immortal Talisman Engraving
+  assert(E.engraveImmortalTalisman(c, "golden_aegis", rng).ok && c.immortalTalismans.golden_aegis === 1, "engraved Golden-Body Aegis Talisman");
+  assert(E.engraveImmortalTalisman(c, "spatial_blink", rng).ok && c.immortalTalismans.spatial_blink === 1, "engraved Spatial Blink Talisman");
+
+  // Tactical Grid Combat integration: Avatar Ally, Swarm Strike, Forbidden Art, Immortal Talisman
+  const B = G.createGridBattle(c, { enemies: [abEnemy], map: "lair" }, rng);
+  assert(B.units.some(u => u.kind === "avatar" && u.side === "ally"), "Soul Avatar deploys as grid ally on guard post");
+  G.advance(B);
+  assert(G.canSwarmStrike(B), "Spirit-Insect Swarm Strike available");
+  assert(G.playerSwarmStrike(B).lines.length > 0 && !G.canSwarmStrike(B), "Swarm Strike fires once per battle");
+  assert(G.availableForbiddenArts(B).some(a => a.key === "burn_lifespan"), "Forbidden Art available using c.maxAge");
+  const maxAgeBefore = c.maxAge;
+  assert(G.playerForbiddenArt(B, "burn_lifespan").lines.length > 0 && c.maxAge < maxAgeBefore, "Forbidden Art burns lifespan & buffs player");
+  // Next player turn test Immortal Talisman
+  G.endPlayerTurn(B);
+  if (!B.over) {
+    assert(G.availableImmortalTalismans(c).some(t => t.key === "golden_aegis"), "Immortal Talisman available in battle");
+    assert(G.playerImmortalTalisman(B, "golden_aegis").lines.length > 0 && c.immortalTalismans.golden_aegis === 0, "Golden-Body Aegis Talisman consumed & applied");
+  }
+
+  // F49: Spirit-Vein Territory Campaign & Tribute
+  c.abode = 3; c.abodeLocation = c.location;
+  c.ownSect = { name: "Nether Sword Hall", prestige: 200, members: 12, alignment: "neutral", founded: c.age - 1, library: [] };
+  const adjId = W.currentLoc(c).links[0];
+  const adjLoc = W.locById(c, adjId);
+  const guardian = C.makeVeinGuardianEnemy(c, adjLoc, rng);
+  assert(guardian && guardian.power > 0, "Vein Guardian enemy builder valid");
+  adjLoc.controlSect = null;
+  assert(E.claimTerritoryNode(c, adjId).ok && adjLoc.controlSect === "own", "claimed neutral adjacent territory node");
+  assert(E.tickTerritoryTribute(c).ok, "territory tribute runs cleanly");
+
+  // F50: Samsara Mirror Vault store & next-life reclaim
+  assert(E.storeInSamsaraVault(c, "formula", "clear_sky_lotus").ok && Meta.listSamsaraVault().length === 1, "enshrined formula in Samsara Mirror Vault");
+  const rebirth = L.reincarnateLife(c, rng, "Reborn Yan");
+  rebirth.awakened = true; rebirth.realm = 3;
+  const vaulted = Meta.listSamsaraVault()[0];
+  assert(E.claimSamsaraHeirloom(rebirth, vaulted.id).ok && rebirth.ancientFormulas.includes("clear_sky_lotus") && rebirth.samsaraClaimed, "reincarnated soul reclaims vaulted heirloom once per life");
+  assert(!E.claimSamsaraHeirloom(rebirth, vaulted.id).ok, "Samsara heirloom claim limited to once per life");
+}
+
+function testWave7NarrativeAndArt() {
+  const w7Events = EVENTS.filter(e => e.id.startsWith("w7_"));
+  const w7Dlgs = EVENTS.filter(e => e.id.startsWith("dlg_w7_"));
+  assert(w7Events.length >= 26, `expected >= 26 Wave 7 events, got ${w7Events.length}`);
+  assert(w7Dlgs.length >= 3, `expected >= 3 Wave 7 dialogues, got ${w7Dlgs.length}`);
+  for (const arcKey of ["abyssal_descent", "avatar_dao"]) {
+    assert(Ev.ARC_META[arcKey], `missing Wave 7 saga ARC_META: ${arcKey}`);
+    const sp = Assets.eventSplashKey(arcKey);
+    assert(sp === `saga_${arcKey}`, `Wave 7 saga ${arcKey} should map to saga_${arcKey}, got ${sp}`);
+  }
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newArts = [
+    "events/ev_soul_avatar.webp",
+    "events/ev_spirit_swarm.webp",
+    "events/ev_abyssal_chasm.webp",
+    "events/ev_relic_appraisal.webp",
+    "events/saga_abyssal_descent.webp",
+    "events/saga_avatar_dao.webp",
+    "deeds/deed_soul_avatar.webp",
+    "deeds/deed_abyss_delve.webp",
+    "items/spirit_insect.webp",
+  ];
+  for (const rel of newArts) {
+    assert(existsSync(new URL(`../web/assets/${rel}`, import.meta.url)), `missing Wave 7 artwork: ${rel}`);
+    assert(swSrc.includes(`./assets/${rel}`), `sw.js missing precache entry for ${rel}`);
+  }
+}
+
+function testWave7ReviewFixes() {
+  Meta.clearSamsaraVault();
+  Meta.clearAbyssRecord();
+  const rng = new E.RNG(77099);
+
+  // P1 + P2(5): Full Samsara vault refuses 3rd store without destroying oldest; insect preserves rank & XP
+  const c = L.bornCharacter(rng, "Vault Probe", "male", { rootKey: "heavenly" });
+  c.awakened = true; c.age = 50; c.realm = 6; c.spiritStones = 3000; c.herbs = 80;
+  c.ancientFormulas = ["nine_turn_soul", "dragon_tiger_bone", "clear_sky_lotus"];
+  c.spiritInsects = [{ key: "gold_beetle", rank: 3, exp: 65 }];
+  assert(E.storeInSamsaraVault(c, "formula", "nine_turn_soul").ok, "stored 1st heirloom");
+  assert(E.storeInSamsaraVault(c, "insect", "gold_beetle").ok, "stored 2nd heirloom (rank 3 insect)");
+  const third = E.storeInSamsaraVault(c, "formula", "clear_sky_lotus");
+  assert(!third.ok && c.ancientFormulas.includes("clear_sky_lotus"), "full 2/2 vault refuses 3rd heirloom without removing from owner");
+  assert(Meta.listSamsaraVault().some(v => v.key === "nine_turn_soul"), "oldest vaulted heirloom was NOT silently destroyed");
+  const reborn = L.reincarnateLife(c, rng, "Reborn Probe");
+  reborn.awakened = true; reborn.realm = 3;
+  const insVault = Meta.listSamsaraVault().find(v => v.key === "gold_beetle");
+  assert(E.claimSamsaraHeirloom(reborn, insVault.id).ok, "claimed vaulted insect");
+  assert(reborn.spiritInsects[0].rank === 3 && reborn.spiritInsects[0].exp === 65, "claimed Spirit-Insect preserved exact rank 3 & 65 XP");
+
+  // P2(2): Same-market buy -> consign specialty cannot generate infinite stones & is 1/yr
+  W.ensureWorld(c, rng);
+  const foreignSpec = D.BIOME_SPECIALTIES.find(sp => sp.biome !== W.biomeKeyOf(W.currentLoc(c)));
+  if (foreignSpec) {
+    const buyP = E.specialtyPrice(c, foreignSpec.key, false);
+    c.specialties = { ...(c.specialties || {}), [foreignSpec.key]: 1 };
+    const con1 = E.consignRelic(c, "specialty", foreignSpec.key, new E.RNG(1));
+    assert(con1.ok && con1.stones < buyP, `same-market consignment (${con1.stones}) must stay below local buy (${buyP})`);
+    c.specialties[foreignSpec.key] = 1;
+    assert(!E.consignRelic(c, "specialty", foreignSpec.key, new E.RNG(2)).ok, "consignment limited to once per year");
+  }
+
+  // P2(3): Forbidden drain/nuke target helper & UI target phase
+  c.forbiddenArts = ["soul_devour", "heaven_sever"];
+  const B = G.createGridBattle(c, { enemies: [C.makeAbyssalLordEnemy(c, 1, rng), C.makeAbyssalLordEnemy(c, 1, rng)], map: "lair" }, rng);
+  G.advance(B);
+  const fTargets = G.forbiddenArtTargets(B, "soul_devour");
+  assert(fTargets.length === 2, "forbiddenArtTargets lists both living enemies for targeted selection");
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(uiSrc.includes("B.ui.forbiddenArt = fa.key"), "UI enters target picker before casting drain/nuke Forbidden Arts");
+
+  // P2(4): Abyssal saga climax does not overwrite c.abyssDepth / skip tactical floor 9
+  const abC = L.bornCharacter(rng, "Abyss Saga Probe", "female", { rootKey: "heavenly" });
+  abC.awakened = true; abC.age = 120; abC.realm = 8; abC.abyssDepth = 8; W.ensureWorld(abC, rng);
+  const evAb = EVENTS.find(e => e.id === "abyssal_descent_climax");
+  const adap = {
+    happy: () => {}, heal: () => {}, stones: () => {}, herbs: () => {}, karma: () => {}, qi: () => {}, note: () => {},
+    power: () => E.power(abC), fight: () => ["You triumph over your opponent!"],
+  };
+  evAb.choices[0].result(abC, new E.RNG(4), adap);
+  assert(abC.abyssDepth === 8, "abyssal_descent_climax leaves tactical floor 9 unbeaten until resolved in Abyssal Chasm");
+
+  // P2(6): Legacy map missing a sect seat & control fields restores founder's seat
+  const legC = L.bornCharacter(rng, "Legacy Founder", "male", { rootKey: "heavenly" });
+  legC.awakened = true; legC.age = 90; legC.realm = 6; legC.abode = 3;
+  W.ensureWorld(legC, rng);
+  const nonSect = legC.world.locations.find(l => !l.sectKey && l.id !== legC.world.start);
+  legC.abodeLocation = nonSect.id;
+  legC.ownSect = { name: "Old Gate", prestige: 200, members: 10, alignment: "righteous", founded: 70, library: [] };
+  const dropSect = legC.world.locations.find(l => l.sectKey);
+  delete dropSect.sectKey;
+  for (const l of legC.world.locations) delete l.controlSect;
+  W.ensureWorld(legC, rng);
+  assert(W.locById(legC, legC.abodeLocation).controlSect === "own", "legacy migration restores founded sect seat even when a missing sect is re-seated");
+
+  // P2(7): Event insect rank progression matches canonical [0, 20, 50, 100, 180] curve
+  const insC = L.bornCharacter(rng, "Swarm Curve", "female", { rootKey: "heavenly" });
+  insC.awakened = true; insC.age = 35; insC.realm = 4; insC.spiritInsects = [{ key: "gold_beetle", rank: 1, exp: 10 }];
+  const evEgg = EVENTS.find(e => e.id === "w7_spirit_insect_egg");
+  evEgg.choices[1].result(insC, rng, adap);
+  assert(insC.spiritInsects[0].rank >= 2, `event insect exp ${insC.spiritInsects[0].exp} must reach rank 2+ on canonical curve`);
+
+  // P2(8): Avatar dormancy repair requires stones & Nether-Essence / Star-Core (not free)
+  c.soulAvatar = { key: "sword_shadow", tier: 1, post: "guard", dormantUntil: c.age + 2 };
+  c.spiritStones = 0; c.netherEssence = 0; c.starCores = 0;
+  assert(!E.repairSoulAvatar(c).ok && c.soulAvatar.dormantUntil > c.age, "dormant avatar cannot be repaired for free");
+  c.spiritStones = 200; c.netherEssence = 1;
+  assert(E.repairSoulAvatar(c).ok && c.soulAvatar.dormantUntil === 0 && c.spiritStones === 50 && c.netherEssence === 0, "repairing dormant avatar spends 150 stones & 1 Nether-Essence");
+
+  // P2(9): Tribute festival counts only connected territory nodes
+  const tribC = L.bornCharacter(rng, "Connected Probe", "male", { rootKey: "heavenly" });
+  tribC.awakened = true; tribC.age = 70; tribC.realm = 5; tribC.abode = 3;
+  W.ensureWorld(tribC, rng);
+  tribC.abodeLocation = tribC.world.start;
+  tribC.ownSect = { name: "Connected Hall", prestige: 200, members: 10, alignment: "righteous", founded: 60, library: [] };
+  for (const l of tribC.world.locations) l.controlSect = null;
+  W.locById(tribC, tribC.abodeLocation).controlSect = "own";
+  const farNode = tribC.world.locations.find(l => l.id !== tribC.abodeLocation && !(W.locById(tribC, tribC.abodeLocation).links || []).includes(l.id));
+  if (farNode) farNode.controlSect = "own";
+  const evFest = EVENTS.find(e => e.id === "w7_territory_tribute_festival");
+  assert(evFest.text(tribC).includes("1 connected Spirit-Vein territory node"), "tribute festival counts connected territory nodes only");
+
+  // P3(1): Tier 3 Sunken Star-Iron Stele rolls Heaven-grade artifact in artifact branch
+  const appC = L.bornCharacter(rng, "Appraisal Tier3", "male", { rootKey: "heavenly" });
+  appC.awakened = true; appC.age = 40; appC.realm = 5; appC.spiritStones = 500; appC.soul = 0; appC.luck = 0; appC.arraySkill = 0;
+  const fakeRng = { randint: () => 20, random: () => 0.5, choice: arr => arr[0] };
+  const appRes = E.appraiseMysteryRelic(appC, "sunken_tablet", fakeRng);
+  assert(appRes.ok && appRes.reward === "artifact" && appRes.grade === "Heaven", `Tier 3 relic artifact branch rolls Heaven grade, got ${appRes.grade}`);
+}
+
+function testConsolidationSynergiesAndNavigation() {
+  const rng = new E.RNG(88001);
+  const c = L.bornCharacter(rng, "Nexus Lin", "male", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 42; c.realm = 6; c.spiritStones = 6000; c.herbs = 120;
+  c.soul = 70; c.comprehension = 70; c.luck = 60; c.alchemySkill = 30; c.arraySkill = 40;
+  c.abode = 3; c.abodeLocation = c.location;
+  W.ensureWorld(c, rng);
+
+  // 1. Cauldron Tier, Jade-Cloud Bees & Alchemy-Vessel Avatar boost standard alchemyChance without double-stacking ancient tox
+  const cAlch = structuredClone(c);
+  cAlch.soul = 30; cAlch.comprehension = 30; cAlch.alchemySkill = 5; cAlch.abode = 0; cAlch.cauldronTier = 0; cAlch.spiritInsects = []; cAlch.soulAvatar = null;
+  const recipe = D.PILL_RECIPES.find(r => r[3] <= 0.45) || D.PILL_RECIPES[D.PILL_RECIPES.length - 1];
+  const baseAlch = E.alchemySuccess(cAlch, recipe);
+  cAlch.cauldronTier = 2;
+  const caulAlch = E.alchemySuccess(cAlch, recipe);
+  assert(caulAlch > baseAlch + 0.07 && caulAlch < baseAlch + 0.09, `Tier 2 cauldron adds half bonus (+0.08) to standard alchemy (delta ${(caulAlch - baseAlch).toFixed(4)})`);
+  E.captureSpiritInsect(cAlch, "jade_bees");
+  const beeAlch = E.alchemySuccess(cAlch, recipe);
+  assert(beeAlch > caulAlch + 0.035, `Jade-Cloud Spirit Bees add +0.04 to standard alchemy (delta ${(beeAlch - caulAlch).toFixed(4)})`);
+  cAlch.soulAvatar = { key: "alchemy_vessel", tier: 2, post: "forage", dormantUntil: 0 };
+  const avAlch = E.alchemySuccess(cAlch, recipe);
+  assert(avAlch > beeAlch + 0.055, `Active Alchemy-Vessel Avatar adds +0.06 to alchemy (delta ${(avAlch - beeAlch).toFixed(4)})`);
+
+  // Cauldron reduces pillToxicity ONCE with baseline layer order (cauldron before flat flame reduction)
+  c.pillToxicity = 0; c.cauldronTier = 2; c.flame = null; // toxReduce = 0.25
+  E.addPillToxicity(c, 8);
+  assert(Math.abs(c.pillToxicity - 6) < 1e-6, `Tier 2 cauldron reduces 8 tox by 25% once to 6, got ${c.pillToxicity}`);
+  c.pillToxicity = 0; c.flame = "earth_core"; // toxReduce: 2
+  E.addPillToxicity(c, 8);
+  assert(Math.abs(c.pillToxicity - 4) < 1e-6, `Tier 2 cauldron + Earth-Core Flame yields exact 4 tox (8*0.75-2), got ${c.pillToxicity}`);
+  c.flame = null;
+  // Soul Avatar cultivation bonus applies ONCE (only via celestialModifier on cultivate post, no double-stack)
+  c.soulAvatar = { key: "sword_shadow", tier: 2, post: "guard", dormantUntil: 0 };
+  const speedGuard = E.cultivationSpeed(c);
+  c.soulAvatar.post = "cultivate";
+  const speedCult = E.cultivationSpeed(c);
+  const avCultRatio = speedCult / speedGuard;
+  const expectedAv = 1 + D.AVATAR_BY_KEY.sword_shadow.cultBonus * 2;
+  assert(Math.abs(avCultRatio - expectedAv) < 0.03, `Cultivate-post avatar applies once (ratio ${avCultRatio.toFixed(4)} vs ~${expectedAv.toFixed(4)})`);
+
+  // 2. Active forage/alchemy_vessel avatar accelerates tickGarden & Pocket Grotto nurtures beast in beastGrow (single pass, fractional-safe)
+  c.gardenPlots = [{ seedKey: D.SPIRIT_SEEDS[0].key, plantedAge: c.age - 1, matureAge: c.age + 4, ready: false }];
+  c.grotto = { tier: 2, name: "Jade Grotto", essence: 40 };
+  c.beast = { name: "Cloudpaw", species: "Spirit Fox", alive: true, bond: 40, power: 10.1 };
+  c.soulAvatar = { key: "alchemy_vessel", tier: 1, post: "forage", dormantUntil: 0 };
+  E.tickGarden(c);
+  assert(c.gardenPlots[0].matureAge < c.age + 3, `Avatar + Grotto accelerate herb garden (matureAge=${c.gardenPlots[0].matureAge})`);
+  assert(c.beast.power === 10.1, `tickGarden does not run a duplicate beast power phase (power=${c.beast.power})`);
+  E.beastGrow(c, new E.RNG(12));
+  assert(c.beast.bond === 43 && c.beast.power > 10.1, `beastGrow applies Tier 2 Grotto bond (+3) and strictly increases fractional power (bond=${c.beast.bond}, power=${c.beast.power})`);
+
+  // 3. Regional Sentiment discounts/marks up market prices via marketMult
+  const loc = W.currentLoc(c);
+  loc.sentiment = 0;
+  const basePrice = E.pricePill(c, recipe[0]);
+  loc.sentiment = 60;
+  const lovedPrice = E.pricePill(c, recipe[0]);
+  loc.sentiment = -60;
+  const hatedPrice = E.pricePill(c, recipe[0]);
+  assert(lovedPrice < basePrice && hatedPrice > basePrice, `Regional sentiment shifts pill price (loved=${lovedPrice} < base=${basePrice} < hated=${hatedPrice})`);
+  loc.sentiment = 0;
+
+  // 4. Talisman Mastery feeds into and grows from standard inscribeTalisman
+  c.talismanSkill = 0; c.herbs = 50;
+  E.inscribeTalisman(c, D.TALISMAN_ORDER[0], new E.RNG(1));
+  assert(c.talismanSkill >= 1, `Standard talisman inscription raises talismanSkill (got ${c.talismanSkill})`);
+
+  // 5. Weapon Intent organically grows from trainTechnique, sparReward, and finishGridBattle win
+  c.weaponIntent = { style: null, exp: 0 };
+  L.trainTechnique(c, new E.RNG(2), c.techniques[0]);
+  const expAfterTrain = c.weaponIntent.exp;
+  assert(expAfterTrain >= 4 && c.weaponIntent.style, `trainTechnique grows Weapon Intent (exp=${expAfterTrain}, style=${c.weaponIntent.style})`);
+  E.sparReward(c, new E.RNG(3), "win");
+  assert(c.weaponIntent.exp > expAfterTrain, `sparReward grows Weapon Intent (${expAfterTrain} -> ${c.weaponIntent.exp})`);
+  const expBeforeSkip = c.weaponIntent.exp;
+  E.sparReward(c, new E.RNG(3), "win", { skipWeaponIntent: true });
+  assert(c.weaponIntent.exp === expBeforeSkip, "sparReward skips Weapon Intent when skipWeaponIntent is set (no Arena double-award)");
+  const expBeforeGrid = c.weaponIntent.exp;
+  const B = G.createGridBattle(c, { enemies: [{ name: "Bandit", power: 10, hp: 10, maxHp: 10, atk: 5, def: 1, realm: 1 }], map: "ring" }, new E.RNG(4));
+  const foe = B.units.find(u => u.side === "enemy");
+  B.over = true; B.outcome = "win"; foe.alive = false; foe.hp = 0;
+  G.finishGridBattle(B);
+  assert(c.weaponIntent.exp >= expBeforeGrid + 5, `finishGridBattle win grows Weapon Intent (${expBeforeGrid} -> ${c.weaponIntent.exp})`);
+
+  // 6. Pocket Grotto boosts secludeInAbode intensity
+  const cNoGrotto = structuredClone(c); cNoGrotto.grotto = { tier: 0, name: null, essence: 0 }; cNoGrotto.qi = 0;
+  const cWithGrotto = structuredClone(c); cWithGrotto.grotto = { tier: 3, name: "Starlight Cave-Heaven", essence: 60 }; cWithGrotto.qi = 0;
+  L.secludeInAbode(cNoGrotto, new E.RNG(5));
+  L.secludeInAbode(cWithGrotto, new E.RNG(5));
+  assert(cWithGrotto.qi > cNoGrotto.qi * 1.15, `Pocket Grotto boosts secludeInAbode Qi (${cWithGrotto.qi.toFixed(1)} vs ${cNoGrotto.qi.toFixed(1)})`);
+
+  // 7. Regional Sentiment + Dao Academy + Lineage Tenet boost holdRecruitment
+  const cRecA = structuredClone(c);
+  cRecA.ownSect = { name: "Test Sect", prestige: 100, members: 5, alignment: "righteous", founded: 30, library: [] };
+  cRecA.lineageTenet = null;
+  W.locById(cRecA, cRecA.abodeLocation).sentiment = 0;
+  W.locById(cRecA, cRecA.abodeLocation).landmark = null;
+  const cRecB = structuredClone(cRecA);
+  cRecB.lineageTenet = "sword_hall";
+  W.locById(cRecB, cRecB.abodeLocation).sentiment = 30;
+  W.locById(cRecB, cRecB.abodeLocation).landmark = { key: "dao_academy", builderName: "Lin", builtAge: 35 };
+  L.holdRecruitment(cRecA, new E.RNG(7));
+  L.holdRecruitment(cRecB, new E.RNG(7));
+  assert(cRecB.ownSect.members > cRecA.ownSect.members, `Sentiment + Dao Academy + Tenet boost recruitment (${cRecB.ownSect.members} vs ${cRecA.ownSect.members})`);
+
+  // 8. Dao Academy landmark boosts divineStarChart Dao Insight
+  c.lastDivinationAge = -1; c.daoInsight = 0;
+  W.currentLoc(c).landmark = { key: "dao_academy", builderName: "Lin", builtAge: 35 };
+  E.divineStarChart(c, new E.RNG(8), "auspice_blade");
+  assert(c.daoInsight >= 5, `Dao Academy grants +5 Dao Insight on Star-Chart divination (got ${c.daoInsight})`);
+
+  // 9. Void-Moth Swarm boosts appraiseMysteryRelic score
+  let mothBetter = false;
+  for (let s = 1; s <= 40; s++) {
+    const a = structuredClone(c); a.spiritInsects = []; a.spiritStones = 1000;
+    const b = structuredClone(c); b.spiritInsects = [{ key: "void_moths", rank: 4, exp: 120 }]; b.spiritStones = 1000;
+    const ra = E.appraiseMysteryRelic(a, "cracked_embryo", new E.RNG(s));
+    const rb = E.appraiseMysteryRelic(b, "cracked_embryo", new E.RNG(s));
+    if (rb.reward !== ra.reward && (rb.reward === "star_core" || rb.reward === "formula" || rb.reward === "insect")) { mothBetter = true; break; }
+  }
+  assert(mothBetter, "Void-Moth Swarm elevates mystery relic appraisal tier outcomes");
+
+  // 10. Starfall Ore / White Tiger constellation elevates forgeArtifact grade
+  let elevated = false;
+  for (let s = 1; s <= 30; s++) {
+    const fa = structuredClone(c); fa.realm = 4; fa.activeFlame = null; fa.world.constellation = "black_tortoise"; fa.specialties = { ...(fa.specialties || {}), cloud_jade: 1 };
+    const fb = structuredClone(c); fb.realm = 4; fb.activeFlame = null; fb.world.constellation = "white_tiger"; fb.specialties = { ...(fb.specialties || {}), starfall_ore: 1 };
+    E.forgeArtifact(fa, new E.RNG(s), "cloud_jade", "weapon", "Plain");
+    E.forgeArtifact(fb, new E.RNG(s), "starfall_ore", "weapon", "Star");
+    const ga = fa.customArtifacts.at(-1).grade;
+    const gb = fb.customArtifacts.at(-1).grade;
+    if (ga !== gb && ["Mortal", "Spirit", "Earth", "Heaven"].indexOf(gb) > ["Mortal", "Spirit", "Earth", "Heaven"].indexOf(ga)) { elevated = true; break; }
+  }
+  assert(elevated, "White Tiger constellation / Starfall Ore elevates forged artifact grade");
+
+  // 11. UI navigation consolidation invariants
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const idxHtml = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+  assert((idxHtml.match(/data-tab="/g) || []).length === 5, "strictly 5 bottom tabs preserved");
+  assert(uiSrc.includes('["Cultivate", "Arts & Forge", "Daos", "Ascend & Legacy"]'), "openCultivate consolidated into 4 clean tabs");
+  assert(uiSrc.includes('["Chronicle", "Heavens & Era", "Threats & Rumors"]'), "openAnnals consolidated into 3 clean tabs");
+  assert(uiSrc.includes('["Market", "Trade & Relics", "Secrets & Bounties"]'), "openMarket consolidated into 3 clean tabs");
+  assert(uiSrc.includes("gc-arcane-row") && uiSrc.includes("Arcane Powers 秘法"), "grid combat groups arcane powers into dedicated row");
+  assert(uiSrc.includes("E.alchemyAssistBonus(c)"), "interactive alchemy furnace brewZone reflects cauldron/bee/avatar assist bonuses");
+  assert(uiSrc.includes("skipWeaponIntent: outcome === \"win\""), "doArena avoids double-awarding Weapon Intent on grid victory");
+  assert(uiSrc.includes("c.ancientFormulas") && !uiSrc.includes("c.knownFormulas"), "openSheet reads canonical c.ancientFormulas");
+  assert(uiSrc.includes("Array.isArray(msgs.messages)"), "toast safely unwraps { ok, messages } result objects from appraisal & consignment");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js keeps strictly lowercase meta.*");
+}
+
+function testInteractiveMinigames() {
+  const rng = new E.RNG(99001);
+  const c = L.bornCharacter(rng, "Artisan Shen", "female", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 55; c.realm = 6; c.spiritStones = 8000; c.herbs = 200;
+  c.soul = 85; c.constitution = 80; c.comprehension = 80; c.luck = 80;
+  c.alchemySkill = 60; c.arraySkill = 50; c.talismanSkill = 45;
+  c.specialties = { ...(c.specialties || {}), cloud_jade: 3, starfall_ore: 3 };
+  c.netherEssence = 5;
+  W.ensureWorld(c, rng);
+
+  // 1. Heavenly Tribulation Trial + Grid Opening Shield carry-over
+  const trib = MG.createTribulationTrial(c, new E.RNG(101));
+  assert(trib.waves.length === 3 && !trib.done, "tribulation trial creates 3 sky-bolt waves");
+  while (!trib.done) MG.resolveTribulationWave(trib, trib.waves[trib.waveIdx].best);
+  const tSum = MG.tribulationSummary(trib);
+  assert(tSum.rating === "Heaven-Defying" && tSum.score === 6 && tSum.foePowerMult < 0.85,
+    `perfect tribulation trial weakens avatar (${tSum.rating}, mult=${tSum.foePowerMult})`);
+  const tribBattle = G.createGridBattle(c, { enemies: [C.makeTribulation(c, new E.RNG(102))], tribulation: true, startShieldPct: 0.25 }, new E.RNG(103));
+  assert(tribBattle.player.shield >= tribBattle.player.maxHp * 0.24, "startShieldPct carries Tribulation Aegis onto grid");
+
+  // 2. Artifact Forging & Refinement Anvil
+  const ft = MG.createForgeTrial(c, new E.RNG(104), { mode: "forge" });
+  for (let i = 0; i < 3; i++) MG.strikeForgeAnvil(ft, ft.target, new E.RNG(105 + i));
+  assert(ft.phase === "quench" && ft.quality === 6, "3 bullseye anvil strikes reach quench phase with quality 6");
+  MG.quenchForge(ft, "starlight");
+  const fSum = MG.forgeSummary(ft);
+  assert(ft.done && fSum.grade === "Masterwork" && fSum.bonusRefine === 1 && fSum.bonusElev === 0.35,
+    `Masterwork forge summary grants +1 refinement and +35% elevation (${fSum.grade})`);
+  const prevArts = c.artifacts.length;
+  E.forgeArtifact(c, new E.RNG(109), "cloud_jade", "weapon", "Masterwork Blade", { bonusElev: fSum.bonusElev, bonusRefine: fSum.bonusRefine });
+  const newKey = c.artifacts[prevArts];
+  assert(E.refineLevel(c, newKey) === 1, "Masterwork forged artifact starts pre-refined at +1");
+  const rt = MG.createForgeTrial(c, new E.RNG(110), { mode: "refine" });
+  for (let i = 0; i < 3; i++) MG.strikeForgeAnvil(rt, rt.target, new E.RNG(111 + i));
+  assert(rt.done && MG.forgeSummary(rt).refineChanceBonus === 0.22, "perfect refine anvil trial grants +22% refine chance");
+
+  // 3. Talisman Brushwork Trace (standard + Immortal)
+  const talT = MG.createTalismanTrial(c, D.TALISMANS.thunder, new E.RNG(115), false);
+  assert(talT.pattern.length === 4, "standard talisman has 4-stroke pattern");
+  for (const cell of talT.pattern) MG.tapTalismanNode(talT, cell);
+  const talSum = MG.talismanSummary(talT);
+  assert(talT.done && !talT.failed && talSum.rating === "Divine Script" && talSum.bonusYield === 1 && talSum.bonusChance === 0.25,
+    "clean brushwork yields Divine Script (+25% chance, +1 yield)");
+  const immBefore = c.immortalTalismans?.sword_rain || 0;
+  E.engraveImmortalTalisman(c, "sword_rain", new E.RNG(116), { bonusYield: talSum.bonusYield, bonusSkill: talSum.bonusSkill });
+  assert((c.immortalTalismans.sword_rain - immBefore) === 2, "Divine Script brushwork yields 2x Immortal Talisman Scroll");
+  const failTal = MG.createTalismanTrial(c, D.TALISMANS.thunder, new E.RNG(117), false);
+  const wrongCell = [0,1,2,3,4,5,6,7,8].find(i => i !== failTal.pattern[0]);
+  while (!failTal.done) MG.tapTalismanNode(failTal, wrongCell);
+  assert(failTal.failed && MG.talismanSummary(failTal).rating === "Blotted", "exceeding maxSmudges fails brushwork cleanly");
+
+  // 4. Five-Elements Formation Circuit (including cyclic rotational symmetry + craft discount)
+  assert(MG.isCycleAligned(["Earth", "Metal", "Water", "Wood", "Fire"]), "cyclic rotation of Five Elements counts as aligned");
+  const arrT = MG.createArrayTrial(c, "craft", new E.RNG(120));
+  assert(!MG.isCycleAligned(arrT.nodes), "new formation puzzle starts scrambled");
+  // Solve directly by placing each element into canonical slot
+  const canon = MG.FIVE_ELEMENTS_CYCLE.map(e => e.key);
+  for (let i = 0; i < 5 && !arrT.done; i++) {
+    if (arrT.nodes[i] !== canon[i]) {
+      const j = arrT.nodes.indexOf(canon[i]);
+      MG.swapArrayNodes(arrT, i, j);
+    }
+  }
+  const arrSum = MG.arraySummary(arrT);
+  assert(arrT.solved && arrSum.discount === 0.25, "solving Five-Elements circuit unlocks 25% material discount");
+  const stonesBefore = c.spiritStones;
+  const specArr = D.BATTLE_ARRAYS[0];
+  E.craftBattleArray(c, specArr.key, { discount: arrSum.discount, bonusYield: 1 });
+  assert(stonesBefore - c.spiritStones === Math.round(specArr.stones * 0.75), "craftBattleArray honors 25% resonance discount");
+
+  // 5. Celestial Star-Chart Astrolabe (100% solvability across 50 random seeds + omen choice)
+  for (let s = 1; s <= 50; s++) {
+    const st = MG.createStarChartTrial(c, new E.RNG(200 + s));
+    const solveRing = (idx) => {
+      const v = st.rings[idx];
+      if (v === 0) return;
+      const steps = v <= 3 ? v : 6 - v;
+      const dir = v <= 3 ? -1 : 1;
+      for (let k = 0; k < steps && !st.done; k++) MG.rotateStarRing(st, idx, dir);
+    };
+    solveRing(0); solveRing(1); solveRing(2);
+    assert(st.aligned && st.done, `Star-Chart Astrolabe seed ${s} is solvable within move budget`);
+  }
+  c.lastDivinationAge = -1; const insBefore = c.daoInsight || 0;
+  const divRes = E.divineStarChart(c, new E.RNG(260), "auspice_blade", { bonusClarity: 0.25, bonusInsight: 8 });
+  assert(divRes.ok && E.activeOmen(c)?.key === "auspice_blade" && c.daoInsight >= insBefore + 8,
+    "aligned astrolabe grants chosen omen seal and +8 Dao Insight");
+
+  // 6. Mystery Relic Spirit-Sense Probe
+  E.captureSpiritInsect(c, "void_moths");
+  const appT = MG.createAppraisalTrial(c, "sealed_casket", new E.RNG(300));
+  assert(appT.probesLeft >= 4, "Void-Moths / high Soul grant bonus relic probes");
+  MG.probeRelicCell(appT, appT.coreIdx);
+  assert(appT.found && appT.done && MG.appraisalSummary(appT).bonusScore === 18, "pinpointing Spirit-Core grants +18 appraisal score");
+  const appNear = MG.createAppraisalTrial(c, "cracked_embryo", new E.RNG(301));
+  const cr = Math.floor(appNear.coreIdx / 3), cc = appNear.coreIdx % 3;
+  const adjIdx = (cr > 0 ? (cr - 1) * 3 + cc : (cr + 1) * 3 + cc);
+  MG.probeRelicCell(appNear, adjIdx);
+  assert(appNear.probed[adjIdx].heat === "blazing" && MG.appraisalSummary(appNear).bonusScore === 8,
+    "adjacent probe reports blazing heat and +8 near-resonance bonus");
+
+  // 7. Heavenly Flame Subjugation
+  const flT = MG.createFlameTrial(c, "earth_core", new E.RNG(310));
+  while (!flT.done) MG.actFlameTrial(flT, flT.intent.best, new E.RNG(311 + flT.round));
+  const flSum = MG.flameSummary(flT);
+  assert(flSum.rating === "Lotus Subdued" && flSum.bonusChance === 0.25,
+    `countering flame intents yields Lotus Subdued (+25% chance, got ${flSum.rating})`);
+
+  // 8. Codex review regression assertions (Scorched reachability, tier-0 cauldron pattern guard, eruption forceFail, finite/bounded opts, UI Refine art[1] & idempotent handlers)
+  const badTrib = MG.createTribulationTrial({ daoHeart: 0, tribulationStance: "steady" }, new E.RNG(140));
+  while (!badTrib.done) {
+    const b = badTrib.waves[badTrib.waveIdx];
+    const missAct = MG.TRIBULATION_ACTIONS.find(a => a.key !== b.best && a.key !== b.good).key;
+    MG.resolveTribulationWave(badTrib, missAct);
+  }
+  assert(MG.tribulationSummary(badTrib).rating === "Scorched", "3 mismatches on baseline ward reach Scorched rating");
+  const cNoCaul = structuredClone(c); cNoCaul.cauldronTier = 0; cNoCaul.ancientFormulas = ["dragon_tiger_bone"];
+  const patRes = E.refineAncientPill(cNoCaul, "dragon_tiger_bone", { random: () => 0.001, randint: (a) => a }, { bonusChance: 0.2, bonusPattern: 0.25 });
+  assert(patRes.ok && !patRes.patterned, "Tier 0 cauldron never produces Heaven-Patterned pill even with bonusPattern");
+  const erupRes = E.refineAncientPill(cNoCaul, "dragon_tiger_bone", { random: () => 0.001, randint: (a) => a }, { forceFail: true });
+  assert(!erupRes.ok, "erupted ancient cauldron (forceFail) fails condensation even on low RNG roll");
+  E.craftBattleArray(c, specArr.key, { discount: "bad", bonusYield: Infinity });
+  assert(Number.isFinite(c.spiritStones) && Number.isFinite(c.herbs) && Number.isFinite(c.battleArrays[specArr.key]),
+    "craftBattleArray sanitizes non-finite discount & bonusYield");
+  const infShieldBattle = G.createGridBattle(c, { enemies: [C.makeTribulation(c, new E.RNG(141))], tribulation: true, startShieldPct: Infinity }, new E.RNG(142));
+  assert(Number.isFinite(infShieldBattle.player.shield), "createGridBattle sanitizes non-finite startShieldPct");
+
+  // 9. UI & Service Worker wiring checks
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  assert(swSrc.includes("./minigames.js"), "sw.js precaches ./minigames.js");
+  for (const fn of ["startTribulationTrial", "startForgeMini", "startTalismanMini", "startArrayMini", "startStarChartMini", "startAppraisalMini", "startFlameMini", "startAncientBrew"]) {
+    assert(uiSrc.includes(`function ${fn}(`), `web/ui.js defines ${fn}`);
+  }
+  assert(uiSrc.includes("label: `Refine ${art[1]} (+${lv + 1})`") && !uiSrc.includes("label: `Refine ${m[1]}"),
+    "openTreasureCard Refine Anvil references art[1] (no ReferenceError on m)");
+  assert(uiSrc.includes("Math.min(curFrac, Math.max(0.15, curFrac - sum.hpPenaltyFrac))"),
+    "poor Tribulation Trial never heals player above current HP fraction");
+  assert(uiSrc.includes("if (!state.forgeMini || state.forgeMini !== F) return;") && uiSrc.includes("if (!B) return;") && uiSrc.includes("if (!T) return;"),
+    "mini-game settlement handlers are idempotent against repeated invocation");
+  assert(uiSrc.includes("state.mgCleanup"), "web/ui.js cleans up mini-game animation loops on overlay close");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js still has zero uppercase Meta.* references");
+}
+
+function testAncestralClanSystem() {
+  const rng = new E.RNG(108001);
+
+  // 1. Background-aware clan starting origins
+  const royal = L.bornCharacter(new E.RNG(108002), "Long Tian", "male", { backgroundKey: "royal", rootKey: "heavenly" });
+  const rClan = E.ensureClan(royal);
+  assert(rClan.standing === 115 && rClan.wealth === 400 && rClan.hallTier === 2 && rClan.kinsmen.length === 3,
+    `Imperial Bloodline starts with standing 115, wealth 400, hallTier 2 (got ${rClan.standing}/${rClan.wealth}/${rClan.hallTier})`);
+  const peasant = L.bornCharacter(new E.RNG(108003), "Han Li", "male", { backgroundKey: "peasant", rootKey: "heavenly" });
+  const pClan = E.ensureClan(peasant);
+  assert(pClan.standing === 0 && pClan.wealth === 0 && pClan.hallTier === 0, "Peasant starts at Ruined House tier 0");
+
+  // 2. Hall upgrades (treasury-first spend) + Bloodline tempering bonus + Treasury Stipend
+  royal.awakened = true; royal.age = 40; royal.realm = 5; royal.spiritStones = 2000; royal.herbs = 80;
+  royal.specialties = { ...(royal.specialties || {}), cloud_jade: 2, beast_core: 3 };
+  royal.techniques = ["basic_breathing", "azure_cloud", "frost_lotus"];
+  const stonesBeforeUp = royal.spiritStones;
+  const upRes = E.upgradeClanHall(royal); // tier 2 -> 3 costs 950 (400 treasury + 550 personal)
+  assert(upRes.ok && rClan.hallTier === 3 && rClan.wealth === 0 && stonesBeforeUp - royal.spiritStones === 550,
+    `Hall upgrade spends Clan Treasury first then personal stones (tier=${rClan.hallTier}, wealth=${rClan.wealth}, spent=${stonesBeforeUp - royal.spiritStones})`);
+  rClan.wealth = 200;
+  const drawRes = E.drawClanTreasury(royal);
+  assert(drawRes.ok && drawRes.amount === 60 && rClan.wealth === 140, "drawClanTreasury pays 30% stipend once per year");
+  assert(!E.drawClanTreasury(royal).ok, "drawClanTreasury limited to once per year");
+
+  // Bloodline tempering gets Ancestral Hall bonus
+  E.awakenBloodline(royal, new E.RNG(108004), "sword_bone");
+  const cHall0 = structuredClone(royal); cHall0.clan.hallTier = 0; cHall0.bloodline.purity = 10; cHall0.starCores = 2;
+  const cHall3 = structuredClone(royal); cHall3.clan.hallTier = 3; cHall3.bloodline.purity = 10; cHall3.starCores = 2;
+  E.temperBloodline(cHall0, new E.RNG(108005));
+  E.temperBloodline(cHall3, new E.RNG(108005));
+  assert(cHall3.bloodline.purity > cHall0.bloodline.purity,
+    `Tier 3 Ancestral Hall accelerates Bloodline tempering (${cHall3.bloodline.purity} vs ${cHall0.bloodline.purity})`);
+
+  // 3. Clan Heirloom Vault (refinement + custom artifact persistence, strict cap, refuses equipped)
+  E.forgeArtifact(royal, new E.RNG(108006), "cloud_jade", "weapon", "Clan Ancestral Blade");
+  const forgedKey = royal.artifacts[royal.artifacts.length - 1];
+  E.bumpRefinement(royal, forgedKey, 2);
+  if (E.isEquipped(royal, forgedKey)) {
+    assert(!E.storeClanHeirloom(royal, forgedKey).ok, "storeClanHeirloom refuses currently equipped artifact");
+    E.equipArtifact(royal, forgedKey); // unequip
+  }
+  const stRes = E.storeClanHeirloom(royal, forgedKey);
+  assert(stRes.ok && !royal.artifacts.includes(forgedKey) && rClan.vault.length === 1 && rClan.vault[0].refinement === 2,
+    "storeClanHeirloom preserves custom artifact and +2 refinement");
+  const clRes = E.claimClanHeirloom(royal, rClan.vault[0].id);
+  assert(clRes.ok && royal.artifacts.includes(forgedKey) && E.refineLevel(royal, forgedKey) === 2,
+    "claimClanHeirloom restores exact custom artifact and +2 refinement");
+  if (E.isEquipped(royal, forgedKey)) E.equipArtifact(royal, forgedKey);
+  // Re-store it so heir succession inherits it!
+  assert(E.storeClanHeirloom(royal, forgedKey).ok, "re-stored heirloom for heir inheritance");
+
+  // 4. Clan Scripture Pavilion, Kinsmen Nurture, Awakening Ceremony & Prodigy Recruitment
+  E.clanAction(royal, "bestow_manual", "azure_cloud");
+  assert(rClan.manuals.includes("azure_cloud"), "bestow_manual records chosen manual in clan pavilion");
+  const rit = MG.createClanRitualTrial(royal, new E.RNG(108007), "worship");
+  while (!rit.done) MG.actClanRitual(rit, rit.auras[rit.step].best);
+  const ritSum = MG.clanRitualSummary(rit);
+  assert(ritSum.rating === "Ancestral Epiphany" && ritSum.bonusPurity === 6, "perfect Ancestral Shrine ritual yields Ancestral Epiphany");
+  const purBefore = royal.bloodline.purity;
+  const worRes = E.ancestralWorship(royal, new E.RNG(108008), ritSum);
+  assert(worRes.ok && royal.bloodline.purity >= Math.min(100, purBefore + 6), "ancestralWorship applies ritual purity & standing bonus");
+
+  // Awakening discovers prodigy, nurture raises realm, recruit respects 3-disciple cap
+  let discovered = null;
+  for (let s = 1; s <= 15 && !discovered; s++) {
+    rClan.lastAwakeningAge = -99;
+    const aw = E.hostClanAwakening(royal, new E.RNG(108010 + s), { bonusStanding: 14, prodigyBonus: 0.35 });
+    if (aw.prodigy) discovered = aw.prodigy;
+  }
+  assert(discovered && discovered.role === "prodigy", "Coming-of-Age Awakening Ceremony discovers a Clan Prodigy");
+  discovered.qiExp = 80;
+  const nurt = E.nurtureKinsman(royal, discovered.id, new E.RNG(108030));
+  assert(nurt.ok && discovered.realm >= 2, "nurtureKinsman pushes prodigy into Foundation Establishment");
+  const rec = E.recruitClanProdigy(royal, discovered.id);
+  assert(rec.ok && royal.relationships.some(n => n.name === discovered.name && n.role === "disciple"),
+    "recruitClanProdigy recruits Foundation+ prodigy as direct disciple");
+
+  // 5. Rival Noble Houses (Marriage Alliance biome discount + trade income + Duel + Crisis)
+  const house = D.RIVAL_CLANS[0]; // azuredomain
+  const azLoc = royal.world.locations.find(l => W.biomeKeyOf(l) === house.biome);
+  if (azLoc) { royal.location = azLoc.id; W.syncLocation(royal); }
+  const priceBefore = E.pricePill(royal, D.PILL_RECIPES[0][0]);
+  rClan.rivalClans[house.key].rel = 25;
+  const marRes = E.clanDiplomacy(royal, house.key, "marriage", new E.RNG(108040));
+  assert(marRes.ok && rClan.rivalClans[house.key].status === "marriage_pact", "Marriage Alliance forged with rival noble house");
+  if (azLoc) {
+    const priceAfter = E.pricePill(royal, D.PILL_RECIPES[0][0]);
+    assert(priceAfter < priceBefore, `Marriage Alliance grants -5% biome market discount (${priceAfter} < ${priceBefore})`);
+  }
+  assert(C.makeRivalHouseChampion(royal, house.key, new E.RNG(108041)).power > 0, "makeRivalHouseChampion builds valid enemy");
+  assert(C.makeClanRaiderEnemy(royal, "bandit_raid", new E.RNG(108042)).power > 0, "makeClanRaiderEnemy builds valid enemy");
+  const duelRes = E.resolveClanDuel(royal, house.key, true);
+  assert(duelRes.ok && duelRes.won, "resolveClanDuel awards victory standing & treasury");
+  rClan.crisis = { key: "vein_poachers", spawnedAge: royal.age };
+  const defRes = E.resolveClanCrisis(royal, "personal", true, new E.RNG(108043));
+  assert(defRes.ok && !rClan.crisis, "resolveClanCrisis clears active crisis");
+
+  // 6. Multi-Generational Heir & Grandheir Succession (Vault custom record + equipped custom record + manuals + tablets)
+  E.forgeArtifact(royal, new E.RNG(108048), "cloud_jade", "weapon", "Equipped Heir Blade");
+  const eqForgedKey = royal.artifacts[royal.artifacts.length - 1];
+  if (!E.isEquipped(royal, eqForgedKey)) E.equipArtifact(royal, eqForgedKey);
+  const child = { nid: 99501, name: "Long Chen", kin: "Son", role: "family", alive: true, born: royal.age - 18, geno: { rootKey: "heavenly", physiqueKey: "swordheart" } };
+  royal.relationships.push(child);
+  const heir = L.succeedAsHeir(royal, child, new E.RNG(108050));
+  assert(heir.clan && heir.clan.name === rClan.name && heir.clan.hallTier === 3, "heir inherits clan name and Hall Tier 3");
+  assert(heir.clan.standing === Math.round(rClan.standing * 0.85), "heir inherits 85% of clan standing");
+  assert(heir.clan.vault.length === 1 && heir.clan.vault[0].key === forgedKey && heir.clan.vault[0].refinement === 2 && heir.clan.vault[0].customRecord,
+    "heir inherits Clan Heirloom Vault with +2 refinement & customRecord intact");
+  assert(E.artifactMeta(heir, eqForgedKey) && E.isEquipped(heir, eqForgedKey),
+    "heir inherits equipped forged custom artifact with full metadata");
+  assert(heir.techniques.includes("azure_cloud"), "heir automatically learns enshrined clan manual on succession");
+  assert(heir.clan.ancestralTablets.some(t => t.name === royal.name), "previous patriarch/matriarch enshrined on Ancestral Tablets");
+  // Grandheir (gen 3) claims the vaulted forged artifact cleanly with full metadata & +2 refinement!
+  const gChild = { nid: 99502, name: "Long Yu", kin: "Daughter", role: "family", alive: true, born: heir.age - 18, geno: { rootKey: "heavenly", physiqueKey: "swordheart" } };
+  heir.relationships.push(gChild);
+  const grandHeir = L.succeedAsHeir(heir, gChild, new E.RNG(108051));
+  const ghClaim = E.claimClanHeirloom(grandHeir, grandHeir.clan.vault[0].id);
+  assert(ghClaim.ok && grandHeir.artifacts.includes(forgedKey) && E.artifactMeta(grandHeir, forgedKey) && E.refineLevel(grandHeir, forgedKey) === 2,
+    "grandheir claims stored forged Vault heirloom with full metadata and +2 refinement");
+  assert(E.artifactMeta(grandHeir, eqForgedKey) && E.isEquipped(grandHeir, eqForgedKey),
+    "grandheir retains equipped custom forged artifact across 2 generations");
+
+  // 7. Codex Clan review regressions: distinct same-year recruit nids, duplicate vault guard, duel 1/yr guard, patrol preserves crisis, envoy house match
+  const cRec = structuredClone(royal);
+  cRec.relationships = [];
+  cRec.clan.kinsmen.push(
+    { id: "kp_a", name: "Long A", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "kp_b", name: "Long B", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "kp_c", name: "Long C", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+  );
+  const ra = E.recruitClanProdigy(cRec, "kp_a"), rb = E.recruitClanProdigy(cRec, "kp_b"), rc = E.recruitClanProdigy(cRec, "kp_c");
+  assert(ra.ok && rb.ok && rc.ok && new Set([ra.disciple.nid, rb.disciple.nid, rc.disciple.nid]).size === 3,
+    "same-year clan prodigy recruits receive strictly distinct NPC IDs");
+  assert(!E.resolveClanDuel(royal, house.key, true).ok, "resolveClanDuel rejects duplicate same-year settlement");
+  const cPat = structuredClone(royal);
+  cPat.clan.lastAided = -99;
+  cPat.clan.crisis = { key: "bandit_raid", spawnedAge: cPat.age };
+  E.clanAction(cPat, "defend");
+  assert(cPat.clan.crisis && cPat.clan.crisis.key === "bandit_raid", "Patrol Ancestral Borders does not silently erase an active Clan Crisis");
+  const envoyEv = EVENTS.find(e => e.id === "w8_clan_marriage_envoy");
+  const cEnv = structuredClone(royal); cEnv.age = 41; cEnv.spiritStones = 200;
+  const expectedHouse = D.RIVAL_CLANS[41 % D.RIVAL_CLANS.length];
+  assert(envoyEv.text(cEnv).includes(expectedHouse.name), "w8_clan_marriage_envoy announces deterministic house");
+  const relBeforeEnv = cEnv.clan.rivalClans[expectedHouse.key].rel;
+  envoyEv.choices[0].result(cEnv, new E.RNG(108059), { stones: n => { cEnv.spiritStones += n; } });
+  assert(cEnv.clan.rivalClans[expectedHouse.key].rel > relBeforeEnv, "w8_clan_marriage_envoy rewards the exact announced house");
+
+  // 8. Save migration backfill + 6 reactive w8_clan_* events + UI navigation invariants
+  const oldSave = { name: "Old Clan", age: 25, maxAge: 80, realm: 2, stage: 0, qi: 0, hp: 60, maxHp: 60, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [], clan: { name: "Old Clan", seatLoc: 0, standing: 55, wealth: 100, lastAided: null } };
+  E.migrateSave(oldSave);
+  assert(oldSave.clan.standing === 55 && Array.isArray(oldSave.clan.vault) && Array.isArray(oldSave.clan.kinsmen) && oldSave.clan.kinsmen.length === 3 && oldSave.clan.rivalClans.house_bai,
+    "migrateSave backfills rich clan fields without losing legacy standing/wealth");
+
+  const w8Ids = ["w8_clan_prodigy_awakening", "w8_clan_marriage_envoy", "w8_clan_branch_schism", "w8_clan_ancestral_tablet_glow", "w8_clan_rival_encroachment", "w8_clan_heirloom_rediscovery"];
+  for (const id of w8Ids) {
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev && Assets.EVENT_SPLASH_MAP[id], `Clan event ${id} exists and has explicit splash mapping`);
+    for (const ch of ev.choices) {
+      const tc = structuredClone(royal);
+      const out = ch.result(tc, new E.RNG(108060), {
+        happy: () => {}, heal: () => {}, wound: () => {}, stones: n => { tc.spiritStones = Math.max(0, tc.spiritStones + n); },
+        herbs: n => { tc.herbs = Math.max(0, tc.herbs + n); }, karma: n => { tc.karma += n; },
+        qi: () => {}, note: () => {}, power: () => E.power(tc), fight: () => ["Victory! You drive them back!"],
+        giveArtifact: () => ["Heirloom."], learnTech: () => "Art",
+      });
+      assert(Array.isArray(out) && out.length > 0, `${id} choice returns narrative lines`);
+    }
+  }
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(uiSrc.includes("function openClanHall(") && uiSrc.includes('["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"]') && uiSrc.includes("function startClanRitualMini("),
+    "openClanHall 4-tab hub and startClanRitualMini wired in web/ui.js");
+}
+
+function testPolishInvariants() {
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const iconsSrc = readFileSync(new URL("../web/icons.js", import.meta.url), "utf8");
+  const cssSrc = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+
+  // 1. Every icon("...") referenced in ui.js exists in icons.js
+  const iconKeys = new Set([...iconsSrc.matchAll(/^\s{2}([A-Za-z0-9_]+)\s*:/gm)].map(m => m[1]));
+  for (const m of uiSrc.matchAll(/\bicon\(\s*["']([A-Za-z0-9_]+)["']/g)) {
+    assert(iconKeys.has(m[1]), `icon("${m[1]}") in web/ui.js must exist in web/icons.js`);
+  }
+
+  // 2. Every showTip("...") and Wave 6-8 Glossary entry exists in GLOSSARY
+  const glossMatch = uiSrc.match(/const GLOSSARY = \{([\s\S]*?)\n\};/);
+  const glossKeys = new Set([...(glossMatch?.[1] || "").matchAll(/^\s{2}([A-Za-z0-9_]+)\s*:/gm)].map(m => m[1]));
+  for (const k of ["clan", "bloodline", "grotto", "avatar", "weaponIntent", "insects", "haze", "abyss"]) {
+    assert(glossKeys.has(k), `GLOSSARY must document ${k}`);
+  }
+  for (const m of uiSrc.matchAll(/showTip\(\s*["']([A-Za-z0-9_]+)["']/g)) {
+    assert(glossKeys.has(m[1]), `showTip("${m[1]}") must exist in GLOSSARY`);
+  }
+
+  // 3. Every sw.js precached asset exists on disk
+  for (const m of swSrc.matchAll(/"(\.\/[^"]+)"/g)) {
+    const rel = m[1];
+    if (rel === "./") continue;
+    assert(existsSync(new URL(`../web/${rel.slice(2)}`, import.meta.url)), `sw.js precached file must exist: ${rel}`);
+  }
+
+  // 4. Live HUD alert chips, keyboard Escape/Anvil handler, full closeOverlay cleanup, and mobile/a11y CSS
+  assert(uiSrc.includes("⚠ Clan Crisis") && uiSrc.includes("🏮 Assembly") && uiSrc.includes("🌠 Starfall") && uiSrc.includes("☄ Calamity"),
+    "HUD chips surface live Clan Crisis, Assembly, Starfall, and Calamity alerts");
+  assert(uiSrc.includes('e.key === "Escape"') && uiSrc.includes('document.getElementById("mg-forge-needle")') && uiSrc.includes('tag === "BUTTON"'),
+    "keyboard listener handles Escape back/close and safe non-button Space/Enter Forge Anvil strike");
+  assert(uiSrc.includes('r.tabIndex = 0;') && uiSrc.includes('r.setAttribute("role", "button")'),
+    "tappable Character Sheet infoRows are keyboard-accessible");
+  assert(uiSrc.includes("Golden Core (Realm 4+)"), "Soul Avatar Glossary accurately cites Golden Core (Realm 4+)");
+  assert(uiSrc.includes("state.forgeMini = null;") && uiSrc.includes("state.talMini = null;") && uiSrc.includes("state.clanMini = null;"),
+    "closeOverlay sweeps all transient mini-game states");
+  assert(cssSrc.includes(".kv.tappable:focus-visible") && cssSrc.includes("prefers-reduced-motion") && cssSrc.includes("grid-template-columns: repeat(2, 1fr)"),
+    "style.css includes focus-visible, reduced-motion, and mobile 2-column .game-seg wrap polish");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3067,6 +4055,16 @@ try {
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
   test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
+  test("wave 6 celestial destiny & lineages: all 10 systems, bloodline burst, grotto suppression, companion resonance, assembly & ascension gate", testWave6CelestialSystems);
+  test("wave 6 narrative & art: 37 Gemini events/dialogues/sagas & 8 bespoke WebP artworks verified", testWave6NarrativeAndArt);
+  test("wave 6 review fixes: lowercase meta, empty annals, single atk/ward stack, spar vow exemption, codex id, gate/grotto/crater/disciple/omen/bloodline invariants", testWave6ReviewFixes);
+  test("wave 7 forbidden arcana & soul avatars: all 10 systems, avatar ally, swarm strike, weapon intent, forbidden arts, abyssal chasm, immortal talismans & samsara vault", testWave7ArcanaSystems);
+  test("wave 7 narrative & art: 35 Gemini events/dialogues/sagas & 9 bespoke WebP artworks verified", testWave7NarrativeAndArt);
+  test("wave 7 review fixes: vault eviction guard, insect rank/XP persistence, consign cap, forbidden targeting, abyss saga, legacy seat, repair cost, connected tribute & Heaven appraisal", testWave7ReviewFixes);
+  test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
+  test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
+  test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

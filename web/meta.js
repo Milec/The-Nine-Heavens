@@ -50,6 +50,16 @@ export const ACHIEVEMENTS = [
   ["dao_preacher", "Sage of Ten Thousand Listeners", "Hold a Public Dao Lecture that enlightens fellow cultivators."],
   ["realm_architect", "Architect of the Nine Heavens", "Construct a lasting World Landmark or Teleportation Array."],
   ["era_turner", "Turner of the Heavenly Tide", "Steer the World Era itself through a grand celestial ritual."],
+  ["star_seer", "Reader of the Star-Chart", "Divine the celestial heavens and harvest a fallen Starfall Crater."],
+  ["bloodline_sovereign", "Awakened Ancestral Blood", "Awaken a Primordial Bloodline to the Sovereign rank."],
+  ["assembly_champion", "Champion of the Grand Assembly", "Claim victory in a 12-year Grand Daoist Assembly."],
+  ["demon_slayer", "Severer of the Inner Demon", "Conquer your Inner Demon in the Heart-Demon Crucible."],
+  ["heaven_ascendant", "Immortal of the Nine Heavens", "Pass the Upper Heavenly Gate and enter the Immortal Hall."],
+  ["soul_avatar", "One Soul, Two Bodies", "Forge an External Soul Avatar to walk the realm alongside you."],
+  ["insect_lord", "Sovereign of the Spirit Swarm", "Raise a Spirit-Insect Swarm to Swarm-Lord or Immortal Gu rank."],
+  ["ancient_alchemist", "Grandmaster of Lost Formulas", "Refine an Ancient Pill Formula and awaken a Heaven-Patterned Pill."],
+  ["abyss_conqueror", "Conqueror of the Nine Nethers", "Clear the ninth floor of the Abyssal Chasm."],
+  ["samsara_keeper", "Keeper of the Samsara Mirror", "Enshrine a generational heirloom inside the Samsara Mirror Vault."],
 ];
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a[0], a]));
 
@@ -153,5 +163,167 @@ export function listWorldLegacy() {
 export function clearWorldLegacy() {
   load();
   M.worldLegacy = [];
+  save();
+}
+
+/* Upper Nine Heavens Immortal Hall (九天飞升仙录).
+ * Enshrines cultivators who passed the Ascension Gate so future mortal lives
+ * can pray to their Ascended Ancestor once per life for a Celestial Blessing. */
+export function recordAscendedImmortal(entry) {
+  if (!entry || !entry.name) return null;
+  load();
+  M.immortalHall = Array.isArray(M.immortalHall) ? M.immortalHall : [];
+  const item = {
+    id: entry.id || `imm_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    name: entry.name,
+    epithet: entry.epithet || "Immortal Ancestor",
+    daoKey: entry.daoKey || null,
+    bloodlineKey: entry.bloodlineKey || null,
+    element: entry.element || "Light",
+    realm: entry.realm || 8,
+    age: entry.age || 0,
+    grottoTier: entry.grottoTier || 0,
+    sectName: entry.sectName || "",
+    createdAt: Date.now(),
+  };
+  const idx = M.immortalHall.findIndex(x => x && x.name === item.name && x.epithet === item.epithet);
+  if (idx >= 0) M.immortalHall.splice(idx, 1);
+  M.immortalHall.unshift(item);
+  if (M.immortalHall.length > 8) M.immortalHall = M.immortalHall.slice(0, 8);
+  save();
+  return item;
+}
+export function listAscendedImmortals() {
+  load();
+  return Array.isArray(M.immortalHall) ? M.immortalHall.slice() : [];
+}
+export function clearAscendedImmortals() {
+  load();
+  M.immortalHall = [];
+  save();
+}
+
+/* Living Lineage Codices (宗门镇派典籍) & Grand Assembly Roll of Honor (群仙榜). */
+export function recordLineageCodex(entry) {
+  if (!entry || !entry.title) return null;
+  load();
+  M.lineageCodices = Array.isArray(M.lineageCodices) ? M.lineageCodices : [];
+  const existingIdx = M.lineageCodices.findIndex(x => x && x.title === entry.title && x.sectName === (entry.sectName || ""));
+  const existing = existingIdx >= 0 ? M.lineageCodices[existingIdx] : null;
+  const item = {
+    id: existing?.id || entry.id || `codex_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    title: entry.title,
+    founderName: entry.founderName || "",
+    sectName: entry.sectName || "",
+    tenetKey: entry.tenetKey || "sword_hall",
+    techKey: entry.techKey || null,
+    techName: entry.techName || "",
+    daoKey: entry.daoKey || null,
+    element: entry.element || "Light",
+    createdAt: existing?.createdAt || Date.now(),
+  };
+  if (existingIdx >= 0) M.lineageCodices.splice(existingIdx, 1);
+  M.lineageCodices.unshift(item);
+  if (M.lineageCodices.length > 6) M.lineageCodices = M.lineageCodices.slice(0, 6);
+  save();
+  return item;
+}
+export function listLineageCodices() {
+  load();
+  return Array.isArray(M.lineageCodices) ? M.lineageCodices.slice() : [];
+}
+export function clearLineageCodices() {
+  load();
+  M.lineageCodices = [];
+  save();
+}
+
+export function recordAssemblyChampion(entry) {
+  if (!entry || !entry.name) return null;
+  load();
+  M.assemblyRoll = Array.isArray(M.assemblyRoll) ? M.assemblyRoll : [];
+  const item = {
+    id: entry.id || `asm_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    name: entry.name,
+    bracket: entry.bracket || "martial",
+    locName: entry.locName || "",
+    year: entry.year || 0,
+    realm: entry.realm || 0,
+    createdAt: Date.now(),
+  };
+  M.assemblyRoll.unshift(item);
+  if (M.assemblyRoll.length > 12) M.assemblyRoll = M.assemblyRoll.slice(0, 12);
+  save();
+  return item;
+}
+export function listAssemblyChampions() {
+  load();
+  return Array.isArray(M.assemblyRoll) ? M.assemblyRoll.slice() : [];
+}
+export function clearAssemblyChampions() {
+  load();
+  M.assemblyRoll = [];
+  save();
+}
+
+/* Samsara Mirror Vault (轮回镜宝库) & Deepest Abyssal Record (九幽深渊志).
+ * Stores up to 2 generational heirlooms (artifact, ancient formula, or spirit insect)
+ * that future reincarnations or heirs may reclaim once per life. */
+export function storeSamsaraHeirloom(entry) {
+  if (!entry || !entry.kind || !entry.key) return null;
+  load();
+  M.samsaraVault = Array.isArray(M.samsaraVault) ? M.samsaraVault : [];
+  const idx = M.samsaraVault.findIndex(x => x && x.kind === entry.kind && x.key === entry.key);
+  if (idx < 0 && M.samsaraVault.length >= 2) return null;
+  const existing = idx >= 0 ? M.samsaraVault[idx] : null;
+  const item = {
+    id: existing?.id || entry.id || `sam_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    kind: entry.kind,         // "artifact" | "formula" | "insect"
+    key: entry.key,
+    label: entry.label || entry.key,
+    ownerName: entry.ownerName || "",
+    artifactData: entry.artifactData || null,
+    insectData: entry.insectData || null,
+    createdAt: existing?.createdAt || Date.now(),
+  };
+  if (idx >= 0) M.samsaraVault.splice(idx, 1);
+  M.samsaraVault.unshift(item);
+  save();
+  return item;
+}
+export function removeSamsaraHeirloom(id) {
+  load();
+  M.samsaraVault = Array.isArray(M.samsaraVault) ? M.samsaraVault : [];
+  const idx = M.samsaraVault.findIndex(x => x && x.id === id);
+  if (idx < 0) return null;
+  const [removed] = M.samsaraVault.splice(idx, 1);
+  save();
+  return removed;
+}
+export function listSamsaraVault() {
+  load();
+  return Array.isArray(M.samsaraVault) ? M.samsaraVault.slice() : [];
+}
+export function clearSamsaraVault() {
+  load();
+  M.samsaraVault = [];
+  save();
+}
+export function recordAbyssDepth(depth, name = "") {
+  load();
+  const d = Math.max(0, Math.min(9, Math.trunc(depth || 0)));
+  if (!M.abyssBest || d > (M.abyssBest.depth || 0)) {
+    M.abyssBest = { depth: d, name, at: Date.now() };
+    save();
+  }
+  return M.abyssBest;
+}
+export function bestAbyssDepth() {
+  load();
+  return M.abyssBest || { depth: 0, name: "" };
+}
+export function clearAbyssRecord() {
+  load();
+  M.abyssBest = { depth: 0, name: "" };
   save();
 }

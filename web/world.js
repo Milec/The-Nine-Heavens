@@ -171,7 +171,7 @@ function initialUnrest(type, band, rng) {
 }
 export function seedSpheresOfInfluence(locs) {
   if (!Array.isArray(locs)) return;
-  for (const l of locs) if (l.sectKey) l.controlSect = l.sectKey;
+  for (const l of locs) if (l.sectKey && l.controlSect === undefined) l.controlSect = l.sectKey;
   for (const seat of locs.filter(l => l.sectKey)) {
     for (const nid of seat.links || []) {
       const nb = locs[nid];
@@ -314,6 +314,22 @@ export function sectTerritory(c, sectKey) {
   if (!c || !c.world || !Array.isArray(c.world.locations) || !sectKey) return [];
   return c.world.locations.filter(l => l.controlSect === sectKey);
 }
+// Tribute follows owned roads from the sect's abode, without crossing rival land.
+export function connectedSectTerritory(c) {
+  const seat = locById(c, c.abodeLocation ?? c.location);
+  if (!seat) return [];
+  const seen = new Set([seat.id]);
+  const queue = [seat];
+  for (const loc of queue) {
+    for (const id of loc.links || []) {
+      const neighbor = locById(c, id);
+      if (neighbor?.controlSect !== "own" || seen.has(id)) continue;
+      seen.add(id);
+      queue.push(neighbor);
+    }
+  }
+  return queue.filter(loc => loc.controlSect === "own");
+}
 // Straight-line distance, in (rough) years of travel: near is 1, the far edge ~3.
 export function travelYears(c, toId) {
   const a = currentLoc(c), b = locById(c, toId);
@@ -342,9 +358,33 @@ export function seedWorld(c, rng) {
   };
   Object.defineProperty(c, "world", {
     configurable: true, enumerable: true,
-    get() { const world = generateWorld(rng); setWorld(world); return world; },
+    get() { const world = ensureCelestialWorld(generateWorld(rng), c.age); setWorld(world); return world; },
     set: setWorld,
   });
+}
+
+function ensureCelestialWorld(world, age = 0) {
+  if (!Object.hasOwn(D.CONSTELLATION_BY_KEY, world.constellation))
+    world.constellation = D.CONSTELLATIONS[age % D.CONSTELLATIONS.length].key;
+  if (!Array.isArray(world.starfalls)) world.starfalls = [];
+  const defaults = {
+    nextYear: (Math.floor(age / 12) + 1) * 12, locId: null, locName: null,
+    active: false, attendedYear: null, championName: null,
+  };
+  world.assembly ??= {};
+  for (const [key, value] of Object.entries(defaults))
+    if (world.assembly[key] === undefined) world.assembly[key] = value;
+  return world;
+}
+
+export function starfallAt(c, locId) {
+  return (c.world?.starfalls || []).find(site => site.locId === locId &&
+    site.spawnedAge <= c.age && site.expiresAge > c.age && !site.harvested && !site.rivalClaimed) || null;
+}
+
+export function assemblyAt(c, locId) {
+  const assembly = c.world?.assembly;
+  return assembly?.active && assembly.nextYear === c.age && assembly.locId === locId ? assembly : null;
 }
 
 function ensureLivingWorld(world) {
@@ -387,12 +427,14 @@ export function ensureWorld(c, rng, fresh = false) {
     c.journeyTo = null;
   }
   ensureLivingWorld(c.world);
+  ensureCelestialWorld(c.world, c.age);
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
   // Backfill roads for any world saved before the network existed.
   if (c.world.locations[0] && !c.world.locations[0].links) buildLinks(c.world.locations);
   // Seat any newly added sects onto an existing legacy map without disturbing
   // location IDs, coordinates, or the player's current location/abode.
   const locs = c.world.locations;
+  const hadControl = locs.some(l => l.controlSect !== undefined);
   const seated = new Set(locs.filter(l => l.sectKey).map(l => l.sectKey));
   for (const s of D.SECTS) {
     const key = s[0];
@@ -405,12 +447,12 @@ export function ensureWorld(c, rng, fresh = false) {
       || avail[0];
     if (pick) {
       pick.sectKey = key;
+      if (!pick.controlSect) pick.controlSect = key;
       if (SEAT_TRAITS[key] && !pick.trait) pick.trait = SEAT_TRAITS[key];
       seated.add(key);
     }
   }
   // Backfill Living Geography fields on legacy worlds
-  const hadControl = locs.some(l => l.controlSect !== undefined);
   for (const l of locs) {
     const band = biomeIndex(l.biome);
     if (l.vein == null) l.vein = initialVeinGrade(l.type, l.trait, band, rng);

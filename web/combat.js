@@ -185,6 +185,10 @@ export function makeBoss(c, rng, opts = {}) {
   return e;
 }
 
+function activeOmen(c) {
+  return c.omenSeal?.age === c.age ? D.OMEN_BY_KEY[c.omenSeal?.key] : undefined;
+}
+
 export function makeTribulation(c, rng) {
   // A survival race: endure the heavenly lightning while dispersing the cloud.
   const stance = E.reserveTribulationStance ? E.reserveTribulationStance(c)
@@ -194,7 +198,7 @@ export function makeTribulation(c, rng) {
   const karmaMult = karmic ? 1.12 : tier === "halo" ? 0.90 : 1;
   const name = karmic ? "Karmic Blood-Lightning Tribulation" : "Heavenly Tribulation";
   const power = E.power(c) * (0.70 + c.realm * 0.04) * (stance?.tribPowerMult ?? 1) * karmaMult
-    * (1 - (activeEpithetBoon(c)?.tribSoften || 0));
+    * (1 - (activeEpithetBoon(c)?.tribSoften || 0)) * (1 - (activeOmen(c)?.tribSoften ?? 0));
   const e = makeEnemy(c, rng, { kind: "tribulation", name, power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
   e.karmic = karmic;
   e.tribulationStance = stance?.key || "standard";
@@ -233,6 +237,71 @@ export function makeBeastTideWave(c, rng) {
 export function makeBountyTargetEnemy(c, npc, rng) {
   return makeEnemyFromNpc(c, { ...npc, name: npc?.name || "Wanted Cultivator" }, rng,
     { reward: (c.realm + 1) * 12 });
+}
+
+export function makeInnerDemonEnemy(c, rng) {
+  const element = playerCombatStats(c).element;
+  const haze = clampN(c.heartDemonHaze ?? 0, 0, 100);
+  const enemy = makeEnemy(c, rng, { kind: "rogue", name: "Inner-Demon Shadow (心魔幻影)", element,
+    power: Math.max(5, E.basePower(c) * (0.9 + haze * 0.003)) });
+  const [strike, ...arts] = playerSkills(c);
+  return { ...enemy, realm: c.realm, demonic: true,
+    kit: { basic: { ...strike, element }, moves: arts.map(m => ({ w: 3, m })) } };
+}
+
+const ASSEMBLY_RIVALS = [
+  { name: "Shen Qinghe, Azure Tide Prodigy", element: "Water", art: SKILLS.tide_palm, factor: 0.92 },
+  { name: "Yan Chixiao, Vermilion Flame Prodigy", element: "Fire", art: SKILLS.nine_yang, factor: 1.05 },
+  { name: "Bai Jianxin, Heavenly Sword Prodigy", element: "Metal", art: SKILLS.heavensword_myriad, factor: 1.18 },
+];
+
+export function makeAssemblyRivalEnemy(c, round = 1, rng) {
+  const { name, element, art, factor } = ASSEMBLY_RIVALS[round - 1] ?? ASSEMBLY_RIVALS[0];
+  const enemy = makeEnemy(c, rng, { kind: "rogue", name, element, power: E.basePower(c) * factor });
+  enemy.kit.moves.push({ w: 5, m: { ...art, element } });
+  return { ...enemy, realm: c.realm };
+}
+
+export function makeStarfallRivalEnemy(c, rng) {
+  const element = "Void";
+  const enemy = makeEnemy(c, rng, { kind: "rogue", name: "Star-Seizing Sword Prodigy", element,
+    factor: 1 });
+  enemy.kit.moves.push({ w: 5, m: SKILLS.starforge_descent });
+  return { ...enemy, realm: c.realm };
+}
+
+export function makeAscensionGuardianEnemy(c, layer = 1, rng) {
+  const gate = D.ASCENSION_LAYERS[layer - 1] ?? D.ASCENSION_LAYERS[0];
+  const guardians = ["Celestial Armored Warden", "Star-Sovereign Phantom", "Final Heavenly Arbiter"];
+  const elements = ["Metal", "Void", "Lightning"];
+  const enemy = makeBoss(c, rng, { name: `${guardians[gate.layer - 1]} of the ${gate.name}`,
+    power: E.basePower(c) * gate.powerMult, element: elements[gate.layer - 1] });
+  return { ...enemy, realm: c.realm };
+}
+
+export function makeAbyssalLordEnemy(c, depth = 1, rng = new E.RNG()) {
+  const floor = D.ABYSSAL_FLOOR_BY_DEPTH[depth] || D.ABYSSAL_FLOORS[0];
+  const element = floor.depth === 6 ? "Ice" : floor.depth >= 7 ? "Void" : "Dark";
+  const enemy = makeBoss(c, rng, { name: floor.boss, element, power: E.basePower(c) * floor.powerMult });
+  return { ...enemy, realm: c.realm, demonic: true };
+}
+
+export function makeVeinGuardianEnemy(c, loc, rng = new E.RNG()) {
+  const sect = D.SECT_BY_KEY[loc?.controlSect || loc?.sectKey];
+  const defender = sect ? `${sect[1]} Defender` : "Spirit-Vein Guardian";
+  const name = loc?.name ? `${defender} of ${loc.name}` : defender;
+  const factor = 0.85 + 0.1 * (loc?.vein || 0);
+  const enemy = makeBoss(c, rng, { name, element: sect?.[3] || "Earth", power: E.basePower(c) * factor });
+  return { ...enemy, realm: c.realm, demonic: sect?.[2] === "demonic" };
+}
+
+export function activeSpiritInsect(c) {
+  const insects = c?.spiritInsects;
+  const insectKey = c?.activeInsectKey || insects?.[0]?.key;
+  const insect = insects?.find(entry => entry?.key === insectKey);
+  return insect && Object.hasOwn(D.INSECT_BY_KEY, insectKey)
+    ? { spec: D.INSECT_BY_KEY[insectKey], rank: insect.rank || 1 }
+    : null;
 }
 
 export function lookupArtifact(c, key) {
@@ -297,16 +366,32 @@ export function playerCombatStats(c) {
   // crits, blurred footwork, void-piercing strikes, killing intent and the like.
   const dm = E.daoBattleMods(c);
   const maxQi = (40 + c.soul * 0.4 + c.realm * 6) * (1 + (ph.qiPool || 0) + (eq.qiMax || 0));
+  const bloodline = D.BLOODLINE_BY_KEY[c.bloodline?.key];
+  const rank = c.bloodline?.rank ?? 0;
+  const constellation = D.CONSTELLATION_BY_KEY[c.world?.constellation];
+  const tenet = c.ownSect ? D.LINEAGE_TENET_BY_KEY[c.lineageTenet] : undefined;
+  const vowAtk = c.vows?.reduce((sum, v) => sum + (D.VOW_BY_KEY[typeof v === "string" ? v : v?.key]?.atkBonus ?? 0), 0) ?? 0;
+  const corpseAtk = c.severedCorpses?.reduce((sum, key) => sum + (D.CORPSE_BY_KEY[key]?.atkBonus ?? 0), 0) ?? 0;
+  const waveAtk = rank * (bloodline?.atkPerRank ?? 0) + (constellation?.atkBonus ?? 0)
+    + (activeOmen(c)?.atkBonus ?? 0) + (tenet?.atkBonus ?? 0) + vowAtk + corpseAtk;
+  const haze = c.heartDemonHaze ?? 0;
+  const focus = haze >= 85 ? 0.88 : haze >= 60 ? 0.94 : 1;
+  const wi = D.weaponIntentTierOf(c.weaponIntent?.exp || 0);
+  const insect = activeSpiritInsect(c);
+  const insectScale = 1 + ((insect?.rank ?? 1) - 1) * 0.15;
+  const insectMitig = (insect?.spec.mitigBonus || 0) * insectScale;
+  const insectDodge = (insect?.spec.dodgeBonus || 0) * insectScale;
   return {
-    maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0)) * (1 + (dm.hp || 0)),
+    maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
     maxQi,
-    atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0)),
-    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0), 0, 0.8),
-    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0), 0, 0.85),
+    atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0) + waveAtk) * focus,
+    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig, 0, 0.8),
+    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0) + wi.crit, 0, 0.85),
     // A trained movement art (轻功) lends real evasion in battle, not just on the road.
-    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c), 0, 0.7),
+    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge, 0, 0.7),
     equipLifesteal: (eq.life || 0) + (dm.lifesteal || 0),
-    daoPierce: dm.pierce || 0,
+    daoPierce: (dm.pierce || 0) + wi.pierce,
+    weaponExecBonus: wi.execBonus,
     healBonus: ph.healBonus || 0, vsDemon: ph.vsDemon || 0, burnImmune: !!ph.burnImmune,
     // A tempered Dao Heart shrugs off mind-afflictions (stun/weaken) in battle.
     mentalResist: clampN(E.mentalResist(c) + dm.mentalResist, 0, 1),
@@ -807,4 +892,27 @@ function finishBattle(B) {
   }
   if (c.alive) E.recomputeMaxHp(c);
   return lines;
+}
+
+export function makeClanRaiderEnemy(c, crisisKey, rng) {
+  const sp = D.CLAN_CRISIS_BY_KEY[crisisKey] || D.CLAN_CRISES[0];
+  const isBeast = crisisKey === "beast_incursion";
+  return makeEnemy(c, rng, {
+    kind: isBeast ? "beast" : "rogue",
+    name: `${sp.name} Leader`,
+    factor: sp.threatMult,
+    element: isBeast ? "Fire" : "Metal",
+    reward: sp.rewardStones,
+  });
+}
+
+export function makeRivalHouseChampion(c, houseKey, rng) {
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey] || D.RIVAL_CLANS[0];
+  return makeEnemy(c, rng, {
+    kind: "rogue",
+    name: `${house.name} Champion`,
+    factor: 1.05,
+    element: house.element || "Metal",
+    reward: 90,
+  });
 }

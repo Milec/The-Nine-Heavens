@@ -176,7 +176,7 @@ export function refineChance(c, key) {
   return clamp(0.92 - lvl * 0.12 + skill, 0.2, 0.95);
 }
 export const canRefine = (c, key) => c.artifacts.includes(key) && refineLevel(c, key) < REFINE_MAX;
-export function refineTreasure(c, key, rng) {
+export function refineTreasure(c, key, rng, opts = {}) {
   if (!artifactMeta(c, key) || !c.artifacts.includes(key)) return ["You do not possess that treasure."];
   if (refineLevel(c, key) >= REFINE_MAX) return ["This treasure is refined to its limit — its spirit can bear no more."];
   const cost = refineCost(c, key);
@@ -184,7 +184,9 @@ export function refineTreasure(c, key, rng) {
   c.spiritStones -= cost;
   if (!c.refinement) c.refinement = {};
   const name = artifactMeta(c, key)[1];
-  if (rng.random() < refineChance(c, key)) {
+  const bonus = Number.isFinite(opts.bonusChance) ? clamp(opts.bonusChance, -0.25, 0.35) : 0;
+  const chance = clamp(refineChance(c, key) + bonus, 0.1, bonus > 0 ? 0.98 : 0.95);
+  if (rng.random() < chance) {
     c.refinement[key] = refineLevel(c, key) + 1;
     note(c, `Refined the ${name} to +${c.refinement[key]} (祭炼).`);
     return [`✦ You feed spirit stones into the ${name}'s spirit-fire. The treasure hums and brightens — refined to +${c.refinement[key]}!`];
@@ -229,7 +231,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
     (1 + sectSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
     eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
-    (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0)) *
+    (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus")) *
     Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250);
 }
 // Martial might from body cultivation — its own power base, independent of qi
@@ -252,7 +254,7 @@ export function basePower(c, includeEpithet = true) {
   const rf = c.realm * 10 + c.stage + 1;
   const base = Math.pow(rf, 2.1) + bodyMartialBase(c);
   const might = base * (1 + c.constitution * 0.8 / 100 + c.soul * 0.5 / 100) + techAtkBonus(c) * rf;
-  return might * (1 + (includeEpithet ? activeEpithetBoon(c).atk || 0 : 0));
+  return might * (1 + (includeEpithet ? (activeEpithetBoon(c).atk || 0) + celestialModifier(c, "atkBonus") : 0));
 }
 export function power(c, includeEpithet = true) {
   return basePower(c, includeEpithet) * (1 + artifactAtkPct(c) + daoPowerBonus(c)) + beastPower(c);
@@ -299,7 +301,7 @@ export function recomputeMaxHp(c) {
   const rf = c.realm * 10 + c.stage + 1;
   const br = D.bodyRealmAt(c.bodyRealm || 0);
   c.maxHp = ((40 + c.constitution * 1.5 + rf * 12) * (1 + br[4]) + bodyMartialBase(c) * 0.12) *
-    (1 - scarPenalty(c, "hpPen"));
+    (1 - scarPenalty(c, "hpPen")) * (1 + (D.BLOODLINE_BY_KEY[c.bloodline?.key]?.hpPerRank || 0) * (c.bloodline?.rank || 0));
   c.hp = c.hp > 0 ? Math.min(c.hp, c.maxHp) : c.maxHp;
 }
 // Lifespan = your qi realm's span, lengthened by a tempered body and longevity pills.
@@ -368,6 +370,8 @@ function newCharacter() {
     movementArts: [], moveMastery: {}, customTechs: [],
     mastery: {},
     ...cosmosDefaults(),
+    ...celestialDefaults(),
+    ...forbiddenArcanaDefaults(),
     hp: 50, maxHp: 50, alive: true, causeOfDeath: "", log: [],
   };
 }
@@ -420,6 +424,8 @@ export function migrateSave(c, rng = new RNG()) {
   }
   const defaults = cosmosDefaults();
   for (const [key, value] of Object.entries(defaults)) c[key] ??= value;
+  migrateCelestialState(c);
+  migrateForbiddenArcana(c);
   c.intel = { ...defaults.intel, ...c.intel };
   c.customArtifacts = c.customArtifacts.map(customArtifactRecord);
   for (const key of ["arraySkill", "pillToxicity", "heavenlySuppression"])
@@ -499,7 +505,7 @@ export function generateCharacter(rng, name, opts = {}) {
       return world;
     },
   });
-  c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: c.location, standing: 0, wealth: 0, lastAided: null };
+  c.clan = null; ensureClan(c);
   note(c, `Born as ${c.name}, ${c.backgroundName}.`);
   note(c, `Spiritual root: ${c.root.display}.`);
   return c;
@@ -1386,6 +1392,7 @@ function advanceAge(c, rng, msgs) {
       note(c, "Died of old age.");
     }
   }
+  if (c.alive) msgs.push(...tickCelestialYear(c, rng));
 }
 
 export const BREAKTHROUGH_LORE = [null,
@@ -1416,8 +1423,9 @@ export function breakthroughChance(c) {
   chance += eraBreakBonus(c);                     // a Dawn of Ascension eases the heavens
   chance += activeBrewEffects(c).breakBonus || 0;
   if (c.intel?.breakOmen) chance += 0.06;
+  chance += c.ancientBreakthroughBonus || 0;
   if (checkEnlightenmentWall(c)) chance -= 0.20;
-  return clamp(chance - toxicityPenalty(c), 0.02, 0.97);
+  return clamp(chance + celestialModifier(c, "breakBonus") - toxicityPenalty(c) - (c.heartDemonHaze || 0) / 500, 0.02, 0.97);
 }
 
 export function attemptBreakthrough(c, rng, opts = {}) {
@@ -1433,6 +1441,7 @@ export function attemptBreakthrough(c, rng, opts = {}) {
   const wall = checkEnlightenmentWall(c);
   if (wall) msgs.push(wall.hint);
   if (c.intel) c.intel.breakOmen = false;
+  c.ancientBreakthroughBonus = 0;
   msgs.push(`You marshal your qi to break into ${next[0]} (${next[1]})... [${Math.floor(chance * 100)}% chance]`);
   if (c.breakthroughPills > 0) { c.breakthroughPills -= 1; consumePillGrade(c, "breakthrough"); msgs.push("  You swallow a Foundation Breakthrough Pill to steady the dao."); }
   c.qi -= qiToNext(c);
@@ -1455,6 +1464,7 @@ export function attemptBreakthrough(c, rng, opts = {}) {
       else pushAll(msgs, tribulation(c, rng));
     }
   } else {
+    shiftHeartDemonHaze(c, 4 + c.realm, "failed breakthrough");
     const backlash = (c.realm + 1) * 0.04;
     msgs.push("✗ The breakthrough fails; qi-deviation tears through your meridians.");
     if (rng.random() < backlash && rng.random() > (c.luck + c.soul) / 500.0) {
@@ -1464,6 +1474,7 @@ export function attemptBreakthrough(c, rng, opts = {}) {
     } else {
       c.hp = Math.max(1, c.hp - c.maxHp * rng.uniform(0.3, 0.7));
       c.stage = Math.max(0, c.stage - 1);
+    shiftHeartDemonHaze(c, 6, "heart demon attack");
       if (c.realm >= 4 && rng.random() < backlash) pushAll(msgs, inflictDaoScar(c, "meridian_tear"));
       msgs.push("You survive, gravely wounded, and slip back a stage.");
     }
@@ -1472,8 +1483,8 @@ export function attemptBreakthrough(c, rng, opts = {}) {
 }
 
 function heartDemon(c, rng) {
-  if (c.karma >= -30) return [];
-  const peril = Math.min(0.6, (-c.karma - 30) / 220.0);
+  if (c.karma >= -30 && (c.heartDemonHaze || 0) < 25) return [];
+  const peril = Math.min(0.6, Math.max(0, -c.karma - 30) / 220 + (c.heartDemonHaze || 0) / 150);
   const ward = daoHeartWard(c);
   const msgs = ["", "👁 A heart demon rises from your karma to devour your dao heart..."];
   if (rng.random() < peril - ward) {
@@ -1531,7 +1542,7 @@ function tribulation(c, rng) {
   let survived = 0;
   const karmaFactor = 1.0 + clamp(c.karma / 400.0, -0.30, 0.30);
   const merit = meritTier(c);
-  const fury = tribulationStanceEffect(c).tribPowerMult * (1 - (activeEpithetBoon(c).tribSoften || 0)) *
+  const fury = tribulationStanceEffect(c).tribPowerMult * (1 - (activeEpithetBoon(c).tribSoften || 0) - (activeOmen(c)?.tribSoften || 0)) *
     (merit === "halo" ? 0.9 : merit === "karma_fire" ? 1.12 : 1);
   const defense = power(c) * (1 + c.constitution / 80.0 + c.soul / 110.0) * karmaFactor;
   for (let w = 1; w <= waves; w++) {
@@ -1586,7 +1597,10 @@ export function fight(c, rng, enemy) {
 
   if (ePower > power(c) * 1.45) {
     const flee = 0.45 + c.luck / 250.0 + c.soul / 400.0;
-    if (rng.random() < flee) { msgs.push("  Sensing a foe far beyond you, you wisely flee. (no spoils, but you live)"); return msgs; }
+    if (rng.random() < flee) {
+      msgs.push("  Sensing a foe far beyond you, you wisely flee. (no spoils, but you live)", ...checkVowIntegrity(c, "flee"));
+      return msgs;
+    }
     msgs.push("  It is far stronger than you, and you cannot break away!");
   }
 
@@ -1894,12 +1908,14 @@ export function beastGrow(c, rng) {
   const b = c.beast; if (!b || !b.alive) return;
   normalizeBeast(b);
   b.fedThisYear = 0;
-  b.power *= rng.uniform(1.0, 1.03);
+  const dilation = grottoBonus(c).dilation;
+  b.power *= 1 + (rng.uniform(1.0, 1.03) - 1) * dilation;
+  if ((c.grotto?.tier || 0) >= 1) b.bond = clamp((b.bond || 0) + Math.round(1.5 * c.grotto.tier), 0, 100);
   // higher-ranked beasts pace closer to their master's strength.
   const target = power(c) * (0.45 + 0.09 * (b.rank || 1));
   if (b.power < target) b.power += (target - b.power) * 0.06;
   // a year fighting and roaming at your side earns a little experience.
-  b.exp = (b.exp || 0) + 1 + Math.floor((b.bond || 50) / 40);
+  b.exp = (b.exp || 0) + Math.floor(dilation * (1 + Math.floor((b.bond || 50) / 40)));
 }
 
 export const beastAdvanceReady = c => {
@@ -1942,8 +1958,20 @@ export function advanceBeast(c, rng) {
 
 /* ------------------------------ alchemy ---------------------------------- */
 export function alchemySuccess(c, recipe) {
-  return clamp(recipe[3] + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c)
-    + (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0), 0.05, 0.97);
+  return alchemyChance(c, recipe[3]);
+}
+export function alchemyAssistBonus(c, includeCauldronFull = false) {
+  const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
+  const cauldronBonus = cauldron ? cauldron.alchBonus * (includeCauldronFull ? 1 : 0.5) : 0;
+  const beeBonus = c.spiritInsects?.some(i => i.key === "jade_bees") ? 0.04 : 0;
+  const av = activeSoulAvatar(c);
+  const avatarAlchBonus = av?.key === "alchemy_vessel" ? 0.03 * av.tier : 0;
+  return (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0)
+    + celestialModifier(c, "alchemyBonus") + cauldronBonus + beeBonus + avatarAlchBonus;
+}
+function alchemyChance(c, baseChance, includeCauldronFull = false) {
+  return clamp(baseChance + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c)
+    + alchemyAssistBonus(c, includeCauldronFull), 0.05, 0.97);
 }
 export function refine(c, rng, recipeKey) {
   const recipe = D.PILL_BY_KEY[recipeKey]; if (!recipe) return ["No such recipe."];
@@ -2009,7 +2037,12 @@ const marketMult = c => {
   const loc = World.currentLoc(c);
   const treaty = c.sectTreaties?.[loc?.controlSect || loc?.sectKey];
   const favor = c.merchantFavor?.[c.location] || 0;
-  const discount = Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0) + (activeEpithetBoon(c).marketDisc || 0);
+  const sent = regionalSentiment(c).score;
+  const sentAdj = sent >= 50 ? 0.06 : sent <= -45 ? -0.08 : 0;
+  const biome = World.biomeKeyOf(loc);
+  const clanAllianceDisc = D.RIVAL_CLANS.some(h => h.biome === biome && c.clan?.rivalClans?.[h.key]?.status === "marriage_pact") ? 0.05 : 0;
+  const discount = clamp(Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0)
+    + (activeEpithetBoon(c).marketDisc || 0) + (activeOmen(c)?.tradeDisc || 0) + sentAdj + clanAllianceDisc, -0.15, 0.45);
   return (D.eraAt(c.era)[7] || 1) * (c.priceMult || 1) * (1 - discount);
 };
 const TREASURE_BASE = { Mortal: 25, Spirit: 130, Earth: 600, Heaven: 3000, Immortal: 16000 };
@@ -2088,17 +2121,22 @@ export function buyTalisman(c, key, rng) {
   return [`You buy a ${t.name} for ${p} stones.`];
 }
 // Inscribe a talisman yourself (a deed): costs herbs; soul & comprehension ease it.
-export function inscribeTalisman(c, key, rng) {
+export function inscribeTalisman(c, key, rng, opts = {}) {
   const t = D.TALISMANS[key]; if (!t) return ["No such talisman."];
   if (c.herbs < t.herbs) return [`You need ${t.herbs} spirit herbs to inscribe a ${t.name}; you have ${c.herbs}.`];
   if (!c.talismans) c.talismans = {};
   c.herbs -= t.herbs;
-  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004, 0.1, 0.97);
+  const bonusC = Number.isFinite(opts.bonusChance) ? clamp(opts.bonusChance, -0.25, 0.35) : 0;
+  const bonusS = Number.isFinite(opts.bonusSkill) ? Math.floor(clamp(opts.bonusSkill, 0, 10)) : 0;
+  const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
+  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004 + bonusC, 0.1, bonusC > 0 ? 0.98 : 0.97);
   if (rng.random() <= chance) {
-    const n = 1 + (rng.random() < 0.30 ? 1 : 0);
+    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4) + bonusS);
+    const n = 1 + (rng.random() < 0.30 ? 1 : 0) + bonusY;
     c.talismans[key] = (c.talismans[key] || 0) + n;
-    return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success)`];
+    return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success · Talisman ${c.talismanSkill}/100)`];
   }
+  c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + 1);
   return [`The spirit-script smears and the paper blackens — the inscription fails. (${Math.floor(chance * 100)}% success)`];
 }
 
@@ -2130,10 +2168,13 @@ export function sellTreasure(c, key) {
   if (isNatalTreasure(c, key)) return ["Your Natal Treasure is bound to your soul."];
   if (isEquipped(c, key)) return ["Unbind it before selling — you won't part with an equipped treasure."];
   const v = sellTreasureValue(c, key);
-  c.artifacts.splice(c.artifacts.indexOf(key), 1);
-  if (c.refinement) delete c.refinement[key];
+  removeArtifact(c, key);
   c.spiritStones += v;
   return [`You sell the ${artifactMeta(c, key)[1]} for ${v} stones.`];
+}
+function removeArtifact(c, key) {
+  c.artifacts.splice(c.artifacts.indexOf(key), 1);
+  if (c.refinement) delete c.refinement[key];
 }
 export function sellSpareHerbs(c, n = 5) {
   if (c.herbs < n) return [`You don't have ${n} spare herbs.`];
@@ -3148,6 +3189,10 @@ export function sparReward(c, rng, outcome, opts = {}) {
     msgs.push(`  Crossing blows hones ${name}. (+${gain} mastery)`);
     if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
   }
+  if (!opts.skipWeaponIntent) {
+    const wiRes = gainWeaponIntent(c, win ? rng.randint(4, 7) : rng.randint(2, 4));
+    if (wiRes.messages?.length) msgs.push(...wiRes.messages.map(m => `  ✦ ${m}`));
+  }
   // A hard exchange clarifies the dao: a little qi toward your next stage.
   if (c.awakened && c.root && c.root.key !== "none") {
     const frac = (win ? rng.uniform(0.06, 0.12) : rng.uniform(0.02, 0.05)) * scale;
@@ -3341,30 +3386,38 @@ export function tickGeography(c, rng) {
   World.syncLocation(c);
 }
 
-export function trainArray(c, rng) {
+export function trainArray(c, rng, opts = {}) {
   if (!c.alive || c.arraySkill >= 100) return ["Your formation mastery cannot increase further."];
-  const gain = rng.randint(2, 5);
+  const bonusS = Number.isFinite(opts.bonusSkill) ? Math.floor(clamp(opts.bonusSkill, 0, 10)) : 0;
+  const gain = rng.randint(2, 5) + bonusS;
   c.arraySkill = clamp((c.arraySkill || 0) + gain, 0, 100);
   if (c.arraySkill >= 50) Meta.unlock("array_master");
-  return [`You study the flow between formation nodes. (Formation mastery ${c.arraySkill}/100)`];
+  return [`You study the flow between formation nodes (+${gain}). (Formation mastery ${c.arraySkill}/100)`];
 }
 
-function payFormation(c, spec) {
+function payFormation(c, spec, discount = 0) {
   if (!Object.hasOwn(spec || {}, "minSkill")) return "Unknown formation.";
   if ((c.arraySkill || 0) < spec.minSkill) return `Requires formation mastery ${spec.minSkill}.`;
-  if (c.spiritStones < spec.stones || c.herbs < spec.herbs)
-    return `Requires ${spec.stones} stones and ${spec.herbs} herbs.`;
-  c.spiritStones -= spec.stones;
-  c.herbs -= spec.herbs;
+  const d = Number.isFinite(discount) ? clamp(discount, 0, 0.5) : 0;
+  const mult = clamp(1 - d, 0.5, 1);
+  const stones = Math.max(0, Math.round(spec.stones * mult));
+  const herbs = Math.max(0, Math.round(spec.herbs * mult));
+  if (c.spiritStones < stones || c.herbs < herbs)
+    return `Requires ${stones} stones and ${herbs} herbs.`;
+  c.spiritStones -= stones;
+  c.herbs -= herbs;
   return null;
 }
 
-export function craftBattleArray(c, key) {
-  const spec = D.BATTLE_ARRAY_BY_KEY[key], error = payFormation(c, spec);
+export function craftBattleArray(c, key, opts = {}) {
+  const d = Number.isFinite(opts.discount) ? clamp(opts.discount, 0, 0.5) : 0;
+  const spec = D.BATTLE_ARRAY_BY_KEY[key], error = payFormation(c, spec, d);
   if (error) return [error];
   const stock = c.battleArrays ||= {};
-  stock[key] = (stock[key] || 0) + 1;
-  return [`You inscribe a ${spec.name} for battle.`];
+  const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
+  const count = 1 + bonusY;
+  stock[key] = (stock[key] || 0) + count;
+  return [`You inscribe ${count > 1 ? `${count}× ` : "a "}${spec.name} for battle${d > 0 ? " (resonance discount!)" : ""}.`];
 }
 
 function installWard(c, field, key) {
@@ -3395,10 +3448,12 @@ export function disarmRuinHazard(c, rng, difficulty = 30) {
 export function addPillToxicity(c, quality = "normal") {
   if (typeof quality === "number" && !Number.isFinite(quality)) return c.pillToxicity || 0;
   const amount = typeof quality === "number" ? quality : ({ crude: 8, normal: 4, fine: 0, flawless: -10 })[quality.toLowerCase()] ?? 4;
+  const cauldronTox = D.CAULDRON_BY_TIER[c.cauldronTier]?.toxReduce || 0;
   const adjusted = amount > 0
-    ? Math.max(0, amount - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1)
+    ? Math.max(0, amount * (1 - cauldronTox) - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1)
     : amount;
   c.pillToxicity = clamp((c.pillToxicity || 0) + adjusted, 0, 100);
+  checkVowIntegrity(c, "pillToxicity");
   return c.pillToxicity;
 }
 
@@ -3465,7 +3520,7 @@ export function artifactMeta(c, key) {
   return [key, name, slot, grade, effects, desc, element];
 }
 
-export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
+export function forgeArtifact(c, rng, material, slot = "weapon", name = "", opts = {}) {
   const spec = D.SPECIALTY_BY_KEY[material];
   if (!spec?.forForge || !(c.specialties?.[material] > 0)) return ["Forging requires a specialty material you possess."];
   if (!D.EQUIP_SLOT_KEYS.includes(slot)) return ["Choose a valid equipment slot."];
@@ -3475,8 +3530,15 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   c.spiritStones -= cost;
   c.herbs -= 3;
   c.specialties[material]--;
+  const bloodCost = Number.isFinite(opts.bloodCost) ? Math.floor(clamp(opts.bloodCost, 0, 20)) : 0;
+  if (bloodCost > 0 && Number.isFinite(c.health)) {
+    c.health = Math.max(1, c.health - bloodCost);
+  }
   const flame = activeFlame(c);
-  if (flame && tier < 3 && rng.random() < flame.forgeBonus) tier++;
+  const conKey = currentConstellation(c)?.key;
+  const bonusElev = Number.isFinite(opts.bonusElev) ? clamp(opts.bonusElev, 0, 0.5) : 0;
+  const forgeElev = (flame?.forgeBonus || 0) + (material === "starfall_ore" || conKey === "white_tiger" || conKey === "purple_tenuity" ? 0.20 : 0) + bonusElev;
+  if (forgeElev > 0 && tier < 3 && rng.random() < Math.min(bonusElev > 0 ? 0.92 : 0.85, forgeElev)) tier++;
   const grade = ["Mortal", "Spirit", "Earth", "Heaven"][tier];
   const artifacts = c.customArtifacts ||= [];
   const suffix = rng.randint(0, 0xffffffff);
@@ -3488,7 +3550,12 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
     { [field]: +val.toFixed(3) }, flame ? `Forged from ${spec.name} in the ${flame.name}.` : `Forged from ${spec.name}.`,
     flame?.element || spec.element]));
-  return acquireArtifact(c, key);
+  const msgs = acquireArtifact(c, key);
+  const bonusRef = Number.isFinite(opts.bonusRefine) ? Math.floor(clamp(opts.bonusRefine, 0, 2)) : 0;
+  if (bonusRef > 0 && bumpRefinement(c, key, bonusRef) > 0) {
+    msgs.push(`✦ Masterwork hammer-work tempers the new treasure straight to +${refineLevel(c, key)}!`);
+  }
+  return msgs;
 }
 
 export const isNatalTreasure = (c, key) => !!key && c.natalTreasure === key;
@@ -3716,12 +3783,89 @@ export function tickFeuds(c, rng) {
   return [`${enemy.name} catches you in an ambush. You escape wounded.`];
 }
 
+const CLAN_GIVEN_NAMES = ["Ming", "Shan", "Yue", "Feng", "Hao", "Ling", "Chen", "Qing", "Zhe", "Ruo", "Xuan", "Bo"];
+
+function seedClanKinsmen(surname, hallTier = 0) {
+  const baseRealm = Math.min(3, Math.max(1, hallTier));
+  return [
+    { id: "k_elder_1",   name: `${surname} ${CLAN_GIVEN_NAMES[0]}`, role: "elder",   realm: Math.min(4, baseRealm + 1), talent: 55 + hallTier * 6, loyalty: 82, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "k_captain_1", name: `${surname} ${CLAN_GIVEN_NAMES[1]}`, role: "captain", realm: baseRealm,                   talent: 52 + hallTier * 5, loyalty: 80, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "k_steward_1", name: `${surname} ${CLAN_GIVEN_NAMES[2]}`, role: "steward", realm: Math.max(0, baseRealm - 1), talent: 48 + hallTier * 4, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+  ];
+}
+
+function defaultRivalClans(bgKey) {
+  const out = {};
+  for (const h of D.RIVAL_CLANS) {
+    out[h.key] = {
+      rel: bgKey === "royal" ? 15 : bgKey === "noble" ? 8 : bgKey === "fallen" ? -12 : 0,
+      status: "neutral", // "neutral" | "allied" | "marriage_pact" | "feud"
+    };
+  }
+  return out;
+}
+
 export function ensureClan(c) {
+  const surname = (c.name || "Lin").split(/\s+/)[0];
   if (!c.clan) {
     const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
-    c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: seat?.id ?? c.location, standing: 0, wealth: 0, lastAided: null };
+    const start = D.CLAN_BG_STARTS[c.backgroundKey] || { standing: 0, wealth: 0, hallTier: 0 };
+    c.clan = {
+      name: `${surname} Clan`,
+      seatLoc: seat?.id ?? c.location,
+      standing: start.standing,
+      wealth: start.wealth,
+      hallTier: start.hallTier,
+      manuals: [],
+      vault: [],
+      ancestralTablets: start.hallTier > 0 ? [{ name: `First Ancestor ${surname}`, title: "House Founder", realm: start.hallTier + 2, generation: 0 }] : [],
+      kinsmen: seedClanKinsmen(surname, start.hallTier),
+      rivalClans: defaultRivalClans(c.backgroundKey),
+      crisis: null,
+      lastAided: null,
+      lastWorshipAge: -99,
+      lastAwakeningAge: -99,
+      lastDrawAge: -99,
+      lastDuelAge: -99,
+    };
   }
-  return c.clan;
+  const clan = c.clan;
+  if (!Number.isFinite(clan.standing)) clan.standing = 0;
+  if (!Number.isFinite(clan.wealth)) clan.wealth = 0;
+  clan.hallTier = clamp(Math.trunc(clan.hallTier) || 0, 0, D.CLAN_HALLS.length - 1);
+  if (!Array.isArray(clan.manuals)) clan.manuals = [];
+  if (!Array.isArray(clan.vault)) clan.vault = [];
+  if (!Array.isArray(clan.ancestralTablets)) clan.ancestralTablets = [];
+  if (!Array.isArray(clan.kinsmen) || !clan.kinsmen.length) clan.kinsmen = seedClanKinsmen(surname, clan.hallTier);
+  if (!clan.rivalClans || typeof clan.rivalClans !== "object") clan.rivalClans = defaultRivalClans(c.backgroundKey);
+  for (const h of D.RIVAL_CLANS) {
+    if (!clan.rivalClans[h.key]) clan.rivalClans[h.key] = { rel: 0, status: "neutral" };
+  }
+  if (clan.lastWorshipAge == null) clan.lastWorshipAge = -99;
+  if (clan.lastAwakeningAge == null) clan.lastAwakeningAge = -99;
+  if (clan.lastDrawAge == null) clan.lastDrawAge = -99;
+  if (clan.lastDuelAge == null) clan.lastDuelAge = -99;
+  return clan;
+}
+
+export function clanMartialPower(c) {
+  const clan = ensureClan(c);
+  const tier = D.clanTierOf(clan.standing)[0];
+  const hall = clan.hallTier || 0;
+  const kinsPower = (clan.kinsmen || []).filter(k => k.alive).reduce((acc, k) => acc + (k.realm + 1) * 22 + Math.round((k.talent || 50) * 0.4), 0);
+  const pactBonus = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length * 35;
+  return tier * 25 + hall * 30 + clan.manuals.length * 14 + clan.vault.length * 18 + kinsPower + pactBonus;
+}
+
+function spendClanOrPersonal(c, cost) {
+  const clan = ensureClan(c);
+  const total = (clan.wealth || 0) + (c.spiritStones || 0);
+  if (total < cost) return null;
+  const fromClan = Math.min(clan.wealth || 0, cost);
+  const fromSelf = cost - fromClan;
+  clan.wealth -= fromClan;
+  c.spiritStones -= fromSelf;
+  return { fromClan, fromSelf };
 }
 
 export function clanAction(c, action, manual = null) {
@@ -3740,8 +3884,8 @@ export function clanAction(c, action, manual = null) {
     }
     case "bestow_manual":
       if (!manual || !c.techniques.includes(manual)) return ["Choose a manual you have learned."];
-      if (clan.manuals?.includes(manual)) return ["The clan already holds that manual."];
-      (clan.manuals ||= []).push(manual);
+      if (clan.manuals.includes(manual)) return ["The clan already holds that manual."];
+      clan.manuals.push(manual);
       clan.standing += 12 + techTier(c, manual) * 4;
       break;
     case "defend":
@@ -3757,17 +3901,299 @@ export function clanAction(c, action, manual = null) {
   return [`You aid the ${clan.name}. (Standing ${clan.standing})`, ...satisfyEnlightenment(c, 4)];
 }
 
-export function tickClan(c) {
+export function upgradeClanHall(c) {
+  const clan = ensureClan(c);
+  const next = D.CLAN_HALL_BY_TIER[(clan.hallTier || 0) + 1];
+  if (!c.alive || !next) return celestialResult(false, "Your Ancestral Clan Compound has reached the Immortal Dynasty Citadel peak.");
+  const paid = spendClanOrPersonal(c, next.cost);
+  if (!paid) return celestialResult(false, `Upgrading to ${next.name} requires ${next.cost} stones (combined Clan Treasury + personal stones).`);
+  clan.hallTier = next.tier;
+  clan.standing += 20 * next.tier;
+  World.shiftProsperity(World.locById(c, clan.seatLoc), 6);
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  return celestialResult(true, `✦ Banners rise over your new ${next.name} (${next.cn})! Vault cap ${next.vaultCap}, +${Math.round(next.bloodlineBonus * 100)}% bloodline tempering (${paid.fromClan} treasury + ${paid.fromSelf} personal stones).`, { hall: next });
+}
+
+export function drawClanTreasury(c) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot draw from the clan treasury.");
+  if (clan.lastDrawAge === c.age) return celestialResult(false, "You already drew a stipend from the Clan Treasury this year.");
+  if ((clan.wealth || 0) < 40) return celestialResult(false, "The Clan Treasury holds fewer than 40 spirit stones.");
+  const amount = Math.max(20, Math.floor(clan.wealth * 0.30));
+  clan.wealth -= amount;
+  c.spiritStones += amount;
+  clan.standing = Math.max(0, clan.standing - 6);
+  clan.lastDrawAge = c.age;
+  return celestialResult(true, `You draw ${amount} spirit stones from the ${clan.name} treasury (−6 standing; ${clan.wealth} stones remain).`, { amount });
+}
+
+export function storeClanHeirloom(c, artKey) {
+  const clan = ensureClan(c);
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  if (!c.alive) return celestialResult(false, "Cannot store an heirloom.");
+  if (clan.vault.length >= hall.vaultCap)
+    return celestialResult(false, `Clan Heirloom Vault is full (${clan.vault.length}/${hall.vaultCap}). Upgrade your Clan Hall or claim an heirloom first.`);
+  if (clan.vault.some(v => v.key === artKey))
+    return celestialResult(false, "The Clan Heirloom Vault already holds a copy of that treasure.");
+  ensureEquipment(c);
+  const art = artifactMeta(c, artKey);
+  if (!art || !c.artifacts.includes(artKey) || isEquipped(c, artKey) || isNatalTreasure(c, artKey))
+    return celestialResult(false, "Choose a spare, unequipped, non-Natal treasure to enshrine in the Clan Vault.");
+  const customRecord = c.customArtifacts?.find(a => (a?.key ?? a?.[0]) === artKey);
+  clan.vaultSeq = (clan.vaultSeq || 0) + 1;
+  const item = {
+    id: `cv_${clan.vaultSeq}_${artKey}`,
+    key: artKey,
+    label: art[1],
+    grade: art[3],
+    refinement: refineLevel(c, artKey),
+    customRecord: customRecord ? structuredClone(customRecord) : null,
+  };
+  removeArtifact(c, artKey);
+  if (c.refinement) delete c.refinement[artKey];
+  clan.vault.push(item);
+  clan.standing += 10;
+  return celestialResult(true, `✦ You enshrine ${item.label}${item.refinement ? ` +${item.refinement}` : ""} in the ${clan.name} Heirloom Vault (+10 standing; inherited by future heirs).`, { item });
+}
+
+export function claimClanHeirloom(c, itemId) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot claim an heirloom.");
+  const idx = clan.vault.findIndex(v => v.id === itemId);
+  if (idx < 0) return celestialResult(false, "Heirloom not found in the Clan Vault.");
+  const item = clan.vault[idx];
+  if (c.artifacts.includes(item.key)) return celestialResult(false, `You already carry ${item.label}.`);
+  if (item.customRecord && !c.customArtifacts?.some(a => (a?.key ?? a?.[0]) === item.key)) {
+    (c.customArtifacts ||= []).push(customArtifactRecord(structuredClone(item.customRecord)));
+  }
+  if (!artifactMeta(c, item.key)) return celestialResult(false, `Cannot restore metadata for ${item.label}.`);
+  acquireArtifact(c, item.key);
+  if (!c.artifacts.includes(item.key)) return celestialResult(false, `Failed to withdraw ${item.label} from the Clan Vault.`);
+  clan.vault.splice(idx, 1);
+  if (item.refinement > 0) bumpRefinement(c, item.key, item.refinement);
+  return celestialResult(true, `You withdraw ${item.label}${item.refinement ? ` +${item.refinement}` : ""} from the ${clan.name} Heirloom Vault.`, { item });
+}
+
+export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
+  const clan = ensureClan(c);
+  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive);
+  if (!c.alive || !k) return celestialResult(false, "Choose a living clan kinsman to nurture.");
+  if (k.lastNurturedAge === c.age) return celestialResult(false, `${k.name} has already received clan guidance this year.`);
+  const cost = 40 + k.realm * 25;
+  const paid = spendClanOrPersonal(c, cost);
+  if (!paid) return celestialResult(false, `Nurturing ${k.name} requires ${cost} stones (treasury + personal).`);
+  k.lastNurturedAge = c.age;
+  k.loyalty = clamp((k.loyalty || 70) + 6, 0, 100);
+  k.talent = clamp((k.talent || 50) + rng.randint(2, 5), 10, 100);
+  k.qiExp = (k.qiExp || 0) + 45 + clan.manuals.length * 6;
+  let broke = false;
+  if (k.qiExp >= 100 && k.realm < Math.min(7, c.realm + 1)) {
+    k.qiExp -= 100;
+    k.realm++;
+    clan.standing += 12;
+    broke = true;
+  } else {
+    clan.standing += 6;
+  }
+  return celestialResult(true, broke
+    ? `✦ Under your personal tutelage, ${k.name} breaks through to ${D.REALMS[k.realm][0]}! (+12 clan standing)`
+    : `You mentor ${k.name} with elixirs and scripture insights (Talent ${k.talent}, Progress ${k.qiExp}% · +6 standing).`, { kinsman: k, broke });
+}
+
+export function recruitClanProdigy(c, kinsmanId) {
+  const clan = ensureClan(c);
+  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive && x.role === "prodigy" && !x.recruited);
+  if (!c.alive || !k) return celestialResult(false, "Choose an unrecruited Clan Prodigy.");
+  if (k.realm < 2) return celestialResult(false, `${k.name} must reach at least ${D.REALMS[2][0]} before taking formal discipleship.`);
+  const curDisciples = (c.relationships || []).filter(n => n.alive && n.role === "disciple").length;
+  if (curDisciples >= 3) return celestialResult(false, "You already mentor 3 direct disciples (maximum cap).");
+  k.recruited = true;
+  const usedNids = new Set([
+    ...(c.relationships || []).map(n => n.nid).filter(n => n != null),
+    ...(c.world?.npcs || []).map(n => n.nid).filter(n => n != null),
+  ]);
+  let nid = 880000 + Math.floor(Math.abs(c.age * 97 + clan.kinsmen.length * 13));
+  while (usedNids.has(nid)) nid++;
+  const npc = {
+    nid,
+    name: k.name,
+    role: "disciple",
+    alive: true,
+    realm: k.realm,
+    affinity: 75,
+    resides: !!c.abode,
+    power: Math.round(D.REALMS[k.realm][4] * 1.4),
+    element: c.root?.elements?.[0] || "Metal",
+    fromClan: clan.name,
+  };
+  (c.relationships ||= []).push(npc);
+  clan.standing += 10;
+  return celestialResult(true, `✦ ${k.name} bows three times before the ancestral tablets and enters your personal lineage as a Direct Disciple!`, { disciple: npc });
+}
+
+export function ancestralWorship(c, rng = new RNG(), opts = {}) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot perform ancestral worship.");
+  if (clan.lastWorshipAge === c.age) return celestialResult(false, "You have already offered incense at the Ancestral Shrine this year.");
+  clan.lastWorshipAge = c.age;
+  const bonusStanding = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 6;
+  const bonusHeart = Number.isFinite(opts.bonusHeart) ? Math.floor(clamp(opts.bonusHeart, 0, 12)) : 3;
+  const bonusPurity = Number.isFinite(opts.bonusPurity) ? Math.floor(clamp(opts.bonusPurity, 0, 10)) : 0;
+  clan.standing += bonusStanding + (clan.hallTier || 0) * 2;
+  c.daoHeart = clamp((c.daoHeart || 0) + bonusHeart, 0, DAO_HEART_MAX);
+  let bloodMsg = "";
+  if (c.bloodline && bonusPurity > 0 && c.bloodline.purity < 100) {
+    c.bloodline.purity = Math.min(100, c.bloodline.purity + bonusPurity);
+    c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+    recomputeMaxHp(c);
+    bloodMsg = ` Ancestral Qi stirs your bloodline (+${bonusPurity}% purity)!`;
+  }
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  return celestialResult(true, `✦ Sandalwood smoke rises before the ${clan.name} tablets (+${bonusStanding + (clan.hallTier || 0) * 2} standing, +${bonusHeart} Dao Heart).${bloodMsg}`, { standing: clan.standing });
+}
+
+export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot host a Coming-of-Age Awakening.");
+  if (c.age - (clan.lastAwakeningAge ?? -99) < 5)
+    return celestialResult(false, `The next Coming-of-Age Awakening Ceremony opens in ${5 - (c.age - clan.lastAwakeningAge)} year(s).`);
+  const paid = spendClanOrPersonal(c, 80);
+  if (!paid) return celestialResult(false, "Hosting the Coming-of-Age Awakening Ceremony costs 80 stones (treasury + personal).");
+  clan.lastAwakeningAge = c.age;
+  const bonusS = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 8;
+  clan.standing += 12 + bonusS;
+  World.shiftSentiment?.(World.locById(c, clan.seatLoc), 6);
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  const living = clan.kinsmen.filter(k => k.alive);
+  const pBonus = Number.isFinite(opts.prodigyBonus) ? clamp(opts.prodigyBonus, 0, 0.5) : 0;
+  let prodigy = null;
+  if (living.length < hall.maxKinsmen && rng.random() < 0.55 + clan.hallTier * 0.08 + pBonus) {
+    const surname = clan.name.split(/\s+/)[0];
+    const given = CLAN_GIVEN_NAMES[(clan.kinsmen.length + rng.randint(0, 11)) % CLAN_GIVEN_NAMES.length];
+    prodigy = {
+      id: `k_prod_${c.age}_${clan.kinsmen.length}`,
+      name: `${surname} ${given}`,
+      role: "prodigy",
+      realm: 1,
+      talent: clamp(68 + clan.hallTier * 5 + rng.randint(0, 18), 65, 99),
+      loyalty: 85,
+      qiExp: 20,
+      recruited: false,
+      alive: true,
+      lastNurturedAge: -99,
+    };
+    clan.kinsmen.push(prodigy);
+  }
+  return celestialResult(true, prodigy
+    ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${12 + bonusS} standing)`
+    : `You preside over the ${clan.name} Coming-of-Age Ceremony, steadying your house's mortal roots (+${12 + bonusS} standing).`, { prodigy });
+}
+
+export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
+  const clan = ensureClan(c);
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey];
+  if (!c.alive || !house) return celestialResult(false, "Unknown noble house.");
+  const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
+  if (action === "gift") {
+    const paid = spendClanOrPersonal(c, 70);
+    if (!paid) return celestialResult(false, `Sending envoys to ${house.name} requires 70 stones (treasury + personal).`);
+    st.rel = clamp(st.rel + 20, -100, 100);
+    if (st.status === "feud" && st.rel >= -10) st.status = "neutral";
+    clan.standing += 6;
+    return celestialResult(true, `Your envoys deliver jade gifts to ${house.name} (Relation ${st.rel}, +6 standing).`, { house, rel: st.rel });
+  }
+  if (action === "marriage") {
+    if (st.status === "marriage_pact") return celestialResult(false, `You already hold a Marriage Alliance with ${house.name}.`);
+    if (st.rel < 20) return celestialResult(false, `${house.name} requires at least +20 relation before considering a Marriage Alliance (currently ${st.rel}).`);
+    const paid = spendClanOrPersonal(c, 120);
+    if (!paid) return celestialResult(false, `Betrothal gifts for ${house.name} require 120 stones (treasury + personal).`);
+    st.status = "marriage_pact";
+    st.rel = clamp(st.rel + 15, -100, 100);
+    clan.standing += 18;
+    return celestialResult(true, `✦ Red silk lanterns span the roads — ${clan.name} and ${house.name} seal a Marriage Alliance (+18 standing, +15 stones/yr trade, −5% market prices in their biome)!`, { house, status: st.status });
+  }
+  return celestialResult(false, "Choose a clan diplomacy action.");
+}
+
+export function resolveClanDuel(c, houseKey, won) {
+  const clan = ensureClan(c);
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey];
+  if (!house) return celestialResult(false, "Unknown noble house.");
+  if (clan.lastDuelAge === c.age) return celestialResult(false, "Your clan already dueled a noble house champion this year.");
+  const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
+  clan.lastDuelAge = c.age;
+  if (won) {
+    clan.standing += 24;
+    clan.wealth += 80;
+    c.reputation += 12;
+    st.rel = clamp(st.rel + (st.status === "feud" ? 10 : -5), -100, 100);
+    if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+    return celestialResult(true, `✦ Your martial victory over ${house.name}'s champion echoes across the realm (+24 standing, +80 clan treasury, +12 reputation)!`, { won: true });
+  }
+  clan.standing = Math.max(0, clan.standing - 8);
+  st.rel = clamp(st.rel - 8, -100, 100);
+  return celestialResult(true, `${house.name}'s champion claims the ring — your clan bows and withdraws (−8 standing).`, { won: false });
+}
+
+export function resolveClanCrisis(c, mode = "retainers", won = null, rng = new RNG()) {
+  const clan = ensureClan(c);
+  if (!clan.crisis) return celestialResult(false, "No crisis currently threatens your ancestral clan.");
+  const sp = D.CLAN_CRISIS_BY_KEY[clan.crisis.key] || D.CLAN_CRISES[0];
+  let victory = won;
+  if (mode === "retainers") {
+    const threat = Math.round(90 + D.clanTierOf(clan.standing)[0] * 45 * sp.threatMult);
+    const mp = clanMartialPower(c);
+    victory = mp >= threat || rng.random() < clamp(mp / Math.max(1, threat) * 0.75, 0.15, 0.92);
+  }
+  clan.crisis = null;
+  if (victory) {
+    clan.standing += sp.standing;
+    clan.wealth += sp.rewardStones;
+    c.karma += 5;
+    World.shiftUnrest(World.locById(c, clan.seatLoc), -12);
+    if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+    return celestialResult(true, `✦ ${sp.name} repelled! The ${clan.name} stands unbroken (+${sp.standing} standing, +${sp.rewardStones} clan treasury, −12 unrest).`, { won: true });
+  }
+  clan.standing = Math.max(0, clan.standing - 14);
+  clan.wealth = Math.max(0, clan.wealth - Math.min(clan.wealth, 50));
+  return celestialResult(true, `The ${sp.name} plundered the outer estates before withdrawing (−14 standing, −50 treasury).`, { won: false });
+}
+
+export function tickClan(c, rng = new RNG()) {
   if (!c.clan) return [];
-  const clan = c.clan, tier = D.clanTierOf(clan.standing);
+  const clan = ensureClan(c), tier = D.clanTierOf(clan.standing);
   if (clan.lastIncome === c.age) return [];
   clan.lastIncome = c.age;
-  c.spiritStones += tier[4];
+  const hasSteward = clan.kinsmen.some(k => k.alive && k.role === "steward");
+  const pactCount = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  const baseStones = Math.round(tier[4] * (hasSteward ? 1.15 : 1)) + pactCount * 15;
+  c.spiritStones += baseStones;
   c.herbs += tier[5];
-  clan.wealth += tier[4];
+  clan.wealth += baseStones;
+  if (hall.standingYr > 0) clan.standing += hall.standingYr;
   if (clan.standing >= 180) Meta.unlock("clan_patriarch");
   if (c.statePreceptor) c.spiritStones += 20;
-  return [];
+  // Living kinsmen cultivate each year powered by clan manuals & hall tier
+  const msgs = [];
+  const cultRate = 12 + clan.manuals.length * 4 + clan.hallTier * 4;
+  for (const k of clan.kinsmen) {
+    if (!k.alive) continue;
+    k.qiExp = (k.qiExp || 0) + Math.round(cultRate * (0.6 + (k.talent || 50) / 100));
+    if (k.qiExp >= 100 && k.realm < Math.min(7, Math.max(2, c.realm))) {
+      k.qiExp -= 100;
+      k.realm++;
+      clan.standing += 8;
+      msgs.push(`✦ Clan ${D.CLAN_ROLE_BY_KEY[k.role]?.name || "Kinsman"} ${k.name} broke through to ${D.REALMS[k.realm][0]}! (+8 clan standing)`);
+    }
+  }
+  // Occasionally spawn a living Clan Crisis for Realm 2+ established houses
+  if (!clan.crisis && c.realm >= 2 && clan.standing >= 20 && rng.random() < 0.16) {
+    const picked = D.CLAN_CRISES[rng.randint(0, D.CLAN_CRISES.length - 1)];
+    clan.crisis = { key: picked.key, spawnedAge: c.age };
+    msgs.push(`⚠ Clan Crisis (${picked.cn}): ${picked.name} threatens the ${clan.name}! Visit People → Clan Hall to defend your house.`);
+  }
+  return msgs;
 }
 
 export function acceptStatePreceptor(c, preferredLocId = null) {
@@ -3959,14 +4385,15 @@ export function awardFlame(c, key) {
   return { flame, existing, bound: true, keptExisting: false };
 }
 
-export function tameFlame(c, key, rng) {
+export function tameFlame(c, key, rng, opts = {}) {
   if (!c.alive || !c.discoveredFlames?.includes(key) || !Object.hasOwn(D.FLAME_BY_KEY, key))
     return ["Uncover a Heavenly Flame's trail before daring to subdue it."];
   const flame = D.FLAME_BY_KEY[key];
   if (c.flame === key) return [`The ${flame.name} already coils obediently within your dantian.`];
   if (c.realm < flame.minRealm) return [`Subduing the ${flame.name} demands at least ${D.REALMS[flame.minRealm][0]}.`];
   const strength = (c.soul + c.constitution) / 2 + c.realm * 5;
-  if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100, 0.08, 0.95)) {
+  const bonusC = Number.isFinite(opts.bonusChance) ? clamp(opts.bonusChance, -0.25, 0.35) : 0;
+  if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100 + bonusC, 0.08, bonusC > 0 ? 0.98 : 0.95)) {
     c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.25));
     if (Number.isFinite(c.health)) c.health = Math.max(1, c.health - 12);
     return [`The ${flame.name} roars loose, searing your meridians before vanishing in a swirl of embers!`,
@@ -3995,9 +4422,12 @@ export function tickGarden(c) {
   const lines = [];
   const loc = World.locById(c, c.abodeLocation);
   const fast = World.veinGradeOf(loc) >= 4 || c.abodeWard === "spirit_gather";
+  const av = activeSoulAvatar(c);
+  const avatarGarden = av && (av.post === "forage" || av.key === "alchemy_vessel") ? 1 : 0;
+  const extraGrowth = Number(fast) + grottoBonus(c).gardenBonus + avatarGarden;
   for (const plot of c.gardenPlots || []) {
     if (plot.ready || plot.plantedAge >= c.age) continue;
-    if (fast) plot.matureAge = Math.max(c.age, plot.matureAge - 1);
+    if (extraGrowth) plot.matureAge = Math.max(c.age, plot.matureAge - extraGrowth);
     if (c.age < plot.matureAge) continue;
     plot.ready = true;
     const seed = D.SEED_BY_KEY[plot.seedKey];
@@ -4463,7 +4893,7 @@ export function drainSpiritVein(c, locId) {
   World.syncLocation(c);
   const text = `☠ You tear open the earth at ${loc.name} and siphon its Spirit Vein — surging with raw qi and ${35 * grade} spirit stones as the hills turn barren.`;
   recordRumor(c, `${c.name} ruthlessly drained the Spirit Vein at ${loc.name}.`, "vein", locId);
-  return [text];
+  return [text, ...checkVowIntegrity(c, "drainSpiritVein")];
 }
 
 export function relocateSpiritVein(c, fromLocId) {
@@ -4732,7 +5162,7 @@ export function exploitCalamity(c, locId, rng = new RNG()) {
   World.syncLocation(c);
   const text = `☠ Amid smoke and wailing at ${loc.name}, you siphon the ${spec.name}'s chaos for ${spec.exploitGain} spirit stones, beast cores, and surging qi.`;
   recordRumor(c, `${c.name} plundered the ${spec.name} at ${loc.name} while mortals suffered.`, "calamity", locId);
-  return [text];
+  return [text, ...checkVowIntegrity(c, "exploitCalamity")];
 }
 
 function teachWorldNpc(npc, teacherRealm, rng) {
@@ -4851,7 +5281,7 @@ export function collectDreadTribute(c, locId) {
   World.syncLocation(c);
   const text = `☠ Trembling elders lay ${stones} spirit stones and 5 spirit herbs before your cloak at ${loc.name} (索取供奉).`;
   recordRumor(c, `${c.name} exacted fearful tribute from ${loc.name}.`, "tribute", locId);
-  return [text];
+  return [text, ...checkVowIntegrity(c, "collectDreadTribute")];
 }
 
 export function nudgeEraMomentum(c, targetEra, delta = 25, rng = new RNG()) {
@@ -4949,4 +5379,1121 @@ export function tickLandmarks(c) {
   c.spiritStones += stones;
   c.daoInsight += insight;
   return stones || insight ? [`The realm’s landmarks yield ${stones} stones and ${insight} Dao Insight.`] : [];
+}
+
+/* -------------------- Celestial destiny and lineages --------------------- */
+
+function celestialDefaults() {
+  return {
+    starCores: 0, omenSeal: null, lastDivinationAge: -99, bloodline: null,
+    vows: [], brokenVows: [], karmaLinks: [], grotto: { tier: 0, name: null, essence: 0 },
+    dualCultResonance: {}, lineageTenet: null, discipleDispatches: [], lineageCodices: [],
+    heartDemonHaze: 0, severedCorpses: [],
+    ascensionProgress: { sensed: false, layersCleared: 0, ascendedUpper: false },
+    ancestorInvoked: false,
+  };
+}
+
+function migrateCelestialState(c) {
+  const defaults = celestialDefaults();
+  for (const [key, value] of Object.entries(defaults)) {
+    if (Array.isArray(value)) {
+      if (!Array.isArray(c[key])) c[key] = value;
+    } else if (value && typeof value === "object") {
+      c[key] = { ...value, ...c[key] };
+    } else if (c[key] == null) {
+      c[key] = value;
+    }
+  }
+  c.heartDemonHaze = clamp(Number.isFinite(c.heartDemonHaze) ? c.heartDemonHaze : 0, 0, 100);
+  c.starCores = Number.isSafeInteger(c.starCores) ? Math.max(0, c.starCores) : 0;
+  c.vows = c.vows
+    .map(v => (typeof v === "string" ? { key: v, age: c.age || 0 } : v))
+    .filter(vow => celestialEntry(D.VOW_BY_KEY, vow?.key))
+    .slice(0, 2);
+  c.karmaLinks = c.karmaLinks.slice(-8);
+  if (c.bloodline && !celestialEntry(D.BLOODLINE_BY_KEY, c.bloodline.key)) c.bloodline = null;
+  if (c.bloodline) {
+    c.bloodline.rank = clamp(Math.trunc(c.bloodline.rank) || 1, 1, 4);
+    c.bloodline.purity = clamp(Number(c.bloodline.purity) || 0, 0, 100);
+    if (c.alive) recomputeMaxHp(c);
+  }
+}
+
+const celestialResult = (ok, text, details = {}) => ({ ok, messages: [text], ...details });
+const celestialEntry = (catalog, key) => Object.hasOwn(catalog, key) ? catalog[key] : null;
+
+export function currentConstellation(c) {
+  return celestialEntry(D.CONSTELLATION_BY_KEY, c.world?.constellation)
+    || D.CONSTELLATIONS[(c.age || 0) % D.CONSTELLATIONS.length];
+}
+
+export function activeOmen(c) {
+  return c.omenSeal?.age === c.age ? celestialEntry(D.OMEN_BY_KEY, c.omenSeal.key) : null;
+}
+
+export function divineStarChart(c, rng = new RNG(), chosenKey = null, opts = {}) {
+  if (!c.alive || c.lastDivinationAge === c.age)
+    return celestialResult(false, "You may read the Star Chart once each year.");
+  const chosen = celestialEntry(D.OMEN_BY_KEY, chosenKey);
+  if (chosenKey != null && !chosen) return celestialResult(false, "Unknown omen seal.");
+  const loc = World.currentLoc(c);
+  const academyBoost = loc?.landmark?.key === "dao_academy" ? 0.15 : 0;
+  const bonusClarity = Number.isFinite(opts.bonusClarity) ? clamp(opts.bonusClarity, 0, 0.4) : 0;
+  const bonusInsight = Number.isFinite(opts.bonusInsight) ? Math.floor(clamp(opts.bonusInsight, 0, 20)) : 0;
+  const clarity = clamp((c.soul + c.luck) / 240 + academyBoost + bonusClarity, 0.15, 1);
+  if (academyBoost > 0 || bonusInsight > 0) c.daoInsight = (c.daoInsight || 0) + (academyBoost > 0 ? 5 : 0) + bonusInsight;
+  const omen = chosen ?? rng.choice(D.OMEN_SEALS);
+  c.lastDivinationAge = c.age;
+  c.omenSeal = { key: omen.key, age: c.age };
+  if (omen.hazeReduce) shiftHeartDemonHaze(c, -omen.hazeReduce, omen.name);
+  const starfall = activeStarfalls(c)[0] ||
+    (rng.random() < currentConstellation(c).starfallChance + clarity / 4 ? spawnStarfall(c, null, rng) : null);
+  return celestialResult(true, starfall
+    ? `✦ ${omen.name} (${omen.cn}) settles across your star-chart — and a blazing Starfall glimmers over ${starfall.locName}!`
+    : `✦ ${omen.name} (${omen.cn}) settles across your star-chart, guiding your fate for the coming year.`, { omen, starfall });
+}
+
+export function activeStarfalls(c) {
+  return (c.world?.starfalls || []).filter(site => World.starfallAt(c, site.locId) === site);
+}
+
+export function spawnStarfall(c, locId = null, rng = new RNG()) {
+  if (!c.world) World.ensureWorld(c, rng);
+  if (activeStarfalls(c).length >= 2) return null;
+  const loc = locId == null
+    ? rng.choice(c.world.locations.filter(site => !World.starfallAt(c, site.id)))
+    : World.locById(c, locId);
+  if (!loc || World.starfallAt(c, loc.id)) return null;
+  const starfalls = c.world.starfalls ||= [];
+  const site = {
+    id: `starfall_${c.age}_${loc.id}_${starfalls.length}`, locId: loc.id, locName: loc.name,
+    spawnedAge: c.age, expiresAge: c.age + 3, harvested: false, rivalClaimed: false,
+    starCores: rng.randint(1, 3), oreName: D.SPECIALTY_BY_KEY.starfall_ore.name,
+  };
+  starfalls.push(site);
+  return site;
+}
+
+export function harvestStarfall(c, locId, rng = new RNG(), mode = "core") {
+  const site = World.starfallAt(c, locId);
+  if (!c.alive || !site || c.location !== locId || !["core", "scripture", "vein"].includes(mode))
+    return celestialResult(false, "Choose a harvest at an unclaimed Starfall at your location.");
+  if (mode === "core") {
+    c.starCores += site.starCores;
+    grantSpecialty(c, "starfall_ore");
+  } else if (mode === "scripture") {
+    c.daoInsight += rng.randint(10, 20);
+  } else {
+    World.shiftVein(World.locById(c, locId), 1);
+    c.qi += qiToNext(c) / 2;
+    World.syncLocation(c);
+  }
+  site.harvested = true;
+  if (c.lastDivinationAge > -99) Meta.unlock("star_seer");
+  const modeMsg = mode === "core"
+    ? `You pry luminous Star-Cores and Star-Iron ore from the cooling crater at ${site.locName}.`
+    : mode === "scripture"
+      ? `You trace fallen celestial runes etched into the scorched stone at ${site.locName}, gaining profound Dao Insight.`
+      : `You channel the meteor's astral marrow straight into ${site.locName}'s spirit vein, surging both the land and your dantian.`;
+  return celestialResult(true, `🌠 ${modeMsg}`, { site, mode });
+}
+
+export function tickStarfalls(c, rng = new RNG()) {
+  if (!c.world) World.ensureWorld(c, rng);
+  const world = c.world;
+  if (world.lastStarfallTickAge === c.age) return [];
+  world.lastStarfallTickAge = c.age;
+  const lines = [];
+  world.starfalls = (world.starfalls || []).filter(site => {
+    if (site.expiresAge > c.age) return true;
+    if (!site.harvested && !site.rivalClaimed) lines.push(`The Starfall at ${site.locName} fades.`);
+    return false;
+  });
+  for (const site of activeStarfalls(c)) {
+    if (site.spawnedAge < c.age && rng.random() < 0.22) {
+      site.rivalClaimed = true;
+      lines.push(`A rival claimed the Starfall at ${site.locName}.`);
+    }
+  }
+  if (rng.random() < currentConstellation(c).starfallChance) {
+    const site = spawnStarfall(c, null, rng);
+    if (site) lines.push(`A Starfall Meteor strikes ${site.locName}.`);
+  }
+  return lines;
+}
+
+export function awakenBloodline(c, rng = new RNG(), key = null) {
+  if (!c.alive || c.bloodline) return celestialResult(false, "You already carry an awakened bloodline or cannot awaken one.");
+  const bloodline = key == null ? rng.choice(D.BLOODLINES) : celestialEntry(D.BLOODLINE_BY_KEY, key);
+  if (!bloodline) return celestialResult(false, "Unknown ancestral bloodline.");
+  c.bloodline = { key: bloodline.key, rank: 1, purity: rng.randint(10, 24) };
+  recomputeMaxHp(c);
+  return celestialResult(true, `✦ Ancient qi roars through your veins — ${bloodline.name} (${bloodline.cn}) awakens in your marrow!`, { bloodline: c.bloodline });
+}
+
+export function temperBloodline(c, rng = new RNG()) {
+  const bloodline = c.bloodline;
+  if (!c.alive || !bloodline || bloodline.purity >= 100)
+    return celestialResult(false, "Your bloodline cannot be tempered further.");
+  const stones = 75 * bloodline.rank;
+  const stock = c.specialties ||= {};
+  if (c.spiritStones < stones || (c.starCores < 1 && !(stock.beast_core > 0)))
+    return celestialResult(false, `Tempering requires ${stones} stones and a Star-Core or Beast Core.`);
+  c.spiritStones -= stones;
+  const stellar = c.starCores > 0;
+  if (stellar) c.starCores--;
+  else stock.beast_core--;
+  const clanHallBonus = Math.round((D.CLAN_HALL_BY_TIER[c.clan?.hallTier || 0]?.bloodlineBonus || 0) * 50);
+  const gain = rng.randint(9, 15) + (stellar ? 8 : 0) + (c.lineageTenet === "bloodline_vault" ? 5 : 0) + clanHallBonus;
+  bloodline.purity = Math.min(100, bloodline.purity + gain);
+  bloodline.rank = Math.max(bloodline.rank, Math.min(4, 1 + Math.floor(bloodline.purity / 25)));
+  if (bloodline.rank === 4) Meta.unlock("bloodline_sovereign");
+  recomputeMaxHp(c);
+  return celestialResult(true, `✦ Refined essence courses through your bones — your ancestral bloodline reaches ${bloodline.purity}% purity (${D.BLOODLINE_RANKS[bloodline.rank - 1]})!`, { bloodline });
+}
+
+function vowViolation(c, key, trigger, opts) {
+  switch (key) {
+    case "unbroken_blade": return ["flee", "withdraw", "retreat"].includes(trigger);
+    case "merciful_hand": return trigger === "exploitCalamity" || c.karma < -20;
+    case "solitary_peak": return trigger === "marry" || c.relationships?.some(n => n.alive && n.married);
+    case "iron_temperance": return c.pillToxicity > 25;
+    case "blood_feud": return ["forgiveNemesis", "abandonFeud"].includes(trigger) && !opts.avenged;
+    case "realm_patron": return ["drainSpiritVein", "collectDreadTribute"].includes(trigger);
+    default: return false;
+  }
+}
+
+const vowKeyOf = v => (typeof v === "string" ? v : v?.key);
+
+export function swearHeavenlyVow(c, key) {
+  const vow = celestialEntry(D.VOW_BY_KEY, key);
+  c.vows ||= [];
+  if (!c.alive || !vow || c.vows.length >= 2 || c.vows.some(entry => vowKeyOf(entry) === key) ||
+      c.brokenVows?.some(entry => vowKeyOf(entry) === key) || vowViolation(c, key, "swear", {}))
+    return celestialResult(false, "You cannot swear that Heavenly Vow.");
+  c.vows.push({ key, age: c.age });
+  return celestialResult(true, `You swear the ${vow.name}.`, { vow });
+}
+
+export function breakVow(c, key, reason) {
+  const index = c.vows?.findIndex(vow => vowKeyOf(vow) === key) ?? -1;
+  if (index < 0) return celestialResult(false, "That vow is inactive.");
+  const [swornRaw] = c.vows.splice(index, 1);
+  const sworn = typeof swornRaw === "string" ? { key: swornRaw, age: c.age } : swornRaw;
+  const vow = D.VOW_BY_KEY[key];
+  (c.brokenVows ||= []).push({ ...sworn, brokenAge: c.age, reason });
+  shiftHeartDemonHaze(c, vow.backlashHaze, reason);
+  return celestialResult(true, `Your ${vow.name} shatters. ${reason || ""}`.trim(), { vow });
+}
+
+export function checkVowIntegrity(c, trigger, opts = {}) {
+  return (c.vows || []).slice().flatMap(v => {
+    const key = vowKeyOf(v);
+    return key && vowViolation(c, key, trigger, opts)
+      ? breakVow(c, key, opts.reason || D.VOW_BY_KEY[key].rule).messages : [];
+  });
+}
+
+export function recordKarmaLink(c, npcName, kind, reason) {
+  if (!npcName || !["debt", "boon"].includes(kind)) return null;
+  const links = c.karmaLinks ||= [];
+  const existing = links.find(link => !link.settled && link.npcName === npcName &&
+    link.kind === kind && link.reason === reason);
+  if (existing) return existing;
+  if (links.length >= 8) {
+    const settled = links.findIndex(link => link.settled);
+    if (settled < 0) return null;
+    links.splice(settled, 1);
+  }
+  let sequence = 0;
+  while (links.some(link => link.id === `karma_${c.age}_${sequence}`)) sequence++;
+  const link = { id: `karma_${c.age}_${sequence}`, npcName, kind, reason, age: c.age, settled: false };
+  links.push(link);
+  return link;
+}
+
+export function settleKarmaLink(c, linkId, rng = new RNG()) {
+  const link = c.karmaLinks?.find(entry => entry.id === linkId && !entry.settled);
+  if (!c.alive || !link) return celestialResult(false, "No unsettled karmic link answers.");
+  const stones = 25;
+  if (link.kind === "debt") {
+    if (c.spiritStones < stones) return celestialResult(false, `Settling this debt requires ${stones} stones.`);
+    c.spiritStones -= stones;
+  } else {
+    c.spiritStones += stones;
+  }
+  link.settled = true;
+  c.karma += rng.randint(3, 8);
+  return celestialResult(true, `Your karmic ${link.kind} with ${link.npcName} is settled.`, { link });
+}
+
+const emptyGrottoBonus = Object.freeze({ tier: 0, dilation: 1, gardenBonus: 0, cultBonus: 0, suppressPct: 0 });
+export const grottoBonus = c => celestialEntry(D.GROTTO_BY_TIER, c.grotto?.tier) || emptyGrottoBonus;
+
+export function expandPocketGrotto(c, rng = new RNG()) {
+  const stage = D.GROTTO_BY_TIER[(c.grotto?.tier || 0) + 1];
+  if (!stage || !c.alive || c.realm < stage.minRealm || c.spiritStones < stage.stones || c.starCores < stage.starCores)
+    return celestialResult(false, stage ? `${stage.name} requires realm ${stage.minRealm}, ${stage.stones} stones and ${stage.starCores} Star-Cores.`
+      : "Your inner world is already complete.");
+  c.spiritStones -= stage.stones;
+  c.starCores -= stage.starCores;
+  c.grotto = { tier: stage.tier, name: stage.name, essence: (c.grotto?.essence || 0) + rng.randint(8, 12) };
+  return celestialResult(true, `✦ Spatial runes unfold within your dantian — your inner world expands into ${stage.name} (${stage.cn}, ×${stage.dilation} flow)!`, { grotto: c.grotto });
+}
+
+const celestialNpcId = npc => npc.nid ?? npc.id ?? npc.name;
+
+export function companionResonanceOf(c, npc) {
+  const key = npc && celestialNpcId(npc);
+  return key != null && Object.hasOwn(c.dualCultResonance || {}, key) ? c.dualCultResonance[key].rank : 0;
+}
+
+export function dualCultivate(c, npc, rng = new RNG()) {
+  if (!c.alive || !npc?.alive || !(npc.married || npc.role === "companion") ||
+      !c.relationships?.includes(npc))
+    return celestialResult(false, "Dual cultivation requires a living Dao companion.");
+  if (c.lastDualCultivationAge === c.age)
+    return celestialResult(false, "You may cultivate with a companion once each year.");
+  const resonance = Math.min(5, companionResonanceOf(c, npc) + 1);
+  const key = celestialNpcId(npc);
+  c.dualCultResonance = { ...c.dualCultResonance, [key]: { rank: resonance, age: c.age } };
+  c.lastDualCultivationAge = c.age;
+  const gain = rng.randint(2, 4) + resonance;
+  c.qi += cultivationSpeed(c) * (0.25 + resonance / 10);
+  npc.qi = (npc.qi || 0) + Math.max(1, (D.REALMS[npc.realm || 0][4] * resonance) / 10);
+  npc.cultProgress = (npc.cultProgress || 0) + resonance / 5;
+  c.daoHeart = clamp(c.daoHeart + gain, 0, DAO_HEART_MAX);
+  npc.daoHeart = clamp((npc.daoHeart || 0) + gain, 0, DAO_HEART_MAX);
+  shiftHeartDemonHaze(c, -gain, "dual cultivation");
+  return celestialResult(true, `✦ Yin and yang harmonize with ${npc.name} — shared breath washes away inner haze as your resonance rises to Rank ${resonance}/5.`, { resonance });
+}
+
+export const currentAssembly = c => c.world?.assembly || null;
+
+export function tickAssembly(c, rng = new RNG()) {
+  if (!currentAssembly(c)) World.ensureWorld(c, rng);
+  const assembly = currentAssembly(c);
+  if (c.age > assembly.nextYear) {
+    const cycles = Math.ceil((c.age - assembly.nextYear) / 12);
+    Object.assign(assembly, {
+      nextYear: assembly.nextYear + 12 * cycles, locId: null, locName: null,
+      active: false, championName: null, pendingBracket: null,
+    });
+  }
+  if (c.age < assembly.nextYear - 1) return [];
+  const lines = [];
+  if (assembly.locId == null) {
+    const venues = c.world.locations.filter(loc => loc.type === "city" || loc.type === "sect" || loc.sectKey);
+    const host = rng.choice(venues) || World.locById(c, c.world.start);
+    if (!host) return lines;
+    assembly.locId = host.id;
+    assembly.locName = host.name;
+    if (c.age < assembly.nextYear) lines.push(`The Grand Daoist Assembly convenes next year at ${host.name}.`);
+  }
+  if (c.age === assembly.nextYear && !assembly.active) {
+    assembly.active = true;
+    lines.push(`The Grand Daoist Assembly opens at ${assembly.locName}.`);
+  }
+  return lines;
+}
+
+export function competeAssemblyBracket(c, bracketKey, rng = new RNG()) {
+  const bracket = celestialEntry(D.ASSEMBLY_BRACKET_BY_KEY, bracketKey);
+  const assembly = World.assemblyAt(c, c.location);
+  if (!c.alive || !bracket || !assembly || assembly.attendedYear === c.age)
+    return celestialResult(false, "You may enter one bracket at the open Grand Daoist Assembly.");
+  assembly.attendedYear = c.age;
+  assembly.pendingBracket = bracket.key;
+  if (bracket.key === "martial")
+    return celestialResult(true, "The Martial Dao Arena awaits.", { bracket: "martial", rounds: 3 });
+  const score = bracket.key === "alchemy" ? c.alchemySkill * 2 + c.arraySkill + c.soul / 2
+    : c.daoHeart + c.soul / 2 + c.daos.reduce((sum, key) => sum + 10 * daoTierOf(c, key), 0);
+  const chance = clamp((score - c.realm * 6) / 150, 0.05, 0.95);
+  if (rng.random() < chance) return resolveAssemblyVictory(c, bracket.key, rng);
+  assembly.pendingBracket = null;
+  return celestialResult(true, `The judges award ${bracket.name} to another cultivator.`, { bracket: bracket.key, won: false });
+}
+
+export function resolveAssemblyVictory(c, bracketKey, rng = new RNG()) {
+  const assembly = World.assemblyAt(c, c.location);
+  const bracket = celestialEntry(D.ASSEMBLY_BRACKET_BY_KEY, bracketKey);
+  if (!c.alive || !bracket || !assembly || assembly.pendingBracket !== bracketKey || assembly.attendedYear !== c.age)
+    return celestialResult(false, "There is no matching assembly entry to finish.");
+  assembly.pendingBracket = null;
+  assembly.championName = c.name;
+  c.spiritStones += rng.randint(150, 250);
+  gainFame(c, 25);
+  const champion = Meta.recordAssemblyChampion({
+    name: c.name, bracket: bracket.key, locName: assembly.locName, year: c.age, realm: c.realm,
+  });
+  Meta.unlock("assembly_champion");
+  return celestialResult(true, `🏆 Ten thousand voices acclaim your name! You claim the ${bracket.name} crown at the Grand Daoist Assembly!`, { bracket: bracket.key, won: true, champion });
+}
+
+export function setLineageTenet(c, tenetKey) {
+  const tenet = celestialEntry(D.LINEAGE_TENET_BY_KEY, tenetKey);
+  if (!c.alive || !c.ownSect || !tenet) return celestialResult(false, "A founded sect and a valid tenet are required.");
+  c.lineageTenet = tenet.key;
+  return celestialResult(true, `Your sect adopts the ${tenet.name} tenet.`, { tenet });
+}
+
+const lineageTenetOf = c => c.ownSect ? celestialEntry(D.LINEAGE_TENET_BY_KEY, c.lineageTenet) : null;
+
+export function inscribeLineageCodex(c, title, techKey, daoKey) {
+  const tenet = lineageTenetOf(c);
+  title = typeof title === "string" ? title.trim() : "";
+  if (!c.alive || !tenet || !title || !c.techniques.includes(techKey) ||
+      !c.daos.includes(daoKey) || !celestialEntry(D.DAO_BY_KEY, daoKey))
+    return celestialResult(false, "Inscription requires a title, a lineage tenet, and a technique and Dao you know.");
+  const codex = Meta.recordLineageCodex({
+    title, techKey, daoKey, techName: techName(c, techKey), founderName: c.name,
+    sectName: c.ownSect.name, tenetKey: tenet.key, element: c.root?.elements?.[0],
+  });
+  c.lineageCodices = [codex, ...c.lineageCodices.filter(entry =>
+    entry.title !== codex.title || entry.sectName !== codex.sectName)].slice(0, 6);
+  const studied = (c.studiedLineageCodices ||= []);
+  const sig = `${codex.title}::${codex.sectName || ""}`;
+  if (!studied.includes(codex.id)) studied.push(codex.id);
+  if (!studied.includes(sig)) studied.push(sig);
+  return celestialResult(true, `You enshrine ${title} in your lineage hall.`, { codex });
+}
+
+export function studyLineageCodex(c, codexId) {
+  const codex = [...(c.lineageCodices || []), ...Meta.listLineageCodices()].find(entry => entry.id === codexId);
+  const sig = codex ? `${codex.title}::${codex.sectName || ""}` : null;
+  if (!c.alive || !codex || c.studiedLineageCodices?.includes(codexId) || (sig && c.studiedLineageCodices?.includes(sig)))
+    return celestialResult(false, "That codex is unavailable or already studied.");
+  if (celestialEntry(D.TECHNIQUES, codex.techKey) && !c.techniques.includes(codex.techKey))
+    c.techniques.push(codex.techKey);
+  if (celestialEntry(D.DAO_BY_KEY, codex.daoKey) && c.realm >= DAO_MIN_REALM && !c.daos.includes(codex.daoKey)) {
+    c.daos.push(codex.daoKey);
+    c.daoLevels[codex.daoKey] = 1;
+  }
+  c.daoInsight += 12;
+  const studied = (c.studiedLineageCodices ||= []);
+  if (!studied.includes(codexId)) studied.push(codexId);
+  if (sig && !studied.includes(sig)) studied.push(sig);
+  return celestialResult(true, `You study the teachings of ${codex.title}.`, { codex });
+}
+
+export function dispatchDisciple(c, discipleId, missionKey) {
+  const disciple = c.relationships?.find(npc => celestialNpcId(npc) === discipleId && npc.role === "disciple" && npc.alive);
+  const mission = celestialEntry(D.DISCIPLE_MISSION_BY_KEY, missionKey);
+  if (!c.alive || !c.ownSect || !disciple || !mission ||
+      c.discipleDispatches.some(entry => entry.discipleId === discipleId))
+    return celestialResult(false, "Choose an available disciple and a known lineage mission.");
+  const dispatch = {
+    discipleId, discipleName: disciple.name, missionKey, startedAge: c.age, returnAge: c.age + 1,
+    locId: c.abodeLocation ?? c.location,
+  };
+  c.discipleDispatches.push(dispatch);
+  return celestialResult(true, `You send ${disciple.name} to ${mission.name.toLowerCase()}.`, { dispatch });
+}
+
+export function tickDiscipleDispatches(c, rng = new RNG()) {
+  const lines = [];
+  c.discipleDispatches = (c.discipleDispatches || []).filter(dispatch => {
+    if (dispatch.returnAge > c.age) return true;
+    const disciple = c.relationships?.find(npc => celestialNpcId(npc) === dispatch.discipleId);
+    if (!disciple?.alive || disciple.role !== "disciple") {
+      lines.push(`${dispatch.discipleName}'s mission ends without a report.`);
+      return false;
+    }
+    const bonus = c.lineageTenet === "mercenary_banner" ? 1.5 : 1;
+    switch (dispatch.missionKey) {
+      case "ruin_scout":
+        c.spiritStones += Math.round(rng.randint(45, 85) * bonus);
+        c.daoInsight += 5;
+        if (rng.random() < 0.3) c.starCores++;
+        break;
+      case "herb_gather":
+        c.herbs += Math.round(rng.randint(8, 15) * bonus);
+        grantSpecialty(c, "beast_core");
+        break;
+      case "border_patrol": {
+        const loc = World.locById(c, dispatch.locId);
+        if (loc) {
+          World.shiftUnrest(loc, -Math.round(8 * bonus));
+          World.shiftSentiment(loc, 6);
+          World.syncLocation(c);
+        }
+        break;
+      }
+      case "intel_network": {
+        c.daoInsight += Math.round(8 * bonus);
+        const site = activeStarfalls(c)[0];
+        if (site) lines.push(`${disciple.name} locates a Starfall at ${site.locName}.`);
+        break;
+      }
+    }
+    const mission = D.DISCIPLE_MISSION_BY_KEY[dispatch.missionKey];
+    if (mission) lines.push(`${disciple.name} returns from the mission: ${mission.name}.`);
+    return false;
+  });
+  return lines;
+}
+
+export function shiftHeartDemonHaze(c, delta, reason) {
+  const previous = c.heartDemonHaze || 0;
+  if (!Number.isFinite(delta)) return previous;
+  if (delta > 0 && c.severedCorpses?.includes("delusion")) delta *= 0.5;
+  c.heartDemonHaze = clamp(previous + delta, 0, 100);
+  if (reason && c.heartDemonHaze !== previous && c.log)
+    note(c, `Heart-Demon Haze: ${Math.round(c.heartDemonHaze)} (${reason}).`);
+  return c.heartDemonHaze;
+}
+
+export function prepareInnerDemonCrucible(c, rng = new RNG()) {
+  if (!c.alive || (c.heartDemonHaze < 25 && !c.brokenVows?.length))
+    return celestialResult(false, "The Inner Demon Crucible requires at least 25 haze or a broken vow.");
+  const challenge = c.innerDemonCrucible ||= {
+    haze: c.heartDemonHaze, powerMult: (1 + c.heartDemonHaze / 200) * rng.uniform(0.95, 1.05),
+  };
+  return celestialResult(true, "Your Heart Demon takes shape in the crucible.", { challenge, ...challenge });
+}
+
+export function resolveInnerDemonVictory(c, rng = new RNG()) {
+  if (!c.alive || !c.innerDemonCrucible) return celestialResult(false, "No Inner Demon Crucible awaits resolution.");
+  c.innerDemonCrucible = null;
+  c.heartDemonHaze = 0;
+  c.brokenVows = [];
+  c.soul = Math.min(160, c.soul + rng.randint(5, 9));
+  c.daoHeart = clamp(c.daoHeart + rng.randint(8, 14), 0, DAO_HEART_MAX);
+  Meta.unlock("demon_slayer");
+  return celestialResult(true, "✦ Golden lotus light breaks through the dark mist — you shatter your Inner Demon, purging all haze and broken-vow backlash!");
+}
+
+export function severCorpse(c, corpseKey, rng = new RNG()) {
+  const corpse = celestialEntry(D.CORPSE_BY_KEY, corpseKey);
+  if (!c.alive || !corpse || c.realm < corpse.minRealm || c.severedCorpses.includes(corpseKey))
+    return celestialResult(false, "Your cultivation cannot sever that corpse.");
+  c.severedCorpses.push(corpse.key);
+  c.soul = Math.min(160, c.soul + corpse.soulGain);
+  if (corpse.key === "wrath") c.daoHeart = clamp(c.daoHeart + 15, 0, DAO_HEART_MAX);
+  shiftHeartDemonHaze(c, -rng.randint(8, 12), corpse.name);
+  return celestialResult(true, `You sever the ${corpse.name}.`, { corpse });
+}
+
+export function ascensionReadiness(c) {
+  const progress = c.ascensionProgress;
+  const requirements = [];
+  if (!c.alive) requirements.push("Be alive.");
+  if (c.realm < 9) requirements.push("Reach Mahayana.");
+  if (c.daoHeart < 70) requirements.push("Reach 70 Dao Heart.");
+  if (c.heartDemonHaze > 25) requirements.push("Reduce Heart-Demon Haze to 25 or below.");
+  if (progress?.ascendedUpper) requirements.push("The Upper Nine Heavens already recognize you.");
+  const layer = D.ASCENSION_LAYERS[progress?.layersCleared || 0] || null;
+  return { ready: requirements.length === 0 && !!layer, requirements, layer, sensed: !!progress?.sensed };
+}
+
+export function senseUpperHeavens(c) {
+  const readiness = ascensionReadiness(c);
+  if (!readiness.ready) return celestialResult(false, readiness.requirements.join(" "), readiness);
+  c.ascensionProgress.sensed = true;
+  return celestialResult(true, `You sense the ${readiness.layer.name} beyond the firmament.`, { ...readiness, sensed: true });
+}
+
+export function resolveAscensionLayer(c, layer, won, rng = new RNG()) {
+  const progress = c.ascensionProgress;
+  const readiness = ascensionReadiness(c);
+  if (!progress?.sensed || !readiness.ready || readiness.layer.layer !== layer || typeof won !== "boolean")
+    return celestialResult(false, "Only the next open Heavenly Gate layer can be resolved.");
+  if (!won) {
+    shiftHeartDemonHaze(c, rng.randint(5, 9), "the Heavenly Gate repelled you");
+    return celestialResult(true, "The Heavenly Gate repels you.", { won, layer });
+  }
+  progress.layersCleared = layer;
+  let immortal = null;
+  if (layer === D.ASCENSION_LAYERS.length) {
+    progress.ascendedUpper = true;
+    immortal = Meta.recordAscendedImmortal({
+      name: c.name, epithet: activeEpithet(c)?.text, daoKey: c.daoFocus || c.daos[0],
+      bloodlineKey: c.bloodline?.key, element: c.root?.elements?.[0], realm: c.realm,
+      age: c.age, grottoTier: c.grotto?.tier, sectName: c.ownSect?.name,
+    });
+    Meta.unlock("heaven_ascendant");
+  }
+  return celestialResult(true, `You clear the ${readiness.layer.name}.`, { won, layer, immortal });
+}
+
+export function invokeAscendedAncestor(c, immortalId, rng = new RNG()) {
+  const ancestor = Meta.listAscendedImmortals().find(entry => entry.id === immortalId);
+  if (!c.alive || !ancestor || c.ancestorInvoked) return celestialResult(false, "An immortal ancestor may bless you once per life.");
+  c.ancestorInvoked = true;
+  c.soul = Math.min(160, c.soul + rng.randint(3, 6));
+  c.luck = Math.min(160, c.luck + rng.randint(3, 6));
+  c.daoHeart = clamp(c.daoHeart + 8, 0, DAO_HEART_MAX);
+  shiftHeartDemonHaze(c, -15, ancestor.name);
+  return celestialResult(true, `✦ A beam of empyrean starlight descends from the Upper Nine Heavens — ${ancestor.name} answers your prayer with a celestial blessing!`, { ancestor });
+}
+
+function celestialModifier(c, stat) {
+  let bonus = (currentConstellation(c)[stat] || 0) + (activeOmen(c)?.[stat] || 0) +
+    (lineageTenetOf(c)?.[stat] || 0) + (grottoBonus(c)[stat] || 0);
+  for (const v of c.vows || []) bonus += D.VOW_BY_KEY[vowKeyOf(v)]?.[stat] || 0;
+  for (const key of c.severedCorpses || []) bonus += D.CORPSE_BY_KEY[key]?.[stat] || 0;
+  const blood = celestialEntry(D.BLOODLINE_BY_KEY, c.bloodline?.key);
+  if (stat === "cultBonus") {
+    if (blood) bonus += blood.cultPerRank * c.bloodline.rank;
+    const avatar = activeSoulAvatar(c);
+    if (avatar?.post === "cultivate") bonus += D.AVATAR_BY_KEY[avatar.key].cultBonus * avatar.tier;
+  }
+  if (blood && stat === "atkBonus") bonus += blood.atkPerRank * c.bloodline.rank;
+  return bonus;
+}
+
+export function tickCelestialYear(c, rng) {
+  if (!c.world) World.ensureWorld(c, rng);
+  const world = c.world;
+  if (world.lastCelestialYear === c.age) return [];
+  world.lastCelestialYear = c.age;
+  const index = D.CONSTELLATIONS.indexOf(currentConstellation(c));
+  world.constellation = D.CONSTELLATIONS[(index + 1) % D.CONSTELLATIONS.length].key;
+  if (c.omenSeal?.age < c.age) c.omenSeal = null;
+  const lines = checkVowIntegrity(c, "yearly");
+  for (const v of c.vows || [])
+    c.daoHeart = clamp(c.daoHeart + (D.VOW_BY_KEY[vowKeyOf(v)]?.daoHeartYear || 0), 0, DAO_HEART_MAX);
+  const tenet = lineageTenetOf(c);
+  if (tenet) {
+    c.spiritStones += tenet.yearlyStones;
+    c.herbs += tenet.yearlyHerbs;
+    c.arraySkill = clamp(c.arraySkill + tenet.yearlyArray, 0, 100);
+  }
+  if (c.karma < -30) shiftHeartDemonHaze(c, Math.min(8, (-c.karma - 25) / 10));
+  else if (c.daoHeart >= 45) shiftHeartDemonHaze(c, -2);
+  return lines.concat(tickStarfalls(c, rng), tickAssembly(c, rng), tickDiscipleDispatches(c, rng));
+}
+
+/* -------------------------- Forbidden arcana ----------------------------- */
+
+const WEAPON_INTENT_STYLES = ["sword", "sabre", "spear", "fist"];
+const INSECT_RANK_EXP = [0, 20, 50, 100, 180];
+
+function forbiddenArcanaDefaults() {
+  return {
+    netherEssence: 0, soulAvatar: null, spiritInsects: [], activeInsectKey: null,
+    ancientFormulas: [], cauldronTier: 0, longevityPillsUsed: 0, ancientBreakthroughBonus: 0,
+    weaponIntent: { style: "sword", exp: 0 }, forbiddenArts: [], abyssDepth: 0,
+    talismanSkill: 0, immortalTalismans: Object.fromEntries(D.IMMORTAL_TALISMANS.map(t => [t.key, 0])),
+    samsaraClaimed: false,
+  };
+}
+
+function migrateForbiddenArcana(c) {
+  const count = (value, max = Number.MAX_SAFE_INTEGER) =>
+    Number.isFinite(value) ? clamp(Math.trunc(value), 0, max) : 0;
+  const knownKeys = (keys, catalog) =>
+    Array.isArray(keys) ? [...new Set(keys.filter(key => celestialEntry(catalog, key)))] : [];
+  c.netherEssence = count(c.netherEssence);
+  const avatar = c.soulAvatar;
+  c.soulAvatar = celestialEntry(D.AVATAR_BY_KEY, avatar?.key) ? {
+    key: avatar.key, tier: Math.max(1, count(avatar.tier, 4)),
+    post: celestialEntry(D.AVATAR_POST_BY_KEY, avatar.post) ? avatar.post : "cultivate",
+    dormantUntil: count(avatar.dormantUntil),
+  } : null;
+  const insects = new Map();
+  for (const insect of Array.isArray(c.spiritInsects) ? c.spiritInsects : []) {
+    if (celestialEntry(D.INSECT_BY_KEY, insect?.key) && !insects.has(insect.key)) {
+      insects.set(insect.key, { key: insect.key, rank: Math.max(1, count(insect.rank, 5)), exp: count(insect.exp) });
+    }
+    if (insects.size === 3) break;
+  }
+  c.spiritInsects = [...insects.values()];
+  if (!insects.has(c.activeInsectKey)) c.activeInsectKey = c.spiritInsects[0]?.key ?? null;
+  c.ancientFormulas = knownKeys(c.ancientFormulas, D.ANCIENT_FORMULA_BY_KEY);
+  c.cauldronTier = count(c.cauldronTier, 3);
+  c.longevityPillsUsed = count(c.longevityPillsUsed, 3);
+  if (![0.08, 0.16].includes(c.ancientBreakthroughBonus)) c.ancientBreakthroughBonus = 0;
+  const intent = c.weaponIntent;
+  c.weaponIntent = { style: WEAPON_INTENT_STYLES.includes(intent?.style) ? intent.style : "sword", exp: count(intent?.exp) };
+  c.forbiddenArts = knownKeys(c.forbiddenArts, D.FORBIDDEN_ART_BY_KEY);
+  c.abyssDepth = count(c.abyssDepth, 9);
+  c.talismanSkill = count(c.talismanSkill, 100);
+  c.immortalTalismans = Object.fromEntries(D.IMMORTAL_TALISMANS.map(t => [t.key, count(c.immortalTalismans?.[t.key])]));
+  c.samsaraClaimed = c.samsaraClaimed === true;
+}
+
+const activeSoulAvatar = c => c.soulAvatar?.dormantUntil <= c.age &&
+  celestialEntry(D.AVATAR_BY_KEY, c.soulAvatar.key) ? c.soulAvatar : null;
+
+export function forgeSoulAvatar(c, archetypeKey) {
+  const archetype = celestialEntry(D.AVATAR_BY_KEY, archetypeKey);
+  const useStarCore = c.starCores >= 1;
+  if (!c.alive || !archetype || c.soulAvatar || c.realm < 4 || c.spiritStones < 300 ||
+      (!useStarCore && !(c.netherEssence >= 2)))
+    return celestialResult(false, "Forging an avatar requires realm 4, 300 stones and a Star-Core or 2 Nether-Essence.");
+  c.spiritStones -= 300;
+  if (useStarCore) c.starCores--;
+  else c.netherEssence -= 2;
+  const avatar = c.soulAvatar = { key: archetype.key, tier: 1, post: "cultivate", dormantUntil: 0 };
+  Meta.unlock("soul_avatar");
+  return celestialResult(true, `✦ A silver wisp of your spirit splits cleanly from your sea of consciousness — the ${archetype.name} (${archetype.cn}) steps forth!`, { avatar });
+}
+
+export function upgradeSoulAvatar(c) {
+  const avatar = c.soulAvatar;
+  if (!c.alive || !avatar || avatar.tier >= 4) return celestialResult(false, "No avatar can be upgraded.");
+  const stones = 300 * avatar.tier, nether = avatar.tier;
+  if (c.spiritStones < stones || !(c.netherEssence >= nether))
+    return celestialResult(false, `Upgrading requires ${stones} stones and ${nether} Nether-Essence.`);
+  c.spiritStones -= stones;
+  c.netherEssence -= nether;
+  avatar.tier++;
+  return celestialResult(true, `Your Soul Avatar reaches tier ${avatar.tier}.`, { avatar });
+}
+
+export function setAvatarPost(c, postKey) {
+  const post = celestialEntry(D.AVATAR_POST_BY_KEY, postKey);
+  if (!c.alive || !c.soulAvatar || !post) return celestialResult(false, "Choose a valid post for your Soul Avatar.");
+  c.soulAvatar.post = post.key;
+  return celestialResult(true, `Your Soul Avatar takes its post: ${post.name}.`, { avatar: c.soulAvatar });
+}
+
+export function repairSoulAvatar(c) {
+  if (!c.alive || !c.soulAvatar || activeSoulAvatar(c))
+    return celestialResult(false, "You have no dormant Soul Avatar to repair.");
+  const costStones = 150;
+  const hasNether = (c.netherEssence || 0) >= 1;
+  const hasCore = (c.starCores || 0) >= 1;
+  if (c.spiritStones < costStones || (!hasNether && !hasCore))
+    return celestialResult(false, `Mending a dormant Soul Avatar early requires ${costStones} stones and 1 Nether-Essence or 1 Star-Core.`);
+  c.spiritStones -= costStones;
+  if (hasNether) c.netherEssence--;
+  else c.starCores--;
+  c.soulAvatar.dormantUntil = 0;
+  return celestialResult(true, "✦ Pure essence knits the fractured spirit-thread — your Soul Avatar awakens ahead of time.", { avatar: c.soulAvatar });
+}
+
+export function tickSoulAvatar(c, rng = new RNG()) {
+  const avatar = c.alive && activeSoulAvatar(c);
+  if (!avatar) return { ok: true, messages: [] };
+  const { tier, key, post } = avatar;
+  const name = D.AVATAR_BY_KEY[key].name;
+  if (post === "cultivate") {
+    const qi = Math.round(cultivationSpeed(c) * 0.1 * tier);
+    c.qi += qi;
+    return celestialResult(true, `Your ${name} gathers ${qi} Qi.`, { qi });
+  }
+  if (post === "forage") {
+    const herbs = 4 * tier, pills = tier;
+    c.herbs += herbs;
+    c.pills += pills;
+    return celestialResult(true, `Your ${name} gathers ${herbs} herbs and refines ${pills} Qi pills.`, { herbs, pills });
+  }
+  if (post === "scout") {
+    const stones = rng.randint(12, 20) * tier, insight = 2 * tier;
+    const netherEssence = Number(rng.random() < 0.15 * tier);
+    c.spiritStones += stones;
+    c.daoInsight += insight;
+    c.netherEssence += netherEssence;
+    return celestialResult(true, `Your ${name} returns with ${stones} stones, ${insight} Dao Insight and ${netherEssence} Nether-Essence.`,
+      { stones, insight, netherEssence });
+  }
+  const haze = c.heartDemonHaze || 0;
+  const cleared = haze - shiftHeartDemonHaze(c, -2 * tier);
+  return cleared ? celestialResult(true, `Your ${name} dispels ${cleared} Heart-Demon Haze.`, { cleared })
+    : { ok: true, messages: [] };
+}
+
+export function captureSpiritInsect(c, key) {
+  const species = celestialEntry(D.INSECT_BY_KEY, key);
+  if (!c.alive || !species || (c.spiritInsects?.length || 0) >= 3 ||
+      c.spiritInsects?.some(insect => insect.key === key))
+    return celestialResult(false, "You can keep up to three distinct Spirit-Insect swarms.");
+  const insect = { key, rank: 1, exp: 0 };
+  (c.spiritInsects ||= []).push(insect);
+  c.activeInsectKey ??= key;
+  return celestialResult(true, `✦ Pale jade light cracks the egg-shell — a swarm of ${species.name} (${species.cn}) answers your blood-contract!`, { insect });
+}
+
+export function setActiveInsect(c, key) {
+  const insect = c.spiritInsects?.find(entry => entry.key === key);
+  if (!c.alive || !insect) return celestialResult(false, "Choose a Spirit-Insect swarm you keep.");
+  c.activeInsectKey = key;
+  return celestialResult(true, `${D.INSECT_BY_KEY[key].name} will accompany you in battle.`, { insect });
+}
+
+export function feedSpiritInsect(c, key, rng = new RNG()) {
+  const insect = c.spiritInsects?.find(entry => entry.key === key);
+  if (!c.alive || !insect || insect.rank >= 5) return celestialResult(false, "No eligible swarm can be fed.");
+  const herbs = 3 * insect.rank, stones = 10 * insect.rank;
+  const needsCore = insect.rank >= 2, needsNether = insect.rank >= 3;
+  if (c.herbs < herbs || c.spiritStones < stones || (needsCore && !(c.specialties?.beast_core >= 1)) ||
+      (needsNether && !(c.netherEssence >= 1)))
+    return celestialResult(false, `Feeding requires ${herbs} herbs and ${stones} stones${needsCore ? ", a Beast Core" : ""}${needsNether ? ", and 1 Nether-Essence" : ""}.`);
+  c.herbs -= herbs;
+  c.spiritStones -= stones;
+  if (needsCore) c.specialties.beast_core--;
+  if (needsNether) c.netherEssence--;
+  const exp = rng.randint(10, 16);
+  insect.exp += exp;
+  const rank = insect.rank;
+  while (insect.rank < 5 && insect.exp >= INSECT_RANK_EXP[insect.rank]) insect.rank++;
+  if (insect.rank >= 4) Meta.unlock("insect_lord");
+  const growth = insect.rank > rank ? ` It reaches ${D.INSECT_RANKS[insect.rank - 1]} rank.` : "";
+  return celestialResult(true, `Your swarm gains ${exp} experience.${growth}`, { insect, exp });
+}
+
+export function tickSpiritInsects(c) {
+  const bees = c.alive && c.spiritInsects?.find(insect => insect.key === "jade_bees");
+  if (!bees) return { ok: true, messages: [] };
+  const herbs = D.INSECT_BY_KEY[bees.key].yearlyHerbs;
+  c.herbs += herbs;
+  for (const plot of c.gardenPlots || []) {
+    if (!plot.ready && plot.plantedAge < c.age) plot.matureAge = Math.max(c.age, plot.matureAge - 1);
+  }
+  return celestialResult(true, `Your Jade-Cloud Spirit Bees pollinate the garden and yield ${herbs} herbs.`, { herbs });
+}
+
+export function learnAncientFormula(c, key) {
+  const formula = celestialEntry(D.ANCIENT_FORMULA_BY_KEY, key);
+  if (!c.alive || !formula || c.ancientFormulas?.includes(key))
+    return celestialResult(false, "Choose an ancient formula you have yet to learn.");
+  (c.ancientFormulas ||= []).push(key);
+  return celestialResult(true, `You learn the formula for ${formula.name}.`, { formula });
+}
+
+export function upgradeCauldron(c) {
+  const cauldron = D.CAULDRON_BY_TIER[(c.cauldronTier || 0) + 1];
+  if (!c.alive || !cauldron) return celestialResult(false, "Your cauldron cannot be upgraded further.");
+  if (c.spiritStones < cauldron.stones) return celestialResult(false, `The upgrade costs ${cauldron.stones} stones.`);
+  c.spiritStones -= cauldron.stones;
+  c.cauldronTier = cauldron.tier;
+  return celestialResult(true, `You install the ${cauldron.name}.`, { cauldron });
+}
+
+function applyAncientPill(c, effect, potency, rng) {
+  switch (effect) {
+    case "soul_heal":
+      c.hp = c.maxHp;
+      if (typeof c.health === "number") c.health = 100;
+      c.soul = Math.min(160, c.soul + 10 * potency);
+      shiftHeartDemonHaze(c, -25 * potency);
+      break;
+    case "body_surge":
+      c.constitution = Math.min(160, c.constitution + 12 * potency);
+      recomputeMaxHp(c);
+      return advanceBodyTempering(c, bodyTemperingSpeed(c) * 5 * potency);
+    case "longevity":
+      c.longevityPillsUsed++;
+      c.longevityBonus = (c.longevityBonus || 0) + 14 * potency;
+      recomputeMaxAge(c);
+      break;
+    case "clear_haze":
+      shiftHeartDemonHaze(c, -40 * potency);
+      purgeToxicity(c, 20 * potency);
+      c.daoHeart = Math.min(DAO_HEART_MAX, c.daoHeart + 14 * potency);
+      break;
+    case "dao_surge":
+      c.daoInsight += 35 * potency;
+      c.ancientBreakthroughBonus = Math.max(c.ancientBreakthroughBonus || 0, 0.08 * potency);
+      c.qi += qiToNext(c) * 0.5 * potency;
+      break;
+    case "bloodline": {
+      const awakening = c.bloodline ? null : awakenBloodline(c, rng);
+      const purity = c.bloodline.purity;
+      c.bloodline.purity = Math.min(100, awakening ? purity * potency : purity + 22 * potency);
+      c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+      if (c.bloodline.rank === 4) Meta.unlock("bloodline_sovereign");
+      recomputeMaxHp(c);
+      return awakening?.messages || [];
+    }
+  }
+  return [];
+}
+
+export function refineAncientPill(c, formulaKey, rng = new RNG(), opts = {}) {
+  const formula = celestialEntry(D.ANCIENT_FORMULA_BY_KEY, formulaKey);
+  if (!c.alive || !formula || !c.ancientFormulas?.includes(formulaKey))
+    return celestialResult(false, "Learn the ancient formula before refining it.");
+  if (c.realm < formula.minRealm || c.alchemySkill < formula.minAlch ||
+      c.herbs < formula.herbs || c.spiritStones < formula.stones || (c.netherEssence || 0) < formula.nether)
+    return celestialResult(false, `${formula.name} requires realm ${formula.minRealm}, alchemy ${formula.minAlch}, ${formula.herbs} herbs, ${formula.stones} stones and ${formula.nether} Nether-Essence.`);
+  if (formula.effect === "longevity" && c.longevityPillsUsed >= 3)
+    return celestialResult(false, "You have already taken three Star-Marrow Longevity Pills in this life.");
+  const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
+  const bonusC = Number.isFinite(opts.bonusChance) ? clamp(opts.bonusChance, -0.25, 0.35) : 0;
+  const bonusP = Number.isFinite(opts.bonusPattern) ? clamp(opts.bonusPattern, 0, 0.35) : 0;
+  const chance = clamp(alchemyChance(c, 0.15, true) + bonusC, 0.05, bonusC > 0 ? 0.98 : 0.97);
+  c.herbs -= formula.herbs;
+  c.spiritStones -= formula.stones;
+  if (formula.nether) c.netherEssence -= formula.nether;
+  if (opts.forceFail || rng.random() >= chance)
+    return celestialResult(false, opts.forceFail ? `💥 The cauldron erupts! The batch of ${formula.name} is ruined.` : `The batch of ${formula.name} fails to condense.`, { formula, chance });
+  const patterned = !!cauldron && rng.random() < Math.min(0.9, cauldron.patternChance + bonusP);
+  const potency = patterned ? 2 : 1;
+  addPillToxicity(c, formula.tox);
+  const result = celestialResult(true, `✦ Spirit-fire stills within the cauldron — you condense and consume a ${patterned ? "Heaven-Patterned 丹纹 " : ""}${formula.name} (${formula.cn})!`,
+    { formula, chance, patterned, potency });
+  result.messages.push(...applyAncientPill(c, formula.effect, potency, rng));
+  if (patterned) Meta.unlock("ancient_alchemist");
+  return result;
+}
+
+export function weaponIntentInfo(c) {
+  return { ...D.weaponIntentTierOf(c.weaponIntent?.exp), style: c.weaponIntent?.style || "sword" };
+}
+
+export function gainWeaponIntent(c, amount, style = null) {
+  if (!c.alive || !Number.isSafeInteger(amount) || amount < 0 || (style !== null && !WEAPON_INTENT_STYLES.includes(style)))
+    return celestialResult(false, "Weapon Intent requires a valid style and nonnegative experience.");
+  const before = weaponIntentInfo(c);
+  c.weaponIntent = { style: style ?? before.style, exp: Math.min(Number.MAX_SAFE_INTEGER, (c.weaponIntent?.exp || 0) + amount) };
+  const intent = weaponIntentInfo(c);
+  return { ok: true, messages: intent.tier > before.tier ? [`Your Weapon Intent reaches ${intent.name}.`] : [],
+    ...intent, exp: c.weaponIntent.exp };
+}
+
+function discoverArcana(c, kind, rng) {
+  if (kind === "formula") {
+    const unknown = D.ANCIENT_PILL_FORMULAS.filter(formula => !c.ancientFormulas?.includes(formula.key));
+    if (unknown.length) return learnAncientFormula(c, rng.choice(unknown).key);
+  }
+  if (kind === "insect" && (c.spiritInsects?.length || 0) < 3) {
+    const unknown = D.SPIRIT_INSECTS.filter(species => !c.spiritInsects?.some(insect => insect.key === species.key));
+    if (unknown.length) return captureSpiritInsect(c, rng.choice(unknown).key);
+  }
+  return null;
+}
+
+export function appraiseMysteryRelic(c, relicKey, rng = new RNG(), opts = {}) {
+  const relic = celestialEntry(D.MYSTERY_RELIC_BY_KEY, relicKey);
+  if (!c.alive || !relic || c.spiritStones < relic.cost)
+    return celestialResult(false, "Choose a mystery relic you can afford.");
+  c.spiritStones -= relic.cost;
+  const voidMoth = c.spiritInsects?.find(i => i.key === "void_moths");
+  const mothBonus = voidMoth ? 6 + (voidMoth.rank || 1) * 2 : 0;
+  const bonusScore = Number.isFinite(opts.bonusScore) ? clamp(opts.bonusScore, 0, 30) : 0;
+  const skill = (c.soul + c.luck + (c.arraySkill || 0)) / 15 + mothBonus + bonusScore;
+  const score = rng.randint(1, 100) + skill + (relic.tier - 1) * 8;
+  if (score >= 100) {
+    c.starCores = (c.starCores || 0) + 1;
+    return celestialResult(true, "A Star-Core gleams inside the relic.", { reward: "starCore", amount: 1 });
+  }
+  if (score >= 65) {
+    const kind = score >= 82 ? "formula" : "insect";
+    const discovery = discoverArcana(c, kind, rng);
+    if (discovery) return { ...discovery, reward: kind };
+  }
+  if (score >= 50) {
+    c.netherEssence = (c.netherEssence || 0) + relic.tier;
+    return celestialResult(true, `You distill ${relic.tier} Nether-Essence from the relic.`,
+      { reward: "netherEssence", amount: relic.tier });
+  }
+  if (score >= 26) {
+    const grade = D.ARTIFACT_GRADES[Math.min(D.ARTIFACT_GRADES.length - 1, relic.tier)] || "Spirit";
+    const key = randomArtifact(c, rng, grade);
+    return { ok: true, messages: acquireArtifact(c, key), reward: "artifact", key, grade };
+  }
+  return celestialResult(true, "The relic crumbles into worthless slag.", { reward: "slag" });
+}
+
+export function consignRelic(c, kind, key, rng = new RNG()) {
+  if (!c.alive) return celestialResult(false, "You cannot consign a relic.");
+  if (c.lastConsignAge === c.age)
+    return celestialResult(false, "The Auction House accepts only one consignment each year.");
+  let price, name, maxAllowed = Infinity;
+  if (kind === "artifact") {
+    ensureEquipment(c);
+    const artifact = artifactMeta(c, key);
+    if (!artifact || !c.artifacts.includes(key) || isEquipped(c, key) || isNatalTreasure(c, key))
+      return celestialResult(false, "Choose a spare unequipped artifact.");
+    name = artifact[1];
+    price = sellTreasureValue(c, key);
+    removeArtifact(c, key);
+  } else if (kind === "specialty") {
+    const specialty = celestialEntry(D.SPECIALTY_BY_KEY, key);
+    if (!specialty || !(c.specialties?.[key] > 0))
+      return celestialResult(false, "Choose a specialty you have in stock.");
+    name = specialty.name;
+    price = specialtyPrice(c, key, true);
+    // Never let same-market buy -> consign generate free stones; profit requires travel or loot.
+    maxAllowed = Math.max(price, specialtyPrice(c, key, false) - 5);
+    c.specialties[key]--;
+  } else {
+    return celestialResult(false, "Only artifacts and specialties can be consigned.");
+  }
+  c.lastConsignAge = c.age;
+  const rawBid = Math.max(price + 1, Math.round(price * rng.uniform(1.25, 1.55)));
+  const stones = Math.min(rawBid, maxAllowed);
+  c.spiritStones += stones;
+  const fame = gainFame(c, 2);
+  return celestialResult(true, `Your ${name} fetches ${stones} stones at auction (+${fame} fame).`, { stones, fame });
+}
+
+export function learnForbiddenArt(c, key) {
+  const art = celestialEntry(D.FORBIDDEN_ART_BY_KEY, key);
+  if (!c.alive || !art || c.realm < art.minRealm || c.forbiddenArts?.includes(key))
+    return celestialResult(false, "Choose an unknown forbidden art within your realm.");
+  (c.forbiddenArts ||= []).push(key);
+  return celestialResult(true, `You learn the ${art.name}.`, { art });
+}
+
+export function applyForbiddenCost(c, artKey) {
+  const art = celestialEntry(D.FORBIDDEN_ART_BY_KEY, artKey);
+  if (!c.alive || !art || !c.forbiddenArts?.includes(artKey))
+    return celestialResult(false, "You have yet to learn that forbidden art.");
+  const maxAge = Math.max(c.age + 1, c.maxAge - art.lifeCost);
+  const lifeCost = Math.max(0, c.maxAge - maxAge);
+  // Keep the cost through later body and cultivation breakthroughs.
+  c.longevityBonus = (c.longevityBonus || 0) - lifeCost;
+  c.maxAge = maxAge;
+  const haze = c.heartDemonHaze || 0;
+  const hazeCost = shiftHeartDemonHaze(c, art.hazeCost, art.name) - haze;
+  return celestialResult(true, `${art.name} burns ${lifeCost} years of your lifespan.`, { art, lifeCost, hazeCost });
+}
+
+export function nextAbyssFloor(c) {
+  return D.ABYSSAL_FLOOR_BY_DEPTH[(c.abyssDepth || 0) + 1] || null;
+}
+
+export function canDelveAbyss(c) {
+  const floor = nextAbyssFloor(c);
+  return !!(c.alive && floor && c.realm >= floor.minRealm);
+}
+
+export function resolveAbyssFloor(c, depth, won, rng = new RNG()) {
+  const floor = nextAbyssFloor(c);
+  if (!canDelveAbyss(c) || floor.depth !== depth)
+    return celestialResult(false, "Only the next accessible abyssal floor can be resolved.");
+  if (!won) return celestialResult(true, `You retreat from ${floor.name}.`, { won: false, floor, depth });
+  c.abyssDepth = depth;
+  c.netherEssence = (c.netherEssence || 0) + floor.netherGain;
+  c.spiritStones += floor.stones;
+  Meta.recordAbyssDepth(depth, c.name);
+  if (depth === 9) Meta.unlock("abyss_conqueror");
+  const result = celestialResult(true, `✦ Nether-mist parts before your blade! You conquer Floor ${depth} (${floor.name} · ${floor.cn}), claiming ${floor.netherGain} Nether-Essence and ${floor.stones} spirit stones.`,
+    { won: true, floor, depth, netherEssence: floor.netherGain, stones: floor.stones });
+  const roll = rng.random();
+  const kind = roll < 0.16 ? "formula" : roll < 0.32 ? "insect" : null;
+  if (kind) {
+    const discovery = discoverArcana(c, kind, rng);
+    if (discovery) {
+      result.messages.push(...discovery.messages);
+      result.discovery = discovery;
+    }
+  }
+  return result;
+}
+
+export function engraveImmortalTalisman(c, key, rng = new RNG(), opts = {}) {
+  const talisman = celestialEntry(D.IMMORTAL_TALISMAN_BY_KEY, key);
+  if (!c.alive || !talisman) return celestialResult(false, "Choose a known immortal talisman.");
+  if (!(c.talismanSkill >= talisman.minSkill) || c.herbs < talisman.herbs || c.spiritStones < talisman.stones)
+    return celestialResult(false, `${talisman.name} requires ${talisman.minSkill} skill, ${talisman.herbs} herbs and ${talisman.stones} stones.`);
+  c.herbs -= talisman.herbs;
+  c.spiritStones -= talisman.stones;
+  const bonusS = Number.isFinite(opts.bonusSkill) ? Math.floor(clamp(opts.bonusSkill, 0, 10)) : 0;
+  const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
+  c.talismanSkill = Math.min(100, c.talismanSkill + rng.randint(3, 6) + bonusS);
+  const stock = c.immortalTalismans ||= forbiddenArcanaDefaults().immortalTalismans;
+  const count = 1 + bonusY;
+  stock[key] += count;
+  return celestialResult(true, `You engrave ${count > 1 ? `${count}× ` : "a "}${talisman.name}.`, { talisman, stock: stock[key], skill: c.talismanSkill });
+}
+
+function territoryClaimSite(c, locId) {
+  const loc = World.locById(c, locId);
+  if (!c.alive || !c.ownSect || !loc || loc.controlSect === "own") return null;
+  return loc.links?.some(id => (c.abode > 0 && id === c.abodeLocation) ||
+    World.locById(c, id)?.controlSect === "own") ? loc : null;
+}
+
+export function claimTerritoryNode(c, locId) {
+  const loc = territoryClaimSite(c, locId);
+  if (!loc) return celestialResult(false, "Choose an unowned site bordering your sect or abode.");
+  const defender = loc.controlSect;
+  if (defender)
+    return celestialResult(true, `Your sect must defeat the defenders of ${loc.name}.`, { needsBattle: true, locId, defender });
+  World.setControlSect(loc, "own");
+  return celestialResult(true, `Your sect claims ${loc.name}.`, { needsBattle: false, locId });
+}
+
+export function resolveTerritoryClaim(c, locId, won) {
+  const loc = territoryClaimSite(c, locId);
+  if (!loc?.controlSect) return celestialResult(false, "There is no valid contested claim at that site.");
+  if (!won) return celestialResult(true, `The defenders retain ${loc.name}.`, { won: false, locId });
+  World.setControlSect(loc, "own");
+  return celestialResult(true, `Your sect wins control of ${loc.name}.`, { won: true, locId });
+}
+
+export function tickTerritoryTribute(c) {
+  const nodes = c.alive && c.ownSect ? World.connectedSectTerritory(c) : [];
+  if (!nodes.length) return { ok: true, messages: [] };
+  const stones = nodes.length * 12, herbs = nodes.length * 2;
+  c.spiritStones += stones;
+  c.herbs += herbs;
+  return celestialResult(true, `Your sect's territory pays ${stones} stones and ${herbs} herbs in tribute.`, { stones, herbs, nodes });
+}
+
+export function storeInSamsaraVault(c, kind, key) {
+  if (!c.alive) return celestialResult(false, "You cannot enshrine an heirloom.");
+  const vault = Meta.listSamsaraVault();
+  const updating = vault.some(entry => entry && entry.kind === kind && entry.key === key);
+  if (!updating && vault.length >= 2)
+    return celestialResult(false, "The Samsara Mirror Vault is full (2/2). Release a vaulted heirloom before enshrining another.");
+  let label, artifactData = null, insectData = null;
+  if (kind === "artifact") {
+    const artifact = artifactMeta(c, key);
+    if (artifact && c.artifacts.includes(key) && !isNatalTreasure(c, key)) {
+      label = artifact[1];
+      artifactData = { ...customArtifactRecord(artifact), effects: { ...artifact[4] }, refinement: refineLevel(c, key) };
+    }
+  } else if (kind === "formula" && c.ancientFormulas?.includes(key)) {
+    label = celestialEntry(D.ANCIENT_FORMULA_BY_KEY, key)?.name;
+  } else if (kind === "insect") {
+    const swarm = c.spiritInsects?.find(insect => insect.key === key);
+    if (swarm) {
+      label = celestialEntry(D.INSECT_BY_KEY, key)?.name;
+      insectData = { rank: clamp(Math.trunc(swarm.rank) || 1, 1, 5), exp: Math.max(0, Math.trunc(swarm.exp) || 0) };
+    }
+  }
+  if (!label) return celestialResult(false, "Choose an artifact, formula or Spirit-Insect you can enshrine.");
+  const item = Meta.storeSamsaraHeirloom({ kind, key, label, ownerName: c.name, artifactData, insectData });
+  if (!item) return celestialResult(false, "The Samsara Mirror Vault is full (2/2) or rejected this heirloom.");
+  if (kind === "artifact") {
+    removeArtifact(c, key);
+    c.customArtifacts = c.customArtifacts?.filter(record => customArtifactRecord(record)?.key !== key) || [];
+    ensureEquipment(c);
+  } else if (kind === "formula") {
+    c.ancientFormulas.splice(c.ancientFormulas.indexOf(key), 1);
+  } else {
+    c.spiritInsects.splice(c.spiritInsects.findIndex(insect => insect.key === key), 1);
+    if (c.activeInsectKey === key) c.activeInsectKey = c.spiritInsects[0]?.key ?? null;
+  }
+  Meta.unlock("samsara_keeper");
+  return celestialResult(true, `✦ Silver ripples across the Samsara Mirror seal ${label} beyond the river of reincarnation for your future lives.`, { item });
+}
+
+export function claimSamsaraHeirloom(c, itemId) {
+  if (!c.alive || c.realm < 3 || c.samsaraClaimed)
+    return celestialResult(false, "You may claim one heirloom per life after reaching realm 3.");
+  const item = Meta.listSamsaraVault().find(entry => entry?.id === itemId);
+  if (!item) return celestialResult(false, "That heirloom is unavailable.");
+  const { kind, key, artifactData, insectData } = item;
+  let result;
+  if (kind === "artifact" && !c.artifacts.includes(key)) {
+    const record = artifactData && customArtifactRecord(artifactData);
+    if (!artifactMeta(c, key) && record?.key === key && record.effects && Object.hasOwn(D.EQUIP_SLOT_BY_KEY, record.slot))
+      (c.customArtifacts ||= []).push({ ...record, effects: { ...record.effects } });
+    if (artifactMeta(c, key)) {
+      const refinement = clamp(Math.trunc(artifactData?.refinement) || 0, 0, REFINE_MAX);
+      if (refinement) (c.refinement ||= {})[key] = refinement;
+      result = { ok: true, messages: acquireArtifact(c, key) };
+    }
+  } else if (kind === "formula") {
+    result = learnAncientFormula(c, key);
+  } else if (kind === "insect") {
+    result = captureSpiritInsect(c, key);
+    if (result?.ok && result.insect && insectData) {
+      result.insect.rank = clamp(Math.trunc(insectData.rank) || 1, 1, 5);
+      result.insect.exp = Math.max(0, Math.trunc(insectData.exp) || 0);
+      if (result.insect.rank >= 4) Meta.unlock("insect_lord");
+    }
+  }
+  if (!result?.ok) return celestialResult(false, "You cannot restore that heirloom to your current collection.");
+  c.samsaraClaimed = true;
+  return { ...result, item };
 }
