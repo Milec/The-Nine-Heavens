@@ -103,7 +103,7 @@ function buildPlayerUnit(c, S, startHpFrac) {
     qi: S.maxQi, maxQi: S.maxQi,
     atk: S.atk, mitig: S.mitig, crit: S.crit, dodge: S.dodge,
     element: S.element, rootElements: S.rootElements, attune: S.attune,
-    equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce,
+    equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce, weaponExecBonus: S.weaponExecBonus,
     healBonus: S.healBonus, vsDemon: S.vsDemon, burnImmune: S.burnImmune,
     mentalResist: S.mentalResist, daoMods: S.daoMods,
     move: clampN(3 + (E.hopsPerDeed(c) - 1) + Math.round(E.movementDodge(c) * 3), 3, 7) + S.daoMods.moveBonus,
@@ -147,6 +147,21 @@ function buildPuppetUnit(c, player) {
     atk: puppet.power ?? player.atk * tier.powerMult, mitig: 0.1, crit: 0.1, dodge: 0.05,
     move: 2, element: "Metal",
     kit: { basic: { name: "Puppet Strike", dmg: 0.55, element: "Metal" } },
+  };
+}
+
+function buildAvatarUnit(c, player) {
+  const avatar = c.soulAvatar;
+  if (avatar?.post !== "guard" || (avatar.dormantUntil || 0) > (c.age || 0)
+      || !Object.hasOwn(D.AVATAR_BY_KEY, avatar.key)) return null;
+  const arch = D.AVATAR_BY_KEY[avatar.key];
+  const scale = 1 + ((avatar.tier || 1) - 1) * 0.18;
+  const maxHp = player.maxHp * arch.hpMult * scale;
+  return {
+    side: "ally", kind: "avatar", name: arch.name, element: arch.element, alive: true,
+    hp: maxHp, maxHp, atk: player.atk * arch.atkMult * scale, shield: 0, statuses: [],
+    mitig: 0.1, crit: 0.1, dodge: 0.05, move: 3,
+    kit: { basic: { name: "Avatar Strike", dmg: 0.55, element: arch.element } },
   };
 }
 // A bonded companion / disciple who fights at your side.
@@ -480,6 +495,8 @@ function dealHit(B, att, def, skill, lines, spirit) {
   let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * domainAtk * (1 + resonance) * (attuned ? 1 + att.attune : 1);
   const executes = skill.execute && def.hp <= def.maxHp * 0.30;
   if (executes) base *= skill.execute;
+  const finishingEdge = att === B.player && def.side === "enemy" && def.hp < def.maxHp * 0.35 && att.weaponExecBonus > 0;
+  if (finishingEdge) base *= 1 + att.weaponExecBonus;
   const flank = isFlanked(B, att, def);
   base *= spirit?.multiplier || 1;
   const critBonus = ally && domain === "slaughter" ? 0.18 : 0;
@@ -506,6 +523,7 @@ function dealHit(B, att, def, skill, lines, spirit) {
   if (def === B.player && def.hp <= 0) B.fatalBoss = !!att.boss;
   battleEvent(B, "hit", def, { fromX: att.x, fromY: att.y, amount: dmg, element: skEl, label: skill.name });
   lines.push(`${sentenceName(att)}'s ${skill.name} hits ${def.name} — ${dmg}${crit ? " CRIT" : ""}${attuned ? " (attuned)" : ""}${executes ? " (execute)" : ""}${matchup > 1.05 ? " (advantage)" : matchup < 0.95 ? " (resisted)" : ""}${flank ? " (flanked)" : ""}${label}.`);
+  if (finishingEdge) lines.push("   Weapon Intent lends your strike a finishing edge.");
   const domainDrain = ally && ((domain === "slaughter" && hasStatus(def, "bleed")) ? 0.15 : domain === "devour" ? 0.10 : 0);
   const lifeFrac = (skill.lifesteal || 0) + (att.equipLifesteal || 0) + domainDrain;
   if (lifeFrac && dmg > 0) { att.hp = Math.min(att.maxHp, att.hp + dmg * lifeFrac); }
@@ -759,6 +777,7 @@ export function createGridBattle(c, spec, rng) {
   const cells = genMap(rng, spec);
   const B = { cells, rng, units: [], arrays: [], domain: null, domainUsed: false, round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, c, def: spec,
     bloodlineBurstUsed: false, bloodlineBurstTurns: 0,
+    swarmUsed: false, forbiddenUsed: false,
     tribulation: !!spec.tribulation, nonLethal: !!spec.nonLethal, noSpoils: !!spec.noSpoils,
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
@@ -773,6 +792,8 @@ export function createGridBattle(c, spec, rng) {
       if (beast.trait === "nimble") player.dodge += 0.05;
     }
     const comp = buildCompanionUnit(c, spec); if (comp) B.units.push(comp);
+    const avatar = !spec.solo && buildAvatarUnit(c, player);
+    if (avatar) B.units.push(avatar);
   }
   const grotto = D.GROTTO_BY_TIER[c.grotto?.tier];
   for (const def of spec.enemies) {
@@ -825,7 +846,7 @@ export function createGridBattle(c, spec, rng) {
   B.cur = null;
   return B;
 }
-function livingEnemies(B) { return B.units.filter(u => u.alive && u.side === "enemy"); }
+function livingEnemies(B) { return B.units.filter(u => u.alive && u.hp > 0 && u.side === "enemy"); }
 function checkOver(B) {
   if (B.player.hp <= 0) {
     if (B.nonLethal) { B.player.hp = 1; B.player.alive = true; B.over = true; B.outcome = "yield"; }   // a spar/trial ends in a yield, not a death
@@ -1146,6 +1167,146 @@ function completePlayerAction(B, lines) {
   return { lines };
 }
 
+function battleEnemyTarget(B, tx, ty) {
+  const enemies = livingEnemies(B);
+  if (tx != null && ty != null) return enemies.find(u => key(u.x, u.y) === key(tx, ty));
+  return enemies.sort((a, b) => cheb(B.player, a) - cheb(B.player, b))[0];
+}
+
+export function canSwarmStrike(B) {
+  return !B.over && B.cur?.side === "player" && !B.swarmUsed && !!C.activeSpiritInsect(B.c);
+}
+
+export function playerSwarmStrike(B, tx, ty) {
+  B.lastEvents = [];
+  if (!canSwarmStrike(B)) return { lines: [] };
+  const target = battleEnemyTarget(B, tx, ty);
+  if (!target) return { lines: [] };
+  B.swarmUsed = true;
+  const { spec: ins, rank } = C.activeSpiritInsect(B.c);
+  const player = B.player;
+  const lines = [];
+  if (ins.shieldShred && target.shield > 0) {
+    const shred = target.shield * ins.shieldShred;
+    target.shield -= shred;
+    lines.push(`   ${ins.name} shred ${Math.round(shred)} of ${target.name}'s shield.`);
+  }
+  const landed = dealHit(B, player, target, {
+    name: ins.name, element: ins.element, dmg: ins.dmgMult * (1 + (rank - 1) * 0.22),
+  }, lines);
+  if (landed && ins.stunChance) {
+    applyStatusTo(B, player, target, { type: "stun", turns: 1, value: 0, chance: ins.stunChance }, lines);
+  }
+  if (ins.role === "ward") grantShield(B, player, player.maxHp * 0.20, ins.name);
+  B.lastEvents.push({ kind: "swarm_strike", x: target.x, y: target.y, label: ins.name });
+  markFallen(B, lines);
+  checkOver(B);
+  B.feed.push(...lines);
+  return { lines };
+}
+
+export function availableForbiddenArts(B) {
+  if (B.over || B.cur?.side !== "player" || B.forbiddenUsed) return [];
+  const c = B.c;
+  return D.FORBIDDEN_ARTS.filter(art => c?.forbiddenArts?.includes(art.key)
+    && (art.lifeCost === 0 || c.lifespan - c.age > art.lifeCost));
+}
+
+function cleanseDebuffs(unit) {
+  const debuffs = ["burn", "bleed", "weaken", "sunder", "stun", "arraySlow", "arrayStun"];
+  unit.statuses = unit.statuses.filter(status => !debuffs.includes(status.type));
+}
+
+export function playerForbiddenArt(B, artKey, tx, ty) {
+  B.lastEvents = [];
+  if (!activePlayer(B)) return { lines: [] };
+  const art = availableForbiddenArts(B).find(entry => entry.key === artKey);
+  if (!art) return { lines: [] };
+  const needsTarget = art.kind === "drain" || art.kind === "nuke";
+  const target = needsTarget ? battleEnemyTarget(B, tx, ty) : null;
+  if (needsTarget && !target) return { lines: [] };
+
+  B.forbiddenUsed = true;
+  const c = B.c, player = B.player;
+  if (E.applyForbiddenCost) E.applyForbiddenCost?.(c, artKey);
+  else {
+    c.lifespan = Math.max(c.age + 1, (c.lifespan || 80) - art.lifeCost);
+    c.heartDemonHaze = Math.min(100, (c.heartDemonHaze || 0) + art.hazeCost);
+  }
+  const lines = [`You unleash ${art.name}!`];
+  switch (art.kind) {
+    case "escape": escapeField(B, lines); break;
+    case "buff":
+      addStatus(player, "empower", 4, art.dmgMult);
+      grantShield(B, player, player.maxHp * 0.40, art.name);
+      break;
+    case "aegis":
+      grantShield(B, player, player.maxHp * 0.70, art.name);
+      cleanseDebuffs(player);
+      break;
+    case "drain":
+      dealHit(B, player, target, { name: art.name, dmg: art.dmgMult, element: "Dark", lifesteal: 0.45 }, lines);
+      break;
+    case "nuke":
+      dealHit(B, player, target, { name: art.name, dmg: art.dmgMult, element: "Void", pierce: 0.9 }, lines);
+      break;
+  }
+  return completePlayerAction(B, lines);
+}
+
+export function availableImmortalTalismans(c) {
+  return D.IMMORTAL_TALISMANS.filter(t => (c?.immortalTalismans?.[t.key] || 0) > 0);
+}
+
+export function immortalTalismanTargets(B, talismanKey) {
+  if (!activePlayer(B)) return [];
+  const talisman = availableImmortalTalismans(B.c).find(t => t.key === talismanKey);
+  if (!talisman) return [];
+  if (talisman.kind === "strike") return livingEnemies(B).map(u => key(u.x, u.y));
+  if (talisman.kind === "aegis") return [key(B.player.x, B.player.y)];
+  const targets = [];
+  for (let y = 0; y < GH; y++) {
+    for (let x = 0; x < GW; x++) {
+      if (talisman.kind === "aoe" || (passable(B, x, y) && !unitAt(B, x, y))) targets.push(key(x, y));
+    }
+  }
+  return targets;
+}
+
+export function playerImmortalTalisman(B, talismanKey, tx, ty) {
+  B.lastEvents = [];
+  const targets = immortalTalismanTargets(B, talismanKey);
+  if (!targets.length) return { lines: [] };
+  const t = D.IMMORTAL_TALISMAN_BY_KEY[talismanKey], player = B.player;
+  if (t.kind !== "aegis" && !targets.includes(key(tx, ty))) return { lines: [] };
+  B.c.immortalTalismans[talismanKey]--;
+  const lines = [`You loose the ${t.name}!`];
+  const skill = { name: t.name, dmg: t.dmg, element: t.element };
+  switch (t.kind) {
+    case "aoe":
+      for (const foe of livingEnemies(B).filter(u => cheb(u, { x: tx, y: ty }) <= 1)) {
+        dealHit(B, player, foe, skill, lines);
+      }
+      break;
+    case "teleport":
+      reposition(B, player, Number(tx), Number(ty), "teleport", t.name, lines);
+      player.moved = true;
+      break;
+    case "strike": {
+      const foe = battleEnemyTarget(B, tx, ty);
+      if (dealHit(B, player, foe, skill, lines)) {
+        applyStatusTo(B, player, foe, { type: "stun", turns: t.stun, value: 0 }, lines);
+      }
+      break;
+    }
+    case "aegis":
+      grantShield(B, player, player.maxHp * t.shield, t.name);
+      cleanseDebuffs(player);
+      break;
+  }
+  return completePlayerAction(B, lines);
+}
+
 // Use an art; tx,ty are ignored for self arts.
 export function playerAct(B, skill, tx, ty) {
   B.lastEvents = [];
@@ -1216,15 +1377,16 @@ export function playerTalisman(B, id, tx, ty) {
     }
     case "shield": grantShield(B, u, u.maxHp * t.value, t.name); break;
     case "heal": restoreHp(B, u, u.maxHp * t.value, t.name); break;
-    case "escape":
-      B.over = true; B.outcome = "flee";
-      if (!B.nonLethal && !B.vowBroken && B.c?.vows?.some(v => (typeof v === "string" ? v : v?.key) === "unbroken_blade")) {
-        B.vowBroken = "unbroken_blade";
-        lines.push("Fleeing the field shatters your Vow of the Unbroken Blade.");
-      }
-      break;
+    case "escape": escapeField(B, lines); break;
   }
   return completePlayerAction(B, lines);
+}
+function escapeField(B, lines) {
+  B.over = true; B.outcome = "flee";
+  if (!B.nonLethal && !B.vowBroken && B.c?.vows?.some(v => (typeof v === "string" ? v : v?.key) === "unbroken_blade")) {
+    B.vowBroken = "unbroken_blade";
+    lines.push("Fleeing the field shatters your Vow of the Unbroken Blade.");
+  }
 }
 export function playerWithdraw(B) {
   B.lastEvents = [];
@@ -1258,6 +1420,12 @@ export function finishGridBattle(B) {
   const frac = clampN(B.player.hp / B.player.maxHp, 0, 1);
   const slain = B.units.filter(u => u.side === "enemy");
   const boss = slain.find(u => u.boss);
+  const avatar = B.units.find(u => u.kind === "avatar" && u.side === "ally");
+  if (c.soulAvatar?.key && avatar && (!avatar.alive || avatar.hp <= 0)) {
+    c.soulAvatar.dormantUntil = (c.age || 0) + 2;
+    lines.push(`☠ ${avatar.name} falls dormant for two years of soul-mending.`);
+    c.log?.push([c.age, lines.at(-1)]);
+  }
   const puppet = B.units.find(u => u.kind === "puppet" && u.side === "ally");
   if (puppet && c.puppet) {
     const pFrac = puppet.maxHp > 0 ? clampN(puppet.hp / puppet.maxHp, 0, 1) : 0;

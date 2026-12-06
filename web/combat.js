@@ -279,6 +279,31 @@ export function makeAscensionGuardianEnemy(c, layer = 1, rng) {
   return { ...enemy, realm: c.realm };
 }
 
+export function makeAbyssalLordEnemy(c, depth = 1, rng = new E.RNG()) {
+  const floor = D.ABYSSAL_FLOOR_BY_DEPTH[depth] || D.ABYSSAL_FLOORS[0];
+  const element = floor.depth === 6 ? "Ice" : floor.depth >= 7 ? "Void" : "Dark";
+  const enemy = makeBoss(c, rng, { name: floor.boss, element, power: E.basePower(c) * floor.powerMult });
+  return { ...enemy, realm: c.realm, demonic: true };
+}
+
+export function makeVeinGuardianEnemy(c, loc, rng = new E.RNG()) {
+  const sect = D.SECT_BY_KEY[loc?.controlSect || loc?.sectKey];
+  const defender = sect ? `${sect[1]} Defender` : "Spirit-Vein Guardian";
+  const name = loc?.name ? `${defender} of ${loc.name}` : defender;
+  const factor = 0.85 + 0.1 * (loc?.vein || 0);
+  const enemy = makeBoss(c, rng, { name, element: sect?.[3] || "Earth", power: E.basePower(c) * factor });
+  return { ...enemy, realm: c.realm, demonic: sect?.[2] === "demonic" };
+}
+
+export function activeSpiritInsect(c) {
+  const insects = c?.spiritInsects;
+  const insectKey = c?.activeInsectKey || insects?.[0]?.key;
+  const insect = insects?.find(entry => entry?.key === insectKey);
+  return insect && Object.hasOwn(D.INSECT_BY_KEY, insectKey)
+    ? { spec: D.INSECT_BY_KEY[insectKey], rank: insect.rank || 1 }
+    : null;
+}
+
 export function lookupArtifact(c, key) {
   if (!key) return null;
   if (typeof E.artifactMeta === "function") {
@@ -351,16 +376,22 @@ export function playerCombatStats(c) {
     + (activeOmen(c)?.atkBonus ?? 0) + (tenet?.atkBonus ?? 0) + vowAtk + corpseAtk;
   const haze = c.heartDemonHaze ?? 0;
   const focus = haze >= 85 ? 0.88 : haze >= 60 ? 0.94 : 1;
+  const wi = D.weaponIntentTierOf(c.weaponIntent?.exp || 0);
+  const insect = activeSpiritInsect(c);
+  const insectScale = 1 + ((insect?.rank ?? 1) - 1) * 0.15;
+  const insectMitig = (insect?.spec.mitigBonus || 0) * insectScale;
+  const insectDodge = (insect?.spec.dodgeBonus || 0) * insectScale;
   return {
     maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
     maxQi,
     atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0) + waveAtk) * focus,
-    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0), 0, 0.8),
-    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0), 0, 0.85),
+    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig, 0, 0.8),
+    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0) + wi.crit, 0, 0.85),
     // A trained movement art (轻功) lends real evasion in battle, not just on the road.
-    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c), 0, 0.7),
+    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge, 0, 0.7),
     equipLifesteal: (eq.life || 0) + (dm.lifesteal || 0),
-    daoPierce: dm.pierce || 0,
+    daoPierce: (dm.pierce || 0) + wi.pierce,
+    weaponExecBonus: wi.execBonus,
     healBonus: ph.healBonus || 0, vsDemon: ph.vsDemon || 0, burnImmune: !!ph.burnImmune,
     // A tempered Dao Heart shrugs off mind-afflictions (stun/weaken) in battle.
     mentalResist: clampN(E.mentalResist(c) + dm.mentalResist, 0, 1),
