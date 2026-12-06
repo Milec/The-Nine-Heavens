@@ -5026,8 +5026,9 @@ export function divineStarChart(c, rng = new RNG(), chosenKey = null) {
   if (omen.hazeReduce) shiftHeartDemonHaze(c, -omen.hazeReduce, omen.name);
   const starfall = activeStarfalls(c)[0] ||
     (rng.random() < currentConstellation(c).starfallChance + clarity / 4 ? spawnStarfall(c, null, rng) : null);
-  return celestialResult(true, starfall ? `${omen.name} seals your chart. A Starfall glimmers at ${starfall.locName}.`
-    : `${omen.name} seals your chart for the year.`, { omen, starfall });
+  return celestialResult(true, starfall
+    ? `✦ ${omen.name} (${omen.cn}) settles across your star-chart — and a blazing Starfall glimmers over ${starfall.locName}!`
+    : `✦ ${omen.name} (${omen.cn}) settles across your star-chart, guiding your fate for the coming year.`, { omen, starfall });
 }
 
 export function activeStarfalls(c) {
@@ -5067,7 +5068,12 @@ export function harvestStarfall(c, locId, rng = new RNG(), mode = "core") {
   }
   site.harvested = true;
   if (c.lastDivinationAge > -99) Meta.unlock("star_seer");
-  return celestialResult(true, `You harvest the Starfall at ${site.locName} (${mode}).`, { site, mode });
+  const modeMsg = mode === "core"
+    ? `You pry luminous Star-Cores and Star-Iron ore from the cooling crater at ${site.locName}.`
+    : mode === "scripture"
+      ? `You trace fallen celestial runes etched into the scorched stone at ${site.locName}, gaining profound Dao Insight.`
+      : `You channel the meteor's astral marrow straight into ${site.locName}'s spirit vein, surging both the land and your dantian.`;
+  return celestialResult(true, `🌠 ${modeMsg}`, { site, mode });
 }
 
 export function tickStarfalls(c, rng = new RNG()) {
@@ -5100,7 +5106,7 @@ export function awakenBloodline(c, rng = new RNG(), key = null) {
   if (!bloodline) return celestialResult(false, "Unknown ancestral bloodline.");
   c.bloodline = { key: bloodline.key, rank: 1, purity: rng.randint(10, 24) };
   recomputeMaxHp(c);
-  return celestialResult(true, `${bloodline.name} stirs in your marrow.`, { bloodline: c.bloodline });
+  return celestialResult(true, `✦ Ancient qi roars through your veins — ${bloodline.name} (${bloodline.cn}) awakens in your marrow!`, { bloodline: c.bloodline });
 }
 
 export function temperBloodline(c, rng = new RNG()) {
@@ -5120,7 +5126,7 @@ export function temperBloodline(c, rng = new RNG()) {
   bloodline.rank = Math.max(bloodline.rank, Math.min(4, 1 + Math.floor(bloodline.purity / 25)));
   if (bloodline.rank === 4) Meta.unlock("bloodline_sovereign");
   recomputeMaxHp(c);
-  return celestialResult(true, `Your bloodline reaches ${bloodline.purity}% purity (${D.BLOODLINE_RANKS[bloodline.rank - 1]}).`, { bloodline });
+  return celestialResult(true, `✦ Refined essence courses through your bones — your ancestral bloodline reaches ${bloodline.purity}% purity (${D.BLOODLINE_RANKS[bloodline.rank - 1]})!`, { bloodline });
 }
 
 function vowViolation(c, key, trigger, opts) {
@@ -5210,7 +5216,7 @@ export function expandPocketGrotto(c, rng = new RNG()) {
   c.spiritStones -= stage.stones;
   c.starCores -= stage.starCores;
   c.grotto = { tier: stage.tier, name: stage.name, essence: (c.grotto?.essence || 0) + rng.randint(8, 12) };
-  return celestialResult(true, `Your inner world expands into ${stage.name}.`, { grotto: c.grotto });
+  return celestialResult(true, `✦ Spatial runes unfold within your dantian — your inner world expands into ${stage.name} (${stage.cn}, ×${stage.dilation} flow)!`, { grotto: c.grotto });
 }
 
 const celestialNpcId = npc => npc.nid ?? npc.id ?? npc.name;
@@ -5237,7 +5243,7 @@ export function dualCultivate(c, npc, rng = new RNG()) {
   c.daoHeart = clamp(c.daoHeart + gain, 0, DAO_HEART_MAX);
   npc.daoHeart = clamp((npc.daoHeart || 0) + gain, 0, DAO_HEART_MAX);
   shiftHeartDemonHaze(c, -gain, "dual cultivation");
-  return celestialResult(true, `You cultivate with ${npc.name}. Your resonance rises to ${resonance}.`, { resonance });
+  return celestialResult(true, `✦ Yin and yang harmonize with ${npc.name} — shared breath washes away inner haze as your resonance rises to Rank ${resonance}/5.`, { resonance });
 }
 
 export const currentAssembly = c => c.world?.assembly || null;
@@ -5299,7 +5305,7 @@ export function resolveAssemblyVictory(c, bracketKey, rng = new RNG()) {
     name: c.name, bracket: bracket.key, locName: assembly.locName, year: c.age, realm: c.realm,
   });
   Meta.unlock("assembly_champion");
-  return celestialResult(true, `You win ${bracket.name} at the Grand Daoist Assembly.`, { bracket: bracket.key, won: true, champion });
+  return celestialResult(true, `🏆 Ten thousand voices acclaim your name! You claim the ${bracket.name} crown at the Grand Daoist Assembly!`, { bracket: bracket.key, won: true, champion });
 }
 
 export function setLineageTenet(c, tenetKey) {
@@ -5425,7 +5431,7 @@ export function resolveInnerDemonVictory(c, rng = new RNG()) {
   c.soul = Math.min(160, c.soul + rng.randint(5, 9));
   c.daoHeart = clamp(c.daoHeart + rng.randint(8, 14), 0, DAO_HEART_MAX);
   Meta.unlock("demon_slayer");
-  return celestialResult(true, "You vanquish your Heart Demon and clear the residue of broken vows.");
+  return celestialResult(true, "✦ Golden lotus light breaks through the dark mist — you shatter your Inner Demon, purging all haze and broken-vow backlash!");
 }
 
 export function severCorpse(c, corpseKey, rng = new RNG()) {
@@ -5489,7 +5495,7 @@ export function invokeAscendedAncestor(c, immortalId, rng = new RNG()) {
   c.luck = Math.min(160, c.luck + rng.randint(3, 6));
   c.daoHeart = clamp(c.daoHeart + 8, 0, DAO_HEART_MAX);
   shiftHeartDemonHaze(c, -15, ancestor.name);
-  return celestialResult(true, `${ancestor.name} bestows a celestial blessing.`, { ancestor });
+  return celestialResult(true, `✦ A beam of empyrean starlight descends from the Upper Nine Heavens — ${ancestor.name} answers your prayer with a celestial blessing!`, { ancestor });
 }
 
 function celestialModifier(c, stat) {
