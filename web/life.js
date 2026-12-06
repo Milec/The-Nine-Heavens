@@ -15,6 +15,7 @@ function note(c, t) { c.log.push([c.age, t]); }
 // the years; a black tide of evil karma sours it. Returns a feed line or null.
 function karmaFortune(c, rng) {
   const k = c.karma || 0;
+  E.meritTier(c);
   if (k >= 30 && (c.luck || 0) < 160 && rng.random() < Math.min(0.5, 0.05 + k / 700)) {
     cap(c, "luck", 1); note(c, "Accumulated merit ripened into fortune.");
     return "☯ The merit you have gathered ripens into fortune — the heavens look kindlier on you.";
@@ -390,7 +391,7 @@ function makeApi(c, rng) {
     wound: frac => { c.hp = Math.max(1, c.hp - c.maxHp * clampN(frac, 0, 1)); },
     stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
     herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
-    karma: n => { c.karma += n; },
+    karma: n => { c.karma += n; E.meritTier(c); },
     qi: frac => { c.qi += E.qiToNext(c) * frac; advanceStages(c); },
     note: t => note(c, t),
     power: () => E.power(c),
@@ -489,6 +490,8 @@ export function ageUp(c, rng) {
   // Your cave abode yields herbs and stones — scaled by its region's wildness,
   // its resident disciples (who tend the fields) and a foraging spirit beast.
   abodeYearly(c, rng, events);
+  worldEvent("garden", E.tickGarden(c));
+  if (c.activeBrew && c.age >= c.activeBrew.untilAge) c.activeBrew = null;
 
   // A sect you founded gathers members and prestige, spreads your name, and pays
   // you a stipend from its treasury (its seat is your abode).
@@ -524,6 +527,7 @@ export function ageUp(c, rng) {
   worldEvent("gatherings", E.tickGatherings(c, rng));
   if (c.awakened) E.ensureBounties(c, rng);
   worldEvent("vendetta", E.tickFeuds(c, rng));
+  worldEvent("soul_lanterns", E.checkSoulLanterns(c));
   if (annals.length) {
     const loud = annals.find(a => a.kind === "demon" || a.kind === "hero") || annals[rng.randint(0, annals.length - 1)];
     if (loud && (loud.kind === "demon" || loud.kind === "hero" || rng.random() < 0.5))
