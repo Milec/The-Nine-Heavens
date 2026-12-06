@@ -45,6 +45,11 @@ export const ACHIEVEMENTS = [
   ["caravan_lord", "Guardian of the Spirit Roads", "Complete three Caravan Escort contracts across the realm."],
   ["domain_lord", "Sovereign of a Dao Domain", "Unleash a full Dao Domain upon the tactical battlefield."],
   ["merit_halo", "Golden Wheel of Merit", "Condense a Heavenly Merit Halo through righteous deeds across the realm."],
+  ["vein_shaper", "Geomancer of Heaven & Earth", "Reshape a region's Spirit Vein through ley-line geomancy."],
+  ["calamity_breaker", "Breaker of World Calamities", "Quell a spreading regional catastrophe and save the realm."],
+  ["dao_preacher", "Sage of Ten Thousand Listeners", "Hold a Public Dao Lecture that enlightens fellow cultivators."],
+  ["realm_architect", "Architect of the Nine Heavens", "Construct a lasting World Landmark or Teleportation Array."],
+  ["era_turner", "Turner of the Heavenly Tide", "Steer the World Era itself through a grand celestial ritual."],
 ];
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a[0], a]));
 
@@ -105,5 +110,39 @@ export function listEchoes() {
 export function clearEchoes() {
   load();
   M.echoes = [];
+  save();
+}
+
+/* Generational World Persistence (沧海桑田·纪年传承).
+ * Preserves up to 8 historic world-shaping monuments/veins/deeds across lives
+ * so reincarnated souls inherit the Teleportation Arrays, Academies, Pagodas,
+ * and nourished Spirit Veins forged by past eras. */
+export function recordWorldLegacy(entry) {
+  if (!entry || !entry.kind) return null;
+  load();
+  M.worldLegacy = Array.isArray(M.worldLegacy) ? M.worldLegacy : [];
+  const item = {
+    id: entry.id || `wl_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    kind: entry.kind,
+    landmarkKey: entry.landmarkKey || null,
+    veinGrade: entry.veinGrade || null,
+    biome: entry.biome || "azuredomain",
+    locName: entry.locName || "",
+    builderName: entry.builderName || "",
+    summary: entry.summary || "",
+    createdAt: Date.now(),
+  };
+  M.worldLegacy.unshift(item);
+  if (M.worldLegacy.length > 8) M.worldLegacy = M.worldLegacy.slice(0, 8);
+  save();
+  return item;
+}
+export function listWorldLegacy() {
+  load();
+  return Array.isArray(M.worldLegacy) ? M.worldLegacy.slice() : [];
+}
+export function clearWorldLegacy() {
+  load();
+  M.worldLegacy = [];
   save();
 }

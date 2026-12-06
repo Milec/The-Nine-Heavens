@@ -1218,3 +1218,64 @@ export const EPITHET_BOONS = {
   soul_of_ages:    { cult: 0.06, daoHeart: 0.10, desc: "+6% cultivation speed & resilient Dao Heart." },
 };
 export const epithetBoonOf = id => EPITHET_BOONS[id] || { cult: 0.03, desc: "+3% cultivation presence from your renowned moniker." };
+
+/* =================== Wave 5 Living World & World-Shaping =================== */
+// 24. Realm-Wide Dynamic Calamities (天灾大劫)
+export const WORLD_CALAMITIES = [
+  { key: "abyssal_rift",    name: "Abyssal Demon Rift",   cn: "幽冥裂隙", minRealm: 3, severity: 3, spreadChance: 0.35, unrestDelta: 14, prospDelta: -10, veinRisk: 0.22,
+    quellKind: "combat", quellCost: 0, karmaGain: 28, repGain: 18, exploitKarma: -32, exploitGain: 180,
+    blurb: "A bleeding tear in the firmament leaks abyssal miasma across neighboring peaks." },
+  { key: "drought_plague",  name: "Crimson Drought-Plague", cn: "赤地瘟疫", minRealm: 2, severity: 2, spreadChance: 0.42, unrestDelta: 12, prospDelta: -12, veinRisk: 0.12,
+    quellKind: "alchemy", quellHerbs: 12, quellCost: 60, karmaGain: 24, repGain: 15, exploitKarma: -26, exploitGain: 140,
+    blurb: "Scorching pestilence withers mortal crops and clogs nearby spirit springs." },
+  { key: "volcanic_surge",  name: "Earth-Fire Eruption",  cn: "地火喷发", minRealm: 3, severity: 3, spreadChance: 0.30, unrestDelta: 15, prospDelta: -11, veinRisk: 0.25,
+    quellKind: "array", quellArray: 25, quellCost: 90, karmaGain: 26, repGain: 16, exploitKarma: -24, exploitGain: 160,
+    blurb: "Volatile magma veins rupture beneath the hills, threatening towns and spirit fields." },
+  { key: "blood_purge",     name: "Demonic Blood-Tide",   cn: "魔道血洗", minRealm: 4, severity: 4, spreadChance: 0.38, unrestDelta: 18, prospDelta: -14, veinRisk: 0.20,
+    quellKind: "combat", quellCost: 0, karmaGain: 34, repGain: 22, exploitKarma: -38, exploitGain: 220,
+    blurb: "Blood-cult raiders sweep through border roads, harvesting souls and sacking markets." },
+];
+export const CALAMITY_BY_KEY = Object.fromEntries(WORLD_CALAMITIES.map(x => [x.key, x]));
+
+// 29. Player-Built World Landmarks & Monuments (奇观筑造·传送大阵)
+export const WORLD_LANDMARKS = [
+  { key: "teleport_array", name: "Realm Teleportation Array", cn: "跨界传送阵", minRealm: 4, minArray: 35, stones: 480, herbs: 15, specialty: "starfall_ore",
+    prospBonus: 4, unrestReduce: 2, yearlyStones: 20, yearlyInsight: 0,
+    blurb: "Links this location to every other Teleportation Array across the realm for instant 1-hop travel." },
+  { key: "dao_academy",    name: "Immortal Dao Academy",      cn: "问道书院", minRealm: 4, minArray: 15, stones: 360, herbs: 12, specialty: "cloud_jade",
+    prospBonus: 6, unrestReduce: 4, yearlyStones: 30, yearlyInsight: 8,
+    blurb: "Attracts young prodigies, elevates local NPC cultivation, and yields yearly stones and Dao Insight." },
+  { key: "seal_pagoda",    name: "Demon-Sealing Pagoda",      cn: "镇魔宝塔", minRealm: 3, minArray: 25, stones: 320, herbs: 10, specialty: "abyss_iron",
+    prospBonus: 2, unrestReduce: 10, yearlyStones: 15, yearlyInsight: 4, blocksCalamity: true,
+    blurb: "Suppresses regional unrest each year and shields this node and its neighbors from calamity spread." },
+  { key: "spirit_market",  name: "Grand Spirit Emporium",     cn: "万宝仙市", minRealm: 3, minArray: 10, stones: 300, herbs: 8, specialty: "azure_silk",
+    prospBonus: 12, unrestReduce: 3, yearlyStones: 48, yearlyInsight: 0, grantsMarket: true,
+    blurb: "Transforms any settlement or outpost into a bustling market hub with caravans and yearly trade dividends." },
+];
+export const LANDMARK_BY_KEY = Object.fromEntries(WORLD_LANDMARKS.map(x => [x.key, x]));
+
+// 28. World Era Steering Rituals (天时感应·改换纪元)
+export const ERA_RITUALS = [
+  { key: "abundance_rite", name: "Grand Rite of Abundance", cn: "聚灵祈丰大典", targetEra: "abundance", minRealm: 6, minArray: 45, stones: 600, herbs: 25, karmaReq: 40, karmaDelta: 22, momentum: 45,
+    blurb: "Align regional spirit veins to pull Heaven's tide toward an Age of Abundance." },
+  { key: "dawn_invocation", name: "Immortal Dawn Invocation", cn: "仙道初开祭", targetEra: "dawn", minRealm: 7, minArray: 60, stones: 950, herbs: 35, karmaReq: 70, karmaDelta: 30, momentum: 55,
+    blurb: "Resonate with the upper firmament to usher in a Dawn of Immortals across the Nine Heavens." },
+  { key: "blood_eclipse",  name: "Blood-Sky Eclipse Ritual", cn: "血祭逆天阵", targetEra: "demontide", minRealm: 6, minArray: 40, stones: 500, herbs: 20, karmaReq: -999, maxKarma: -30, karmaDelta: -45, momentum: 50,
+    blurb: "Tear open the sky's karmic seals to hasten a Demon Tide — surging demonic might while plunging lands into strife." },
+];
+export const ERA_RITUAL_BY_KEY = Object.fromEntries(ERA_RITUALS.map(r => [r.key, r]));
+
+// 27. Regional Sentiment Tiers (江湖风评)
+export const SENTIMENT_TIERS = [
+  [-100, "Dreaded Calamity", "谈之色变", -1],
+  [-45,  "Feared & Shunned", "畏而远之", -1],
+  [-15,  "Wary",             "心存戒备", 0],
+  [15,   "Respected",        "颇有声望", 1],
+  [50,   "Revered Patron",   "万民敬仰", 2],
+  [85,   "Living Guardian",  "苍生共尊", 3],
+];
+export function sentimentTierOf(score = 0) {
+  let out = SENTIMENT_TIERS[2];
+  for (const t of SENTIMENT_TIERS) if (score >= t[0]) out = t;
+  return out;
+}
