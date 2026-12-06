@@ -330,7 +330,10 @@ export function succeedAsHeir(old, child, rng) {
   // inherit the family estate and a share of the fortune (re-rooted in the new realm)
   c.abode = old.abode || 0;
   if (c.abode > 0) { c.abodeLocation = c.location; c.abodeRegion = c.region; } else { c.abodeLocation = null; c.abodeRegion = null; }
-  if (old.ownSect) c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
+  if (old.ownSect) {
+    c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
+    World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
+  }
   c.spiritStones += Math.floor((old.spiritStones || 0) * 0.6);
   c.herbs += Math.floor((old.herbs || 0) * 0.5);
   c.pills += old.pills || 0;
@@ -474,6 +477,8 @@ export function ageUp(c, rng) {
   E.tickGeography(c, rng);
   E.tickClan(c, rng);
   worldEvent("celestial", E.tickCelestialYear(c, rng));
+  worldEvent("soul_avatar", E.tickSoulAvatar(c, rng).messages);
+  worldEvent("territory", E.tickTerritoryTribute(c).messages);
 
   // The world turns: an era runs its course and gives way to the next.
   c.eraYears = (c.eraYears == null ? 30 : c.eraYears) - 1;
@@ -498,6 +503,7 @@ export function ageUp(c, rng) {
   // Your cave abode yields herbs and stones — scaled by its region's wildness,
   // its resident disciples (who tend the fields) and a foraging spirit beast.
   abodeYearly(c, rng, events);
+  worldEvent("spirit_insects", E.tickSpiritInsects(c, rng).messages);
   worldEvent("garden", E.tickGarden(c));
   if (c.activeBrew && c.age >= c.activeBrew.untilAge) c.activeBrew = null;
 
