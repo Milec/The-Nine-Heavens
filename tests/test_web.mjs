@@ -3959,6 +3959,46 @@ function testAncestralClanSystem() {
     "openClanHall 4-tab hub and startClanRitualMini wired in web/ui.js");
 }
 
+function testPolishInvariants() {
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const iconsSrc = readFileSync(new URL("../web/icons.js", import.meta.url), "utf8");
+  const cssSrc = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+
+  // 1. Every icon("...") referenced in ui.js exists in icons.js
+  const iconKeys = new Set([...iconsSrc.matchAll(/^\s{2}([A-Za-z0-9_]+)\s*:/gm)].map(m => m[1]));
+  for (const m of uiSrc.matchAll(/\bicon\(\s*["']([A-Za-z0-9_]+)["']/g)) {
+    assert(iconKeys.has(m[1]), `icon("${m[1]}") in web/ui.js must exist in web/icons.js`);
+  }
+
+  // 2. Every showTip("...") and Wave 6-8 Glossary entry exists in GLOSSARY
+  const glossMatch = uiSrc.match(/const GLOSSARY = \{([\s\S]*?)\n\};/);
+  const glossKeys = new Set([...(glossMatch?.[1] || "").matchAll(/^\s{2}([A-Za-z0-9_]+)\s*:/gm)].map(m => m[1]));
+  for (const k of ["clan", "bloodline", "grotto", "avatar", "weaponIntent", "insects", "haze", "abyss"]) {
+    assert(glossKeys.has(k), `GLOSSARY must document ${k}`);
+  }
+  for (const m of uiSrc.matchAll(/showTip\(\s*["']([A-Za-z0-9_]+)["']/g)) {
+    assert(glossKeys.has(m[1]), `showTip("${m[1]}") must exist in GLOSSARY`);
+  }
+
+  // 3. Every sw.js precached asset exists on disk
+  for (const m of swSrc.matchAll(/"(\.\/[^"]+)"/g)) {
+    const rel = m[1];
+    if (rel === "./") continue;
+    assert(existsSync(new URL(`../web/${rel.slice(2)}`, import.meta.url)), `sw.js precached file must exist: ${rel}`);
+  }
+
+  // 4. Live HUD alert chips, keyboard Escape/Anvil handler, full closeOverlay cleanup, and mobile/a11y CSS
+  assert(uiSrc.includes("⚠ Clan Crisis") && uiSrc.includes("🏮 Assembly") && uiSrc.includes("🌠 Starfall") && uiSrc.includes("☄ Calamity"),
+    "HUD chips surface live Clan Crisis, Assembly, Starfall, and Calamity alerts");
+  assert(uiSrc.includes('e.key === "Escape"') && uiSrc.includes('state.forgeMini?.trial?.phase === "strike"'),
+    "keyboard listener handles Escape back/close and Space/Enter Forge Anvil strike");
+  assert(uiSrc.includes("state.forgeMini = null;") && uiSrc.includes("state.talMini = null;") && uiSrc.includes("state.clanMini = null;"),
+    "closeOverlay sweeps all transient mini-game states");
+  assert(cssSrc.includes(":focus-visible") && cssSrc.includes("prefers-reduced-motion") && cssSrc.includes("flex-wrap: wrap"),
+    "style.css includes focus-visible, reduced-motion, and mobile 4-tab wrap polish");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -4021,6 +4061,7 @@ try {
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

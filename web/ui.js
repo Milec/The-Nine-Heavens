@@ -42,6 +42,14 @@ const GLOSSARY = {
   realm: ["Realm 境界", "Your cultivation stage — from Mortal up the eleven realms to Immortal Ascension. Each realm lengthens your lifespan."],
   abode: ["Cave Abode 洞府", "A home on a spirit vein that yields herbs and stones, boosts cultivation, and unlocks seclusion. Manage it in Pursuits → Cave Abode."],
   body: ["Body Cultivation 炼体", "A path parallel to qi: temper your flesh into something monstrous. It needs no spiritual root — the salvation of the rootless — and stacks atop qi cultivation. Driven by Constitution and physique, it grants raw power, stamina, damage-reduction and long life. Temper it from the Cultivate tab."],
+  clan: ["Ancestral Clan 世家", "Your generational noble house. Upgrade your Ancestral Hall, store heirlooms in the Clan Vault, mentor Clan Prodigies, forge Marriage Alliances, and pass your dynasty down to your heirs."],
+  bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened at Nascent Soul+ and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
+  grotto: ["Pocket Grotto 洞天", "A folded inner cave-heaven inside your Cave Abode that dilates time for seclusion, accelerates spirit gardens, nurtures beasts, and suppresses foes in battle."],
+  avatar: ["Soul Avatar 身外化身", "An external incarnation split from your spirit at Realm 5+. Post it to Co-Cultivate, Tend Furnace & Fields, Scout for Nether-Essence, or Fight at Your Side in tactical combat."],
+  weaponIntent: ["Weapon Intent 剑意", "Pure martial edge honed through technique drills, sparring, and combat victories — adds armor pierce, critical rate, and execution power."],
+  insects: ["Spirit-Insect Swarm 灵虫", "Rare cultivated Gu swarms kept in your Abode. Jade-Cloud Bees enrich alchemy & gardens, Void-Moths aid relic appraisal, and your active swarm unleashes a once-per-battle Swarm Strike."],
+  haze: ["Heart-Demon Haze 心魔", "Spiritual corruption from broken Heavenly Vows or Forbidden Taboo Arts. Purge it through Still the Heart, Ancient Pills, or the Heart-Demon Crucible."],
+  abyss: ["Abyssal Chasm 幽冥深渊", "A 9-floor subterranean expedition beneath the mortal world yielding Nether-Essence, Spirit Stones, and lost Ancient Pill Formulas."],
 };
 function showTip(key) {
   const g = GLOSSARY[key]; if (!g) return;
@@ -303,6 +311,13 @@ function renderProfile() {
   if (c.era) add("", D.eraAt(c.era)[1], "", "era");
   if (c.ascended) add("✸", "Ascended Immortal", "good", () => openHeavenlyGate());
   if (c.awakened && E.canBreakthrough(c)) add("⚑ Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}%`, "warn", () => openCultivate("Cultivate"));
+  if (c.clan?.crisis) add("⚠ Clan Crisis", D.CLAN_CRISIS_BY_KEY[c.clan.crisis.key]?.cn || "Alert", "warn", () => openClanHall("Overview"));
+  const liveAsm = E.currentAssembly(c);
+  if (liveAsm?.active) add("🏮 Assembly", "OPEN", "good", () => openAnnals("Heavens & Era"));
+  const liveSf = E.activeStarfalls(c).length;
+  if (liveSf) add("🌠 Starfall", `×${liveSf}`, "good", () => openAnnals("Heavens & Era"));
+  const liveCal = E.activeCalamities(c).length;
+  if (liveCal) add("☄ Calamity", `×${liveCal}`, "warn", () => openAnnals("Threats & Rumors"));
   const sagas = Ev.activeSagas(c).length;
   if (sagas) add("Sagas", sagas, "good", openSagas);
 
@@ -329,7 +344,14 @@ function openOverlay(title, build, closable = true) {
 }
 function closeOverlay() {
   if (state.mgCleanup) { state.mgCleanup(); state.mgCleanup = null; }
+  state.forgeMini = null;
+  state.talMini = null;
+  state.arrMini = null;
+  state.starMini = null;
+  state.appMini = null;
+  state.flameMini = null;
   state.clanMini = null;
+  if (state.brew?.ancientFormulaKey && state.brew.round === 1) state.brew = null;
   $("overlay").classList.add("hidden"); state.overlayBack = null;
 }
 /* Keep one history entry armed while the game runs, so the system back button
@@ -4474,7 +4496,9 @@ function openSheet() {
     });
     collapsibleSection(body, "Path", "sheet.path", w => {
       const ab = D.abodeAt(c.abode || 0);
+      const clan = E.ensureClan(c), clanTier = D.clanTierOf(clan.standing);
       const rows = [["Sect", c.ownSect ? `${c.ownSect.name} — Founder (${D.sectTier(c.ownSect.prestige)[1]})` : c.sectKey ? `${E.sectName(c)} — ${E.rankName(c)}` : "Rogue Cultivator"],
+        ["Ancestral Clan 世家", `${clan.name} · ${clanTier[1]} (Hall T${clan.hallTier || 0} · ${clan.standing} standing)`, "clan"],
         ["Abode", ab ? `${ab[1]} (${ab[2]})${c.ownSect ? " · sect seat" : ""}` : "None", "abode"],
         ["Equipment", E.equipmentSummary(c)]];
       if (c.beast) rows.push(["Beast", `${c.beast.name} the ${c.beast.species}`]);
@@ -4483,31 +4507,31 @@ function openSheet() {
       rows.push(["Dao Heart 道心", `${E.daoHeartLabel(c.daoHeart || 0)} (${Math.round(c.daoHeart || 0)}/${E.DAO_HEART_MAX})`]);
       if (c.bloodline?.key && D.BLOODLINE_BY_KEY[c.bloodline.key]) {
         const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
-        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`]);
+        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`, "bloodline"]);
       }
       if ((c.grotto?.tier || 0) > 0 && D.GROTTO_BY_TIER[c.grotto.tier]) {
         const gt = D.GROTTO_BY_TIER[c.grotto.tier];
-        rows.push(["Pocket Grotto 洞天", `${gt.name} · Tier ${c.grotto.tier} (×${gt.dilation} time)`]);
+        rows.push(["Pocket Grotto 洞天", `${gt.name} · Tier ${c.grotto.tier} (×${gt.dilation} time)`, "grotto"]);
       }
       if (c.soulAvatar?.key && D.AVATAR_BY_KEY[c.soulAvatar.key]) {
         const av = c.soulAvatar;
         const arch = D.AVATAR_BY_KEY[av.key];
         const post = D.AVATAR_POST_BY_KEY[av.post] || D.AVATAR_POSTS[0];
         const dormant = av.dormantUntil > c.age;
-        rows.push(["Soul Avatar 化身", `${arch.name} · Tier ${av.tier || 1} · ${dormant ? `Dormant until Age ${av.dormantUntil}` : post.name}`]);
+        rows.push(["Soul Avatar 化身", `${arch.name} · Tier ${av.tier || 1} · ${dormant ? `Dormant until Age ${av.dormantUntil}` : post.name}`, "avatar"]);
       }
       if (c.weaponIntent?.style && (c.weaponIntent.exp || 0) > 0) {
         const wiTier = D.weaponIntentTierOf(c.weaponIntent.exp);
         const styleName = c.weaponIntent.style.charAt(0).toUpperCase() + c.weaponIntent.style.slice(1);
-        rows.push(["Weapon Intent 剑意", `${styleName} · ${wiTier.name} (${c.weaponIntent.exp} exp)`]);
+        rows.push(["Weapon Intent 剑意", `${styleName} · ${wiTier.name} (${c.weaponIntent.exp} exp)`, "weaponIntent"]);
       }
       { const actIns = (c.spiritInsects || []).find(i => i.key === c.activeInsectKey) || (c.spiritInsects || [])[0];
         if (actIns && D.INSECT_BY_KEY[actIns.key]) {
           const sp = D.INSECT_BY_KEY[actIns.key];
-          rows.push(["Spirit-Insect 灵虫", `${sp.name} (${sp.cn}) · Rank ${actIns.rank}`]);
+          rows.push(["Spirit-Insect 灵虫", `${sp.name} (${sp.cn}) · Rank ${actIns.rank}`, "insects"]);
         } }
-      if ((c.heartDemonHaze || 0) > 0) rows.push(["Heart-Demon Haze 心魔", `${Math.round(c.heartDemonHaze)}%`]);
-      if ((c.abyssDepth || 0) > 0) rows.push(["Abyssal Chasm 幽冥渊", `Floor ${c.abyssDepth}/${D.ABYSSAL_FLOORS.length} cleared`]);
+      if ((c.heartDemonHaze || 0) > 0) rows.push(["Heart-Demon Haze 心魔", `${Math.round(c.heartDemonHaze)}%`, "haze"]);
+      if ((c.abyssDepth || 0) > 0) rows.push(["Abyssal Chasm 幽冥渊", `Floor ${c.abyssDepth}/${D.ABYSSAL_FLOORS.length} cleared`, "abyss"]);
       { const art = E.bestMovementArt(c), bd = Math.round(E.movementDodge(c) * 100); rows.push(["Movement 轻功", `${art ? `${D.MOVEMENT_BY_KEY[art][1]} (${E.moveRankName(E.moveFraction(c, art))})` : "—"} · ${E.hopsPerDeed(c)} stage${E.hopsPerDeed(c) > 1 ? "s" : ""}/deed${bd > 0 ? ` · +${bd}% battle dodge` : ""}`]); }
       if ((c.epithets || []).length) rows.push(["Monikers 名号", c.epithets.map(e => `「${e.text}」`).join(" "), "monikers"]);
       if (c.titles.length) rows.push(["Titles", c.titles.join(", ")]);
@@ -6887,6 +6911,24 @@ $("overlay").addEventListener("click", e => { if (e.target === $("overlay") && s
   card.addEventListener("touchend", endDrag);
   card.addEventListener("touchcancel", endDrag);
 }
+// Keyboard polish: Escape closes/steps back on closable sheets; Space/Enter strikes the active Forge Anvil.
+window.addEventListener("keydown", e => {
+  if (e.repeat) return;
+  const tag = e.target?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const ov = $("overlay");
+  if (!ov || ov.classList.contains("hidden")) return;
+  if (e.key === "Escape") {
+    if (state.overlayBack) { e.preventDefault(); state.overlayBack(); }
+    else if (state.overlayClosable) { e.preventDefault(); closeOverlay(); }
+  } else if ((e.key === " " || e.key === "Enter") && state.forgeMini?.trial?.phase === "strike") {
+    e.preventDefault();
+    const T = state.forgeMini.trial;
+    if (state.mgCleanup) { state.mgCleanup(); state.mgCleanup = null; }
+    MG.strikeForgeAnvil(T, T.cursor, state.rng);
+    renderForgeMini();
+  }
+});
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 
 startScreen();

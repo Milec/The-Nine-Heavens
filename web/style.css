@@ -626,8 +626,8 @@ body {
 .txtfield { width: 100%; padding: 13px 15px; border-radius: var(--r-sm); font-size: 1rem; background: var(--panel); border: 1px solid var(--line2); color: var(--ink); margin: 8px 0 14px; }
 .txtfield::placeholder { color: var(--muted); }
 .txtfield:focus { outline: none; border-color: var(--gold2); }
-.seg { display: flex; gap: 8px; margin-bottom: 14px; }
-.seg button { flex: 1; padding: 11px; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--line2); color: var(--ink2); font-weight: 700; transition: all .12s ease; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.seg button { flex: 1 1 0; min-width: 72px; padding: 9px 7px; font-size: .78rem; line-height: 1.2; text-align: center; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--line2); color: var(--ink2); font-weight: 700; transition: all .12s ease; }
 .seg button.on { border-color: var(--gold2); color: var(--gold); background: #2a2417; }
 .chron-line { font-size: .85rem; padding: 4px 0; color: var(--muted); border-bottom: 1px solid #20263f; }
 .chron-line:last-child { border-bottom: none; }
@@ -2528,3 +2528,22 @@ body::after {
 .mg-relic-cell.heat-cold { border-color: #5b82b2; background: rgba(91, 130, 178, .15); color: #b5d2f2; }
 .mg-flame-bars { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; }
 .mg-bar-lbl { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-top: 3px; }
+
+/* ==================== Accessibility, Mobile & Tactile Polish ==================== */
+.mbtn:focus-visible, .seg button:focus-visible, .pill-btn:focus-visible, .tab:focus-visible,
+.mg-tal-cell:focus-visible, .mg-bagua-node:focus-visible, .mg-relic-cell:focus-visible, .chip:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.mbtn:active:not(:disabled), .mg-tal-cell:active:not(:disabled), .mg-relic-cell:active:not(:disabled) {
+  transform: scale(.98);
+}
+@media (max-width: 420px) {
+  .seg { gap: 5px; }
+  .seg button { flex: 1 1 44%; padding: 8px 6px; font-size: .74rem; }
+  .mg-bagua-ring { width: 204px; height: 204px; }
+  .mg-bagua-node { width: 46px; height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brew-cauldron.brew-danger, .mg-bolt-arc { animation: none !important; transition: none !important; }
+}
