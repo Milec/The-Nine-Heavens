@@ -471,6 +471,12 @@ function artifactIcon(key) {
 
 function sundryIcon(key) {
   const name = key || "";
+  if (/array|flag|banner/i.test(name)) return "array_flag";
+  if (/puppet|automaton/i.test(name)) return "puppet_core";
+  if (/lantern/i.test(name)) return "soul_lantern";
+  if (/wine|tea|brew/i.test(name)) return "spirit_wine";
+  if (/beast.*core|neidan|core/i.test(name)) return "beast_core";
+  if (/ore|iron|ingot|crystal|essence|specialty/i.test(name)) return "specialty_ore";
   if (/herb/i.test(name)) return "herb_spirit";
   if (/stone|shard/i.test(name)) return "stone_spirit";
   if (/charm|talisman/i.test(name)) return "talisman_charm";
@@ -483,7 +489,11 @@ function sundryIcon(key) {
 }
 
 export function itemIconUrl(kind, key) {
-  const icons = { talisman: "talisman_charm", herb: "herb_spirit", stone: "stone_spirit", manual: "manual_scroll" };
+  const icons = {
+    talisman: "talisman_charm", herb: "herb_spirit", stone: "stone_spirit", manual: "manual_scroll",
+    array: "array_flag", beast_core: "beast_core", specialty: "specialty_ore", ore: "specialty_ore",
+    brew: "spirit_wine", wine: "spirit_wine", puppet: "puppet_core", lantern: "soul_lantern",
+  };
   const file = kind === "artifact" ? artifactIcon(key)
     : kind === "slot" ? slotIcons[key]
     : kind === "pill" ? pillIcons[key] || "pill_qi"
@@ -522,27 +532,31 @@ export function techIconHtml(skillOrKey, alt = "", cls = "") {
 
 /* ============================ splash cards ============================ */
 export const EVENT_SPLASH_KEYS = [
-  "ev_ambush", "ev_auction", "ev_awakening", "ev_bottleneck", "ev_calamity",
-  "ev_childhood", "ev_duel", "ev_epiphany", "ev_festival", "ev_heart_demon",
+  "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
+  "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_dao_debate", "ev_dao_lecture",
+  "ev_duel", "ev_epiphany", "ev_festival", "ev_formation_array", "ev_heart_demon",
   "ev_illness", "ev_marriage", "ev_romance", "ev_ruin", "ev_sect_hall",
-  "ev_sect_war", "ev_spirit_spring", "ev_twilight", "ev_wandering_sage", "ev_wild_beast",
+  "ev_sect_war", "ev_spirit_spring", "ev_tianji_pavilion", "ev_twilight", "ev_wandering_sage",
+  "ev_wild_beast", "ev_world_calamity",
   "saga_alchemy", "saga_ancientclan", "saga_auctionhouse", "saga_beastking", "saga_bloodline",
-  "saga_convergence", "saga_demonpath", "saga_foundling", "saga_heavenlytrial", "saga_plague",
-  "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing",
-  "saga_soulpoison", "saga_swordtomb", "saga_tragedy", "saga_tutelage",
+  "saga_calamity_tide", "saga_convergence", "saga_demonpath", "saga_foundling", "saga_heavenly_fire",
+  "saga_heavenlytrial", "saga_immortal_court", "saga_mortalcrown", "saga_pastwill", "saga_plague",
+  "saga_puppet_legacy", "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing",
+  "saga_soulpoison", "saga_swordtomb", "saga_tragedy", "saga_tutelage", "saga_weaponspirit",
+  "saga_world_shaper",
 ];
 
 export const DEED_SPLASH_KEYS = [
-  "deed_alchemy", "deed_arena", "deed_boss_fight", "deed_call_to_arms",
-  "deed_comprehend_dao", "deed_courtship", "deed_cultivate", "deed_defend_sect",
-  "deed_drill_art", "deed_dual_cultivate", "deed_feud_duel", "deed_footwork",
-  "deed_forge_art", "deed_hunt_beast", "deed_mingle", "deed_nemesis",
-  "deed_odd_jobs", "deed_qi_pill", "deed_rankboard", "deed_refine_presence",
-  "deed_rest", "deed_seclusion", "deed_secret_realm", "deed_sect_mission",
-  "deed_sect_recruit", "deed_sect_war", "deed_skirmish", "deed_slay_demon",
-  "deed_social_bond", "deed_still_heart", "deed_study_scriptures", "deed_take_disciple",
-  "deed_talisman", "deed_teach_art", "deed_temper_body", "deed_temper_soul",
-  "deed_tournament", "deed_train_body", "deed_travel", "deed_wander",
+  "deed_alchemy", "deed_arena", "deed_array", "deed_boss_fight", "deed_call_to_arms",
+  "deed_caravan", "deed_clan", "deed_comprehend_dao", "deed_courtship", "deed_cultivate",
+  "deed_defend_sect", "deed_drill_art", "deed_dual_cultivate", "deed_feud_duel", "deed_footwork",
+  "deed_forge_art", "deed_forge_artifact", "deed_hunt_beast", "deed_mingle", "deed_nemesis",
+  "deed_odd_jobs", "deed_qi_pill", "deed_rankboard", "deed_refine_presence", "deed_rest",
+  "deed_seclusion", "deed_secret_realm", "deed_sect_mission", "deed_sect_recruit", "deed_sect_war",
+  "deed_skirmish", "deed_slay_demon", "deed_social_bond", "deed_spirit_field", "deed_spirit_vein",
+  "deed_still_heart", "deed_study_scriptures", "deed_take_disciple", "deed_talisman", "deed_teach_art",
+  "deed_teleport_array", "deed_temper_body", "deed_temper_soul", "deed_tournament", "deed_train_body",
+  "deed_travel", "deed_wander", "deed_world_monument",
 ];
 
 const EVENT_SPLASH_SET = new Set(EVENT_SPLASH_KEYS);
@@ -576,6 +590,103 @@ export const EVENT_SPLASH_MAP = {
   auctionhouse_start: "saga_auctionhouse", auctionhouse_trial: "saga_auctionhouse", auctionhouse_climax: "saga_auctionhouse",
   ancientclan_start: "saga_ancientclan", ancientclan_trial: "saga_ancientclan", ancientclan_climax: "saga_ancientclan",
   heavenlytrial_start: "saga_heavenlytrial", heavenlytrial_trial: "saga_heavenlytrial", heavenlytrial_climax: "saga_heavenlytrial",
+  weaponspirit_start: "saga_weaponspirit", weaponspirit_trial: "saga_weaponspirit", weaponspirit_climax: "saga_weaponspirit",
+  mortalcrown_start: "saga_mortalcrown", mortalcrown_trial: "saga_mortalcrown", mortalcrown_climax: "saga_mortalcrown",
+  pastwill_start: "saga_pastwill", pastwill_trial: "saga_pastwill", pastwill_climax: "saga_pastwill",
+  heavenly_fire_start: "saga_heavenly_fire", heavenly_fire_trial: "saga_heavenly_fire", heavenly_fire_climax: "saga_heavenly_fire",
+  puppet_legacy_start: "saga_puppet_legacy", puppet_legacy_trial: "saga_puppet_legacy", puppet_legacy_climax: "saga_puppet_legacy",
+  immortal_court_start: "saga_immortal_court", immortal_court_trial: "saga_immortal_court", immortal_court_climax: "saga_immortal_court",
+  world_shaper_start: "saga_world_shaper", world_shaper_trial: "saga_world_shaper", world_shaper_climax: "saga_world_shaper",
+  calamity_tide_start: "saga_calamity_tide", calamity_tide_trial: "saga_calamity_tide", calamity_tide_climax: "saga_calamity_tide",
+
+  // Wave 3 living-cosmos reactive events & dialogues (29)
+  w3_auction_road_ambush: "ev_ambush",
+  w3_centennial_ruin_rival: "ev_ruin",
+  w3_dao_debate_plaza: "ev_dao_debate",
+  w3_spirit_vein_omen: "ev_spirit_spring",
+  w3_unrest_refugee_caravan: "ev_sect_war",
+  w3_sect_border_patrol: "ev_sect_hall",
+  w3_ancient_geomantic_array: "ev_formation_array",
+  w3_ruin_ward_inversion: "ev_formation_array",
+  w3_midnight_forging_epiphany: "ev_artifact_forge",
+  w3_weapon_spirit_quiet_hours: "saga_weaponspirit",
+  w3_tianji_teahouse_slip: "ev_tianji_pavilion",
+  w3_rival_bounty_hunter: "ev_ambush",
+  w3_blood_feud_avenger: "ev_duel",
+  w3_favor_repaid_crisis: "ev_wandering_sage",
+  w3_clan_envoy_visit: "saga_ancientclan",
+  w3_mortal_court_kowtow: "saga_mortalcrown",
+  w3_dynastic_war_karma: "saga_mortalcrown",
+  w3_pill_toxicity_flare: "ev_bottleneck",
+  w3_dao_scar_autumn_rain: "ev_illness",
+  w3_mortal_tempering_ferry: "ev_twilight",
+  w3_mortal_tempering_wedding: "ev_festival",
+  w3_specialty_caravan: "ev_auction",
+  w3_elder_tea_barter: "ev_auction",
+  w3_past_life_ruin_whispers: "saga_pastwill",
+  w3_upper_realm_envoy_suppression: "ev_calamity",
+  dlg_weapon_spirit_dao: "saga_weaponspirit",
+  dlg_tianji_seer: "ev_tianji_pavilion",
+  dlg_feud_avenger_parley: "ev_duel",
+  dlg_rival_elder_dao: "ev_dao_debate",
+
+  // Wave 4 immortal-cosmos reactive events & dialogues (27)
+  w4_volcanic_flame_rumor: "saga_heavenly_fire",
+  w4_furnace_flame_resonance: "ev_artifact_forge",
+  w4_rival_alchemist_covet: "saga_heavenly_fire",
+  w4_dew_spirit_blessing: "ev_spirit_spring",
+  w4_garden_spirit_thief: "ev_wild_beast",
+  w4_derelict_puppet_workshop: "saga_puppet_legacy",
+  w4_rogue_ironwood_bridge: "saga_puppet_legacy",
+  w4_bandit_toll_road: "ev_ambush",
+  w4_black_market_lantern: "ev_tianji_pavilion",
+  w4_escort_guild_gratitude: "ev_auction",
+  w4_drunken_sword_immortal: "ev_festival",
+  w4_moonlit_tea_pavilion: "ev_festival",
+  w4_storm_watcher_tips: "ev_calamity",
+  w4_tribulation_scar_hum: "saga_immortal_court",
+  w4_rival_sect_envoy: "ev_sect_hall",
+  w4_soul_lantern_flicker: "ev_twilight",
+  w4_waterfall_element_fusion: "ev_epiphany",
+  w4_ancient_dao_domain_glimpse: "ev_dao_debate",
+  w4_cliffside_stele_rubbing: "ev_ruin",
+  w4_ruin_cartographer_trade: "ev_tianji_pavilion",
+  w4_merit_halo_parting_storm: "saga_immortal_court",
+  w4_karmic_blood_whispers: "ev_heart_demon",
+  w4_tavern_epithet_ballad: "ev_festival",
+  w4_merit_debt_pilgrim: "ev_wandering_sage",
+  dlg_w4_flame_keeper: "saga_heavenly_fire",
+  dlg_w4_puppet_automaton: "saga_puppet_legacy",
+  dlg_w4_merit_arbiter: "saga_immortal_court",
+
+  // Wave 5 living-world & world-shaping reactive events & dialogues (27)
+  w5_dry_spring_petition: "ev_spirit_spring",
+  w5_vein_poacher_confrontation: "saga_world_shaper",
+  w5_ancient_dragon_vein_pulse: "saga_world_shaper",
+  w5_migrating_prodigy_caravan: "ev_auction",
+  w5_refugee_camp_crossroads: "ev_world_calamity",
+  w5_specialty_shortage_boom: "ev_auction",
+  w5_mountain_pass_roadbuilders: "saga_world_shaper",
+  w5_merchant_guild_charter: "ev_auction",
+  w5_abyssal_miasma_omen: "ev_world_calamity",
+  w5_plague_apothecary_vigil: "ev_world_calamity",
+  w5_volcanic_ash_sky: "saga_calamity_tide",
+  w5_market_square_debate: "ev_dao_lecture",
+  w5_young_listener_epiphany: "ev_dao_lecture",
+  w5_warring_sect_envoys: "ev_sect_war",
+  w5_fallen_sect_survivors: "ev_sect_hall",
+  w5_border_skirmish_truce: "ev_sect_war",
+  w5_tavern_song_of_your_deeds: "ev_festival",
+  w5_terrified_village_tribute: "ev_heart_demon",
+  w5_righteous_inspector_audit: "ev_tianji_pavilion",
+  w5_celestial_omen_altar: "ev_epiphany",
+  w5_blood_moon_cultists: "saga_calamity_tide",
+  w5_teleport_gate_pilgrims: "ev_formation_array",
+  w5_academy_scholars_discovery: "ev_dao_lecture",
+  w5_ancient_monument_inscription: "saga_world_shaper",
+  dlg_w5_geomancer: "saga_world_shaper",
+  dlg_w5_calamity_refugee: "ev_world_calamity",
+  dlg_w5_wandering_chronicler: "ev_dao_lecture",
 
   // Childhood & family
   child_bully: "ev_childhood", child_scripture: "ev_childhood", child_firstword: "ev_childhood",
@@ -631,7 +742,7 @@ export const EVENT_SPLASH_MAP = {
   youth_forbidden_book: "ev_ruin", fake_manual: "ev_ruin",
   void_rift_bygone: "ev_ruin", inheritance_stele: "ev_ruin",
   immortal_corpse: "ev_ruin", dlg_ancient_stele_spirit: "ev_ruin",
-  broken_formation: "ev_ruin", ghost_ship: "ev_ruin", ancient_bell: "ev_ruin",
+  broken_formation: "ev_formation_array", ghost_ship: "ev_ruin", ancient_bell: "ev_ruin",
 
   // Spirit springs, veins & alchemy windfalls
   spirit_spring: "ev_spirit_spring", spirit_vein: "ev_spirit_spring",
@@ -670,11 +781,11 @@ export const EVENT_SPLASH_MAP = {
 
   // Sect halls, elders & renown
   sect_invitation: "ev_sect_hall", elder_favor: "ev_sect_hall", sect_promotion: "ev_sect_hall",
-  sect_glory: "ev_sect_hall", dao_debate: "ev_sect_hall", guest_elder: "ev_sect_hall",
+  sect_glory: "ev_sect_hall", dao_debate: "ev_dao_debate", guest_elder: "ev_sect_hall",
   mentor_junior: "ev_sect_hall", grateful_disciple: "ev_sect_hall",
   grateful_clan: "ev_sect_hall", master_trial: "ev_sect_hall",
   emperor_tribute: "ev_sect_hall", sect_ancestor_portrait: "ev_sect_hall",
-  grand_dao_debate: "ev_sect_hall", dlg_sect_elder_summons: "ev_sect_hall",
+  grand_dao_debate: "ev_dao_debate", dlg_sect_elder_summons: "ev_sect_hall",
   sect_library_secret: "ev_sect_hall", sectwar_mediator: "ev_sect_hall",
 
   // Sect wars, raids & battles
@@ -683,11 +794,11 @@ export const EVENT_SPLASH_MAP = {
   sectwar_refugees: "ev_sect_war",
 
   // Calamities, storms & demon tides
-  demon_invasion: "ev_calamity", tribulation_omen: "ev_calamity", spirit_storm: "ev_calamity",
-  natural_disaster: "ev_calamity", era_demontide_surge: "ev_calamity",
+  demon_invasion: "ev_beast_tide", tribulation_omen: "ev_calamity", spirit_storm: "ev_calamity",
+  natural_disaster: "ev_calamity", era_demontide_surge: "ev_beast_tide",
   era_drought_spring: "ev_calamity", mahayana_rejection: "ev_calamity",
   crimson_eclipse: "ev_calamity", world_demon_bounty: "ev_calamity",
-  era_drought_hoarded_spring: "ev_calamity", era_demontide_bastion: "ev_calamity",
+  era_drought_hoarded_spring: "ev_calamity", era_demontide_bastion: "ev_beast_tide",
 
   // Spirit beasts & wilds
   child_creature: "ev_wild_beast", child_stray: "ev_wild_beast", save_villager: "ev_wild_beast",

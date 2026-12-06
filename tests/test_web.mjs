@@ -17,6 +17,8 @@ import * as C from "../web/combat.js";
 import * as G from "../web/gridcombat.js";
 import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
+import * as W from "../web/world.js";
+import * as Meta from "../web/meta.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -775,27 +777,29 @@ function testWorldPopulationAndDenizens() {
   assert(L.denizenActions(c, d).some(a => a.id === "acquaint"), "a local denizen can be sought out");
   assert(L.denizenActions(c, { ...d, home: here + 999 }).length === 0, "a far-off denizen offers no interactions");
   const popBefore = pop.length;
-  let moved = false;
+  let moved = null;
   for (let i = 0; i < 20 && !moved; i++) {
-    const target = pop.find(n => n.alive && n.home === here);
+    const target = pop.find(n => n.alive && n.home === here && !c.relationships.some(r => r.nid === n.nid));
     if (!target) break;
     L.acquaintDenizen(c, target, rng);
-    if (c.relationships.includes(target)) { moved = true; assert(["friend", "rival", "master"].includes(target.role), "an acquaintance takes a bond role"); }
+    const rel = c.relationships.find(r => r === target || (target.nid != null && r.nid === target.nid));
+    if (rel) { moved = target; assert(["friend", "rival", "master"].includes(rel.role), "an acquaintance takes a bond role"); }
   }
-  assert(moved, "befriending a denizen moves them from the population into your relationships");
-  assert(pop.length < popBefore, "a befriended denizen leaves the world population");
+  assert(moved, "befriending a denizen links them into your relationships");
+  assert(pop.length === popBefore && pop.some(n => n.nid === moved.nid), "a befriended denizen remains in the unified world population with the same nid");
 
-  // A sect-founder can recruit an unaffiliated denizen as a disciple.
+  // A sect-founder can recruit an unaffiliated denizen as a disciple (staying unified in world.npcs).
   c.ownSect = { name: "Test Sect", members: 0, prestige: 20, founded: c.age, alignment: "neutral" };
   c.abode = 3;
-  let recruited = false;
+  let recruited = null;
   for (let i = 0; i < 20 && !recruited; i++) {
-    const r = pop.find(n => n.alive && n.home === here && !n.sectKey);
+    const r = pop.find(n => n.alive && n.home === here && !n.sectKey && !c.relationships.some(x => x.nid === n.nid));
     if (!r) break;
     L.recruitDenizen(c, r, rng);
-    if (r.role === "disciple" && c.relationships.includes(r)) recruited = true;
+    const rel = c.relationships.find(x => (x === r || (r.nid != null && x.nid === r.nid)) && x.role === "disciple");
+    if (rel) recruited = r;
   }
-  assert(recruited && c.ownSect.members >= 1, "recruiting a denizen swells your sect");
+  assert(recruited && c.ownSect.members >= 1 && pop.some(n => n.nid === recruited.nid), "recruiting a denizen swells your sect while keeping them in the unified world");
 
   // Ageing the population yields well-formed tidings and never crashes.
   let tidings = [];
@@ -2007,6 +2011,1009 @@ function testDynamicPortraits() {
   assert(seenFaces.size >= 10, `expected >=10 distinct NPC portrait faces across world, got ${seenFaces.size}: ${[...seenFaces].join(", ")}`);
 }
 
+/* --------------------------- Wave 3 living cosmos ------------------------- */
+function testWave3LivingCosmosSystems() {
+  const rng = new E.RNG(20261205);
+  const c = L.bornCharacter(rng, "Lin Xuan", "male", { background: "noble" });
+  W.ensureWorld(c, rng, true);
+  E.ensurePopulation(c, rng);
+  c.awakened = true; c.age = 45; c.realm = 5; c.stage = 3;
+  c.spiritStones = 12000; c.herbs = 80; c.soul = 90; c.comprehension = 90;
+  c.daos = ["sword", "flame"]; c.daoLevels = { sword: 2, flame: 2 };
+
+  // 1. Living Geography: veins, prosperity, unrest, controlSect & cultivationSpeed wiring
+  const loc = W.currentLoc(c);
+  assert(loc.vein >= 1 && loc.vein <= 5, "location has spirit vein grade 1..5");
+  const spdBefore = E.cultivationSpeed(c);
+  loc.vein = 5;
+  const spdDragon = E.cultivationSpeed(c);
+  loc.vein = 1;
+  const spdWithered = E.cultivationSpeed(c);
+  assert(spdDragon > spdWithered && spdBefore > 0, "spirit vein grade shifts cultivation speed");
+  assert(c.world.locations.some(l => l.controlSect), "spheres of influence seeded on map");
+
+  // 2. Grand Gatherings: telegraphing, auction, Dao debate, Beast Tide
+  c.age = 8; // 8 + 2 = 10 -> triggers auction telegraph
+  E.tickGatherings(c, rng);
+  assert(E.upcomingGatherings(c).length >= 1, "gatherings announce 2-3 years ahead");
+  const up = E.upcomingGatherings(c)[0];
+  c.age = up.startAge;
+  E.tickGatherings(c, rng);
+  assert(E.activeGatherings(c).some(g => g.id === up.id), "telegraphed gathering activates at startAge");
+  const actG = E.activeGatherings(c).find(g => g.id === up.id);
+  assert(actG.attendees.length >= 1, "named world NPCs attend active gatherings");
+  c.location = actG.locId;
+  if (actG.type === "auction" && actG.lots.length) {
+    const lot = actG.lots[0];
+    E.bidAtAuction(c, lot.key, Math.ceil(lot.minimum * 1.7), rng);
+    assert(lot.sold && c.artifacts.includes(lot.key), "winning an auction lot awards the treasure");
+  }
+
+  // 3. Formation Arrays & Wards + Tactical Grid Battle Arrays
+  c.abode = 3; c.abodeLocation = c.location;
+  for (let i = 0; i < 18; i++) E.trainArray(c, rng);
+  assert(c.arraySkill >= 36, "trainArray increases formation mastery");
+  const wardRes = E.setAbodeWard(c, "spirit_gather");
+  assert(c.abodeWard === "spirit_gather" && wardRes.length > 0, "abode ward installs cleanly");
+  assert(E.abodeWardBonus(c, "cultBonus") > 0, "abode ward grants cultivation bonus");
+  E.craftBattleArray(c, "five_elem_lock");
+  assert((c.battleArrays.five_elem_lock || 0) >= 1, "battle array crafted");
+  const wave = C.makeBeastTideWave(c, rng);
+  assert(wave.enemies.length === 4, "Beast Tide wave creates 3 beasts + Alpha Boss");
+  const B = G.createGridBattle(c, { enemies: wave.enemies.slice(0, 2), danger: 2 }, rng);
+  G.advance(B);
+  const availArr = G.availableBattleArrays(c);
+  assert(availArr.some(a => a.key === "five_elem_lock"), "crafted battle array is available on grid");
+  const arrTargets = G.arrayTargets(B, "five_elem_lock");
+  assert(arrTargets.length > 0, "battle array exposes valid target tiles");
+  const [ax, ay] = arrTargets[0].split(",").map(Number);
+  const pv = G.previewArray(B, "five_elem_lock", ax, ay);
+  assert(pv.cells.length >= 4, "previewArray returns covered cells");
+  G.playerArray(B, "five_elem_lock", ax, ay);
+  assert(B.arrays.length === 1 && G.arrayAtCell(B, ax, ay)?.key === "five_elem_lock", "playerArray places active tile array on grid");
+
+  // 4. Biome Specialties, Custom Artifact Forging, Natal Treasure & Weapon Spirit
+  E.grantSpecialty(c, "starfall_ore", 2);
+  E.grantSpecialty(c, "frost_lotus", 2);
+  const forgeRes = E.forgeArtifact(c, rng, "starfall_ore", "weapon", "Starfall Dragon Sabre");
+  const forgedKey = c.customArtifacts[0]?.key;
+  assert(forgedKey && c.artifacts.includes(forgedKey) && forgeRes.length, "forgeArtifact creates custom artifact record");
+  assert(E.artifactMeta(c, forgedKey)?.[1] === "Starfall Dragon Sabre", "artifactMeta resolves forged artifact");
+  if (!E.isEquipped(c, forgedKey)) E.equipArtifact(c, forgedKey);
+  assert(E.isEquipped(c, forgedKey), "forged artifact can be equipped");
+  E.bindNatalTreasure(c, forgedKey);
+  assert(E.isNatalTreasure(c, forgedKey), "forged artifact binds as Natal Treasure");
+  const natalStats = C.playerCombatStats(c);
+  assert(natalStats.atk > 0 && natalStats.rootElements.includes("Light"), "combat stats recognize custom forged Natal Treasure & element");
+  E.awakenWeaponSpirit(c, rng, "Xinghun", "fierce");
+  assert(c.weaponSpirit && c.weaponSpirit.temperament === "fierce", "Weapon Spirit awakens");
+  const spiritLines = [];
+  const proc = C.natalSpiritProc(c, { name: c.name, hp: 500, maxHp: 500, atk: 200, qi: 40, maxQi: 100 }, { name: "Foe", hp: 400, maxHp: 400, atk: 150, qi: 30, shield: 0, element: "Metal" }, "hit", rng, spiritLines);
+  assert(proc && proc.type === "hit" && proc.amount > 0 && spiritLines.length > 0, "awakened fierce Weapon Spirit triggers combat proc");
+
+  // 5. Heavenly Secrets Pavilion, Bounties & Intelligence
+  E.ensureBounties(c, rng);
+  const intelRes = E.buyIntel(c, "break_omen", null, rng);
+  assert(c.intel.breakOmen === true && intelRes.length > 0, "buyIntel break_omen activates omen");
+  c.realm = 7;
+  const bChanceWithOmen = E.breakthroughChance(c);
+  c.intel.breakOmen = false;
+  assert(bChanceWithOmen > E.breakthroughChance(c), "breakthrough omen increases breakthrough odds");
+  c.realm = 5;
+
+  // 6. Unified NPC Society, Blood-Feud Chains & Favors
+  const localNpc = c.world.npcs.find(n => n.alive && n.bonds?.some(b => b.kind !== "nemesis" && b.kind !== "rival"));
+  if (localNpc) {
+    E.alertNpcFeud(c, localNpc);
+    assert(c.feuds.length > 0, "defeating bonded NPC triggers blood-feud avenger in c.feuds");
+    const friend = c.world.npcs.find(n => n.alive && n.nid !== localNpc.nid && !n.vendetta);
+    if (friend) {
+      E.grantFavor(c, friend, 2);
+      const favRes = E.callFavor(c, friend, "defense", rng);
+      assert(c.favorAid?.defense?.name === friend.name && favRes.length > 0, "calling favor grants defense aid");
+    }
+  }
+
+  // 7. Ancestral Clan & Mortal-Immortal Divide
+  const clan = E.ensureClan(c);
+  const stand0 = clan.standing;
+  E.clanAction(c, "remit");
+  assert(clan.standing > stand0, "clanAction remit raises ancestral clan standing");
+  c.location = 0; // central city
+  E.acceptStatePreceptor(c);
+  assert(c.statePreceptor, "Nascent Soul+ cultivator can serve as State Preceptor");
+  W.locById(c, c.statePreceptor.locId).unrest = 40;
+  const k0 = c.karma;
+  E.interveneMortalWar(c, "protect");
+  assert(c.karma === k0 + 35, "mortal war intervention shifts karma heavily during active unrest");
+
+  // 8. Cultivation Physiology: Pill Toxicity, Dao Scars & Enlightenment Walls
+  E.addPillToxicity(c, 50);
+  const spdToxic = E.cultivationSpeed(c);
+  E.purgeToxicity(c, 50);
+  assert(E.cultivationSpeed(c) > spdToxic, "high pill toxicity slows cultivation speed until purged");
+  E.recomputeMaxHp(c);
+  const hpBeforeScar = c.maxHp;
+  E.inflictDaoScar(c, "meridian_tear");
+  assert(c.daoScars.includes("meridian_tear") && c.maxHp < hpBeforeScar, "Dao scar reduces maxHp");
+  E.healDaoScar(c, "meridian_tear");
+  assert(!c.daoScars.includes("meridian_tear"), "healDaoScar mends Dao scar");
+  c.realm = 4; c.enlightenmentDone = {};
+  assert(E.checkEnlightenmentWall(c)?.key === "mortal_tempering", "Golden Core wall requires mortal tempering");
+  const bcBlocked = E.breakthroughChance(c);
+  E.satisfyEnlightenment(c, "mortal_tempering");
+  assert(!E.checkEnlightenmentWall(c) && E.breakthroughChance(c) > bcBlocked, "clearing enlightenment wall lifts breakthrough penalty");
+
+  // 9. Regional Specialties Arbitrage, Second-Hand Stall & High-Realm Barter
+  c.realm = 5; c.location = 0;
+  const localBuy = E.specialtyPrice(c, "azure_silk", false);
+  const farSell = E.specialtyPrice(c, "starfall_ore", true);
+  assert(localBuy > 0 && farSell > D.SPECIALTY_BY_KEY.starfall_ore.basePrice, "foreign specialties sell at an arbitrage premium");
+  const sh = E.ensureSecondHandStall(c, rng);
+  assert(sh.length > 0, "second-hand stall stocks discounted relics");
+  assert(E.barterOffers(c).length > 0, "Nascent Soul+ sees high-realm elder barter offers");
+
+  // 10. Karmic Imprints & Post-Ascension Echoes
+  c.realm = 7; c.ascended = true;
+  E.sealSpiritWill(c, "Remember the mountain rain.");
+  const echo = E.recordLifeEcho(c);
+  assert(echo && echo.spiritWillSealed, "recordLifeEcho persists Spirit-Will Inheritance into meta");
+  const nextLife = L.reincarnateLife(c, rng, "Lin Xuan II");
+  assert(nextLife.weaponSpirit && nextLife.natalTreasure === forgedKey, "reincarnation preserves awakened Weapon Spirit with Natal Treasure");
+  E.seedWorldEchoes(nextLife);
+  assert((nextLife.world.echoes || []).length >= 1, "new world spawns past-life echo ruin");
+  const phantom = C.makePastSelfPhantom(nextLife, nextLife.world.echoes[0], rng);
+  assert(phantom.boss && phantom.name.includes("Past-Self Phantom"), "makePastSelfPhantom builds Past-Self trial boss");
+}
+
+function testWave3NarrativeAndSagas() {
+  const rng = new E.RNG(993311);
+  assert(EVENTS.length >= 305, `expected >= 305 events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 21, `expected >= 21 sagas, got ${Object.keys(Ev.ARC_META).length}`);
+  for (const saga of ["weaponspirit", "mortalcrown", "pastwill"]) {
+    assert(Ev.ARC_META[saga], `missing Wave 3 saga ARC_META: ${saga}`);
+    assert(Assets.eventSplashKey(saga) === `saga_${saga}`, `Wave 3 saga ${saga} maps to bespoke splash`);
+  }
+  const w3Events = EVENTS.filter(e => /^(w3_|weaponspirit_|mortalcrown_|pastwill_|dlg_(weapon_spirit_dao|tianji_seer|feud_avenger_parley|rival_elder_dao))/.test(e.id));
+  assert(w3Events.length >= 38, `expected >= 38 Wave 3 narrative entries, got ${w3Events.length}`);
+  const base = L.bornCharacter(rng, "Shen Qinghe", "female");
+  W.ensureWorld(base, rng, true);
+  E.ensurePopulation(base, rng);
+  base.awakened = true; base.age = 60; base.realm = 5; base.spiritStones = 1500; base.herbs = 40; base.health = 75; base.happiness = 65;
+  base.natalTreasure = "iron_sword"; base.artifacts.push("iron_sword"); E.equipArtifact(base, "iron_sword");
+  E.awakenWeaponSpirit(base, rng, "Qingfeng", "serene");
+  E.ensureClan(base);
+  E.grantSpecialty(base, "frost_lotus", 2);
+  base.pillToxicity = 45;
+  base.daoScars = ["meridian_tear"];
+  base.feuds = [{ nid: base.world.npcs[0].nid, avengerName: base.world.npcs[0].name, slainName: "Old Foe", since: 55 }];
+  const mkFresh = () => structuredClone(base);
+  const mkApi = c => ({
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health ?? 75) + n)); },
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness ?? 65) + n)); },
+    qi: f => { c.qi += E.qiToNext(c) * f; },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    karma: n => { c.karma += n; },
+    herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
+    note: s => { c.log.push([c.age, s]); },
+    power: () => E.power(c),
+    fight: () => ["Victory!"],
+    spar: () => ["Victory!"],
+    gridFight: () => ["Victory!"],
+  });
+  let leavesRun = 0;
+  const runChoices = (node, evId, depth = 0) => {
+    assert(depth < 8, `dialogue recursion depth safe in ${evId}`);
+    const probe = mkFresh();
+    const ch = typeof node.choices === "function" ? node.choices(probe, rng) : node.choices;
+    assert(Array.isArray(ch) && ch.length > 0, `Wave 3 event ${evId} has choices`);
+    for (const opt of ch) {
+      assert(typeof opt.result === "function", `Wave 3 choice in ${evId} has result handler`);
+      const c = mkFresh();
+      const res = opt.result(c, rng, mkApi(c));
+      assert(c.health >= 0 && c.health <= 100, `health stayed on 0-100 scale after ${evId} (${c.health})`);
+      if (res && !Array.isArray(res) && Array.isArray(res.choices)) {
+        runChoices(res, evId, depth + 1);
+      } else {
+        assert(Array.isArray(res) && res.length > 0, `terminal result returns narrative lines in ${evId}`);
+        leavesRun++;
+      }
+    }
+  };
+  for (const ev of w3Events) runChoices(ev, ev.id);
+  assert(leavesRun >= 115, `expected >= 115 Wave 3 narrative leaf paths executed, ran ${leavesRun}`);
+}
+
+function testWave3ReviewFixes() {
+  const rng = new E.RNG(778899);
+  const c = L.bornCharacter(rng, "Gu Yan", "male");
+  W.ensureWorld(c, rng, true);
+  E.ensurePopulation(c, rng);
+  c.awakened = true; c.age = 50; c.realm = 5; c.spiritStones = 4000; c.herbs = 50;
+
+  // 1. Unified pill consumption across gridcombat, combat & cultivate (crude pill adds toxicity & drains queue)
+  c.healingPills = 0; c.pillGrades = {}; c.pillToxicity = 0;
+  E.grantPill(c, "heal", rng, 0.7);
+  assert(c.healingPills === 1 && c.pillGrades.heal.length === 1, "crude healing pill queued grade");
+  const B = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng)], danger: 1 }, rng);
+  G.advance(B);
+  B.player.hp = B.player.maxHp * 0.5;
+  G.playerPill(B);
+  assert(c.healingPills === 0 && c.pillGrades.heal.length === 0 && c.pillToxicity > 0, "grid playerPill consumes pill grade & adds toxicity");
+  c.pills = 0; c.pillGrades.qi = []; c.pillToxicity = 0;
+  E.grantPill(c, "qi", rng, 0.7);
+  E.cultivate(c, rng, 1, true);
+  assert(c.pills === 0 && c.pillGrades.qi.length === 0 && c.pillToxicity > 0, "cultivate consumes qi pill grade & adds toxicity");
+
+  // 2. Migrated legacy ownSect seat keeps controlSect = 'own' (not overwritten by cloudmist)
+  const leg = L.bornCharacter(rng, "Old Founder", "male");
+  W.ensureWorld(leg, rng, true);
+  for (const l of leg.world.locations) delete l.controlSect;
+  const openNode = leg.world.locations.find(l => !l.sectKey && l.id !== 0);
+  leg.abode = 3; leg.abodeLocation = openNode.id;
+  leg.ownSect = { name: "Cloudstep Hall", members: 30, prestige: 50, founded: 30, alignment: "righteous" };
+  E.migrateSave(leg, rng);
+  assert(W.locById(leg, openNode.id).controlSect === "own", "legacy ownSect seat preserves own controlSect on migration");
+
+  // 3. Peaceful settlement cannot farm mortal war karma; unrest >= 25 enables it
+  c.location = 0;
+  W.locById(c, 0).unrest = 0;
+  E.acceptStatePreceptor(c);
+  assert(!E.canInterveneMortalWar(c), "peaceful settlement blocks mortal war intervention");
+  const kPeace = c.karma;
+  E.interveneMortalWar(c, "protect");
+  assert(c.karma === kPeace, "peaceful settlement yields zero mortal war karma");
+  W.locById(c, 0).unrest = 30;
+  assert(E.canInterveneMortalWar(c), "unrest >= 25 enables mortal war intervention");
+
+  // 4. Dead unfulfilled public bounty target is pruned and replaced
+  E.ensureBounties(c, rng);
+  const firstB = E.activeBounties(c)[0];
+  if (firstB) {
+    const tgt = E.npcByNid(c, firstB.nid);
+    if (tgt) tgt.alive = false;
+    assert(!E.activeBounties(c).some(b => b.id === firstB.id), "dead unfulfilled public bounty expires immediately");
+    E.ensureBounties(c, rng);
+    assert(E.activeBounties(c).every(b => b.defeatedByPlayer || E.npcByNid(c, b.nid)?.alive), "replacement bounty targets a living NPC");
+  }
+
+  // 5. State Preceptor accepted at a ruin resolves to a valid settlement (not the ruin)
+  const ruin = c.world.locations.find(l => l.type === "ruin");
+  if (ruin) {
+    c.statePreceptor = null;
+    c.location = ruin.id;
+    E.acceptStatePreceptor(c);
+    assert(c.statePreceptor && W.typeOf(W.locById(c, c.statePreceptor.locId)).settle, "State Preceptor anchors to a valid settlement even when accepted at a ruin");
+  }
+
+  // 6. Personal nemeses are linked into world.npcs so Post Bounty works
+  const nem = { name: "Duan Xie", role: "nemesis", kin: "Nemesis", alive: true, affinity: -50, realm: 4, age: 40, maxAge: 200 };
+  c.relationships.push(nem);
+  E.syncUnifiedNpcs(c);
+  assert(nem.nid != null && E.npcByNid(c, nem.nid) === nem, "personal nemesis links into unified world with nid");
+  const postRes = E.postBounty(c, nem, 80);
+  assert(E.activeBounties(c).some(b => b.posted && b.nid === nem.nid) && postRes.length, "Post Bounty accepts linked personal nemesis");
+
+  // 7. Forged robe & boots grant real def & dodge stats in both combat modes
+  E.grantSpecialty(c, "azure_silk", 2);
+  E.forgeArtifact(c, rng, "azure_silk", "robe", "Azure Cloud Robe");
+  const robeKey = c.customArtifacts.find(a => a.slot === "robe")?.key;
+  assert(robeKey && E.artifactMeta(c, robeKey)?.[4]?.def > 0, "forged robe grants defense (def)");
+  E.forgeArtifact(c, rng, "azure_silk", "boots", "Azure Step Boots");
+  const bootsKey = c.customArtifacts.find(a => a.slot === "boots")?.key;
+  assert(bootsKey && E.artifactMeta(c, bootsKey)?.[4]?.dodge > 0, "forged boots grant evasion (dodge)");
+
+  // 8. Auction lot persists ceiling & caps attempts (no infinite free reroll)
+  c.world.gatherings = [{
+    id: "auction_rev", type: "auction", locId: c.location, name: "Grand Auction",
+    announceAge: c.age - 2, startAge: c.age, endAge: c.age + 2,
+    lots: [{ key: "jade_pendant", minimum: 100, ceiling: 180, attempts: 0, sold: false }],
+    resolved: false, attendees: [],
+  }];
+  E.bidAtAuction(c, "jade_pendant", 100, rng);
+  assert(c.world.gatherings[0].lots[0].attempts === 1 && !c.world.gatherings[0].lots[0].sold, "first low bid uses attempt 1 and raises floor");
+  E.bidAtAuction(c, "jade_pendant", 120, rng);
+  assert(c.world.gatherings[0].lots[0].sold === true, "second failed bid closes the lot cleanly");
+}
+
+function testWave4ImmortalCosmosSystems() {
+  const rng = new E.RNG(4040);
+  const c = L.bornCharacter(rng, "Shen Yan", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 15000; c.herbs = 200;
+  c.soul = 90; c.constitution = 90; c.charm = 85; c.arraySkill = 80; c.alchemySkill = 70;
+  c.abode = 4; c.abodeLocation = c.location; c.maxHp = 2000; c.hp = 2000;
+  E.recomputeMaxHp(c);
+
+  // 11. Heavenly Flames (discovery, taming, alchemy/tox reduction, combat burn)
+  const dMsgs = E.discoverFlame(c, "azure_lotus");
+  assert(dMsgs.length > 0 && c.discoveredFlames.includes("azure_lotus"), "discoverFlame records clue");
+  let tamed = false;
+  for (let i = 0; i < 15 && !tamed; i++) {
+    E.tameFlame(c, "azure_lotus", new E.RNG(4100 + i));
+    if (c.flame === "azure_lotus") tamed = true;
+  }
+  assert(tamed && E.activeFlame(c)?.key === "azure_lotus", "tameFlame binds discovered Heavenly Flame");
+  c.pillToxicity = 0;
+  E.addPillToxicity(c, "normal");
+  assert(c.pillToxicity < 4, "active Heavenly Flame lowers incoming pill toxicity");
+  const dummyAtt = { atk: 200, hp: 500, maxHp: 500, element: "Fire", statuses: [] };
+  const dummyDef = { name: "Foe", hp: 500, maxHp: 500, shield: 0, element: "Wood", statuses: [] };
+  const burnLines = [];
+  const proc = C.flameCombatProc(c, dummyAtt, dummyDef, rng, burnLines);
+  assert(proc && dummyDef.hp < 500 && burnLines.length > 0, "flameCombatProc deals extra elemental burn damage");
+
+  // 12. Spirit Medicine Garden (plant, tick, harvest + scar mend)
+  assert(E.gardenCapacity(c) === 4, "gardenCapacity scales with abode tier up to 6");
+  E.plantSeed(c, "phoenix_bloom");
+  assert(c.gardenPlots.length === 1, "plantSeed occupies one garden plot");
+  c.daoScars = ["meridian_tear"];
+  for (let y = 0; y < 8; y++) { c.age++; E.tickGarden(c); }
+  assert(c.gardenPlots[0].ready === true, "tickGarden matures planted spirit seed");
+  const hBefore = c.herbs;
+  E.harvestPlot(c, 0);
+  assert(c.gardenPlots.length === 0 && c.herbs > hBefore && !c.daoScars.includes("meridian_tear"),
+    "harvestPlot yields herbs and phoenix_bloom mends a Dao Scar");
+
+  // 13. Cultivation Puppets (craft, grid deployment, battle persistence & repair)
+  E.grantSpecialty(c, "beast_core", 10);
+  E.grantSpecialty(c, "cloud_jade", 3);
+  E.craftPuppet(c, 2);
+  assert(c.puppet && c.puppet.tier === 2 && E.puppetPower(c) > 0, "craftPuppet builds active Battle Puppet");
+  const foe = C.makeEnemy(c, rng, { name: "Ruin Sentinel", kind: "rogue", factor: 0.7 });
+  const B = G.createGridBattle(c, { enemies: [foe], map: "wilds" }, new E.RNG(4200));
+  const pupUnit = B.units.find(u => u.kind === "puppet" && u.side === "ally");
+  assert(pupUnit && pupUnit.alive, "Battle Puppet deploys onto tactical grid in ally-enabled combat");
+  pupUnit.hp = 0; pupUnit.alive = false;
+  B.over = true; B.outcome = "win";
+  G.finishGridBattle(B);
+  assert(c.puppet.damaged === true && E.puppetPower(c) === 0, "destroyed grid puppet persists damaged state");
+  E.repairPuppet(c);
+  assert(!c.puppet.damaged && c.puppet.hp === c.puppet.maxHp && E.puppetPower(c) > 0, "repairPuppet restores puppet");
+
+  // 14. Caravan Escort Contracts (offers, accept, travel completion & Merchant Favor)
+  const marketLoc = c.world.locations.find(l => W.typeOf(l).market);
+  c.location = marketLoc.id; W.syncLocation(c);
+  const offers = E.caravanOffers(c, rng);
+  assert(offers.length > 0, "caravanOffers generates contracts at market towns");
+  const offer = offers[0];
+  const stonesBeforeCaravan = c.spiritStones;
+  E.acceptCaravan(c, offer);
+  assert(c.caravan && c.caravan.toId === offer.toId, "acceptCaravan sets active escort contract");
+  c.location = offer.toId; W.syncLocation(c);
+  const carLines = E.tickCaravanTravel(c, rng);
+  assert(c.caravan === null && c.spiritStones >= stonesBeforeCaravan + offer.reward && (c.merchantFavor?.[offer.toId] || 0) >= 1 && carLines.length > 0,
+    "tickCaravanTravel completes delivery, pays reward, and grants Merchant Favor");
+
+  // 15. Spirit Tea/Wine & Cave Abode Banquets
+  c.pillToxicity = 40;
+  E.brewSpiritDrink(c, "cloud_tea");
+  assert(E.activeBrewEffects(c).key === "cloud_tea" && c.pillToxicity < 40, "brewSpiritDrink activates multi-year buff and purges toxicity");
+  c.location = c.abodeLocation; W.syncLocation(c);
+  const guest = { name: "Lin Qing", role: "companion", alive: true, affinity: 20, resides: true, age: 40, maxAge: 200 };
+  c.relationships.push(guest);
+  const bqLines = E.hostAbodeBanquet(c, rng);
+  assert(guest.affinity > 20 && c.lastBanquetAge === c.age && bqLines.length > 0, "hostAbodeBanquet raises guest affinity and records banquet year");
+
+  // 16. Heavenly Tribulation Stances & Merit Halo / Karmic Blood-Lightning
+  c.battleArrays = { nine_palace: 1 };
+  E.setTribulationStance(c, "array_anchor");
+  assert(E.tribulationStanceEffect(c).key === "array_anchor", "setTribulationStance activates array_anchor stance");
+  c.karma = 120;
+  assert(E.meritTier(c) === "halo", "high karma unlocks Golden Merit Halo");
+  const tribHalo = C.makeTribulation(c, rng);
+  c.karma = -120;
+  assert(E.meritTier(c) === "karma_fire", "deep negative karma invokes Karmic Blood-Lightning");
+  const tribBlood = C.makeTribulation(c, rng);
+  assert(tribBlood.karmic === true && tribBlood.power > tribHalo.power, "Karmic Blood-Lightning is stronger than Golden Merit Halo tribulation");
+  E.consumeTribulationStance(c, false, rng);
+  assert(c.battleArrays.nine_palace === 0 && c.tribulationStance === "standard", "anchor stance consumes battle array even on defeat");
+
+  // 17. Sect Diplomacy Treaties & Life-Soul Lanterns
+  c.ownSect = { name: "Cloud Apex Sect", founded: 100, prestige: 250, members: 25, alignment: "righteous", threat: { key: "azure", yearsLeft: 2 }, conquered: [] };
+  let treatySigned = false;
+  for (let i = 0; i < 20 && !treatySigned; i++) {
+    E.proposeSectTreaty(c, "azure", "ally", new E.RNG(4300 + i));
+    if (c.sectTreaties?.azure === "ally") treatySigned = true;
+  }
+  assert(treatySigned && c.ownSect.threat === null, "proposeSectTreaty signs alliance and clears rival threat");
+  const warBlocked = E.wageSectWar(c, rng, "azure");
+  assert(/treaty/i.test(warBlocked.join(" ")), "wageSectWar refuses to attack a treaty-protected sect");
+  E.enshrineSoulLantern(c, guest);
+  assert(c.soulLanterns.length === 1, "enshrineSoulLantern links a living bond");
+  guest.alive = false;
+  const insightBefore = c.daoInsight;
+  const lanternLines = E.checkSoulLanterns(c);
+  assert(lanternLines.length === 1 && c.soulLanterns.length === 0 && c.daoInsight === insightBefore + 12,
+    "checkSoulLanterns dims lantern on NPC death and grants +12 Dao Insight");
+
+  // 18. Scripture Fusion & All 11 Tactical Grid Dao Domains
+  c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
+  c.customTechs = [];
+  const fuseMsgs = E.fuseTechniques(c, rng, "nine_yang", "sword_rain", "Blazing Sword Lotus");
+  assert(fuseMsgs.length > 0 && c.customTechs.length === 1 && c.customTechs[0].name === "Blazing Sword Lotus",
+    "fuseTechniques creates named composite art");
+  assert(Array.isArray(c.customTechs[0].elements) && c.customTechs[0].elements.length === 2, "fused scripture retains both source elements");
+  c.daos = D.DAOS.map(d => d[0]);
+  c.daoLevels = Object.fromEntries(c.daos.map(k => [k, 3]));
+  assert(G.availableDaoDomains(c).length === 11, "all 11 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
+  for (const domKey of c.daos) {
+    const db = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Test Foe", factor: 0.9 })], map: "ring", noAllies: true }, new E.RNG(4400));
+    db.cur = db.player; db.player.acted = false; db.player.qi = db.player.maxQi;
+    const res = G.playerDomain(db, domKey);
+    assert(res.domain?.key === domKey && db.domainUsed === true, `Canonical Dao Domain ${domKey} activates cleanly on grid`);
+  }
+
+  // 19. Ruin Atlas & Ancient Steles
+  const clearLines = E.recordRealmClear(c, "pillfurnace");
+  assert(c.realmAtlas.pillfurnace === 1 && clearLines.length > 0, "recordRealmClear charts realm and awards stele rubbing");
+  E.grantSteleFragment(c, "stele_puppet", 3);
+  const arrBefore = c.arraySkill;
+  const stLines = E.decipherStele(c, "stele_puppet");
+  assert(c.decipheredSteles.includes("stele_puppet") && c.arraySkill >= arrBefore && stLines.length > 0,
+    "decipherStele unlocks ancient stele reward");
+
+  // 20. Active Epithet Boons (no double-counting in combat) & Save Migration Backfill
+  c.epithets = [{ id: "war_god", text: "War God of the Nine Heavens", tier: 4 }, { id: "pill_sage", text: "Immortal Pill Sovereign", tier: 4 }];
+  E.setActiveEpithet(c, "pill_sage");
+  const statsPill = C.playerCombatStats(c);
+  E.setActiveEpithet(c, "war_god");
+  const statsWar = C.playerCombatStats(c);
+  assert(E.activeEpithetBoon(c).atk > 0, "War God epithet grants combat atk boon");
+  const ratio = statsWar.atk / statsPill.atk;
+  assert(ratio > 1.05 && ratio < 1.13, `epithet attack boon applies once without double-stacking (ratio=${ratio.toFixed(3)})`);
+  const legacy = { name: "Old", age: 20, maxAge: 80, realm: 1, stage: 0, qi: 0, hp: 50, maxHp: 50, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [] };
+  E.migrateSave(legacy);
+  assert(Array.isArray(legacy.discoveredFlames) && Array.isArray(legacy.gardenPlots) && Array.isArray(legacy.soulLanterns) &&
+    legacy.tribulationStance === "standard" && legacy.realmAtlas && legacy.steleFragments,
+    "migrateSave backfills all Wave 4 character fields safely");
+}
+
+function testWave4NarrativeAndSagas() {
+  assert(EVENTS.length >= 346, `expected >= 346 total events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 24, `expected >= 24 sagas in ARC_META, got ${Object.keys(Ev.ARC_META).length}`);
+
+  const w4Ids = [
+    "w4_volcanic_flame_rumor", "w4_furnace_flame_resonance", "w4_rival_alchemist_covet",
+    "w4_dew_spirit_blessing", "w4_garden_spirit_thief", "w4_derelict_puppet_workshop",
+    "w4_rogue_ironwood_bridge", "w4_bandit_toll_road", "w4_black_market_lantern",
+    "w4_escort_guild_gratitude", "w4_drunken_sword_immortal", "w4_moonlit_tea_pavilion",
+    "w4_storm_watcher_tips", "w4_tribulation_scar_hum", "w4_rival_sect_envoy",
+    "w4_soul_lantern_flicker", "w4_waterfall_element_fusion", "w4_ancient_dao_domain_glimpse",
+    "w4_cliffside_stele_rubbing", "w4_ruin_cartographer_trade", "w4_merit_halo_parting_storm",
+    "w4_karmic_blood_whispers", "w4_tavern_epithet_ballad", "w4_merit_debt_pilgrim",
+    "dlg_w4_flame_keeper", "dlg_w4_puppet_automaton", "dlg_w4_merit_arbiter",
+    "heavenly_fire_start", "heavenly_fire_trial", "heavenly_fire_climax",
+    "puppet_legacy_start", "puppet_legacy_trial", "puppet_legacy_climax",
+    "immortal_court_start", "immortal_court_trial", "immortal_court_climax",
+  ];
+  const makeBaseChar = seed => {
+    const rng = new E.RNG(seed);
+    const c = L.bornCharacter(rng, "Cloud Walker", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.age = 130; c.spiritStones = 8000; c.herbs = 120;
+    c.soul = 85; c.constitution = 85; c.charm = 80; c.arraySkill = 75; c.alchemySkill = 75;
+    c.abode = 4; c.abodeLocation = c.location; c.karma = 100; c.sectKey = "azure";
+    c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+    c.flame = "azure_lotus"; c.discoveredFlames = ["azure_lotus"];
+    c.gardenPlots = [{ seedKey: "spirit_grass", plantedAge: 129, matureAge: 132, ready: false }];
+    c.puppet = { tier: 2, name: "Ironwood Sentinel", hp: 500, maxHp: 500, power: 150, damaged: false };
+    c.caravan = { fromId: c.location, toId: (c.location + 1) % c.world.locations.length, reward: 120, goods: "spirit herbs", hopsLeft: 2, ambushed: false };
+    c.activeBrew = { key: "cloud_tea", untilAge: 135 };
+    c.epithets = [{ id: "war_god", text: "War God", tier: 4 }];
+    c.soulLanterns = [{ nid: 1, name: "Lin", role: "companion", litAge: 125 }];
+    c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
+    return { c, rng };
+  };
+  const makeAdap = c => ({
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 85) + n)); },
+    wound: n => { c.health = Math.max(1, Math.min(100, (c.health || 85) - Math.abs(n))); },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+    karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+    makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+    marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+  });
+  const walkChoices = (choices, evId, seedBase) => {
+    for (let i = 0; i < choices.length; i++) {
+      const ch = choices[i];
+      if (ch.next) {
+        assert(typeof ch.next === "object" && Array.isArray(ch.next.choices), `${evId} branch ${i} has valid dialogue node`);
+        walkChoices(ch.next.choices, `${evId}.${i}`, seedBase + i * 17);
+      } else if (ch.result) {
+        const { c, rng } = makeBaseChar(seedBase + i * 13);
+        const out = ch.result(c, rng, makeAdap(c));
+        if (out && !Array.isArray(out) && Array.isArray(out.choices)) {
+          const text = typeof out.text === "function" ? out.text(c) : (out.text || out.body || out.prompt || "");
+          assert(typeof text === "string" && text.length > 0, `${evId} dialogue turn ${i} has non-empty text`);
+          walkChoices(out.choices, `${evId}.${i}`, seedBase + i * 29);
+        } else {
+          assert(Array.isArray(out) && out.length > 0, `${evId} choice ${i} returns non-empty narrative lines`);
+        }
+        assert(c.health >= 0 && c.health <= 100, `${evId} choice ${i} keeps health on 0-100 scale (got ${c.health})`);
+      }
+    }
+  };
+  for (let idx = 0; idx < w4Ids.length; idx++) {
+    const id = w4Ids[idx];
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev, `Wave 4 event ${id} exists in EVENTS`);
+    assert(Assets.EVENT_SPLASH_MAP[id], `Wave 4 event ${id} has explicit splash mapping`);
+    walkChoices(ev.choices, id, 5000 + idx * 101);
+  }
+
+  // Verify all 3 Wave 4 sagas progress cleanly start -> trial -> climax -> stage 99
+  for (const arcId of ["heavenly_fire", "puppet_legacy", "immortal_court"]) {
+    assert(Ev.ARC_META[arcId], `Wave 4 saga ${arcId} registered in ARC_META`);
+    const { c, rng } = makeBaseChar(6000 + arcId.length * 19);
+    const A = makeAdap(c);
+    const startEv = EVENTS.find(e => e.id === `${arcId}_start`);
+    const trialEv = EVENTS.find(e => e.id === `${arcId}_trial`);
+    const climaxEv = EVENTS.find(e => e.id === `${arcId}_climax`);
+    const pick = ev => ev.choices.find(ch => !ch.cond || ch.cond(c));
+    pick(startEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 1, `${arcId} advances to stage 1`);
+    c.age += 6;
+    assert(trialEv.cond(c), `${arcId}_trial eligible after years`);
+    pick(trialEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 2, `${arcId} advances to stage 2`);
+    c.age += 6;
+    assert(climaxEv.cond(c), `${arcId}_climax eligible after years`);
+    pick(climaxEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves to stage 99`);
+  }
+
+  // Verify all 19 new bespoke WebP artworks exist on disk and are precached in sw.js
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newWebps = [
+    "events/ev_beast_tide.webp", "events/ev_formation_array.webp", "events/ev_artifact_forge.webp",
+    "events/ev_tianji_pavilion.webp", "events/ev_dao_debate.webp",
+    "events/saga_heavenly_fire.webp", "events/saga_puppet_legacy.webp", "events/saga_immortal_court.webp",
+    "deeds/deed_array.webp", "deeds/deed_forge_artifact.webp", "deeds/deed_clan.webp",
+    "deeds/deed_spirit_field.webp", "deeds/deed_caravan.webp",
+    "items/array_flag.webp", "items/beast_core.webp", "items/specialty_ore.webp",
+    "items/spirit_wine.webp", "items/puppet_core.webp", "items/soul_lantern.webp",
+  ];
+  for (const rel of newWebps) {
+    const fileUrl = new URL(`../web/assets/${rel}`, import.meta.url);
+    assert(existsSync(fileUrl), `bespoke artwork exists: web/assets/${rel}`);
+    assert(swText.includes(`./assets/${rel}`), `sw.js precaches ./assets/${rel}`);
+  }
+}
+
+function testWave4ReviewFixes() {
+  const rng = new E.RNG(7070);
+  const c = L.bornCharacter(rng, "Verifier", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 10000; c.herbs = 150;
+  c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 80; c.abode = 4; c.abodeLocation = c.location;
+  E.recomputeMaxHp(c);
+
+  // 1. All 11 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
+  const canonDaos = D.DAOS.map(d => d[0]);
+  assert(canonDaos.length === 11 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
+    "all 11 canonical Daos have matching DAO_DOMAINS entries");
+
+  // 2. Rival envoy truce cancels active ownSect threat and lapseOwnSectThreat honors treaties
+  c.ownSect = { name: "Jade Peak", founded: 100, prestige: 200, members: 20, alignment: "righteous", threat: { key: "azure", since: 115 }, conquered: [] };
+  E.grantSectTreaty(c, "azure", "truce");
+  assert(c.ownSect.threat === null && c.sectTreaties.azure === "truce", "grantSectTreaty cancels matching ownSect threat");
+  c.ownSect.threat = { key: "azure", since: 115 };
+  const lapse = E.lapseOwnSectThreat(c, rng);
+  assert(c.ownSect.threat === null && c.ownSect.members === 20 && lapse?.length > 0, "lapseOwnSectThreat honors treaty instead of sacking halls");
+
+  // 3. Anchor Battle Array is reserved immediately at makeTribulation (cannot double-spend inside fight)
+  c.battleArrays = { nine_palace: 1 };
+  E.setTribulationStance(c, "array_anchor");
+  const trib = C.makeTribulation(c, rng);
+  assert(c.battleArrays.nine_palace === 0 && trib.tribulationStance === "array_anchor",
+    "makeTribulation consumes anchoring Battle Array immediately");
+  const settleLines = C.resolveTribulationOutcome(c, "win", 0.7, rng, false, trib.tribulationStance);
+  assert(c.tribulationStance === "standard" && settleLines.some(l => /anchoring formation/i.test(l)),
+    "resolveTribulationOutcome settles recorded anchor stance cleanly without double-spending");
+
+  // 4. Thunder Quench & scar event respect REFINE_MAX (+6) and Weapon Spirit Lv10 cap
+  c.artifacts.push("jade_pendant");
+  c.natalTreasure = "jade_pendant";
+  c.refinement = { jade_pendant: E.REFINE_MAX };
+  c.weaponSpirit = { name: "Qingfeng", temperament: "fierce", level: 10, mood: 80 };
+  E.setTribulationStance(c, "thunder_quench");
+  const qLines = E.consumeTribulationStance(c, true, rng, "thunder_quench");
+  assert(E.refineLevel(c, "jade_pendant") === E.REFINE_MAX && c.weaponSpirit.level === 10 && qLines.length > 0,
+    "Thunder Quench respects +6 refinement and Lv10 Weapon Spirit caps");
+  const scarEv = EVENTS.find(e => e.id === "w4_tribulation_scar_hum");
+  c.natalTreasure = null;
+  assert(!scarEv.choices[1].cond(c), "w4_tribulation_scar_hum Thunder Quench choice requires a bound Natal Treasure");
+
+  // 5. Fused multi-element previewSkill matches multi-element averaged multiplier
+  const fused = { id: "fuse_test", name: "Frostfire", dmg: 0.9, qi: 10, element: "Fire", elements: ["Fire", "Ice"], range: 2 };
+  const fireFoe = C.makeEnemy(c, rng, { name: "Wood Foe", element: "Wood", factor: 0.7 });
+  const B = G.createGridBattle(c, { enemies: [fireFoe], map: "ring", noAllies: true }, new E.RNG(7100));
+  const fUnit = B.units.find(u => u.side === "enemy");
+  B.player.x = 2; B.player.y = 2; fUnit.x = 3; fUnit.y = 2; fUnit.element = "Wood";
+  B.cur = B.player;
+  const pv = G.previewSkill(B, fused, fUnit.x, fUnit.y);
+  const expectedAvg = (C.elementMult("Fire", "Wood") + C.elementMult("Ice", "Wood")) / 2;
+  assert(pv.targets.length === 1 && Math.abs(pv.targets[0].elementMult - expectedAvg) < 0.01,
+    `fused previewSkill averages all elements (got ${pv.targets[0]?.elementMult?.toFixed(3)}, expected ${expectedAvg.toFixed(3)})`);
+
+  // 6. Beast Sovereign boon boosts beastPower without inflating player's own atk
+  c.beast = { name: "Azure Wolf", species: "Frost Wolf", alive: true, power: 100, rank: 2, bond: 60, exp: 0, element: "Ice" };
+  c.epithets = [{ id: "beastmaster", text: "Beast Sovereign", tier: 4 }, { id: "pill_adept", text: "Pill Adept", tier: 2 }];
+  E.setActiveEpithet(c, "pill_adept");
+  const bpBase = E.beastPower(c), atkBase = C.playerCombatStats(c).atk;
+  E.setActiveEpithet(c, "beastmaster");
+  const bpBoost = E.beastPower(c), atkBoost = C.playerCombatStats(c).atk;
+  assert(Math.abs(bpBoost - bpBase * 1.12) < 0.01 && Math.abs(atkBoost - atkBase) < 0.5,
+    `beastmaster boon boosts beastPower (+12%) without inflating player atk (bp ${bpBase}->${bpBoost}, atk ${atkBase.toFixed(1)}->${atkBoost.toFixed(1)})`);
+
+  // 7. Casting Dao Domain when caster is last in initiative order pulses ONCE (not twice!)
+  c.daos = ["flame"]; c.daoLevels = { flame: 3 };
+  const foe2 = C.makeEnemy(c, rng, { name: "Durable Foe", factor: 1.0, hpMult: 8 });
+  const B2 = G.createGridBattle(c, { enemies: [foe2], map: "ring", noAllies: true }, new E.RNG(7200));
+  const e2 = B2.units.find(u => u.side === "enemy");
+  e2.hp = e2.maxHp = 100000;
+  B2.order = [e2, B2.player]; B2.idx = 1; B2.cur = B2.player; B2.player.acted = false; B2.player.qi = B2.player.maxQi;
+  const domRes = G.playerDomain(B2, "flame");
+  const strikeLines = domRes.lines.filter(l => /Scorching Heaven Domain strikes/i.test(l));
+  assert(strikeLines.length === 1, `last-in-order Dao Domain pulses once on cast, not twice (got ${strikeLines.length})`);
+
+  // 8. P3 fixes: storm watcher anchor succeeds on bare state, soul lantern cond requires lit lantern,
+  //    blood_ginseng grants tempering, caravan never lowers favor from 10->7, Battle Puppet gets combat-scale HP
+  const bare = L.bornCharacter(new E.RNG(7300), "Bare", null, { rootKey: "heavenly" });
+  bare.awakened = true; bare.realm = 4; bare.battleArrays = {}; bare.abodeWard = null;
+  const stormEv = EVENTS.find(e => e.id === "w4_storm_watcher_tips");
+  stormEv.choices[0].result(bare, new E.RNG(7301), { heal:()=>{}, karma:()=>{}, stones:()=>{} });
+  assert(E.tribulationStanceEffect(bare).key === "array_anchor", "w4_storm_watcher_tips equips working array_anchor even without prior arrays");
+
+  const lanternEv = EVENTS.find(e => e.id === "w4_soul_lantern_flicker");
+  bare.soulLanterns = [];
+  bare.relationships = [{ name: "Companion", role: "companion", alive: true, nid: 99 }];
+  assert(!lanternEv.cond(bare), "w4_soul_lantern_flicker does not fire when no Life-Soul Lantern is lit");
+
+  c.temper = 0; c.gardenPlots = [{ seedKey: "blood_ginseng", plantedAge: 110, matureAge: 115, ready: true }];
+  E.harvestPlot(c, 0);
+  assert(c.temper > 0, "harvesting Blood-Marrow Ginseng advances body tempering");
+
+  const mktLocs = c.world.locations.filter(l => W.typeOf(l).market);
+  if (mktLocs.length >= 2) {
+    c.merchantFavor = { [mktLocs[0].id]: 10, [mktLocs[1].id]: 10 };
+    c.location = mktLocs[1].id; W.syncLocation(c);
+    c.caravan = { fromId: mktLocs[0].id, toId: mktLocs[1].id, reward: 50, goods: "spirit herbs", hopsLeft: 1, ambushed: false };
+    E.tickCaravanTravel(c, rng);
+    assert(c.merchantFavor[mktLocs[1].id] === 10, `caravan delivery preserves max favor 10 (got ${c.merchantFavor[mktLocs[1].id]})`);
+  }
+
+  E.grantSpecialty(c, "beast_core", 5); E.grantSpecialty(c, "cloud_jade", 2);
+  c.puppet = null;
+  E.craftPuppet(c, 2);
+  const B3 = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Foe", factor: 0.8 })], map: "wilds" }, new E.RNG(7400));
+  const pupU = B3.units.find(u => u.kind === "puppet");
+  assert(pupU && pupU.maxHp >= B3.player.maxHp * 0.8, "Battle Puppet scales to combat-grade HP on tactical grid");
+}
+
+function testWave5LivingWorldSystems() {
+  Meta.clearWorldLegacy();
+  const rng = new E.RNG(5050);
+  const c = L.bornCharacter(rng, "World Shaper", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 140; c.spiritStones = 25000; c.herbs = 300;
+  c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 85; c.karma = 100;
+  c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+  c.abode = 4;
+  const locs = c.world.locations;
+  const startLoc = locs[0];
+  c.location = startLoc.id;
+  c.abodeLocation = locs[1].id;
+  W.syncLocation(c);
+
+  // 21. Spirit-Vein Geomancy (nourish, relocate, drain)
+  startLoc.vein = 2; locs[1].vein = 2;
+  const spForBiome = D.specialtiesForBiome(startLoc.biome).find(s => s.key !== "beast_core");
+  E.grantSpecialty(c, spForBiome.key, 3);
+  E.nourishSpiritVein(c, startLoc.id, rng);
+  assert(startLoc.vein === 3 && E.regionalSentiment(c, startLoc.id).score > 0, "nourishSpiritVein upgrades vein and raises regional sentiment");
+  E.relocateSpiritVein(c, startLoc.id);
+  assert(startLoc.vein === 2 && locs[1].vein === 3, "relocateSpiritVein transfers 1 vein grade to Cave Abode");
+  const qiBeforeDrain = c.qi, karmaBeforeDrain = c.karma;
+  E.drainSpiritVein(c, startLoc.id);
+  assert(startLoc.vein === 1 && c.qi > qiBeforeDrain && c.karma < karmaBeforeDrain, "drainSpiritVein siphons qi at karmic and vein cost");
+
+  // 22. Autonomous Roaming NPCs & Sponsor Settlement
+  const settle = locs.find(l => W.typeOf(l).settle);
+  const prospBefore = settle.prosperity ?? 50;
+  const spMsgs = E.sponsorSettlement(c, settle.id);
+  assert((settle.prosperity ?? 0) > prospBefore && spMsgs.length > 0, "sponsorSettlement boosts prosperity and draws wandering NPCs");
+  c.age++;
+  const moved = E.tickRoamingNpcs(c, rng);
+  assert(typeof moved === "number" && moved >= 0, "tickRoamingNpcs runs cleanly per year");
+
+  // 23. Living Market Supply/Demand & Direct Trade Route
+  E.ensureMarketDemand(c);
+  E.shiftMarketDemand(c, "cloud_jade", 0.25);
+  assert(E.marketDemandMult(c, "cloud_jade") > 1.2, "shiftMarketDemand shifts specialty demand multiplier");
+  const farNode = locs.find(l => l.id !== startLoc.id && !(startLoc.links || []).includes(l.id) &&
+    (() => { const p = W.path(c, startLoc.id, l.id, { roadsOnly: true }); return p && p.length >= 3 && p.length <= 4; })());
+  assert(farNode, "found an unconnected node 2-3 road hops away");
+  E.openTradeRoute(c, startLoc.id, farNode.id);
+  assert(startLoc.links.includes(farNode.id) && farNode.links.includes(startLoc.id), "openTradeRoute links two nodes bidirectionally");
+
+  // 24. Regional Calamities (spawn, pagoda protection, quell, exploit)
+  const calNode = locs[2], pagodaNode = locs[3];
+  E.grantSpecialty(c, "abyss_iron", 2);
+  E.buildLandmark(c, pagodaNode.id, "seal_pagoda");
+  assert(W.isProtectedByPagoda(c, pagodaNode.id), "Demon-Sealing Pagoda shields its node and neighbors");
+  c.world.calamities = [{ key: "drought_plague", locId: calNode.id, locations: [calNode.id], startAge: c.age, endAge: c.age + 4 }];
+  assert(E.calamityAtLoc(c, calNode.id)?.key === "drought_plague", "calamityAtLoc detects active calamity");
+  const exLines = E.exploitCalamity(c, calNode.id, rng);
+  assert(exLines.length > 0 && E.calamityAtLoc(c, calNode.id), "exploitCalamity harvests chaos once per year");
+  const qLines = E.quellCalamity(c, calNode.id, rng);
+  assert(qLines.length > 0 && !E.calamityAtLoc(c, calNode.id), "quellCalamity clears active calamity and restores land");
+
+  // 25. Public Dao Lecture
+  c.location = settle.id; W.syncLocation(c);
+  const insightBefore = c.daoInsight;
+  const lecLines = E.holdDaoLecture(c, rng);
+  assert(lecLines.length > 0 && c.daoInsight > insightBefore && c.lastDaoLectureAge === c.age, "holdDaoLecture enlightens locals and grants Dao Insight");
+
+  // 26. Living Sect Politics (incite, mediate, restore fallen)
+  c.ownSect = { name: "Heavenly Axis Sect", founded: 100, prestige: 300, members: 25, alignment: "righteous", threat: null, conquered: [] };
+  const sw = E.ensureSectWorld(c);
+  sw.azure.rel.cloudmist = sw.cloudmist.rel.azure = "neutral";
+  sw.azure.broken = 0; sw.cloudmist.broken = 0;
+  c.intel = { realmOmen: null, breakOmen: false, exposedSect: "azure", trackedNid: null };
+  E.inciteSectWar(c, "azure", "cloudmist", rng);
+  assert(E.sectRelOf(c, "azure", "cloudmist") === "war", "inciteSectWar sparks war using Pavilion intel");
+  E.mediateSectWar(c, "azure", "cloudmist", rng);
+  assert(E.sectRelOf(c, "azure", "cloudmist") !== "war", "mediateSectWar brokers truce and ends active war");
+  sw.frostpalace.broken = 8;
+  E.restoreFallenSect(c, "frostpalace");
+  assert(sw.frostpalace.broken === 0 && c.sectTreaties.frostpalace === "ally", "restoreFallenSect rebuilds shattered sect as sworn ally");
+
+  // 27. Regional Sentiment & Dread Tribute
+  settle.sentiment = -60;
+  const stBeforeTrib = c.spiritStones;
+  E.collectDreadTribute(c, settle.id);
+  assert(c.spiritStones > stBeforeTrib && c.lastDreadTributeAge === c.age, "collectDreadTribute extorts stones/herbs when feared");
+
+  // 28. World Era Steering Ritual
+  c.era = "drought"; c.karma = 120;
+  E.performEraRitual(c, "abundance_rite", rng);
+  E.performEraRitual(c, "abundance_rite", rng);
+  E.performEraRitual(c, "abundance_rite", rng);
+  assert(c.era === "abundance", `performEraRitual accumulates momentum and shifts World Era (era=${c.era})`);
+
+  // 29. World Landmarks (Teleportation Array 1-hop pathing, Grand Spirit Emporium, yearly dividends)
+  const tpA = locs[4], tpB = locs[locs.length - 1];
+  tpA.landmark = null; tpB.landmark = null;
+  E.grantSpecialty(c, "starfall_ore", 3);
+  E.buildLandmark(c, tpA.id, "teleport_array");
+  E.buildLandmark(c, tpB.id, "teleport_array");
+  const tpPath = W.path(c, tpA.id, tpB.id);
+  assert(tpPath && tpPath.length === 2, `Teleportation Arrays connect across the realm in 1 hop (got length ${tpPath?.length})`);
+  const wildNode = locs.find(l => !W.locMarket(l) && !l.landmark);
+  if (wildNode) {
+    E.grantSpecialty(c, "azure_silk", 2);
+    E.buildLandmark(c, wildNode.id, "spirit_market");
+    assert(W.locMarket(wildNode) === true, "Grand Spirit Emporium upgrades non-market node into a live market hub");
+  }
+  c.age++;
+  const lmTick = E.tickLandmarks(c);
+  assert(lmTick.length > 0, "tickLandmarks yields yearly dividends");
+
+  // 30. Generational World Persistence across new life + migrateSave backfill
+  assert(Meta.listWorldLegacy().length > 0, "world-shaping landmarks/veins persist to Meta world legacy");
+  const freshChar = L.bornCharacter(new E.RNG(5999), "Heir of Ages", null, { rootKey: "heavenly" });
+  assert(freshChar.world.locations.some(l => l.landmark?.legacy), "fresh life inherits past-era landmarks via seedWorldLegacy");
+  Meta.clearWorldLegacy();
+  const legacy = { name: "Old", age: 20, maxAge: 80, realm: 1, stage: 0, qi: 0, hp: 50, maxHp: 50, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [] };
+  E.migrateSave(legacy);
+  assert(Array.isArray(legacy.world.calamities) && Array.isArray(legacy.world.rumors) && legacy.world.marketDemand && legacy.world.eraMomentum,
+    "migrateSave backfills Wave 5 living world fields");
+}
+
+function testWave5NarrativeAndArt() {
+  assert(EVENTS.length >= 379, `expected >= 379 total events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 26, `expected >= 26 sagas in ARC_META, got ${Object.keys(Ev.ARC_META).length}`);
+
+  const w5Ids = [
+    "w5_dry_spring_petition", "w5_vein_poacher_confrontation", "w5_ancient_dragon_vein_pulse",
+    "w5_migrating_prodigy_caravan", "w5_refugee_camp_crossroads", "w5_specialty_shortage_boom",
+    "w5_mountain_pass_roadbuilders", "w5_merchant_guild_charter", "w5_abyssal_miasma_omen",
+    "w5_plague_apothecary_vigil", "w5_volcanic_ash_sky", "w5_market_square_debate",
+    "w5_young_listener_epiphany", "w5_warring_sect_envoys", "w5_fallen_sect_survivors",
+    "w5_border_skirmish_truce", "w5_tavern_song_of_your_deeds", "w5_terrified_village_tribute",
+    "w5_righteous_inspector_audit", "w5_celestial_omen_altar", "w5_blood_moon_cultists",
+    "w5_teleport_gate_pilgrims", "w5_academy_scholars_discovery", "w5_ancient_monument_inscription",
+    "dlg_w5_geomancer", "dlg_w5_calamity_refugee", "dlg_w5_wandering_chronicler",
+    "world_shaper_start", "world_shaper_trial", "world_shaper_climax",
+    "calamity_tide_start", "calamity_tide_trial", "calamity_tide_climax",
+  ];
+  const makeChar = seed => {
+    const rng = new E.RNG(seed);
+    const c = L.bornCharacter(rng, "Realm Shaper", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.age = 135; c.spiritStones = 10000; c.herbs = 150;
+    c.soul = 88; c.constitution = 88; c.charm = 85; c.arraySkill = 80; c.alchemySkill = 75;
+    c.abode = 4; c.abodeLocation = c.location; c.karma = 60; c.sectKey = "azure";
+    c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+    c.world.calamities = [{ key: "abyssal_rift", locId: c.location, locations: [c.location], startAge: 134, endAge: 140 }];
+    c.world.locations[c.location].landmark = { key: "dao_academy", builderName: c.name, builtAge: 130 };
+    c.world.locations[c.location].sentiment = 40;
+    return { c, rng };
+  };
+  const makeAdap = c => ({
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 85) + n)); },
+    wound: n => { c.health = Math.max(1, Math.min(100, (c.health || 85) - Math.abs(n))); },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+    karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+    makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+    marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+  });
+  const walk = (choices, evId, seedBase) => {
+    for (let i = 0; i < choices.length; i++) {
+      const ch = choices[i];
+      if (ch.next) {
+        walk(ch.next.choices, `${evId}.${i}`, seedBase + i * 17);
+      } else if (ch.result) {
+        const { c, rng } = makeChar(seedBase + i * 13);
+        const out = ch.result(c, rng, makeAdap(c));
+        if (out && !Array.isArray(out) && Array.isArray(out.choices)) {
+          const text = typeof out.text === "function" ? out.text(c) : (out.text || out.body || out.prompt || "");
+          assert(typeof text === "string" && text.length > 0, `${evId} dialogue turn ${i} has non-empty text`);
+          walk(out.choices, `${evId}.${i}`, seedBase + i * 29);
+        } else {
+          assert(Array.isArray(out) && out.length > 0, `${evId} choice ${i} returns non-empty narrative lines`);
+        }
+        assert(c.health >= 0 && c.health <= 100, `${evId} choice ${i} keeps health on 0-100 scale (got ${c.health})`);
+      }
+    }
+  };
+  for (let idx = 0; idx < w5Ids.length; idx++) {
+    const id = w5Ids[idx];
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev, `Wave 5 event ${id} exists in EVENTS`);
+    assert(Assets.EVENT_SPLASH_MAP[id], `Wave 5 event ${id} has explicit splash mapping`);
+    walk(ev.choices, id, 8000 + idx * 101);
+  }
+  for (const arcId of ["world_shaper", "calamity_tide"]) {
+    assert(Ev.ARC_META[arcId], `Wave 5 saga ${arcId} registered in ARC_META`);
+    const { c, rng } = makeChar(8800 + arcId.length * 19);
+    const A = makeAdap(c);
+    const s = EVENTS.find(e => e.id === `${arcId}_start`);
+    const t = EVENTS.find(e => e.id === `${arcId}_trial`);
+    const x = EVENTS.find(e => e.id === `${arcId}_climax`);
+    const pick = ev => ev.choices.find(ch => !ch.cond || ch.cond(c));
+    pick(s).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 1, `${arcId} stage 1`);
+    c.age += 6; assert(t.cond(c), `${arcId} trial eligible`);
+    pick(t).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 2, `${arcId} stage 2`);
+    c.age += 6; assert(x.cond(c), `${arcId} climax eligible`);
+    pick(x).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves to 99`);
+  }
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  for (const rel of [
+    "events/ev_world_calamity.webp", "events/ev_dao_lecture.webp",
+    "events/saga_world_shaper.webp", "events/saga_calamity_tide.webp",
+    "deeds/deed_spirit_vein.webp", "deeds/deed_teleport_array.webp", "deeds/deed_world_monument.webp",
+  ]) {
+    assert(existsSync(new URL(`../web/assets/${rel}`, import.meta.url)), `Wave 5 artwork exists: ${rel}`);
+    assert(swText.includes(`./assets/${rel}`), `sw.js precaches ./assets/${rel}`);
+  }
+}
+
+function testWave5ReviewFixes() {
+  Meta.clearWorldLegacy();
+  const rng = new E.RNG(9090);
+  const c = L.bornCharacter(rng, "Audit Sage", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 15000; c.herbs = 50;
+  c.soul = 88; c.constitution = 88; c.charm = 88; c.arraySkill = 80; c.karma = 80;
+  const locs = c.world.locations;
+  const A = {
+    happy:()=>{}, heal:()=>{}, wound:()=>{}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, c.herbs + n); }, karma: n => { c.karma += n; },
+    qi:()=>{}, note:()=>{}, power: () => E.power(c), fight: () => ["You triumph!"],
+    giveArtifact:()=>[], learnTech:()=>"", meet:()=>({ name: "X", alive: true }),
+    kin:()=>null, kinAdjust:()=>{}, nemesis:()=>null, makeNemesis:()=>null, marry:()=>[], spouses:()=>[], lovers:()=>[],
+  };
+
+  // 1. P1: UI has only ONE World Sect Politics block (no undeclared `wars` in Rankboard/Sagas), plus Annals `y` & locMarket
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert((uiSrc.match(/World Sect Politics 宗门博弈/g) || []).length === 1, "World Sect Politics appears strictly once (in openSectsRealm)");
+  assert(uiSrc.includes("W.locMarket(loc)") && uiSrc.includes("calamityLocs.has(loc.id)") && uiSrc.includes("rm.y ?? rm.age"),
+    "UI fixes applied for locMarket shortcut, calamity Threats filter, and Annals recorded year");
+
+  // 2. P1: Saga landmarks install canonical { key } object enabling 1-hop teleportation + string landmark migration
+  const farPair = locs.find(l => l.id !== 0 && W.path(c, 0, l.id, { roadsOnly: true })?.length >= 3);
+  locs[0].landmark = null; farPair.landmark = { key: "teleport_array", builderName: "Prior", builtAge: 10 };
+  c.location = 0; W.syncLocation(c);
+  Ev.arcSet(c, "world_shaper", 2); c.age += 3;
+  EVENTS.find(e => e.id === "world_shaper_climax").choices[0].result(c, rng, A);
+  assert(locs[0].landmark && typeof locs[0].landmark === "object" && locs[0].landmark.key === "teleport_array",
+    "world_shaper_climax awards canonical { key: 'teleport_array' } landmark object");
+  assert(W.path(c, 0, farPair.id).length === 2, "saga-awarded teleport_array enables 1-hop travel immediately");
+  locs[2].landmark = "dao_academy";
+  W.ensureWorld(c, rng);
+  assert(locs[2].landmark && typeof locs[2].landmark === "object" && locs[2].landmark.key === "dao_academy",
+    "ensureWorld migrates legacy string landmarks to canonical objects");
+
+  // 3. P2: Calamity omen spawns real active calamity; plague vigil charges exactly 10 herbs & ignores remote plagues
+  c.location = 4; W.syncLocation(c); c.world.calamities = [];
+  EVENTS.find(e => e.id === "w5_abyssal_miasma_omen").choices[2].result(c, rng, A);
+  assert(E.calamityAtLoc(c, 4)?.key === "abyssal_rift", "w5_abyssal_miasma_omen spawns canonical active calamity");
+  c.world.calamities = [{ id: "remote_plague", key: "drought_plague", locId: 5, locations: [5], startAge: c.age, endAge: c.age + 5 }];
+  c.location = 4; c.herbs = 10; c.spiritStones = 0;
+  EVENTS.find(e => e.id === "w5_plague_apothecary_vigil").choices[0].result(c, rng, A);
+  assert(c.herbs === 0 && E.calamityAtLoc(c, 5)?.key === "drought_plague",
+    "plague vigil spends exact 10 herbs without double-charge and does not clear remote calamity");
+  c.world.calamities = [{ id: "local_plague", key: "drought_plague", locId: 4, locations: [4], startAge: c.age, endAge: c.age + 5 }];
+  c.herbs = 10; c.spiritStones = 0;
+  EVENTS.find(e => e.id === "w5_plague_apothecary_vigil").choices[0].result(c, rng, A);
+  assert(c.herbs === 0 && !E.calamityAtLoc(c, 4), "plague vigil quells local plague for exact advertised 10 herbs");
+
+  // 4. P2: calamity_tide spawns active calamity and anchors finale pagoda to start site even after traveling
+  c.world.calamities = []; locs[6].landmark = null; locs[7].landmark = null;
+  c.location = 6; W.syncLocation(c);
+  Ev.arcSet(c, "calamity_tide", 0);
+  EVENTS.find(e => e.id === "calamity_tide_start").choices[0].result(c, rng, A);
+  assert(E.calamityAtLoc(c, 6)?.key === "abyssal_rift", "calamity_tide_start spawns active calamity at anchor site");
+  c.location = 7; W.syncLocation(c);
+  Ev.arcSet(c, "calamity_tide", 2); c.age += 3;
+  EVENTS.find(e => e.id === "calamity_tide_climax").choices[0].result(c, rng, A);
+  assert(locs[6].landmark?.key === "seal_pagoda" && !E.calamityAtLoc(c, 6),
+    "calamity_tide_climax quells and crowns original anchor site rather than drifting to current location");
+
+  // 5. P2: Narrative era steering and Dao lectures write into canonical world.eraMomentum & lastDaoLectureAge
+  c.era = "drought"; c.world.eraMomentum = { era: null, score: 0 };
+  EVENTS.find(e => e.id === "w5_celestial_omen_altar").choices[0].result(c, rng, A);
+  assert(c.world.eraMomentum.score > 0 || c.era !== "drought", "w5_celestial_omen_altar feeds canonical c.world.eraMomentum");
+  c.lastDaoLectureAge = -1;
+  EVENTS.find(e => e.id === "w5_market_square_debate").choices[0].result(c, rng, A);
+  assert(c.lastDaoLectureAge === c.age, "w5_market_square_debate records lecture via canonical engine helper");
+
+  // 6. P2: Warring sect envoy ends war & grants valid 'ally'; fallen sect survivors requires a fallen sect & 4 herbs
+  const sw = E.ensureSectWorld(c);
+  sw.azure.rel.cloudmist = sw.cloudmist.rel.azure = "war";
+  sw.azure.broken = 0; sw.cloudmist.broken = 0;
+  EVENTS.find(e => e.id === "w5_warring_sect_envoys").choices[0].result(c, rng, A);
+  assert(E.sectRelOf(c, "azure", "cloudmist") !== "war", "w5_warring_sect_envoys truce ends active war");
+  EVENTS.find(e => e.id === "w5_warring_sect_envoys").choices[1].result(c, rng, A);
+  assert(Object.values(c.sectTreaties || {}).includes("ally"), "w5_warring_sect_envoys backing uses valid 'ally' treaty key");
+  for (const s of D.SECTS) sw[s[0]].broken = 0;
+  const fallenEv = EVENTS.find(e => e.id === "w5_fallen_sect_survivors");
+  assert(!fallenEv.cond(c), "w5_fallen_sect_survivors does not fire when all sects stand unbroken");
+  sw.frostpalace.broken = 5; c.herbs = 0;
+  assert(fallenEv.cond(c) && !fallenEv.choices[0].cond(c), "fallen sect herb choice requires 4 herbs");
+
+  // 7. P2: Sponsor settlement never relocates Sect Masters; caravan quotes use roadsOnly; legacy upserts without evicting landmarks
+  const sectMaster = (c.world.npcs || []).find(n => n.alive && n.role === "sectmaster");
+  const smHome = sectMaster?.home;
+  const otherSettle = locs.find(l => l.id !== smHome && W.typeOf(l).settle);
+  c.spiritStones = 5000;
+  if (otherSettle) E.sponsorSettlement(c, otherSettle.id);
+  assert(!sectMaster || sectMaster.home === smHome, "sponsorSettlement never relocates a seated Sect Master");
+
+  // Protected pagoda site does not gain phantom prosperity when quelling
+  const pagLoc = locs[8]; pagLoc.landmark = { key: "seal_pagoda", builderName: c.name, builtAge: c.age };
+  pagLoc.prosperity = 60;
+  c.world.calamities = [{ id: "pag_cal", key: "drought_plague", locId: pagLoc.id, locations: [pagLoc.id], startAge: c.age, endAge: c.age + 4 }];
+  E.quellCalamity(c, pagLoc.id, rng, { free: true });
+  assert(pagLoc.prosperity === 60, `Pagoda-protected site gains no phantom prosperity on quell (got ${pagLoc.prosperity})`);
+
+  // Meta.recordWorldLegacy upserts repeated vein deeds at one site without evicting a Teleportation Array
+  Meta.clearWorldLegacy();
+  Meta.recordWorldLegacy({ kind: "landmark", landmarkKey: "teleport_array", biome: "azuredomain", locName: "Star Gate", builderName: "A" });
+  for (let i = 0; i < 10; i++) {
+    Meta.recordWorldLegacy({ kind: "vein", veinGrade: 4, biome: "azuredomain", locName: "Repeated Peak", builderName: "A" });
+  }
+  assert(Meta.listWorldLegacy().some(x => x.landmarkKey === "teleport_array"),
+    "repeated vein deeds at one site never evict an unrelated Teleportation Array from worldLegacy");
+  Meta.clearWorldLegacy();
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2051,6 +3058,15 @@ try {
   test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
   test("wave 2 review fixes: legacy 9-sect migration, live queued conds, demon home unrest, mediation truce, elder ascension, refugee cap", testWave2ReviewFixes);
   test("dynamic portraits respond to lifespan ratio, alignment, beauty/charm, realm, element, wounds, and NPC traits", testDynamicPortraits);
+  test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
+  test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
+  test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
+  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
+  test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
+  test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
+  test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
+  test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
+  test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

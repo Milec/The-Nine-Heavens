@@ -3,7 +3,9 @@
  * message strings, mutating the character. The UI layer renders those messages. */
 
 import * as D from "./data.js";
+import * as Meta from "./meta.js";
 import * as World from "./world.js";
+import { SKILLS } from "./combat.js";
 
 /* ----------------------------- RNG --------------------------------------- */
 // Small seedable PRNG (mulberry32) so a saga can be reproduced from a seed.
@@ -79,13 +81,13 @@ export function ensureEquipment(c) {
   if (!c.refinement || typeof c.refinement !== "object") c.refinement = {};
   // Migrate legacy single-slot saves: bind the old signature treasure to its slot.
   if (c.equippedArtifact && !Object.values(c.equipment).includes(c.equippedArtifact)) {
-    const slot = D.artifactSlot(c.equippedArtifact);
+    const slot = artifactMeta(c, c.equippedArtifact)?.[2];
     if (slot && !c.equipment[slot]) c.equipment[slot] = c.equippedArtifact;
   }
   // Drop dangling references (e.g. items removed from data) and ones not owned.
   for (const slot of Object.keys(c.equipment)) {
     const key = c.equipment[slot];
-    if (!key || !D.ARTIFACT_BY_KEY[key] || !(c.artifacts || []).includes(key)) delete c.equipment[slot];
+    if (!key || !artifactMeta(c, key) || !(c.artifacts || []).includes(key)) delete c.equipment[slot];
   }
   syncEquippedArtifact(c);
   return c.equipment;
@@ -101,7 +103,7 @@ export const equippedKeys = c => Object.values(c.equipment || {}).filter(Boolean
 export function equipmentElements(c) {
   const out = [];
   for (const key of equippedKeys(c)) {
-    const el = D.artifactElement(key);
+    const el = D.artifactElement(key) || artifactMeta(c, key)?.[6];
     if (el && !out.includes(el)) out.push(el);
   }
   return out;
@@ -116,7 +118,12 @@ export const REFINE_PER_LEVEL = 0.12;
 export const refineLevel = (c, key) => (c.refinement && c.refinement[key]) || 0;
 // A treasure's effects after refinement — what actually feeds combat & display.
 export function effectiveEffects(c, key) {
-  const base = D.artifactEffects(key), mult = 1 + refineLevel(c, key) * REFINE_PER_LEVEL, out = {};
+  const base = artifactMeta(c, key)?.[4] || {}, out = {};
+  let mult = 1 + refineLevel(c, key) * REFINE_PER_LEVEL;
+  if (isNatalTreasure(c, key)) {
+    mult += c.realm * 0.035 + (c.daos || []).reduce((sum, dao) => sum + daoTierOf(c, dao) * 0.025, 0);
+    mult += (c.weaponSpirit?.level || 0) * 0.06;
+  }
   for (const k in base) out[k] = base[k] * mult;
   return out;
 }
@@ -159,7 +166,7 @@ export function equipmentEffects(c) {
 const REFINE_BASE_COST = { Mortal: 30, Spirit: 120, Earth: 500, Heaven: 2400, Immortal: 12000 };
 export function refineCost(c, key) {
   const lvl = refineLevel(c, key);
-  return Math.round((REFINE_BASE_COST[D.artifactGrade(key)] || 50) * (1 + lvl * 0.8));
+  return Math.round((REFINE_BASE_COST[artifactMeta(c, key)?.[3]] || 50) * (1 + lvl * 0.8));
 }
 // Success chance: high at first, falling as the treasure resists further tempering;
 // a steady soul, fortune and alchemical skill all help hold the fire.
@@ -170,13 +177,13 @@ export function refineChance(c, key) {
 }
 export const canRefine = (c, key) => c.artifacts.includes(key) && refineLevel(c, key) < REFINE_MAX;
 export function refineTreasure(c, key, rng) {
-  if (!c.artifacts.includes(key)) return ["You do not possess that treasure."];
+  if (!artifactMeta(c, key) || !c.artifacts.includes(key)) return ["You do not possess that treasure."];
   if (refineLevel(c, key) >= REFINE_MAX) return ["This treasure is refined to its limit — its spirit can bear no more."];
   const cost = refineCost(c, key);
-  if (c.spiritStones < cost) return [`Refining the ${D.ARTIFACT_BY_KEY[key][1]} costs ${cost} stones — you cannot afford it.`];
+  if (c.spiritStones < cost) return [`Refining the ${artifactMeta(c, key)[1]} costs ${cost} stones — you cannot afford it.`];
   c.spiritStones -= cost;
   if (!c.refinement) c.refinement = {};
-  const name = D.ARTIFACT_BY_KEY[key][1];
+  const name = artifactMeta(c, key)[1];
   if (rng.random() < refineChance(c, key)) {
     c.refinement[key] = refineLevel(c, key) + 1;
     note(c, `Refined the ${name} to +${c.refinement[key]} (祭炼).`);
@@ -184,17 +191,25 @@ export function refineTreasure(c, key, rng) {
   }
   return [`The ${name} bucks against the refining flame; the qi disperses and ${cost} stones are spent in vain. (Refinement holds at +${refineLevel(c, key)}.)`];
 }
-export const artifactOf = c => c.equippedArtifact ? D.ARTIFACT_BY_KEY[c.equippedArtifact] : null;
+export function bumpRefinement(c, key, delta = 1) {
+  if (!key || !Number.isFinite(delta) || delta <= 0) return 0;
+  c.refinement ||= {};
+  const before = refineLevel(c, key);
+  const after = Math.min(REFINE_MAX, before + Math.floor(delta));
+  c.refinement[key] = after;
+  return after - before;
+}
+export const artifactOf = c => c.equippedArtifact ? artifactMeta(c, c.equippedArtifact) : null;
 const artifactAtkPct = c => equipmentEffects(c).atk;
 const artifactQiBonus = c => equipmentEffects(c).qi;
 // A held Dao's tier of comprehension (1..4); deeper tiers scale its bonuses.
 export const daoTierOf = (c, k) => (c.daoLevels && c.daoLevels[k]) || 1;
 export const daoPowerBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_KEY[d] ? D.DAO_BY_KEY[d][2] * D.daoTierFactor(daoTierOf(c, d)) : 0), 0);
 export const daoBreakthroughBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_KEY[d] ? D.DAO_BY_KEY[d][3] * D.daoTierFactor(daoTierOf(c, d)) : 0), 0);
-export const beastPower = c => (c.beast && c.beast.alive) ? c.beast.power : 0;
+export const beastPower = c => (c.beast && c.beast.alive) ? c.beast.power * (1 + (activeEpithetBoon(c).beastPower || 0)) : 0;
 export const abodeQiBonus = c => { const a = D.abodeAt(c.abode || 0); return a ? a[4] : 0; };
 // Spirit-gathering arrays ease breakthroughs by 1.5 percentage points per tier above tier 2.
-export const abodeBreakBonus = c => clamp((c.abode || 0) - 2, 0, 4) * 0.015;
+export const abodeBreakBonus = c => clamp((c.abode || 0) - 2, 0, 4) * 0.015 + abodeWardBonus(c, "breakBonus");
 // A proper pill room appears at the Spirit-Gathering Abode (tier 3) and up,
 // steadying the furnace — a small alchemy success/quality bonus.
 export const abodeAlchemyBonus = c => Math.max(0, (c.abode || 0) - 2) * 0.04;
@@ -205,7 +220,7 @@ export const ownSectSpeedBonus = c => c.ownSect ? D.sectTier(c.ownSect.prestige)
 export const eraCultMult = c => D.eraAt(c.era)[4];
 export const eraBreakBonus = c => D.eraAt(c.era)[6];
 
-export function cultivationSpeed(c) {
+export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const rootMult = c.root ? c.root.multiplier : 0.1;
   const comp = 0.55 + c.comprehension / 70.0;
   const realmFactor = Math.pow(D.REALMS[c.realm][4], 0.5);
@@ -213,7 +228,9 @@ export function cultivationSpeed(c) {
   const phys = D.physEffect(c).cultivate || 0;
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
     (1 + sectSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
-    eraCultMult(c);
+    eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
+    (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0)) *
+    Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250);
 }
 // Martial might from body cultivation — its own power base, independent of qi
 // realm, so a body cultivator (even rootless) can grow truly strong.
@@ -231,13 +248,14 @@ export const fortuneMult = c => 1 + (c.luck || 0) / 160;     // 1.0 .. ~2.0
 // Award fame for a public deed, amplified by your presence. Returns the gain.
 export function gainFame(c, base) { const g = Math.max(0, Math.round(base * presenceMult(c))); c.reputation += g; return g; }
 
-export function basePower(c) {
+export function basePower(c, includeEpithet = true) {
   const rf = c.realm * 10 + c.stage + 1;
   const base = Math.pow(rf, 2.1) + bodyMartialBase(c);
-  return base * (1 + c.constitution * 0.8 / 100 + c.soul * 0.5 / 100) + techAtkBonus(c) * rf;
+  const might = base * (1 + c.constitution * 0.8 / 100 + c.soul * 0.5 / 100) + techAtkBonus(c) * rf;
+  return might * (1 + (includeEpithet ? activeEpithetBoon(c).atk || 0 : 0));
 }
-export function power(c) {
-  return basePower(c) * (1 + artifactAtkPct(c) + daoPowerBonus(c)) + beastPower(c);
+export function power(c, includeEpithet = true) {
+  return basePower(c, includeEpithet) * (1 + artifactAtkPct(c) + daoPowerBonus(c)) + beastPower(c);
 }
 
 /* ---------------------------- body cultivation --------------------------- */
@@ -255,17 +273,23 @@ export const canTemperMore = c => (c.bodyRealm || 0) < bodyRealmCap(c);
 export function temperBody(c, rng, intensity = 1.0) {
   const msgs = [];
   if (!c.alive) return msgs;
-  c.temper = (c.temper || 0) + bodyTemperingSpeed(c) * intensity * rng.uniform(0.9, 1.15);
+  purgeToxicity(c, intensity * 3);
+  pushAll(msgs, advanceBodyTempering(c, bodyTemperingSpeed(c) * intensity * rng.uniform(0.9, 1.15)));
+  if (!msgs.length) {
+    if (!canTemperMore(c)) msgs.push(`You temper your body, but it has reached the very limit your ${D.PHYSIQUES.find(p => p[0] === c.physiqueKey)[1]} can bear — the ${D.bodyRealmName(c.bodyRealm)}.`);
+    else msgs.push(`You temper your body through pain and iron. (${Math.floor(c.temper)}/${Math.floor(D.BODY_REALMS[(c.bodyRealm || 0) + 1][2])})`);
+  }
+  return msgs;
+}
+function advanceBodyTempering(c, amount) {
+  const msgs = [];
+  c.temper = (c.temper || 0) + amount;
   while (canTemperMore(c) && c.temper >= D.BODY_REALMS[(c.bodyRealm || 0) + 1][2]) {
     c.bodyRealm = (c.bodyRealm || 0) + 1;
     recomputeMaxHp(c); recomputeMaxAge(c); if (c.hp < c.maxHp) c.hp = c.maxHp;
     const br = D.BODY_REALMS[c.bodyRealm];
     note(c, `Body realm broke through to ${br[0]} (${br[1]}).`);
     msgs.push(`⛰ Your body breaks through to the ${br[0]} (${br[1]})! Flesh and bone reforged.`);
-  }
-  if (!msgs.length) {
-    if (!canTemperMore(c)) msgs.push(`You temper your body, but it has reached the very limit your ${D.PHYSIQUES.find(p => p[0] === c.physiqueKey)[1]} can bear — the ${D.bodyRealmName(c.bodyRealm)}.`);
-    else msgs.push(`You temper your body through pain and iron. (${Math.floor(c.temper)}/${Math.floor(D.BODY_REALMS[(c.bodyRealm || 0) + 1][2])})`);
   }
   return msgs;
 }
@@ -274,7 +298,8 @@ export const karmaLabelFor = c => D.karmaLabel(c.karma);
 export function recomputeMaxHp(c) {
   const rf = c.realm * 10 + c.stage + 1;
   const br = D.bodyRealmAt(c.bodyRealm || 0);
-  c.maxHp = (40 + c.constitution * 1.5 + rf * 12) * (1 + br[4]) + bodyMartialBase(c) * 0.12;
+  c.maxHp = ((40 + c.constitution * 1.5 + rf * 12) * (1 + br[4]) + bodyMartialBase(c) * 0.12) *
+    (1 - scarPenalty(c, "hpPen"));
   c.hp = c.hp > 0 ? Math.min(c.hp, c.maxHp) : c.maxHp;
 }
 // Lifespan = your qi realm's span, lengthened by a tempered body and longevity pills.
@@ -342,7 +367,24 @@ function newCharacter() {
     world: null, location: 0, abodeLocation: null, priceMult: 1, journeyTo: null,
     movementArts: [], moveMastery: {}, customTechs: [],
     mastery: {},
+    ...cosmosDefaults(),
     hp: 50, maxHp: 50, alive: true, causeOfDeath: "", log: [],
+  };
+}
+
+function cosmosDefaults() {
+  return {
+    arraySkill: 0, battleArrays: {}, abodeWard: null, sectWard: null,
+    customArtifacts: [], natalTreasure: null, weaponSpirit: null,
+    pendingAuctionAmbush: null, intel: { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null },
+    feuds: [], favorAid: {}, clan: null, statePreceptor: null, mortalWarAge: null,
+    pillToxicity: 0, pillGrades: {}, daoScars: [], enlightenmentDone: {},
+    specialties: {}, spiritWillSealed: false, willMessage: "", heavenlySuppression: 0,
+    flame: null, discoveredFlames: [], gardenPlots: [], puppet: null,
+    caravan: null, caravansCompleted: 0, merchantFavor: {},
+    activeBrew: null, lastBanquetAge: null, tribulationStance: "standard",
+    sectTreaties: {}, soulLanterns: [], realmAtlas: {}, steleFragments: {},
+    decipheredSteles: [], activeEpithetId: null, karmicAttackResonance: 0,
   };
 }
 
@@ -376,10 +418,21 @@ export function migrateSave(c, rng = new RNG()) {
     if (c.ownSect) c.ownSect.library ??= [];
     c.region ??= "azuredomain";
   }
+  const defaults = cosmosDefaults();
+  for (const [key, value] of Object.entries(defaults)) c[key] ??= value;
+  c.intel = { ...defaults.intel, ...c.intel };
+  c.customArtifacts = c.customArtifacts.map(customArtifactRecord);
+  for (const key of ["arraySkill", "pillToxicity", "heavenlySuppression"])
+    c[key] = clamp(Number.isFinite(c[key]) ? c[key] : 0, 0, 100);
   ensureEquipment(c);
   ensureDaos(c);
   World.ensureWorld(c, rng);
+  ensureMarketDemand(c);
+  ensureCosmos(c.world);
   ensurePopulation(c, rng);
+  syncUnifiedNpcs(c);
+  ensureClan(c);
+  seedWorldEchoes(c);
   if (legacy) c.saveVersion = 2;
   return c;
 }
@@ -437,6 +490,16 @@ export function generateCharacter(rng, name, opts = {}) {
   recomputeMaxHp(c);
   // The map's sampling budget must not shift the player's later fate rolls.
   World.seedWorld(c, new RNG(rng.randint(0, 0xffffffff)));
+  const seeded = Object.getOwnPropertyDescriptor(c, "world");
+  Object.defineProperty(c, "world", {
+    ...seeded,
+    get() {
+      const world = ensureCosmos(seeded.get());
+      seedWorldEchoes(c);
+      return world;
+    },
+  });
+  c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: c.location, standing: 0, wealth: 0, lastAided: null };
   note(c, `Born as ${c.name}, ${c.backgroundName}.`);
   note(c, `Spiritual root: ${c.root.display}.`);
   return c;
@@ -724,10 +787,12 @@ const sectShort = key => key && D.SECT_BY_KEY[key] ? D.SECT_BY_KEY[key][1].split
 export function agePopulation(c, rng) {
   const pop = c.world && c.world.npcs;
   if (!Array.isArray(pop)) return [];
+  ensureNids(c.world);
   const tidings = [];
+  const linked = new Set((c.relationships || []).map(n => n.nid).filter(nid => nid != null));
   for (let i = 0; i < pop.length; i++) {
     const n = pop[i];
-    if (!n || !n.alive) continue;
+    if (!n || !n.alive || linked.has(n.nid)) continue;
     const step = advanceNpc(n, rng);
     if (step === "realm" && n.realm >= 7 && tidings.length < 4) {
       const where = sectShort(n.sectKey);
@@ -741,6 +806,8 @@ export function agePopulation(c, rng) {
         n.alive = false;
         if (n.demonic) liftDemonUnrest(c.world.locations?.[n.home]);
         pop[i] = makeReplacement(rng, n);
+        pop[i].nid = c.world._nid++;
+        pop[i].favor = 0;
       }
     }
   }
@@ -762,7 +829,11 @@ export function agePopulation(c, rng) {
 function ensureNids(world) {
   if (!world || !Array.isArray(world.npcs)) return;
   if (world._nid == null) world._nid = world.npcs.reduce((next, n) => Math.max(next, (n?.nid ?? -1) + 1), 0);
-  for (const n of world.npcs) if (n && n.nid == null) n.nid = world._nid++;
+  for (const n of world.npcs) {
+    if (!n) continue;
+    n.nid ??= world._nid++;
+    n.favor ??= 0;
+  }
 }
 export const npcByNid = (c, nid) => ((c.world && c.world.npcs) || []).find(n => n && n.alive && n.nid === nid) || null;
 // Temperament is derived from a stable string hash (see hashStr below), so
@@ -897,6 +968,7 @@ export function simulateSociety(c, rng) {
     if (dead.demonic) liftDemonUnrest(world.locations?.[dead.home]);
     const successor = makeReplacement(rng, dead);
     successor.nid = world._nid++;
+    successor.favor = 0;
     pop[popIndices[slot]] = pool[slot] = successor;
     slots.set(successor.nid, slot);
     byNid.set(successor.nid, successor);
@@ -920,11 +992,26 @@ export function simulateSociety(c, rng) {
     return false;
   };
 
+  for (const bounty of activeBounties(c).filter(b => b.posted)) {
+    const target = byNid.get(bounty.nid);
+    if (!target) { bounty.resolved = true; continue; }
+    const hunters = (homes[target.home] || []).filter(n => n !== target && n.alive && !n.gatheringVisit &&
+      (n.power || npcPower(n)) >= (target.power || npcPower(target)) * 0.75);
+    const hunter = rng.choice(hunters);
+    if (!hunter || rng.random() >= 0.45) continue;
+    duel(hunter, target, c.age, 0.55, "while pursuing a posted bounty");
+    if (!target.alive) {
+      bounty.resolved = true;
+      bumpDeed(hunter, "bounties");
+      record("bounty", `${hunter.name} fulfilled the bounty on ${target.name}.`, "scroll");
+    }
+  }
+
   /* --- the weighted roster of what a year in the realm may bring --- */
   const locations = world.locations || [];
   const ruins = locations.filter(l => l.type === "ruin");
   const migrate = () => {
-    const wanderers = pool.filter(n => locations[n.home]?.links?.length &&
+    const wanderers = pool.filter(n => !n.gatheringVisit && locations[n.home]?.links?.length &&
       (n.demonic || ["world", "rogue", "genius", "scholar", "recluse"].includes(n.role)));
     if (!wanderers.length) return false;
     const n = rng.choice(wanderers), from = locations[n.home];
@@ -1172,10 +1259,17 @@ export function demonAtLoc(c) {
 export function slayDemon(c, demon, rng) {
   const pop = (c.world && c.world.npcs) || [];
   const idx = pop.indexOf(demon);
+  if (idx >= 0) ensureNids(c.world);
   const locId = demon && demon.home != null ? demon.home : c.location;
   const where = (c.world && c.world.locations && c.world.locations[locId]);
+  alertNpcFeud(c, demon);
   demon.alive = false;
-  if (idx >= 0) pop[idx] = makeReplacement(rng, demon);
+  if (idx >= 0) {
+    const replacement = makeReplacement(rng, demon);
+    replacement.nid = c.world._nid++;
+    replacement.favor = 0;
+    pop[idx] = replacement;
+  }
   if (where) where.unrest = Math.max(0, (where.unrest || 0) - 3);
   if (c.world) appendAnnal(c, { y: c.age, kind: "hero", glyph: "lotus",
     text: `${c.name} cut down the demon ${demon.title || demon.name}, and ${where ? where.name : "the realm"} breathes again.` });
@@ -1233,6 +1327,7 @@ export function reincarnate(old, rng, name) {
     const art = D.ARTIFACT_BY_KEY[carried];
     note(c, `Across rebirth you still grasp the ${art[1]} (${D.artifactGrade(carried)} grade).`);
   }
+  World.seedWorldLegacy(c, rng);
   return c;
 }
 
@@ -1241,13 +1336,13 @@ const atRealmWall = c => c.stage >= realmStages(c) - 1;
 
 // Ageless burst of cultivation (used by the web "deed" model): gain a fraction
 // of a year's qi with no passage of time. `intensity` is in year-equivalents.
-export function gainQi(c, rng, intensity = 0.5, usePill = false) {
+export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined) {
   const msgs = [];
   if (!c.alive) return msgs;
   let pillMult = 1.0;
-  if (usePill && c.pills > 0) { c.pills -= 1; pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
+  if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   const epiphany = rng.random() < (c.luck / 1500.0 + c.comprehension / 4000.0);
-  let gain = cultivationSpeed(c) * intensity * pillMult * rng.uniform(0.85, 1.2);
+  let gain = cultivationSpeed(c, loc) * intensity * pillMult * rng.uniform(0.85, 1.2);
   if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
   c.qi += gain;
   if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.3);
@@ -1263,7 +1358,7 @@ export function cultivate(c, rng, years = 1, usePill = false) {
   const msgs = [];
   if (!c.alive) return ["You are dead. The dao is closed to you."];
   let pillMult = 1.0;
-  if (usePill && c.pills > 0) { c.pills -= 1; pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
+  if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   for (let i = 0; i < years; i++) {
     if (!c.alive) break;
     const epiphany = rng.random() < (c.luck / 1500.0 + c.comprehension / 4000.0);
@@ -1309,7 +1404,9 @@ export const BREAKTHROUGH_LORE = [null,
 export const canBreakthrough = c => atRealmWall(c) && c.realm < D.REALMS.length - 1 && c.qi >= qiToNext(c);
 
 export function breakthroughChance(c) {
-  let chance = D.REALMS[c.realm + 1][5] + c.comprehension / 200.0 + c.luck / 300.0 +
+  const next = D.REALMS[c.realm + 1];
+  if (!next) return 0;
+  let chance = next[5] + c.comprehension / 200.0 + c.luck / 300.0 +
     c.soul / 400.0 + daoBreakthroughBonus(c) + abodeBreakBonus(c);
   if (c.qi > qiToNext(c) * 1.5) chance += 0.08;
   if (c.breakthroughPills > 0) chance += 0.15;
@@ -1317,7 +1414,10 @@ export function breakthroughChance(c) {
   if (typeof c.happiness === "number") chance += (c.happiness - 50) / 600.0;
   chance += D.physEffect(c).breakthrough || 0;   // Dao Embryo eases breakthroughs
   chance += eraBreakBonus(c);                     // a Dawn of Ascension eases the heavens
-  return clamp(chance, 0.02, 0.97);
+  chance += activeBrewEffects(c).breakBonus || 0;
+  if (c.intel?.breakOmen) chance += 0.06;
+  if (checkEnlightenmentWall(c)) chance -= 0.20;
+  return clamp(chance - toxicityPenalty(c), 0.02, 0.97);
 }
 
 export function attemptBreakthrough(c, rng, opts = {}) {
@@ -1330,8 +1430,11 @@ export function attemptBreakthrough(c, rng, opts = {}) {
   }
   const next = D.REALMS[c.realm + 1];
   const chance = breakthroughChance(c);
+  const wall = checkEnlightenmentWall(c);
+  if (wall) msgs.push(wall.hint);
+  if (c.intel) c.intel.breakOmen = false;
   msgs.push(`You marshal your qi to break into ${next[0]} (${next[1]})... [${Math.floor(chance * 100)}% chance]`);
-  if (c.breakthroughPills > 0) { c.breakthroughPills -= 1; msgs.push("  You swallow a Foundation Breakthrough Pill to steady the dao."); }
+  if (c.breakthroughPills > 0) { c.breakthroughPills -= 1; consumePillGrade(c, "breakthrough"); msgs.push("  You swallow a Foundation Breakthrough Pill to steady the dao."); }
   c.qi -= qiToNext(c);
   if (rng.random() <= chance) {
     c.realm += 1; c.stage = 0; recomputeMaxAge(c); recomputeMaxHp(c); c.hp = c.maxHp;
@@ -1346,6 +1449,8 @@ export function attemptBreakthrough(c, rng, opts = {}) {
     // From Golden Core up, the heavens send a Tribulation. The web UI can run
     // it as an interactive battle; otherwise resolve it automatically here.
     if (c.alive && c.realm >= 4) {
+      ruptureVein(World.currentLoc(c));
+      World.syncLocation(c);
       if (opts.deferTribulation) { c._tribulationPending = true; msgs.push("⚡ The sky darkens — a Heavenly Tribulation gathers above you!"); }
       else pushAll(msgs, tribulation(c, rng));
     }
@@ -1359,6 +1464,7 @@ export function attemptBreakthrough(c, rng, opts = {}) {
     } else {
       c.hp = Math.max(1, c.hp - c.maxHp * rng.uniform(0.3, 0.7));
       c.stage = Math.max(0, c.stage - 1);
+      if (c.realm >= 4 && rng.random() < backlash) pushAll(msgs, inflictDaoScar(c, "meridian_tear"));
       msgs.push("You survive, gravely wounded, and slip back a stage.");
     }
   }
@@ -1424,9 +1530,12 @@ function tribulation(c, rng) {
   const waves = Math.min(9, c.realm);
   let survived = 0;
   const karmaFactor = 1.0 + clamp(c.karma / 400.0, -0.30, 0.30);
+  const merit = meritTier(c);
+  const fury = tribulationStanceEffect(c).tribPowerMult * (1 - (activeEpithetBoon(c).tribSoften || 0)) *
+    (merit === "halo" ? 0.9 : merit === "karma_fire" ? 1.12 : 1);
   const defense = power(c) * (1 + c.constitution / 80.0 + c.soul / 110.0) * karmaFactor;
   for (let w = 1; w <= waves; w++) {
-    const bolt = basePower(c) * rng.uniform(0.7, 1.35) * (1 + w * 0.10);
+    const bolt = basePower(c) * rng.uniform(0.7, 1.35) * (1 + w * 0.10) * fury;
     if (bolt <= defense * rng.uniform(0.85, 1.3)) {
       survived++; msgs.push(`   Wave ${w}/${waves}: you endure the heavenly fire.`);
     } else {
@@ -1438,12 +1547,17 @@ function tribulation(c, rng) {
         else {
           c.alive = false; c.causeOfDeath = `struck down by the ${realmName(c)} tribulation`;
           msgs.push("   ☠ The final bolt scatters your soul. The tribulation claims you.");
-          note(c, "Died crossing the Heavenly Tribulation."); return msgs;
+          note(c, "Died crossing the Heavenly Tribulation.");
+          pushAll(msgs, consumeTribulationStance(c, false, rng));
+          return msgs;
         }
       }
     }
   }
   c.hp = Math.max(c.hp, c.maxHp * 0.2);
+  if (survived <= waves / 2) pushAll(msgs, inflictDaoScar(c, "dao_fissure"));
+  pushAll(msgs, consumeTribulationStance(c, true, rng));
+  if (merit === "karma_fire") c.karmicAttackResonance = 0.15;
   msgs.push(`⚡ You weathered ${survived}/${waves} waves. The clouds disperse. ⚡`, "");
   return msgs;
 }
@@ -1493,7 +1607,7 @@ export function fight(c, rng, enemy) {
     if (rng.random() < (c.luck / 600.0 + c.soul / 800.0)) { msgs.push("  You flow aside, untouched."); continue; }
     hp -= ePower * rng.uniform(0.09, 0.17);
     if (hp > 0 && hp < hpMax * 0.25 && c.healingPills > 0) {
-      c.healingPills -= 1; hp = Math.min(hpMax, hp + hpMax * 0.5);
+      c.healingPills -= 1; consumePillGrade(c, "heal"); hp = Math.min(hpMax, hp + hpMax * 0.5);
       msgs.push("  You gulp a Spirit Healing Pill mid-battle and rally.");
     }
   }
@@ -1541,7 +1655,19 @@ function evSpiritHerb(c, rng) {
 }
 function evRuin(c, rng) {
   const msgs = ["You stumble on the entrance to an ancient ruin, qi humming within."];
-  if (rng.random() < 0.45 + c.luck / 300.0) {
+  const omen = c.intel?.realmOmen;
+  if (omen) {
+    c.intel.realmOmen = null;
+    c.herbs += 3;
+    const guardian = omen.guardian ? ` of ${omen.guardian}` : "";
+    msgs.push(`The Pavilion's omen guides you past the wards${guardian} to a cache of herbs.`);
+  }
+  const ally = c.favorAid?.delve;
+  if (ally) {
+    delete c.favorAid.delve;
+    msgs.push(`${ally.name} guides you through the ruin.`);
+  }
+  if (rng.random() < 0.45 + c.luck / 300.0 + (omen ? 0.15 : 0) + (ally ? 0.1 : 0) || disarmRuinHazard(c, rng)) {
     const roll = rng.random();
     if (roll < 0.25) {
       const unknown = Object.keys(D.TECHNIQUES).filter(k => !c.techniques.includes(k));
@@ -1559,6 +1685,7 @@ function evRuin(c, rng) {
     } else {
       c.pills += rng.randint(1, 3); c.herbs += rng.randint(2, 6); msgs.push("  A dusty pill bottle and a bundle of dried herbs, still potent.");
     }
+    pushAll(msgs, satisfyEnlightenment(c, 8));
   } else { msgs.push("  ...but it is a guardian's lair. "); pushAll(msgs, fight(c, rng)); }
   return msgs;
 }
@@ -1666,7 +1793,7 @@ function artifactBetter(c, a, b) {
   return artifactScore(a) > effectiveScore(c, b);
 }
 export function acquireArtifact(c, key, autoEquip = true) {
-  const art = D.ARTIFACT_BY_KEY[key]; if (!art) return [];
+  const art = artifactMeta(c, key); if (!art) return [];
   ensureEquipment(c);
   // You hold at most one of each treasure (refinement, equipping and selling all
   // assume it) — a duplicate find is traded away for spirit stones on the spot.
@@ -1676,32 +1803,32 @@ export function acquireArtifact(c, key, autoEquip = true) {
     return [`  You find another ${art[1]}, but one already serves you — you trade it away for ${v} stones.`];
   }
   c.artifacts.push(key);
-  const slot = D.artifactSlot(key), slotInfo = D.EQUIP_SLOT_BY_KEY[slot];
-  const msgs = [`  You obtain a treasure: ${art[1]} (${D.artifactGrade(key)} ${slotInfo ? slotInfo[1].toLowerCase() : "treasure"})!`];
+  const slot = artifactMeta(c, key)?.[2], slotInfo = D.EQUIP_SLOT_BY_KEY[slot];
+  const msgs = [`  You obtain a treasure: ${art[1]} (${artifactMeta(c, key)?.[3]} ${slotInfo ? slotInfo[1].toLowerCase() : "treasure"})!`];
   const current = c.equipment[slot];
   if (autoEquip && (!current || artifactBetter(c, key, current))) {
     c.equipment[slot] = key; syncEquippedArtifact(c);
     msgs.push(`  You equip the ${art[1]} in your ${slotInfo ? slotInfo[1] : "treasure"} slot.`);
-    note(c, `Equipped the ${art[1]} (${D.artifactGrade(key)} grade).`);
+    note(c, `Equipped the ${art[1]} (${artifactMeta(c, key)?.[3]} grade).`);
   }
   return msgs;
 }
 export function equipArtifact(c, key) {
-  if (!c.artifacts.includes(key)) return ["You do not possess that treasure."];
+  if (!artifactMeta(c, key) || !c.artifacts.includes(key)) return ["You do not possess that treasure."];
   ensureEquipment(c);
-  const slot = D.artifactSlot(key), slotInfo = D.EQUIP_SLOT_BY_KEY[slot];
+  const slot = artifactMeta(c, key)?.[2], slotInfo = D.EQUIP_SLOT_BY_KEY[slot];
   if (c.equipment[slot] === key) {     // tapping the equipped item unbinds it
     delete c.equipment[slot]; syncEquippedArtifact(c);
-    return [`You unbind the ${D.ARTIFACT_BY_KEY[key][1]}.`];
+    return [`You unbind the ${artifactMeta(c, key)[1]}.`];
   }
   c.equipment[slot] = key; syncEquippedArtifact(c);
-  return [`You equip the ${D.ARTIFACT_BY_KEY[key][1]} (${D.artifactGrade(key)}) in your ${slotInfo ? slotInfo[1] : "treasure"} slot.`];
+  return [`You equip the ${artifactMeta(c, key)[1]} (${artifactMeta(c, key)?.[3]}) in your ${slotInfo ? slotInfo[1] : "treasure"} slot.`];
 }
 export function unequipArtifact(c, slot) {
   ensureEquipment(c);
   if (!c.equipment[slot]) return [];
   const key = c.equipment[slot]; delete c.equipment[slot]; syncEquippedArtifact(c);
-  return [`You unbind the ${D.ARTIFACT_BY_KEY[key][1]}.`];
+  return [`You unbind the ${artifactMeta(c, key)[1]}.`];
 }
 export const isEquipped = (c, key) => equippedKeys(c).includes(key);
 // A short, human-readable list of a treasure's effects, e.g. "+30% power, +5% qi".
@@ -1727,16 +1854,17 @@ export function setBonusLines(c) {
   return activeSets(c).map(({ set, have, tier }) =>
     `${set.name} (${have}/${set.members.length}): ${effectsText(set.bonuses[tier])}`);
 }
-export function describeArtifact(key) {
-  const slot = D.EQUIP_SLOT_BY_KEY[D.artifactSlot(key)];
-  return `${D.ARTIFACT_BY_KEY[key][1]} (${D.artifactGrade(key)} ${slot ? slot[1] : ""}) — ${artifactEffectText(key)}`;
+export function describeArtifact(key, c = null) {
+  if (!artifactMeta(c, key)) return "Unknown treasure.";
+  const slot = D.EQUIP_SLOT_BY_KEY[artifactMeta(c, key)?.[2]];
+  return `${artifactMeta(c, key)[1]} (${artifactMeta(c, key)?.[3]} ${slot ? slot[1] : ""}) — ${artifactEffectText(key, c)}`;
 }
 // One-line loadout summary for the profile, e.g. "3/6 slots · Azure Flying Sword, …".
 export function equipmentSummary(c) {
   ensureEquipment(c);
   const keys = D.EQUIP_SLOT_KEYS.map(s => c.equipment[s]).filter(Boolean);
   if (!keys.length) return "(none equipped)";
-  return `${keys.length}/${D.EQUIP_SLOT_KEYS.length} slots · ` + keys.map(k => D.ARTIFACT_BY_KEY[k][1]).join(", ");
+  return `${keys.length}/${D.EQUIP_SLOT_KEYS.length} slots · ` + keys.map(k => artifactMeta(c, k)[1]).join(", ");
 }
 
 /* ------------------------------ beasts ----------------------------------- */
@@ -1814,7 +1942,8 @@ export function advanceBeast(c, rng) {
 
 /* ------------------------------ alchemy ---------------------------------- */
 export function alchemySuccess(c, recipe) {
-  return clamp(recipe[3] + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c), 0.05, 0.97);
+  return clamp(recipe[3] + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c)
+    + (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0), 0.05, 0.97);
 }
 export function refine(c, rng, recipeKey) {
   const recipe = D.PILL_BY_KEY[recipeKey]; if (!recipe) return ["No such recipe."];
@@ -1828,10 +1957,35 @@ export function refine(c, rng, recipeKey) {
   return msgs;
 }
 // Apply a pill's effect, scaled by a quality multiplier (1 = ordinary).
+function consumePillGrade(c, key) {
+  addPillToxicity(c, c.pillGrades?.[key]?.shift() || "normal");
+}
+const PILL_STOCK_FIELD = { qi: "pills", heal: "healingPills", breakthrough: "breakthroughPills" };
+export function consumePill(c, key = "qi") {
+  const field = PILL_STOCK_FIELD[key];
+  if (!field || !((c?.[field] || 0) > 0)) return false;
+  c[field] -= 1;
+  consumePillGrade(c, key);
+  return true;
+}
+
 export function grantPill(c, key, rng, mult = 1, source = "refine") {
+  const quality = mult >= 2.2 ? "flawless" : mult >= 1.4 ? "fine" : mult < 1 ? "crude" : "normal";
+  const stockField = { qi: "pills", heal: "healingPills", breakthrough: "breakthroughPills" }[key];
+  if (!stockField || quality === "flawless") addPillToxicity(c, quality);
+  if (stockField && quality !== "flawless") {
+    const grades = (c.pillGrades ||= {})[key] ||= [];
+    grades.length = Math.min(grades.length, c[stockField]);
+    while (grades.length < c[stockField]) grades.push("normal");
+  }
   const name = D.PILL_BY_KEY[key][1];
   const scale = n => Math.max(1, Math.round(n * mult));
-  const stocked = n => `  ${source === "buy" ? "Added" : "You refine"} ${n} ${name}${n === 1 ? "" : "s"}${source === "buy" ? " to your satchel" : ""}.`;
+  const stocked = n => {
+    const grades = (c.pillGrades ||= {})[key] ||= [];
+    while (grades.length < c[stockField] - n) grades.push("normal");
+    for (let i = 0; i < n; i++) grades.push(quality === "flawless" ? "fine" : quality);
+    return `  ${source === "buy" ? "Added" : "You refine"} ${n} ${name}${n === 1 ? "" : "s"}${source === "buy" ? " to your satchel" : ""}.`;
+  };
   if (key === "qi") { const n = source === "buy" ? 1 : scale(rng.randint(1, 2)); c.pills += n; return [stocked(n)]; }
   if (key === "heal") { const n = source === "buy" ? 1 : scale(rng.randint(1, 2)); c.healingPills += n; return [stocked(n)]; }
   if (key === "breakthrough") { const n = scale(1); c.breakthroughPills += n; return [stocked(n), "Save it for a breakthrough."]; }
@@ -1851,12 +2005,18 @@ function applyPill(c, key, rng) { return grantPill(c, key, rng, 1); }
 export const eraPriceMult = c => D.eraAt(c.era)[7] || 1;
 // Prices float with the era AND with where you trade — a remote frontier stall
 // charges more than a prosperous heartland city (c.priceMult, set on arrival).
-const marketMult = c => (D.eraAt(c.era)[7] || 1) * (c.priceMult || 1);
+const marketMult = c => {
+  const loc = World.currentLoc(c);
+  const treaty = c.sectTreaties?.[loc?.controlSect || loc?.sectKey];
+  const favor = c.merchantFavor?.[c.location] || 0;
+  const discount = Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0) + (activeEpithetBoon(c).marketDisc || 0);
+  return (D.eraAt(c.era)[7] || 1) * (c.priceMult || 1) * (1 - discount);
+};
 const TREASURE_BASE = { Mortal: 25, Spirit: 130, Earth: 600, Heaven: 3000, Immortal: 16000 };
 export const priceHerbs = (c, n = 5) => Math.max(2, Math.round((c.realm + 1) * 1.6 * n * marketMult(c)));
 export const pricePill = (c, key) => Math.round((D.PILL_BY_KEY[key][2] * 8 + 15) * marketMult(c));
 export const priceTech = (c, tier) => Math.round([60, 130, 320, 900][tier] * marketMult(c));
-export const priceTreasure = (c, key) => Math.round((TREASURE_BASE[D.artifactGrade(key)] || 50) * marketMult(c));
+export const priceTreasure = (c, key) => Math.round((TREASURE_BASE[artifactMeta(c, key)?.[3]] || 50) * marketMult(c));
 // Selling fetches a fraction of the buy price.
 export const sellHerbs = (c, n = 5) => Math.max(1, Math.round(priceHerbs(c, n) * 0.45));
 // Selling fetches a fraction of the buy price, sweetened by any refinement work.
@@ -1966,12 +2126,14 @@ export function buyTreasure(c, key) {
 }
 export function sellTreasure(c, key) {
   if (!c.artifacts.includes(key)) return ["You do not own that treasure."];
+  if (!artifactMeta(c, key)) return ["Unknown treasure."];
+  if (isNatalTreasure(c, key)) return ["Your Natal Treasure is bound to your soul."];
   if (isEquipped(c, key)) return ["Unbind it before selling — you won't part with an equipped treasure."];
   const v = sellTreasureValue(c, key);
   c.artifacts.splice(c.artifacts.indexOf(key), 1);
   if (c.refinement) delete c.refinement[key];
   c.spiritStones += v;
-  return [`You sell the ${D.ARTIFACT_BY_KEY[key][1]} for ${v} stones.`];
+  return [`You sell the ${artifactMeta(c, key)[1]} for ${v} stones.`];
 }
 export function sellSpareHerbs(c, n = 5) {
   if (c.herbs < n) return [`You don't have ${n} spare herbs.`];
@@ -2023,6 +2185,7 @@ export function meditate(c, rng, sessions = 1) {
     const target = meditationTarget(c);
     if (!target) break;
     let gain = (c.comprehension + c.soul) / 18.0 * rng.uniform(0.7, 1.3) * (1 + c.luck / 300.0) * (1 + (D.physEffect(c).dao || 0));
+    gain *= 1 + (activeBrewEffects(c).daoMult || 0);
     if (c.daos.includes("karma")) gain *= 1.15;
     if (rng.random() < c.comprehension / 2500.0) { gain *= rng.uniform(2.0, 4.0); msgs.push("✦ The veil thins — a flash of profound enlightenment!"); }
     c.daoInsight += gain;
@@ -2053,7 +2216,11 @@ function deepenDao(c, key) {
   note(c, `Deepened the ${dao[1]} to ${label}.`);
   const lines = ["", `☯ Your ${dao[1]} deepens to ${label}!`];
   if (lvl === 3 && D.DAO_MANIFEST[key]) lines.push(`  ✦ The law now manifests in battle — ${D.DAO_MANIFEST[key]}`);
-  if (lvl >= D.DAO_MAX_TIER) lines.push("  Consummation — your grasp of this law wants for nothing.");
+  pushAll(lines, satisfyEnlightenment(c, 6));
+  if (lvl >= D.DAO_MAX_TIER) {
+    lines.push("  Consummation — your grasp of this law wants for nothing.");
+    pushAll(lines, satisfyEnlightenment(c, 8));
+  }
   lines.push("");
   return lines;
 }
@@ -2387,6 +2554,7 @@ export function tickSectPolitics(c, rng, record) {
     if (w[weak].strength < sectBaseMight(D.SECT_BY_KEY[weak]) * 0.32) {        // routed and shattered
       w[weak].broken = rng.randint(8, 15); w[weak].strength = sectBaseMight(D.SECT_BY_KEY[weak]) * 0.25;
       w[strong].strength *= 1.12;
+      conquerTerritory(c, strong, weak, rng);
       relSet(a, b, "rival");
       record("sectwar", `The ${short(strong)} has shattered the ${short(weak)}, scattering its disciples to the winds.`, "blade");
     } else if (sa.warYears[b] >= rng.randint(4, 9)) {                          // exhaustion → truce
@@ -2405,7 +2573,8 @@ export function tickSectPolitics(c, rng, record) {
 export function playerSectWarFoes(c) {
   if (!c.sectKey) return [];
   return sectWarsActive(c).filter(wp => wp.a === c.sectKey || wp.b === c.sectKey)
-    .map(wp => (wp.a === c.sectKey ? wp.b : wp.a));
+    .map(wp => (wp.a === c.sectKey ? wp.b : wp.a))
+    .filter(key => !c.sectTreaties?.[key]);
 }
 // Spoils for answering your sect's call to arms and felling an enemy champion:
 // contribution and fame for you, and your valour tips the war your sect's way.
@@ -2414,7 +2583,7 @@ export function callToArmsSpoils(c, foeKey, rng) {
   const contrib = 8 + (c.realm || 0) * 2 + rng.randint(0, 6);
   c.contribution = (c.contribution || 0) + contrib;
   const fame = gainFame(c, 5 + (c.realm || 0));
-  if (mine && w[mine]) w[mine].strength = Math.min(sectBaseMight(D.SECT_BY_KEY[mine]) * 2.6, w[mine].strength * rng.uniform(1.04, 1.09));
+  if (mine && w[mine]) w[mine].strength = Math.min(sectBaseMight(D.SECT_BY_KEY[mine]) * 2.6, w[mine].strength * (rng.uniform(1.04, 1.09) + treatyAid(c)));
   if (w[foeKey]) w[foeKey].strength *= rng.uniform(0.9, 0.96);
   note(c, `Won glory at the front for the ${sectShort(mine)}.`);
   return [`✦ Your blade turns the skirmish — the ${sectShort(mine)} presses its advantage on the front. (+${contrib} contribution)`];
@@ -2428,10 +2597,10 @@ export function callToArmsLoss(c) {
 // player must answer, and returns the raider's sect key (or null).
 export function maybeRaidOwnSect(c, rng) {
   const own = c.ownSect; if (!own || own.threat) return null;
-  const rivals = sectWarRivals(c).filter(r => !r.broken && (r.hostile || r.chance < 0.5));
+  const rivals = sectWarRivals(c).filter(r => !r.broken && !c.sectTreaties?.[r.key] && (r.hostile || r.chance < 0.5));
   if (!rivals.length) return null;
   const r = rng.choice(rivals);
-  if (rng.random() > 0.14 + (1 - r.chance) * 0.22) return null;      // the weaker you stand, the likelier the raid
+  if (rng.random() > Math.max(0.02, 0.14 + (1 - r.chance) * 0.22 - siegeWardBonus(c, "raidReduce") - treatyAid(c))) return null;      // the weaker you stand, the likelier the raid
   own.threat = { key: r.key, since: c.age };
   return r.key;
 }
@@ -2446,10 +2615,14 @@ export function resolveOwnSectRaid(c, rng, won) {
     own.prestige += pres; c.karma += 1;
     let extra = "";
     if (w[key] && rng.random() < 0.4) { w[key].broken = rng.randint(6, 12); w[key].strength = sectBaseMight(target) * 0.28; extra = ` The ${short} are routed and scattered!`; }
+    conquerTerritory(c, "own", key, rng);
     note(c, `Repelled a raid by the ${target ? target[1] : "raiders"}.`);
     return [`✦ You and your disciples throw back the assault on your sect!${extra} (+${pres} prestige)`];
   }
-  const pres = rng.randint(15, 35), mem = rng.randint(2, 7);
+  const defense = clamp(siegeWardBonus(c, "siegeWeaken") + treatyAid(c), 0, 0.75);
+  const pres = Math.round(rng.randint(15, 35) * (1 - defense)), mem = Math.round(rng.randint(2, 7) * (1 - defense));
+  ruptureVein(World.locById(c, c.abodeLocation));
+  conquerTerritory(c, key, "own", rng);
   own.prestige = Math.max(0, own.prestige - pres); own.members = Math.max(0, own.members - mem);
   c.reputation = Math.max(-200, (c.reputation || 0) - 3);
   note(c, `The ${target ? target[1] : "raiders"} sacked your sect.`);
@@ -2458,6 +2631,11 @@ export function resolveOwnSectRaid(c, rng, won) {
 // A raid left unanswered too long is pressed home by the rival — to your cost.
 export function lapseOwnSectThreat(c, rng) {
   const own = c.ownSect; if (!own || !own.threat) return null;
+  if (c.sectTreaties?.[own.threat.key]) {
+    const target = D.SECT_BY_KEY[own.threat.key];
+    own.threat = null;
+    return [`✦ Honoring your sworn treaty, the ${target ? target[1].split(" (")[0] : "rival"} host lowers its banners and withdraws from your mountain gates.`];
+  }
   if (c.age - own.threat.since < 2) return null;
   return resolveOwnSectRaid(c, rng, false);
 }
@@ -2468,8 +2646,8 @@ export function sectWarRivals(c) {
   const w = ensureSectWorld(c), eraD = (D.eraAt(c.era)[5]) || 1;
   return D.SECTS.map(s => {
     const st = w[s[0]], theirs = st.strength * eraD;
-    const mine = (own.prestige || 0) + (own.members || 0) * 3 + power(c) / 40;
-    const chance = clamp(mine / (mine + theirs), 0.06, 0.94);
+    const mine = ((own.prestige || 0) + (own.members || 0) * 3 + power(c) / 40) * (1 + treatyAid(c) * 4);
+    const chance = clamp(mine / (mine + theirs) + (c.intel?.exposedSect === s[0] ? 0.12 : 0), 0.06, 0.94);
     return { key: s[0], sect: s, strength: Math.round(theirs), chance, broken: st.broken > 0, brokenYears: st.broken, hostile: (own.alignment === "demonic") !== (s[2] === "demonic") };
   });
 }
@@ -2478,9 +2656,11 @@ export function sectWarRivals(c) {
 export function wageSectWar(c, rng, key) {
   const own = c.ownSect; if (!own) return ["You lead no sect to send to war."];
   const target = D.SECT_BY_KEY[key]; if (!target) return ["No such sect."];
+  if (c.sectTreaties?.[key]) return ["A sworn treaty stays your banner from marching on this sect."];
   const w = ensureSectWorld(c), st = w[key];
   const r = sectWarRivals(c).find(x => x.key === key);
   const chance = r ? r.chance : 0.4;
+  if (c.intel?.exposedSect === key) c.intel.exposedSect = null;
   const broken = st.broken > 0;   // a sect already in ruins yields little more
   const msgs = [`Your banner advances on the ${target[1]}${broken ? ", what remains of it" : ""}. The two sects clash upon the slopes! [${Math.floor(chance * 100)}% chance]`];
   if (rng.random() <= chance) {
@@ -2489,6 +2669,7 @@ export function wageSectWar(c, rng, key) {
     const memGain = Math.round(rng.randint(3, 10) * mult), spoils = Math.round(rng.randint(40, 120) * mult);
     own.prestige += presGain; own.members += memGain; c.spiritStones += spoils; c.reputation += broken ? 1 : 6;
     if (!broken) { st.broken = rng.randint(8, 15); st.strength = Math.max(sectBaseMight(target) * 0.25, st.strength * 0.3); }
+    conquerTerritory(c, "own", key, rng);
     own.conquered = own.conquered || []; if (!own.conquered.includes(key)) own.conquered.push(key);
     c.karma += target[2] === "demonic" ? 2 : -2;
     msgs.push(`✦ Victory! The ${target[1]} is ${broken ? "scattered anew" : "broken; its survivors bow to your banner"}. (+${presGain} prestige, +${memGain} disciples, +${spoils} stones)`);
@@ -2500,6 +2681,7 @@ export function wageSectWar(c, rng, key) {
     st.strength = clamp(st.strength * rng.uniform(1.05, 1.18), 0, sectBaseMight(target) * 3);   // a repelled foe grows bolder
     c.reputation -= 3; c.hp = Math.max(1, c.hp - c.maxHp * 0.25);
     msgs.push(`✗ The ${target[1]} throws back your assault with heavy losses. (−${presLoss} prestige, ${memLoss} disciples slain, and you are wounded)`);
+    conquerTerritory(c, key, "own", rng);
     note(c, `Lost a war against the ${target[1]}.`);
   }
   return msgs;
@@ -2893,7 +3075,7 @@ export function eligibleEpithets(c) {
 export function activeEpithet(c) {
   const es = c.epithets || [];
   if (!es.length) return null;
-  return es.reduce((best, e) => (e.tier >= best.tier ? e : best), es[0]);
+  return es.find(e => e.id === c.activeEpithetId) || es.reduce((best, e) => (e.tier >= best.tier ? e : best), es[0]);
 }
 
 // Roll to be given a new moniker. `opts.base` sets the trigger's base chance
@@ -2927,6 +3109,7 @@ export function maybeAwardEpithet(c, rng, opts = {}) {
  * a slayer's title, renown — and the long grudge is finally laid to rest. */
 export function defeatNemesis(c, nem, rng) {
   if (!nem) return [];
+  alertNpcFeud(c, nem);
   nem.alive = false; nem.role = "nemesis";
   const lines = [`✦ ${nem.name} falls at last. The grudge of a lifetime — ${nem.grudge || "an old slight"} — is settled in blood and silence.`];
   c.reputation += 12;
@@ -2936,6 +3119,8 @@ export function defeatNemesis(c, nem, rng) {
   pushAll(lines, acquireArtifact(c, randomArtifact(c, rng, rng.random() < 0.45 ? "Heaven" : null, { element: nem.element || null })));
   c.spiritStones += (c.realm + 2) * rng.randint(12, 24);
   pushAll(lines, maybeAwardEpithet(c, rng, { base: 0.45 }));
+  pushAll(lines, satisfyEnlightenment(c, 6));
+  pushAll(lines, satisfyEnlightenment(c, 8));
   lines.push("  The weight you have carried for so long lifts. The road ahead is your own.");
   return lines;
 }
@@ -2981,4 +3166,1787 @@ export function sparReward(c, rng, outcome, opts = {}) {
     }
   }
   return msgs;
+}
+
+/* ------------------------- Living cosmos ------------------------------- */
+
+function ensureCosmos(world) {
+  world.gatherings ??= [];
+  world.bounties ??= [];
+  world.secondHand ??= [];
+  world.echoes ??= [];
+  return world;
+}
+
+function worldNews(c, kind, text, glyph) {
+  note(c, text);
+  appendAnnal(c, { y: c.age, kind, text, glyph });
+}
+
+const GATHERING_PERIODS = { auction: 10, secret_opening: 100, dao_debate: 12, beast_tide: 16 };
+export const activeGatherings = c => (c.world?.gatherings || []).filter(g => g.startAge <= c.age && c.age < g.endAge);
+export const upcomingGatherings = c => (c.world?.gatherings || []).filter(g => g.announceAge <= c.age && c.age < g.startAge);
+export const gatheringAtLoc = (c, locId = c.location, type = null) =>
+  activeGatherings(c).find(g => g.locId === locId && (!type || g.type === type)) || null;
+
+export function tickGatherings(c, rng) {
+  const world = ensureCosmos(c.world);
+  const messages = [];
+  for (const g of world.gatherings) {
+    if (c.age < g.endAge || g.closed) continue;
+    for (const n of world.npcs || []) {
+      if (n.gatheringVisit?.id !== g.id) continue;
+      if (n.home === g.locId) n.home = n.gatheringVisit.home;
+      delete n.gatheringVisit;
+    }
+    g.closed = true;
+  }
+  world.gatherings = world.gatherings.filter(g => c.age < g.endAge + 3);
+  for (const type of Object.values(D.GATHERING_TYPES)) {
+    const period = GATHERING_PERIODS[type.key];
+    if ((c.age + type.leadYears) % period !== 0) continue;
+    const startAge = c.age + type.leadYears, id = `${type.key}_${startAge}`;
+    if (world.gatherings.some(g => g.id === id)) continue;
+    const loc = rng.choice(world.locations.filter(l => type.locTypes.includes(l.type)));
+    if (!loc) continue;
+    const lots = type.key === "auction" ? [...new Set(Array.from({ length: 3 }, () =>
+      randomArtifact(c, rng, c.realm >= 5 ? "Heaven" : "Earth")))].filter(Boolean).map(key => {
+      const minimum = Math.round(priceTreasure(c, key) * 0.7);
+      return { key, minimum, ceiling: Math.ceil(minimum * rng.uniform(1.05, 1.55)), attempts: 0, sold: false };
+    }) : [];
+    world.gatherings.push({
+      id, type: type.key, locId: loc.id, name: type.name, announceAge: c.age,
+      startAge, endAge: startAge + type.duration, hostSect: loc.controlSect || loc.sectKey || null,
+      lots, resolved: false, attendees: [],
+    });
+    const line = `✦ Word ripples across the realm: the ${type.name} (${type.cn}) will convene at ${loc.name} in ${type.leadYears} years.`;
+    worldNews(c, "gathering", line, type.icon);
+    messages.push(line);
+  }
+  for (const g of activeGatherings(c)) {
+    if (g.attendees.length) continue;
+    const candidates = (world.npcs || []).filter(n => n.alive && n.name && !n.gatheringVisit && !n.resides);
+    const ranked = candidates.sort((a, b) => Number(!!b.title) - Number(!!a.title) || (b.power || 0) - (a.power || 0)).slice(0, 24);
+    for (const n of rng.sample(ranked, Math.min(6, ranked.length))) {
+      n.gatheringVisit = { id: g.id, home: n.home };
+      n.home = g.locId;
+      g.attendees.push(n.nid);
+    }
+  }
+  return messages;
+}
+
+export function bidAtAuction(c, key, bid, rng) {
+  const g = gatheringAtLoc(c, c.location, "auction");
+  const lot = g?.lots.find(l => l.key === key);
+  if (!lot || lot.sold) return ["That auction lot is unavailable."];
+  if ((lot.attempts || 0) >= 2) {
+    lot.sold = true;
+    g.resolved = g.lots.every(l => l.sold);
+    return ["The gavel falls before you can raise your paddle again — the lot goes to another jade box."];
+  }
+  if (!Number.isSafeInteger(bid) || bid < lot.minimum || bid > c.spiritStones)
+    return [`The lot opens at ${lot.minimum} stones. Make an affordable bid.`];
+  if (lot.ceiling == null) lot.ceiling = Math.ceil(lot.minimum * rng.uniform(1.05, 1.55));
+  lot.attempts = (lot.attempts || 0) + 1;
+  if (bid < lot.ceiling) {
+    lot.minimum = Math.min(lot.ceiling, Math.max(bid + 10, Math.ceil(lot.minimum * 1.15)));
+    if (lot.attempts >= 2) {
+      lot.sold = true;
+      g.resolved = g.lots.every(l => l.sold);
+      return [`A rival elder raises their paddle to ${lot.ceiling} stones and claims the lot as the gavel falls.`];
+    }
+    return [`A rival bidder counters your offer — the price climbs to ${lot.minimum} stones (one final bid remains).`];
+  }
+  c.spiritStones -= bid;
+  lot.sold = true;
+  g.resolved = g.lots.every(l => l.sold);
+  const rival = centennialAttendees(c, g).find(n => n.realm >= c.realm - 1);
+  if (rival && !c.pendingAuctionAmbush && rng.random() < 0.35)
+    c.pendingAuctionAmbush = {
+      nid: rival.nid, locId: g.locId, key, rivalName: rival.name, lotName: artifactMeta(c, key)?.[1],
+    };
+  satisfyEnlightenment(c, 4);
+  return acquireArtifact(c, key);
+}
+
+export function joinDaoDebate(c) {
+  const g = gatheringAtLoc(c, c.location, "dao_debate");
+  if (!g || g.resolved) return ["There is no open Dao debate here."];
+  g.resolved = true;
+  c.daoInsight += 20;
+  gainFame(c, 5);
+  satisfyEnlightenment(c, 4);
+  satisfyEnlightenment(c, 6);
+  return [`✦ You exchange profound Dao insight beneath the assembly banners at the ${D.GATHERING_TYPES.dao_debate.cn}. (+20 Dao insight, renown rises)`];
+}
+
+export function defendBeastTide(c, rng) {
+  const g = gatheringAtLoc(c, c.location, "beast_tide");
+  if (!g || g.resolved || !c.alive) return ["There is no Beast Tide surging at this frontier."];
+  const ward = c.abodeLocation === c.location ? abodeWardBonus(c, "raidReduce") : 0;
+  if (rng.random() > clamp(0.46 + c.realm * 0.04 + ward, 0, 0.95)) {
+    c.hp = Math.max(1, c.hp - c.maxHp * 0.25);
+    return ["The howling Beast Tide (兽潮) breaks the outer line — you fall back bloodied but alive."];
+  }
+  g.resolved = true;
+  grantSpecialty(c, "beast_core", rng.randint(1, 3));
+  gainFame(c, 9);
+  World.shiftUnrest(World.currentLoc(c), -8);
+  satisfyEnlightenment(c, 4);
+  return ["✦ You hold the rampart against the surging Beast Tide (兽潮)! Grateful defenders share fresh Spirit Beast Cores (妖丹) as peace returns to the border."];
+}
+
+function centennialAttendees(c, gathering) {
+  return (gathering?.attendees || []).map(nid => npcByNid(c, nid)).filter(n => n && n.home === gathering.locId);
+}
+
+export function centennialDelveRivals(c) {
+  return centennialAttendees(c, gatheringAtLoc(c, c.location, "secret_opening"));
+}
+
+function ruptureVein(loc) {
+  World.shiftVein(loc, -1);
+  World.shiftUnrest(loc, 12);
+  World.shiftProsperity(loc, -5);
+}
+
+function conquerTerritory(c, victor, defeated, rng) {
+  const seat = victor === "own" ? World.locById(c, c.abodeLocation) : World.sectSeat(c, victor);
+  const territory = World.sectTerritory(c, victor);
+  if (seat && !territory.includes(seat)) territory.push(seat);
+  const borders = [...new Set(territory.flatMap(l => l.links || []))]
+    .map(id => World.locById(c, id)).filter(l => l?.controlSect === defeated);
+  const candidates = borders.length ? borders : World.sectTerritory(c, defeated)
+    .sort((a, b) => seat ? Math.hypot(a.x - seat.x, a.y - seat.y) - Math.hypot(b.x - seat.x, b.y - seat.y) : a.id - b.id);
+  for (const loc of candidates.slice(0, rng.randint(1, 2))) {
+    World.setControlSect(loc, victor);
+    ruptureVein(loc);
+  }
+}
+
+export function tickGeography(c, rng) {
+  const home = c.abode && World.locById(c, c.abodeLocation ?? c.location);
+  if (home && c.ownSect?.threat?.since === c.age - 1) ruptureVein(home);
+  if (home && World.veinGradeOf(home) < 5) {
+    const interval = c.abodeWard === "spirit_gather" ? 3 : 7;
+    if (c.age % interval === 0) World.shiftVein(home, 1);
+  }
+  for (const { a, b } of sectWarsActive(c)) {
+    const front = (c.world?.locations || []).filter(l =>
+      (l.controlSect === a || l.controlSect === b) && l.links?.some(id =>
+        World.locById(c, id)?.controlSect === (l.controlSect === a ? b : a)));
+    ruptureVein(rng.choice(front) || World.sectSeat(c, rng.choice([a, b])));
+  }
+  World.syncLocation(c);
+}
+
+export function trainArray(c, rng) {
+  if (!c.alive || c.arraySkill >= 100) return ["Your formation mastery cannot increase further."];
+  const gain = rng.randint(2, 5);
+  c.arraySkill = clamp((c.arraySkill || 0) + gain, 0, 100);
+  if (c.arraySkill >= 50) Meta.unlock("array_master");
+  return [`You study the flow between formation nodes. (Formation mastery ${c.arraySkill}/100)`];
+}
+
+function payFormation(c, spec) {
+  if (!Object.hasOwn(spec || {}, "minSkill")) return "Unknown formation.";
+  if ((c.arraySkill || 0) < spec.minSkill) return `Requires formation mastery ${spec.minSkill}.`;
+  if (c.spiritStones < spec.stones || c.herbs < spec.herbs)
+    return `Requires ${spec.stones} stones and ${spec.herbs} herbs.`;
+  c.spiritStones -= spec.stones;
+  c.herbs -= spec.herbs;
+  return null;
+}
+
+export function craftBattleArray(c, key) {
+  const spec = D.BATTLE_ARRAY_BY_KEY[key], error = payFormation(c, spec);
+  if (error) return [error];
+  const stock = c.battleArrays ||= {};
+  stock[key] = (stock[key] || 0) + 1;
+  return [`You inscribe a ${spec.name} for battle.`];
+}
+
+function installWard(c, field, key) {
+  if (c[field] === key) return ["That formation is already installed."];
+  const spec = D.ABODE_WARD_BY_KEY[key], error = payFormation(c, spec);
+  if (error) return [error];
+  c[field] = key;
+  return [`You install the ${spec.name}.`];
+}
+
+export const setAbodeWard = (c, key) => c.abode ? installWard(c, "abodeWard", key) : ["Establish an abode first."];
+export const setSectWard = (c, key) => c.ownSect ? installWard(c, "sectWard", key) : ["Found a sect first."];
+export function abodeWardBonus(c, stat = "cultBonus") {
+  if (!c.abode) return 0;
+  const puppet = stat === "raidReduce" && puppetPower(c) > 0 ? D.puppetTierAt(c.puppet.tier)?.raidReduce || 0 : 0;
+  return puppet + (D.ABODE_WARD_BY_KEY[c.abodeWard]?.[stat] || 0) * (1 + (c.arraySkill || 0) / 200);
+}
+
+function siegeWardBonus(c, stat) {
+  const sect = c.ownSect ? (D.ABODE_WARD_BY_KEY[c.sectWard]?.[stat] || 0) * (1 + (c.arraySkill || 0) / 200) : 0;
+  return abodeWardBonus(c, stat) + sect;
+}
+
+export function disarmRuinHazard(c, rng, difficulty = 30) {
+  return (c.arraySkill || 0) > 0 && rng.random() < clamp((c.arraySkill - difficulty + 35) / 100, 0.05, 0.95);
+}
+
+export function addPillToxicity(c, quality = "normal") {
+  if (typeof quality === "number" && !Number.isFinite(quality)) return c.pillToxicity || 0;
+  const amount = typeof quality === "number" ? quality : ({ crude: 8, normal: 4, fine: 0, flawless: -10 })[quality.toLowerCase()] ?? 4;
+  const adjusted = amount > 0
+    ? Math.max(0, amount - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1)
+    : amount;
+  c.pillToxicity = clamp((c.pillToxicity || 0) + adjusted, 0, 100);
+  return c.pillToxicity;
+}
+
+export const purgeToxicity = (c, amount = 8) => {
+  const brew = (activeBrewEffects(c).toxPurge || 0) / 100;
+  return addPillToxicity(c, -Math.max(0, amount) * (1 + brew));
+};
+const toxicityPenalty = c => Math.max(0, (c.pillToxicity || 0) - 25) / 250;
+const scarPenalty = (c, stat) => (c.daoScars || []).reduce((sum, key) => sum + (D.DAO_SCAR_TYPES[key]?.[stat] || 0), 0);
+
+export function inflictDaoScar(c, key) {
+  const scars = c.daoScars ||= [];
+  const scar = D.DAO_SCAR_TYPES[key];
+  if (!scar || scars.includes(key)) return [];
+  scars.push(key);
+  if (c.alive) recomputeMaxHp(c);
+  note(c, `Suffered a Dao scar: ${scar.name}.`);
+  return [`A lasting wound mars your foundation: ${scar.name}.`];
+}
+
+export function healDaoScar(c, key) {
+  const scar = D.DAO_SCAR_TYPES[key];
+  if (!scar || !c.daoScars?.includes(key)) return ["You carry no such Dao scar."];
+  if (c.herbs < scar.healHerb || c.spiritStones < scar.healStones)
+    return [`Healing requires ${scar.healHerb} herbs and ${scar.healStones} stones.`];
+  c.herbs -= scar.healHerb;
+  c.spiritStones -= scar.healStones;
+  return mendDaoScar(c, key);
+}
+
+function mendDaoScar(c, key) {
+  const scar = D.DAO_SCAR_TYPES[key];
+  c.daoScars = c.daoScars.filter(k => k !== key);
+  if (c.alive) recomputeMaxHp(c);
+  return [`You mend your ${scar.name}.`];
+}
+
+export function checkEnlightenmentWall(c) {
+  const wall = D.ENLIGHTENMENT_WALLS[c.realm];
+  return wall && !c.enlightenmentDone?.[wall.key] ? wall : null;
+}
+
+export function satisfyEnlightenment(c, realm = c.realm) {
+  const byKey = Object.entries(D.ENLIGHTENMENT_WALLS).find(([, wall]) => wall.key === realm);
+  const required = Number(byKey?.[0] ?? realm);
+  const wall = D.ENLIGHTENMENT_WALLS[required];
+  if (!wall || c.realm < required || c.enlightenmentDone?.[wall.key]) return [];
+  (c.enlightenmentDone ||= {})[wall.key] = true;
+  note(c, `Shattered the heart-state bottleneck: ${wall.name} (${wall.cn}).`);
+  return [`✦ A quiet clarity washes through your sea of consciousness — the bottleneck 「${wall.name} · ${wall.cn}」 dissolves before you.`];
+}
+
+function customArtifactRecord(artifact) {
+  if (!Array.isArray(artifact)) return artifact;
+  const [key, name, slot, grade, effects, desc, element] = artifact;
+  return { key, name, slot, grade, effects, desc, element };
+}
+
+export function artifactMeta(c, key) {
+  if (Object.hasOwn(D.ARTIFACT_BY_KEY, key)) return D.ARTIFACT_BY_KEY[key];
+  const art = c?.customArtifacts?.find(a => a?.key === key || (Array.isArray(a) && a[0] === key));
+  if (!art) return null;
+  const { name, slot, grade, effects, desc, element } = customArtifactRecord(art);
+  return [key, name, slot, grade, effects, desc, element];
+}
+
+export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
+  const spec = D.SPECIALTY_BY_KEY[material];
+  if (!spec?.forForge || !(c.specialties?.[material] > 0)) return ["Forging requires a specialty material you possess."];
+  if (!D.EQUIP_SLOT_KEYS.includes(slot)) return ["Choose a valid equipment slot."];
+  let tier = Math.min(3, Math.floor(c.realm / 2), Math.floor(spec.basePrice / 45) + 1);
+  const cost = 25 + spec.basePrice + tier * 40;
+  if (c.spiritStones < cost || c.herbs < 3) return [`Forging requires ${cost} stones and 3 herbs.`];
+  c.spiritStones -= cost;
+  c.herbs -= 3;
+  c.specialties[material]--;
+  const flame = activeFlame(c);
+  if (flame && tier < 3 && rng.random() < flame.forgeBonus) tier++;
+  const grade = ["Mortal", "Spirit", "Earth", "Heaven"][tier];
+  const artifacts = c.customArtifacts ||= [];
+  const suffix = rng.randint(0, 0xffffffff);
+  let index = artifacts.length;
+  let key = `forged_artifact_${suffix}_${index}`;
+  while (artifactMeta(c, key)) key = `forged_artifact_${suffix}_${++index}`;
+  const field = ({ weapon: "atk", treasure: "qiMax", robe: "def", headpiece: "crit", boots: "dodge", ring: "qi" })[slot] || "atk";
+  const val = ({ def: 0.03 + tier * 0.025, dodge: 0.03 + tier * 0.025, crit: 0.03 + tier * 0.03 })[field] ?? (0.04 + tier * 0.045);
+  artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
+    { [field]: +val.toFixed(3) }, flame ? `Forged from ${spec.name} in the ${flame.name}.` : `Forged from ${spec.name}.`,
+    flame?.element || spec.element]));
+  return acquireArtifact(c, key);
+}
+
+export const isNatalTreasure = (c, key) => !!key && c.natalTreasure === key;
+export function bindNatalTreasure(c, key) {
+  const art = artifactMeta(c, key);
+  if (!art || !c.artifacts.includes(key)) return ["You must possess a treasure to bind it."];
+  if (c.natalTreasure) return ["Your soul is already bound to a Natal Treasure."];
+  c.natalTreasure = key;
+  return [`You bind the ${art[1]} to your soul as a Natal Treasure.`];
+}
+
+export function awakenWeaponSpirit(c, rng, name = "", temperament = null) {
+  const art = artifactMeta(c, c.natalTreasure);
+  if (!art || !c.artifacts.includes(c.natalTreasure)) return ["Bind a Natal Treasure first."];
+  if (c.weaponSpirit) return ["Your Natal Treasure already has a weapon spirit."];
+  if (temperament && !D.WEAPON_SPIRIT_KEYS.includes(temperament)) return ["Unknown weapon spirit temperament."];
+  const cost = 200;
+  if (c.realm < 4 || c.spiritStones < cost) return [`Awakening requires Golden Core and ${cost} stones.`];
+  c.spiritStones -= cost;
+  c.weaponSpirit = {
+    name: name.trim() || `${art[1]}'s Spirit`, temperament: temperament || rng.choice(D.WEAPON_SPIRIT_KEYS),
+    level: 1, mood: 50, awakenedAt: c.age,
+  };
+  Meta.unlock("weapon_spirit");
+  const temp = D.WEAPON_SPIRIT_TEMPERAMENTS[c.weaponSpirit.temperament];
+  return [`✦ Qi light coils around ${art[1]} as a sentient Weapon Spirit (器灵) awakens! 「${c.weaponSpirit.name}」 (${temp.name} · ${temp.cn}) answers your soul's call.`];
+}
+
+const bountyAliveOrClaimable = (c, b) => !!b && !b.resolved && c.age < b.expiresAge && (b.defeatedByPlayer || !!npcByNid(c, b.nid));
+export const activeBounties = c => (c.world?.bounties || []).filter(b => bountyAliveOrClaimable(c, b));
+
+export function ensureBounties(c, rng = new RNG()) {
+  const world = ensureCosmos(c.world);
+  world.bounties = world.bounties.filter(b => !b.resolved && c.age < b.expiresAge + 2 && (b.defeatedByPlayer || !!npcByNid(c, b.nid)));
+  if (world.bounties.some(b => !b.posted && bountyAliveOrClaimable(c, b))) return world.bounties;
+  const targets = (world.npcs || []).filter(n => n.alive && (n.demonic || (n.deeds?.kills || 0) >= 2));
+  const target = rng.choice(targets);
+  if (target) world.bounties.push({
+    id: `pavilion_${c.age}_${target.nid}`, nid: target.nid, name: target.name,
+    reward: 75 + (target.realm || 0) * 40, expiresAge: c.age + 8, posted: false, resolved: false,
+  });
+  return world.bounties;
+}
+
+export function postBounty(c, target, reward) {
+  const npc = npcByNid(c, target?.nid ?? target);
+  if (!npc) return ["Choose a living cultivator to place under bounty."];
+  if (!Number.isSafeInteger(reward) || reward < 25 || reward > c.spiritStones)
+    return ["A posted bounty requires an affordable reward of at least 25 stones."];
+  if (activeBounties(c).some(b => b.posted && b.nid === npc.nid)) return ["You already posted a bounty on this cultivator."];
+  c.spiritStones -= reward;
+  ensureCosmos(c.world).bounties.push({
+    id: `posted_${c.age}_${npc.nid}`, nid: npc.nid, name: npc.name,
+    reward, expiresAge: c.age + 8, posted: true, resolved: false,
+  });
+  return [`You post a ${reward}-stone bounty on ${npc.name}.`];
+}
+
+function creditBountyVictory(c, npc) {
+  for (const b of activeBounties(c)) if (!b.posted && b.nid === npc.nid) b.defeatedByPlayer = true;
+}
+
+export function claimBounty(c, id) {
+  const bounty = activeBounties(c).find(b => b.id === (id?.id ?? id));
+  if (!bounty || bounty.posted || !bounty.defeatedByPlayer) return ["You have no completed Pavilion bounty to claim."];
+  bounty.resolved = true;
+  c.spiritStones += bounty.reward;
+  gainFame(c, 6);
+  Meta.unlock("bounty_hunter");
+  return [`The Pavilion pays ${bounty.reward} stones for defeating ${bounty.name}.`];
+}
+
+export function buyIntel(c, key, target = null, rng = new RNG()) {
+  const offer = D.INTEL_BY_KEY[key];
+  if (!offer?.cost) return ["Unknown intelligence offering."];
+  if (c.spiritStones < offer.cost) return [`The Pavilion asks ${offer.cost} stones.`];
+  const intel = c.intel ||= { realmOmen: null, breakOmen: false, exposedSect: null, trackedNid: null };
+  let message;
+  switch (key) {
+    case "locate_npc": {
+      const n = npcByNid(c, target?.nid ?? target) || c.world?.npcs?.find(n => n.alive && n.name === target);
+      const loc = n && World.locById(c, n.home);
+      if (!loc) return ["The Pavilion cannot trace that cultivator."];
+      intel.trackedNid = n.nid;
+      message = `${n.name} was last seen in ${loc.name}.`;
+      break;
+    }
+    case "realm_omen": {
+      const theme = rng.choice(D.SECRET_REALMS);
+      intel.realmOmen = { theme: theme.key, guardian: theme.guardian, element: theme.element };
+      message = `The Pavilion foresees ${theme.guardian} in ${theme.name}, amid ${theme.element} qi.`;
+      break;
+    }
+    case "break_omen":
+      intel.breakOmen = true;
+      message = "The Pavilion divines an auspicious path for your next breakthrough.";
+      break;
+    case "sect_weakness":
+      if (!Object.hasOwn(D.SECT_BY_KEY, target)) return ["Choose a sect for the Pavilion to investigate."];
+      intel.exposedSect = target;
+      message = `The Pavilion exposes a weakness in the ${D.SECT_BY_KEY[target][1]}.`;
+      break;
+  }
+  c.spiritStones -= offer.cost;
+  return [message];
+}
+
+export function syncUnifiedNpcs(c) {
+  const world = c.world;
+  if (!world || !c.relationships?.some(n => n.nid != null || (n.role === "nemesis" && n.alive))) return;
+  ensureNids(world);
+  const pop = world.npcs;
+  if (!Array.isArray(pop)) return;
+  const slots = new Map(pop.map((n, i) => [n.nid, i]));
+  for (const relation of c.relationships) {
+    if (relation.role === "nemesis" && relation.alive && relation.nid == null) {
+      relation.home ??= c.location;
+      relation.nid = world._nid++;
+      relation.favor ??= 0;
+    }
+    if (relation.nid == null) continue;
+    const slot = slots.get(relation.nid);
+    const denizen = pop[slot];
+    if (!denizen) {
+      if (relation.alive) {
+        slots.set(relation.nid, pop.length);
+        world._nid = Math.max(world._nid, relation.nid + 1);
+        pop.push(relation);
+      }
+      continue;
+    }
+    if (denizen === relation) continue;
+    // Serialized saves duplicate shared objects. Keep world movement and bonds,
+    // and restore player-side relationship fields onto the shared record.
+    for (const field of ["home", "bonds", "vendetta", "gatheringVisit", "favor"])
+      if (denizen[field] !== undefined) relation[field] = denizen[field];
+    relation.alive = relation.alive && denizen.alive;
+    pop[slot] = relation;
+  }
+}
+
+export function linkWorldNpc(c, npc) {
+  if (!Array.isArray(c.world?.npcs)) ensurePopulation(c, new RNG(hashStr(c.name)));
+  const world = c.world;
+  ensureNids(world);
+  npc.home ??= c.location;
+  npc.nid ??= world._nid++;
+  npc.favor ??= 0;
+  if (!world.npcs.some(n => n.nid === npc.nid)) world.npcs.push(npc);
+  syncUnifiedNpcs(c);
+}
+
+export function alertNpcFeud(c, defeated) {
+  if (defeated.nid == null) return;
+  const pop = c.world?.npcs || [];
+  const source = pop.find(n => n.nid === defeated.nid) || defeated;
+  creditBountyVictory(c, source);
+  const feuds = c.feuds ||= [];
+  const allies = new Set((source.bonds || []).filter(b => b.kind !== "nemesis" && b.kind !== "rival").map(b => b.nid));
+  for (const n of pop) {
+    if (!n.alive || n.nid === source.nid) continue;
+    if (!allies.has(n.nid) && !n.bonds?.some(b => b.nid === source.nid && b.kind !== "nemesis" && b.kind !== "rival")) continue;
+    n.vendetta = true;
+    if (feuds.some(f => f.nid === n.nid && !f.resolved && !f.settled)) continue;
+    feuds.push({ nid: n.nid, against: source.nid, avengerName: n.name, slainName: source.name, since: c.age });
+    worldNews(c, "feud", `${n.name} swears vengeance over the defeat of ${source.name}.`, "flame");
+  }
+}
+
+export function grantFavor(c, npc, amount = 1) {
+  if (!npc?.alive || !Number.isFinite(amount) || amount <= 0) return 0;
+  const bond = npc.nid == null ? npc : npcByNid(c, npc.nid) || npc;
+  bond.favor = clamp((bond.favor || 0) + amount, 0, 100);
+  return bond.favor;
+}
+
+export function callFavor(c, npc, purpose, rng) {
+  const bond = npc?.nid == null ? npc : npcByNid(c, npc.nid);
+  if (!bond?.alive || !(bond.favor >= 1)) return ["This cultivator owes you no favor."];
+  if (!["defense", "delve", "mediate"].includes(purpose)) return ["Choose defense, a delve, or mediation."];
+  const feud = purpose === "mediate" && c.feuds?.find(f => !f.resolved && !f.settled && npcByNid(c, f.nid)?.vendetta);
+  if (purpose === "mediate" && !feud) return ["There is no feud to mediate."];
+  const aid = c.favorAid ||= {};
+  if (purpose !== "mediate" && aid[purpose]) return ["A cultivator has already promised aid for this purpose."];
+  bond.favor--;
+  if (feud) {
+    const rival = npcByNid(c, feud.nid);
+    if (rng.random() >= clamp(0.5 + (bond.affinity || bond.renown || 0) / 250, 0.15, 0.9))
+      return [`${bond.name} seeks a truce, but ${rival.name} refuses.`];
+    rival.vendetta = false;
+    c.feuds = c.feuds.filter(f => f !== feud);
+    return [`${bond.name} persuades ${rival.name} to put aside the feud.`, ...satisfyEnlightenment(c, 6), ...satisfyEnlightenment(c, 8)];
+  }
+  aid[purpose] = { name: bond.name, power: bond.power || npcPower(bond) };
+  return [`${bond.name} agrees to aid your ${purpose}.`];
+}
+
+export function tickFeuds(c, rng) {
+  const pending = c.pendingAuctionAmbush;
+  const auctioneer = pending && npcByNid(c, pending.nid);
+  if (pending && !auctioneer) c.pendingAuctionAmbush = null;
+  const location = World.currentLoc(c);
+  const ambush = auctioneer && (pending.locId === c.location || location?.links?.includes(pending.locId) || auctioneer.home === c.location);
+  if (!ambush && !c.feuds?.length) return [];
+  const open = (c.feuds || []).filter(f => !f.resolved && !f.settled);
+  const rivals = open.map(f => npcByNid(c, f.nid)).filter(n => n?.vendetta);
+  for (const f of c.feuds || []) {
+    if ((!f.resolved && !f.settled) || open.some(other => other.nid === f.nid)) continue;
+    const avenger = npcByNid(c, f.nid);
+    if (avenger) avenger.vendetta = false;
+  }
+  c.feuds = (c.feuds || []).filter(f => rivals.some(n => n.nid === f.nid));
+  const enemy = ambush ? auctioneer : rivals.find(n => n.home === c.location || location?.links?.includes(n.home));
+  if (!enemy || rng.random() >= Math.max(0.05, 0.42 - (c.abodeLocation === c.location ? abodeWardBonus(c, "raidReduce") : 0))) return [];
+  if (ambush) c.pendingAuctionAmbush = null;
+  const ally = c.favorAid?.defense;
+  if (ally) delete c.favorAid.defense;
+  const pressure = enemy.power || npcPower(enemy);
+  if ((power(c) + (ally?.power || 0)) * rng.uniform(0.8, 1.2) >= pressure) {
+    enemy.vendetta = false;
+    c.feuds = c.feuds.filter(f => f.nid !== enemy.nid);
+    return [`${enemy.name} lays an ambush, but you drive them off.`, ...satisfyEnlightenment(c, 6), ...satisfyEnlightenment(c, 8)];
+  }
+  c.hp = Math.max(1, c.hp - c.maxHp * 0.3);
+  return [`${enemy.name} catches you in an ambush. You escape wounded.`];
+}
+
+export function ensureClan(c) {
+  if (!c.clan) {
+    const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
+    c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: seat?.id ?? c.location, standing: 0, wealth: 0, lastAided: null };
+  }
+  return c.clan;
+}
+
+export function clanAction(c, action, manual = null) {
+  const clan = ensureClan(c);
+  if (clan.lastAided === c.age) return ["You already aided your clan this year."];
+  switch (action) {
+    case "remit":
+    case "rebuild": {
+      const cost = action === "remit" ? 60 : 150;
+      if (c.spiritStones < cost) return [`Your clan needs ${cost} stones.`];
+      c.spiritStones -= cost;
+      clan.wealth += cost;
+      clan.standing += action === "remit" ? 16 : 30;
+      if (action === "rebuild") World.shiftProsperity(World.locById(c, clan.seatLoc), 8);
+      break;
+    }
+    case "bestow_manual":
+      if (!manual || !c.techniques.includes(manual)) return ["Choose a manual you have learned."];
+      if (clan.manuals?.includes(manual)) return ["The clan already holds that manual."];
+      (clan.manuals ||= []).push(manual);
+      clan.standing += 12 + techTier(c, manual) * 4;
+      break;
+    case "defend":
+      if (!c.alive || c.realm < 2) return ["Reach realm 2 to defend your clan against cultivators."];
+      clan.standing += 22;
+      c.karma += 5;
+      World.shiftUnrest(World.locById(c, clan.seatLoc), -10);
+      break;
+    default: return ["Choose a clan action."];
+  }
+  clan.lastAided = c.age;
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  return [`You aid the ${clan.name}. (Standing ${clan.standing})`, ...satisfyEnlightenment(c, 4)];
+}
+
+export function tickClan(c) {
+  if (!c.clan) return [];
+  const clan = c.clan, tier = D.clanTierOf(clan.standing);
+  if (clan.lastIncome === c.age) return [];
+  clan.lastIncome = c.age;
+  c.spiritStones += tier[4];
+  c.herbs += tier[5];
+  clan.wealth += tier[4];
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  if (c.statePreceptor) c.spiritStones += 20;
+  return [];
+}
+
+export function acceptStatePreceptor(c, preferredLocId = null) {
+  if (c.statePreceptor) return ["You already serve as a State Preceptor."];
+  if (c.realm < 4) return ["A mortal court seeks a Golden Core+ cultivator as State Preceptor (国师)."];
+  const cur = preferredLocId != null ? World.locById(c, preferredLocId) : World.currentLoc(c);
+  const loc = (cur && World.typeOf(cur).settle) ? cur
+    : (c.world?.locations?.find(l => l.type === "city") || c.world?.locations?.find(l => World.typeOf(l).settle) || null);
+  if (!loc) return ["No mortal settlement stands ready to offer a State Preceptor's seal."];
+  c.statePreceptor = { locId: loc.id, since: c.age };
+  ensureClan(c);
+  return [`✦ You accept the jade seal of State Preceptor (国师) in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
+}
+
+export function canInterveneMortalWar(c) {
+  if (!c?.alive || c.realm < 4 || c.mortalWarAge === c.age) return false;
+  const loc = World.locById(c, c.statePreceptor?.locId ?? c.location);
+  if (!loc || !World.typeOf(loc).settle) return false;
+  return (loc.unrest || 0) >= 25;
+}
+
+export function interveneMortalWar(c, choice = "protect") {
+  if (!canInterveneMortalWar(c))
+    return ["The mortal realm is at peace this year — there is no active dynastic conflict to intervene in."];
+  const loc = World.locById(c, c.statePreceptor?.locId ?? c.location);
+  if (choice !== "protect" && choice !== "exploit") return ["Choose whether to protect the mortals or exploit the war."];
+  const protect = choice === "protect";
+  c.mortalWarAge = c.age;
+  c.karma += protect ? 35 : -35;
+  World.shiftUnrest(loc, protect ? -20 : 20);
+  if (!protect) c.spiritStones += 100;
+  return [protect ? "You shield the mortal populace from the war. (+35 Karma)" :
+    "You exploit the conflict to plunder the treasury. (−35 Karma)", ...satisfyEnlightenment(c, 4)];
+}
+
+export function specialtyPrice(c, key, selling = false) {
+  const spec = D.SPECIALTY_BY_KEY[key];
+  if (!spec?.basePrice) return 0;
+  const local = spec.biome === World.biomeKeyOf(World.currentLoc(c));
+  const mult = selling ? (local ? 0.55 : 1.25) : (local ? 0.8 : 1.65);
+  return Math.max(1, Math.round(spec.basePrice * mult * marketMult(c) * marketDemandMult(c, key)));
+}
+
+export function grantSpecialty(c, key, amount = 1) {
+  if (!Object.hasOwn(D.SPECIALTY_BY_KEY, key) || !Number.isSafeInteger(amount) || amount < 1) return 0;
+  const stock = c.specialties ||= {};
+  stock[key] = (stock[key] || 0) + amount;
+  return stock[key];
+}
+
+export function buySpecialty(c, key, amount = 1) {
+  const price = specialtyPrice(c, key) * amount;
+  if (!World.hasMarket(c) || !Number.isSafeInteger(amount) || amount < 1 || !(price > 0)) return ["That specialty is unavailable here."];
+  if (c.spiritStones < price) return [`You need ${price} stones.`];
+  c.spiritStones -= price;
+  grantSpecialty(c, key, amount);
+  return [`You buy ${amount} × ${D.SPECIALTY_BY_KEY[key].name} for ${price} stones.`];
+}
+
+export function sellSpecialty(c, key, amount = 1) {
+  const price = specialtyPrice(c, key, true) * amount;
+  if (!World.hasMarket(c) || !Number.isSafeInteger(amount) || amount < 1 || !(price > 0) || !(c.specialties?.[key] >= amount))
+    return ["You cannot sell that quantity here."];
+  c.specialties[key] -= amount;
+  c.spiritStones += price;
+  return [`You sell ${amount} × ${D.SPECIALTY_BY_KEY[key].name} for ${price} stones.`];
+}
+
+export function ensureSecondHandStall(c, rng = new RNG()) {
+  if (!World.hasMarket(c)) return [];
+  const world = ensureCosmos(c.world), season = Math.floor(c.age / 3);
+  world.secondHand = world.secondHand.filter(lot => lot.season === season);
+  let lots = world.secondHand.filter(lot => lot.locId === c.location);
+  if (lots.length) return lots;
+  const keys = [...new Set(Array.from({ length: 3 }, () => randomArtifact(c, rng)))].filter(Boolean);
+  lots = keys.map(key => ({
+    key, locId: c.location, season, price: Math.max(1, Math.round(priceTreasure(c, key) * 0.65)),
+    refinement: rng.randint(0, 2), sold: false,
+  }));
+  world.secondHand.push(...lots);
+  return lots;
+}
+
+export function buySecondHand(c, key) {
+  const season = Math.floor(c.age / 3);
+  const lot = c.world?.secondHand?.find(l => l.locId === c.location && l.season === season && l.key === key && !l.sold);
+  if (!lot || !World.hasMarket(c) || c.artifacts.includes(key)) return ["That second-hand treasure is unavailable."];
+  if (c.spiritStones < lot.price) return [`The stall asks ${lot.price} stones.`];
+  c.spiritStones -= lot.price;
+  lot.sold = true;
+  c.refinement[key] = lot.refinement;
+  return acquireArtifact(c, key);
+}
+
+export function barterOffers(c) {
+  if (c.realm < 5 || !World.hasMarket(c)) return [];
+  const biome = World.biomeKeyOf(World.currentLoc(c));
+  const local = D.specialtiesForBiome(biome);
+  return local.flatMap(receive => D.BIOME_SPECIALTIES.filter(give => give.biome !== biome).map(give => ({
+    id: `${give.key}:${receive.key}`, give: give.key, giveAmount: Math.max(1, Math.ceil(receive.basePrice / give.basePrice)),
+    receive: receive.key, receiveAmount: 1,
+  })));
+}
+
+export function executeBarter(c, id) {
+  const offer = barterOffers(c).find(o => o.id === (id?.id ?? id));
+  if (!offer || !(c.specialties?.[offer.give] >= offer.giveAmount)) return ["You lack the goods for this barter."];
+  c.specialties[offer.give] -= offer.giveAmount;
+  grantSpecialty(c, offer.receive, offer.receiveAmount);
+  return [`You barter for ${D.SPECIALTY_BY_KEY[offer.receive].name}.`];
+}
+
+export function sealSpiritWill(c, message = "") {
+  if (c.realm < 6 && !c.ascended) return ["Reach realm 6 to seal your spirit will."];
+  if (c.spiritWillSealed) return ["Your spirit will is already sealed."];
+  c.spiritWillSealed = true;
+  c.willMessage = message.trim();
+  return ["You seal a fragment of your spirit will for a future life."];
+}
+
+export function seedWorldEchoes(c) {
+  const past = Meta.listEchoes();
+  if (!past.length) return [];
+  const world = ensureCosmos(c.world), ruins = world.locations.filter(l => l.type === "ruin");
+  if (!ruins.length) return world.echoes;
+  for (const echo of past) {
+    if (world.echoes.some(e => e.id === echo.id)) continue;
+    const loc = ruins[hashStr(echo.id) % ruins.length];
+    world.echoes.push({ ...structuredClone(echo), locId: loc.id, resolved: false });
+  }
+  return world.echoes;
+}
+
+export function conquerPastEcho(c, id, rng) {
+  const echo = c.world?.echoes?.find(e => e.id === (id?.id ?? id) && e.locId === c.location && !e.resolved && !e.conquered);
+  if (!echo || !c.alive) return ["There is no unconquered past-life echo here."];
+  const trial = clamp(0.5 + (c.realm - echo.realm) * 0.07 + c.soul / 500 + (echo.spiritWillSealed ? 0.12 : 0), 0.15, 0.95);
+  if (rng.random() >= trial) {
+    c.hp = Math.max(1, c.hp - c.maxHp * 0.2);
+    return [`The will of ${echo.name} repels you.`];
+  }
+  echo.resolved = true;
+  echo.conquered = true;
+  echo.conqueredAge = c.age;
+  c.daoInsight += 20 + echo.realm * 5;
+  for (const art of echo.customTechs || []) {
+    if (c.techniques.includes(art.key)) continue;
+    c.customTechs.push(structuredClone(art));
+    c.techniques.push(art.key);
+  }
+  Meta.unlock("past_will");
+  return [`✦ Your Dao-heart stands firm and overcomes the ancient will of ${echo.name} (前世道统)!`, ...(echo.willMessage ? [`  「${echo.willMessage}」`] : []),
+    ...satisfyEnlightenment(c, 6), ...satisfyEnlightenment(c, 8)];
+}
+
+export function recordLifeEcho(c) {
+  if (c.realm < 6 && !c.ascended) return null;
+  const { name, realm, age, ascended, abode, daos, customTechs, natalTreasure, spiritWillSealed, willMessage } = c;
+  return Meta.recordEcho({
+    name, realm, age, ascended, abode, daos, customTechs, natalTreasure, spiritWillSealed, willMessage,
+    epithet: activeEpithet(c)?.text || "", abodeName: c.abode ? World.locById(c, c.abodeLocation)?.name : "",
+    weaponSpirit: c.weaponSpirit ? { ...c.weaponSpirit } : null,
+  });
+}
+
+/* ------------------------ heavenly flames ------------------------------- */
+export const activeFlame = c => Object.hasOwn(D.FLAME_BY_KEY, c.flame) ? D.FLAME_BY_KEY[c.flame] : null;
+
+export function discoverFlame(c, key) {
+  if (!Object.hasOwn(D.FLAME_BY_KEY, key)) return ["No chronicle speaks of such a Heavenly Flame."];
+  const discoveries = c.discoveredFlames ||= [];
+  if (discoveries.includes(key)) return [];
+  discoveries.push(key);
+  return [`✦ A whisper of primordial heat leads you to the trail of the ${D.FLAME_BY_KEY[key].name} (异火).`];
+}
+
+export function awardFlame(c, key) {
+  if (!Object.hasOwn(D.FLAME_BY_KEY, key)) return { flame: null, bound: false, keptExisting: false };
+  const flame = D.FLAME_BY_KEY[key];
+  const discoveries = c.discoveredFlames ||= [];
+  if (!discoveries.includes(key)) discoveries.push(key);
+  const existing = activeFlame(c);
+  if (existing && (existing.tier || 0) > (flame.tier || 0)) {
+    Meta.unlock("flame_tamer");
+    return { flame, existing, bound: false, keptExisting: true };
+  }
+  c.flame = key;
+  Meta.unlock("flame_tamer");
+  return { flame, existing, bound: true, keptExisting: false };
+}
+
+export function tameFlame(c, key, rng) {
+  if (!c.alive || !c.discoveredFlames?.includes(key) || !Object.hasOwn(D.FLAME_BY_KEY, key))
+    return ["Uncover a Heavenly Flame's trail before daring to subdue it."];
+  const flame = D.FLAME_BY_KEY[key];
+  if (c.flame === key) return [`The ${flame.name} already coils obediently within your dantian.`];
+  if (c.realm < flame.minRealm) return [`Subduing the ${flame.name} demands at least ${D.REALMS[flame.minRealm][0]}.`];
+  const strength = (c.soul + c.constitution) / 2 + c.realm * 5;
+  if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100, 0.08, 0.95)) {
+    c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.25));
+    if (Number.isFinite(c.health)) c.health = Math.max(1, c.health - 12);
+    return [`The ${flame.name} roars loose, searing your meridians before vanishing in a swirl of embers!`,
+      ...(rng.random() < 0.35 ? inflictDaoScar(c, "meridian_tear") : [])];
+  }
+  c.flame = key;
+  Meta.unlock("flame_tamer");
+  return [`✦ You bend the ${flame.name} to your will — its undying fire settles like a lotus in your dantian!`];
+}
+
+/* ------------------------ spirit medicine garden ------------------------ */
+export const gardenCapacity = c => Math.min(6, Math.max(0, c.abode || 0));
+
+export function plantSeed(c, seedKey) {
+  const seed = Object.hasOwn(D.SEED_BY_KEY, seedKey) && D.SEED_BY_KEY[seedKey];
+  if (!seed) return ["No such spirit seed exists."];
+  const plots = c.gardenPlots ||= [];
+  if (plots.length >= gardenCapacity(c)) return ["Every spirit-earth bed in your garden is already sown."];
+  if (c.spiritStones < seed.cost) return [`Sowing ${seed.name} requires ${seed.cost} spirit stones.`];
+  c.spiritStones -= seed.cost;
+  plots.push({ seedKey, plantedAge: c.age, matureAge: c.age + seed.years, ready: false });
+  return [`You press ${seed.name} into the qi-rich loam of your Spirit Field (灵田).`];
+}
+
+export function tickGarden(c) {
+  const lines = [];
+  const loc = World.locById(c, c.abodeLocation);
+  const fast = World.veinGradeOf(loc) >= 4 || c.abodeWard === "spirit_gather";
+  for (const plot of c.gardenPlots || []) {
+    if (plot.ready || plot.plantedAge >= c.age) continue;
+    if (fast) plot.matureAge = Math.max(c.age, plot.matureAge - 1);
+    if (c.age < plot.matureAge) continue;
+    plot.ready = true;
+    const seed = D.SEED_BY_KEY[plot.seedKey];
+    if (seed) lines.push(`✦ Fragrance drifts from your Spirit Field — ${seed.name} is ripe for harvest!`);
+  }
+  return lines;
+}
+
+export function harvestPlot(c, idx) {
+  const plot = Number.isInteger(idx) && c.gardenPlots?.[idx];
+  const seed = plot && D.SEED_BY_KEY[plot.seedKey];
+  if (!seed || !plot.ready) return ["That spirit bed has not yet reached maturity."];
+  c.gardenPlots.splice(idx, 1);
+  c.herbs += seed.yieldHerbs;
+  if (seed.yieldSpecialty) grantSpecialty(c, seed.yieldSpecialty);
+  if (seed.toxPurge) purgeToxicity(c, seed.toxPurge);
+  c.daoInsight += seed.insight;
+  if (seed.healBody) c.hp = Math.min(c.maxHp, c.hp + seed.healBody);
+  const lines = [`You gather mature ${seed.name} from your Spirit Field (+${seed.yieldHerbs} herbs).`];
+  if (seed.bodyTemper) lines.push(...advanceBodyTempering(c, seed.bodyTemper));
+  if (seed.clearWall || plot.seedKey === "phoenix_bloom") lines.push(...satisfyEnlightenment(c));
+  const scar = c.daoScars?.find(key => Object.hasOwn(D.DAO_SCAR_TYPES, key));
+  if (plot.seedKey === "phoenix_bloom" && scar) lines.push(...mendDaoScar(c, scar));
+  return lines;
+}
+
+/* ------------------------ cultivation puppets --------------------------- */
+export const puppetPower = c => c.puppet && !c.puppet.damaged && c.puppet.hp > 0 ? c.puppet.power : 0;
+
+export function awardPuppet(c, tier, customName = null) {
+  const spec = D.puppetTierAt(tier);
+  if (!spec) return null;
+  if (c.puppet && c.puppet.tier >= spec.tier) {
+    c.puppet.damaged = false;
+    c.puppet.hp = c.puppet.maxHp;
+    c.puppet.power = Math.round(c.puppet.power * 1.14);
+    if (c.puppet.tier >= 3) Meta.unlock("puppet_master");
+    return c.puppet;
+  }
+  const maxHp = Math.max(80, Math.round((c.maxHp || 120) * spec.hpMult));
+  c.puppet = { tier: spec.tier, name: customName || spec.name, hp: maxHp, maxHp, power: Math.max(25, Math.round(basePower(c) * spec.powerMult)), damaged: false };
+  if (spec.tier >= 3) Meta.unlock("puppet_master");
+  return c.puppet;
+}
+
+export function craftPuppet(c, tier) {
+  const spec = D.puppetTierAt(tier);
+  if (!spec) return ["Unknown puppet blueprint."];
+  if (c.puppet?.tier >= spec.tier) return ["Your current Battle Puppet already rivals or surpasses that tier."];
+  const stock = c.specialties || {};
+  if ((c.arraySkill || 0) < spec.minArray || c.spiritStones < spec.stones ||
+      (stock.beast_core || 0) < spec.cores || !(stock[spec.specialty] > 0))
+    return [`Refining ${spec.name} requires ${spec.minArray} Array Mastery, ${spec.stones} spirit stones, ${spec.cores} Beast Cores, and 1 ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
+  c.spiritStones -= spec.stones;
+  stock.beast_core -= spec.cores;
+  stock[spec.specialty]--;
+  const maxHp = Math.max(1, Math.round(c.maxHp * spec.hpMult));
+  c.puppet = { tier, name: spec.name, hp: maxHp, maxHp, power: Math.max(1, Math.round(basePower(c) * spec.powerMult)), damaged: false };
+  if (tier >= 3) Meta.unlock("puppet_master");
+  return [`✦ Runes flare across its joints as the ${spec.name} (战傀) awakens to guard your side.`];
+}
+
+export function repairPuppet(c) {
+  const p = c.puppet;
+  const spec = D.puppetTierAt(p?.tier);
+  if (!spec) return ["You possess no Battle Puppet to mend."];
+  if (!p.damaged && p.hp >= p.maxHp) return ["Your Battle Puppet's spirit-core hums unbroken."];
+  if (c.spiritStones < spec.repairCost) return [`Mending the ${p.name} requires ${spec.repairCost} spirit stones.`];
+  c.spiritStones -= spec.repairCost;
+  p.damaged = false;
+  p.hp = p.maxHp;
+  return [`You re-inscribe the fractured runes and restore the ${p.name} to full combat readiness.`];
+}
+
+/* ------------------------ caravan escorts ------------------------------- */
+export function caravanOffers(c, rng) {
+  if (c.caravan || !World.hasMarket(c)) return [];
+  const from = World.currentLoc(c);
+  const nearby = c.world.locations.filter(loc => loc.id !== from.id && World.locMarket(loc))
+    .map(loc => ({ loc, hops: World.path(c, from.id, loc.id, { roadsOnly: true })?.length - 1 }))
+    .filter(({ hops }) => hops > 0)
+    .sort((a, b) => a.hops - b.hops);
+  return nearby.slice(0, 3).map(({ loc, hops }) => ({
+    fromId: from.id, toId: loc.id, hopsLeft: hops, ambushed: false,
+    reward: 30 + hops * 12 + rng.randint(0, 15),
+    goods: rng.choice(["spirit herbs", "formation flags", "star-forged ores"]),
+  }));
+}
+
+export function acceptCaravan(c, offer) {
+  if (c.caravan) return ["You are already sworn to escort a merchant caravan."];
+  const dest = World.locById(c, offer?.toId);
+  const route = dest && World.path(c, c.location, dest.id, { roadsOnly: true });
+  if (!offer || offer.fromId !== c.location || !World.hasMarket(c) || !route || route.length < 2 ||
+      !World.locMarket(dest) || !Number.isSafeInteger(offer.reward) || offer.reward <= 0 || typeof offer.goods !== "string")
+    return ["That escort contract is no longer posted at this market."];
+  const hops = route.length - 1;
+  const maxValidReward = 45 + hops * 12;
+  const reward = Math.min(offer.reward, maxValidReward);
+  c.caravan = { fromId: offer.fromId, toId: dest.id, reward, goods: offer.goods,
+    hopsLeft: hops, ambushed: false };
+  return [`You accept the escort banner (押镖) for a convoy of ${offer.goods} bound for ${dest.name}.`];
+}
+
+export function tickCaravanTravel(c, rng) {
+  const contract = c.caravan;
+  if (!contract || !c.alive) return [];
+  const dest = World.locById(c, contract.toId);
+  const route = dest && World.path(c, c.location, dest.id, { roadsOnly: true });
+  if (!route) return [];
+  const remaining = route.length - 1;
+  if (remaining === contract.hopsLeft && remaining > 0) return [];
+  const prevHops = contract.hopsLeft;
+  contract.hopsLeft = remaining;
+  const lines = [];
+  const loc = World.currentLoc(c);
+  // Teleportation Array jumps skip overland ridge ambushes; overland roads roll ambush risk.
+  const viaPortal = remaining === 0 && prevHops > 1 && World.hasTeleportArray(loc) && World.hasTeleportArray(World.locById(c, contract.fromId));
+  if (!viaPortal && !contract.ambushed && rng.random() < 0.08 + (loc.unrest || 0) / 250) {
+    contract.ambushed = true;
+    c.hp = Math.max(1, c.hp - Math.round(c.maxHp * 0.15));
+    lines.push("Rogue cultivators descend from the ridge! You scatter the ambushers, taking minor wounds to keep the cargo intact.");
+  }
+  if (remaining > 0) return lines;
+  c.spiritStones += contract.reward;
+  c.caravansCompleted = (c.caravansCompleted || 0) + 1;
+  const favor = c.merchantFavor ||= {};
+  for (const id of [contract.fromId, contract.toId]) {
+    const node = World.locById(c, id);
+    World.shiftProsperity(node, 5);
+    World.shiftUnrest(node, -4);
+    favor[id] = Math.min(10, Math.max(favor[id] || 0, (favor[id] || 0) + 1));
+  }
+  c.caravan = null;
+  World.syncLocation(c);
+  if (c.caravansCompleted >= 3) Meta.unlock("caravan_lord");
+  lines.push(`✦ Your caravan rolls safely into ${dest.name}! The guild pays ${contract.reward} spirit stones and grants lasting Merchant Favor.`);
+  return lines;
+}
+
+/* ------------------------ spirit brews and banquets --------------------- */
+export function activeBrewEffects(c) {
+  const active = c.activeBrew;
+  return active && c.age < active.untilAge && Object.hasOwn(D.BREW_BY_KEY, active.key) ? D.BREW_BY_KEY[active.key] : {};
+}
+
+export function brewSpiritDrink(c, key) {
+  const brew = Object.hasOwn(D.BREW_BY_KEY, key) && D.BREW_BY_KEY[key];
+  if (!brew) return ["Unknown spirit brew."];
+  if (c.herbs < brew.herbs || c.spiritStones < brew.stones)
+    return [`Brewing ${brew.name} requires ${brew.herbs} herbs and ${brew.stones} spirit stones.`];
+  c.herbs -= brew.herbs;
+  c.spiritStones -= brew.stones;
+  addPillToxicity(c, -brew.toxPurge);
+  c.activeBrew = { key, untilAge: c.age + brew.duration };
+  return [`You steep and savor ${brew.name} (灵酒) — warm spirit aroma lingers in your meridians for ${brew.duration} years.`];
+}
+
+export function hostAbodeBanquet(c, rng) {
+  if (!c.abode || c.location !== c.abodeLocation) return ["Return to your Cave Abode to host a Dao Banquet."];
+  if (c.lastBanquetAge === c.age) return ["You have already hosted a banquet this year."];
+  const guests = (c.relationships || []).filter(n => n.alive &&
+    (n.resides || n.home === c.location || (n.home == null && ["companion", "disciple"].includes(n.role))));
+  if (!guests.length) return ["None of your companions, kin, or disciples are nearby to attend."];
+  const cost = 35 + guests.length * 5;
+  if (c.spiritStones < cost) return [`Preparing a spirit feast for ${guests.length} guest(s) requires ${cost} spirit stones.`];
+  c.spiritStones -= cost;
+  c.lastBanquetAge = c.age;
+  const social = activeBrewEffects(c).socialBonus || 0;
+  for (const guest of guests) {
+    guest.affinity = clamp((guest.affinity || 0) + rng.randint(4, 8) + social, -100, 100);
+    grantFavor(c, guest, 2 + Math.floor(social / 4));
+  }
+  return [`✦ Lanterns glow over your Cave Abode as you host a Dao Banquet (洞府雅集) for ${guests.map(guest => guest.name).join(", ")}. Warmth deepens every bond.`];
+}
+
+/* ------------------------ heavenly tribulation stances ------------------ */
+function anchorArray(c) {
+  return Object.keys(c.battleArrays || {}).find(key => c.battleArrays[key] > 0);
+}
+
+function stanceRequirement(c, stance) {
+  if (stance.needsArray && !anchorArray(c) && !c.abodeWard) return "Grounding the storm requires a Battle Array in stock or an installed Abode Ward.";
+  if (stance.needsNatal && !c.natalTreasure) return "Bind a Natal Treasure first before attempting a Thunder Quench.";
+  return null;
+}
+
+export function setTribulationStance(c, key) {
+  if (!Object.hasOwn(D.TRIBULATION_STANCE_BY_KEY, key)) return ["Unknown tribulation stance."];
+  const stance = D.TRIBULATION_STANCE_BY_KEY[key];
+  const requirement = stanceRequirement(c, stance);
+  if (requirement) return [requirement];
+  c.tribulationStance = key;
+  return [`You steady your breath and adopt the 「${stance.name}」 tribulation stance.`];
+}
+
+export function tribulationStanceEffect(c) {
+  const stances = D.TRIBULATION_STANCE_BY_KEY;
+  const stance = Object.hasOwn(stances, c.tribulationStance) ? stances[c.tribulationStance] : stances.standard;
+  return stanceRequirement(c, stance) ? stances.standard : stance;
+}
+
+export function reserveTribulationStance(c) {
+  const stance = tribulationStanceEffect(c);
+  let anchorExpended = false;
+  if (stance.needsArray) {
+    const key = anchorArray(c);
+    if (key) { c.battleArrays[key]--; anchorExpended = true; }
+    else if (c.abodeWard) { c.abodeWard = null; anchorExpended = true; }
+  }
+  c._tribStanceReserved = { key: stance.key, anchorExpended };
+  return stance;
+}
+
+export function consumeTribulationStance(c, won, rng, recordedKey = null) {
+  const reserved = c._tribStanceReserved || null;
+  const key = recordedKey || reserved?.key || tribulationStanceEffect(c).key;
+  const stance = D.TRIBULATION_STANCE_BY_KEY[key] || D.TRIBULATION_STANCE_BY_KEY.standard;
+  c._tribStanceReserved = null;
+  c.tribulationStance = "standard";
+  if (stance.needsArray) {
+    if (!reserved?.anchorExpended) {
+      const ak = anchorArray(c);
+      if (ak) c.battleArrays[ak]--;
+      else if (c.abodeWard) c.abodeWard = null;
+    }
+    return ["Your anchoring formation shatters in white light as it channels the Heavenly Tribulation into the earth."];
+  }
+  if (!won) return [];
+  if (stance.bodyGain) return [
+    `✦ Skyfire scours your bones and rebirths your flesh! (+${stance.bodyGain} Body Tempering)`,
+    ...advanceBodyTempering(c, stance.bodyGain),
+  ];
+  if (stance.refineSpirit && c.natalTreasure) {
+    const out = [];
+    const gained = bumpRefinement(c, c.natalTreasure, 1);
+    if (gained > 0) out.push(`✦ Heavenly thunder quenches your Natal Treasure to +${refineLevel(c, c.natalTreasure)}!`);
+    else { c.daoInsight += 15; out.push("✦ Your Natal Treasure already stands at peak +6 refinement — excess thunder crystallizes into +15 Dao Insight!"); }
+    if (c.weaponSpirit) {
+      if ((c.weaponSpirit.level || 0) < 10) {
+        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 0) + 1);
+        out.push(`Its awakened Weapon Spirit drinks the lightning and rises to Level ${c.weaponSpirit.level}.`);
+      } else {
+        c.daoInsight += 10;
+        out.push("Its Level-10 Weapon Spirit resonates at the zenith, sharing +10 Dao Insight.");
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+/* ------------------------ sect treaties and soul lanterns --------------- */
+function treatyAid(c) {
+  return Math.min(0.20, Object.values(c.sectTreaties || {}).filter(kind => kind === "ally").length * 0.04);
+}
+
+export function grantSectTreaty(c, sectKey, kind = "truce") {
+  if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind)) return false;
+  const standing = sectStanding(c, sectKey);
+  if (standing.broken) return false;
+  (c.sectTreaties ||= {})[sectKey] = kind;
+  if (c.ownSect?.threat?.key === sectKey) c.ownSect.threat = null;
+  return true;
+}
+
+export function proposeSectTreaty(c, sectKey, kind, rng) {
+  if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind))
+    return ["Choose an outside sect and propose either a sworn alliance or a truce."];
+  if (!c.sectKey && !c.ownSect) return ["Only a sect's envoy or founder may negotiate formal treaties."];
+  const treaties = c.sectTreaties ||= {};
+  if (treaties[sectKey] === kind) return ["That pact is already sealed in jade."];
+  const standing = sectStanding(c, sectKey);
+  if (standing.broken) return ["That sect lies shattered in ruin and cannot receive envoys."];
+  const favor = (c.world?.npcs || []).reduce((best, n) =>
+    n.alive && n.sectKey === sectKey ? Math.max(best, n.favor || 0) : best, 0);
+  const chance = clamp((kind === "ally" ? 0.25 : 0.45) + (c.charm || 0) / 300 + favor / 200 +
+    (c.intel?.exposedSect === sectKey ? 0.20 : 0), 0.08, 0.95);
+  const name = D.SECT_BY_KEY[sectKey][1];
+  if (rng.random() >= chance) return [`The elders of ${name} turn away your jade missive.`];
+  grantSectTreaty(c, sectKey, kind);
+  return [`✦ Seals are pressed in crimson wax — ${name} enters ${kind === "ally" ? "a sworn Alliance (盟约)" : "a Truce (停战)"} with your banner!`];
+}
+
+export function enshrineSoulLantern(c, npc) {
+  if (!npc?.alive || !c.world || (!(c.relationships || []).includes(npc) && !c.world.npcs?.includes(npc)))
+    return ["Select a living soul to bind to a Life-Soul Lantern."];
+  linkWorldNpc(c, npc);
+  const lanterns = c.soulLanterns ||= [];
+  if (lanterns.some(lantern => lantern.nid === npc.nid)) return [`${npc.name}'s Life-Soul Lantern already burns on your shrine.`];
+  lanterns.push({ nid: npc.nid, name: npc.name, role: npc.role, litAge: c.age });
+  return [`You kindle a Life-Soul Lantern (命魂灯) in your abode, linking its pale flame to ${npc.name}.`];
+}
+
+export function checkSoulLanterns(c) {
+  if (!c.soulLanterns?.length) return [];
+  const living = new Set([...(c.relationships || []), ...(c.world?.npcs || [])]
+    .filter(npc => npc.alive).map(npc => npc.nid));
+  const extinguished = c.soulLanterns.filter(lantern => !living.has(lantern.nid));
+  if (!extinguished.length) return [];
+  c.soulLanterns = c.soulLanterns.filter(lantern => living.has(lantern.nid));
+  c.daoInsight += extinguished.length * 12;
+  return extinguished.map(lantern => `🕯 The Life-Soul Lantern of ${lantern.name} shivers and goes dark. In silent grief over life's impermanence, you gain +12 Dao Insight.`);
+}
+
+/* ------------------------ scripture fusion ------------------------------ */
+export function fuseTechniques(c, rng, techA, techB, customName) {
+  if (c.realm < 4) return ["Reach Golden Core before attempting Scripture Fusion (功法融合)."];
+  if (techA === techB) return ["Choose two distinct scriptures to weave together."];
+  const customs = c.customTechs ||= [];
+  const learned = key => customs.find(tech => tech.key === key) ||
+    (c.techniques?.includes(key) && Object.hasOwn(D.TECHNIQUES, key) ? {
+      name: D.TECHNIQUES[key][0], tier: D.TECHNIQUES[key][1], qiBonus: D.TECHNIQUES[key][2],
+      atkPct: D.TECHNIQUES[key][3], skill: SKILLS[key],
+    } : null);
+  const a = learned(techA), b = learned(techB);
+  if (!a || !b) return ["You may only fuse scriptures you have already mastered."];
+  if (customs.length >= forgeTechCap(c)) return ["Your Sea of Consciousness cannot hold another self-created art yet."];
+  const elements = [...new Set([a, b].flatMap(tech =>
+    tech.skill?.elements || [tech.skill?.element || tech.element]).filter(Boolean))];
+  const damage = tech => (tech.skill?.dmg || 0) * (tech.skill?.hits || 1);
+  const suffix = rng.randint(0, 0xffffffff);
+  let index = customs.length;
+  let key = `custom_fusion_${suffix}_${index}`;
+  while (customs.some(tech => tech.key === key)) key = `custom_fusion_${suffix}_${++index}`;
+  const name = customName?.trim() || `${a.name} · ${b.name}`;
+  const desc = `A composite Dao art forged by fusing ${a.name} with ${b.name}.`;
+  const element = elements[0] || null;
+  const skill = forgedSkill({ id: key, tech: key, name, desc, element, elements,
+    qi: Math.max(a.skill?.qi || 14, b.skill?.qi || 14) + 4,
+    dmg: round2(Math.max(0.4, damage(a), damage(b)) * 1.18) });
+  customs.push({ key, name, tier: Math.min(3, Math.max(a.tier, b.tier) + 1), element, elements,
+    qiBonus: round2(Math.max(a.qiBonus || 0, b.qiBonus || 0) * 1.1),
+    atkPct: Math.max(a.atkPct || 0, b.atkPct || 0) + 2, blurb: desc, skill });
+  return [`✦ Yin and Yang converge in your mind — you fuse two scriptures into 「${name}」!`];
+}
+
+/* ------------------------ realm atlas and ancient steles ---------------- */
+export function recordRealmClear(c, themeKey) {
+  if (!Object.hasOwn(D.SECRET_REALM_BY_KEY, themeKey)) return [];
+  const atlas = c.realmAtlas ||= {};
+  atlas[themeKey] = (atlas[themeKey] || 0) + 1;
+  const theme = D.SECRET_REALM_BY_KEY[themeKey];
+  const stele = theme.element === "Fire" ? "stele_flame" : theme.element === "Metal" ? "stele_sword" : "stele_puppet";
+  return [`You ink the ley-lines of ${theme.name} into your Ruin Atlas (秘境堪舆).`, ...grantSteleFragment(c, stele, 1)];
+}
+
+export function grantSteleFragment(c, steleKey, n = 1) {
+  if (!Object.hasOwn(D.STELE_BY_KEY, steleKey) || !Number.isSafeInteger(n) || n <= 0) return [];
+  const fragments = c.steleFragments ||= {};
+  fragments[steleKey] = (fragments[steleKey] || 0) + n;
+  return [`You recover ${n} weathered rubbing${n > 1 ? "s" : ""} of the ${D.STELE_BY_KEY[steleKey].name}.`];
+}
+
+export function decipherStele(c, steleKey) {
+  if (!Object.hasOwn(D.STELE_BY_KEY, steleKey)) return ["No such ancient stele is recorded."];
+  const stele = D.STELE_BY_KEY[steleKey];
+  const deciphered = c.decipheredSteles ||= [];
+  if (deciphered.includes(steleKey)) return ["You have already unraveled the secrets of this stele."];
+  if ((c.steleFragments?.[steleKey] || 0) < stele.fragmentsNeeded)
+    return [`Deciphering the ${stele.name} requires ${stele.fragmentsNeeded} stele rubbings.`];
+  c.steleFragments[steleKey] -= stele.fragmentsNeeded;
+  deciphered.push(steleKey);
+  const lines = [`✦ Ancient script aligns in golden light — you decipher the ${stele.name} (古碑)!`];
+  if (stele.rewardKind === "flame_clue") lines.push(...discoverFlame(c, stele.rewardKey));
+  else if (stele.rewardKind === "array_boost") {
+    c.arraySkill = Math.min(100, (c.arraySkill || 0) + stele.rewardVal);
+    grantSpecialty(c, "beast_core", 3);
+    lines.push(`Forgotten mechanism diagrams flood your mind (+${stele.rewardVal} Array Mastery, +3 Beast Cores).`);
+  } else if (stele.rewardKind === "dao_insight") {
+    c.daoInsight += stele.rewardVal;
+    lines.push(`Sword-intent echoes across millennia (+${stele.rewardVal} Dao Insight).`);
+  }
+  return lines;
+}
+
+/* ------------------------ merit and active epithet boons ----------------- */
+export function meritTier(c) {
+  const karma = c.karma || 0;
+  if (karma >= 90) {
+    Meta.unlock("merit_halo");
+    return "halo";
+  }
+  if (karma >= 30) return "righteous";
+  if (karma <= -70) return "karma_fire";
+  if (karma <= -30) return "sinful";
+  return "balanced";
+}
+
+export function setActiveEpithet(c, id) {
+  const epithet = c.epithets?.find(e => e.id === id);
+  if (id != null && !epithet) return ["You have not yet earned that epithet."];
+  c.activeEpithetId = epithet?.id ?? null;
+  return [epithet ? `✦ You bear the title 「${epithet.text}」 across the Nine Heavens — its renown empowers your path.` : "Your highest-tier epithet now leads your name."];
+}
+
+export function activeEpithetBoon(c) {
+  const epithet = activeEpithet(c);
+  return epithet ? D.epithetBoonOf(epithet.id) : {};
+}
+
+/* -------------------------- Living world -------------------------------- */
+
+export function recordRumor(c, text, kind = "world", locId = c.location) {
+  if (!c.world || typeof text !== "string" || !text.trim()) return null;
+  const rumor = { y: c.age, text, kind, locId };
+  const rumors = c.world.rumors ??= [];
+  rumors.unshift(rumor);
+  if (rumors.length > 40) rumors.length = 40;
+  return rumor;
+}
+
+function recordEraDeed(c, text, kind, locId = c.location) {
+  const history = c.world.eraHistory ??= [];
+  history.unshift({ y: c.age, era: c.era, text, kind, locId });
+  if (history.length > 40) history.length = 40;
+}
+
+export function regionalSentiment(c, locId = c.location) {
+  const score = World.locById(c, locId)?.sentiment ?? 0;
+  const [, label, cn, tier] = D.sentimentTierOf(score);
+  return { score, label, cn, tier };
+}
+
+function recordSiteLegacy(c, loc, kind, details, summary) {
+  Meta.recordWorldLegacy({
+    kind, biome: loc.biome, locName: loc.name, builderName: c.name, summary, ...details,
+  });
+}
+
+export function nourishSpiritVein(c, locId, rng = new RNG()) {
+  const loc = World.locById(c, locId);
+  if (!c.alive || !loc || !(c.arraySkill >= 20)) return ["Nourishing a Spirit Vein demands a valid site and at least 20 Array Mastery."];
+  const grade = World.veinGradeOf(loc);
+  if (grade >= 5) return ["This Spirit Vein already gleams as a Grade-5 Immortal Vein."];
+  const specialty = D.specialtiesForBiome(loc.biome).find(spec => spec.key !== "beast_core");
+  const cost = 60 * grade;
+  if (!specialty || !(c.spiritStones >= cost) || !(c.specialties?.[specialty.key] >= 1))
+    return [`Channeling the ley-lines requires ${cost} spirit stones and 1 ${specialty ? specialty.name : "regional specialty"}.`];
+  c.spiritStones -= cost;
+  c.specialties[specialty.key]--;
+  World.shiftVein(loc, 1);
+  World.shiftProsperity(loc, rng.randint(5, 8));
+  World.shiftSentiment(loc, 10);
+  World.syncLocation(c);
+  const text = `✦ Jade light surges beneath ${loc.name} — you nourish its Spirit Vein (灵脉) to Grade ${loc.vein}!`;
+  Meta.unlock("vein_shaper");
+  recordSiteLegacy(c, loc, "vein", { veinGrade: loc.vein }, text);
+  return [text];
+}
+
+export function drainSpiritVein(c, locId) {
+  const loc = World.locById(c, locId);
+  const grade = World.veinGradeOf(loc);
+  if (!c.alive || !loc || grade <= 1) return ["No surplus dragon-vein qi remains to siphon from this earth."];
+  World.shiftVein(loc, -1);
+  c.qi += qiToNext(c) * (0.25 + grade * 0.1);
+  c.spiritStones += 35 * grade;
+  c.karma -= 18;
+  World.shiftUnrest(loc, 12);
+  World.shiftProsperity(loc, -8);
+  World.shiftSentiment(loc, -20);
+  World.syncLocation(c);
+  const text = `☠ You tear open the earth at ${loc.name} and siphon its Spirit Vein — surging with raw qi and ${35 * grade} spirit stones as the hills turn barren.`;
+  recordRumor(c, `${c.name} ruthlessly drained the Spirit Vein at ${loc.name}.`, "vein", locId);
+  return [text];
+}
+
+export function relocateSpiritVein(c, fromLocId) {
+  const from = World.locById(c, fromLocId);
+  const to = World.locById(c, c.abodeLocation);
+  if (!c.alive || !(c.realm >= 6) || !from || !to || from === to)
+    return ["Relocating a Spirit Vein demands Spirit Severing (Realm 6+), a Cave Abode, and a distinct source site."];
+  if (World.veinGradeOf(from) <= 1 || World.veinGradeOf(to) >= 5)
+    return ["The source must hold Grade 2+ spirit veins and your Cave Abode must be below Grade 5."];
+  World.shiftVein(from, -1);
+  World.shiftVein(to, 1);
+  const text = `✦ Dragon-lines roar across the clouds as you draw a vein grade from ${from.name} to anchor beneath ${to.name} (移脉定鼎)!`;
+  recordSiteLegacy(c, to, "vein", { veinGrade: to.vein }, text);
+  return [text];
+}
+
+const STATIONED_ROLES = new Set(["sectmaster", "elder", "master"]);
+function wanderingNpcs(c) {
+  return (c.world?.npcs || []).filter(n => n?.alive && !n.resides && !n.gatheringVisit
+    && !STATIONED_ROLES.has(n.role) && !/Sect Master|Grand Elder/i.test(n.title || ""));
+}
+
+export function tickRoamingNpcs(c, rng = new RNG()) {
+  const world = c.world;
+  if (!world || world.lastRoamingAge === c.age) return 0;
+  world.lastRoamingAge = c.age;
+  const gatherings = new Set(activeGatherings(c).map(g => g.locId));
+  const afflicted = new Set(activeCalamities(c).flatMap(calamity => calamity.locations));
+  const appeal = new Map(world.locations.map(loc => [loc.id, (loc.prosperity ?? 50) - (loc.unrest ?? 0)
+    + (gatherings.has(loc.id) ? 35 : 0)
+    + (loc.type === "academy" || loc.landmark?.key === "dao_academy" ? 22 : 0)
+    - (afflicted.has(loc.id) ? 100 : 0)]));
+  const moves = [];
+  for (const npc of wanderingNpcs(c)) {
+    const from = World.locById(c, npc.home);
+    if (!from) continue;
+    const destinations = [];
+    let best = appeal.get(from.id);
+    for (const id of from.links || []) {
+      const score = appeal.get(id);
+      if (score > best) {
+        best = score;
+        destinations.length = 0;
+      }
+      if (score === best && score > appeal.get(from.id)) destinations.push(World.locById(c, id));
+    }
+    if (destinations.length) moves.push({ npc, from, destinations });
+  }
+  for (const { npc, from, destinations } of rng.sample(moves, Math.min(14, moves.length))) {
+    moveWanderingNpc(npc, from, rng.choice(destinations));
+  }
+  return Math.min(14, moves.length);
+}
+
+function moveWanderingNpc(npc, from, to) {
+  npc.home = to.id;
+  if (npc.demonic) {
+    liftDemonUnrest(from);
+    World.shiftUnrest(to, 2);
+  }
+}
+
+export function sponsorSettlement(c, locId) {
+  const loc = World.locById(c, locId);
+  if (!c.alive || !loc || !World.typeOf(loc).settle) return ["Choose a settlement to sponsor."];
+  const cost = 100;
+  if (!(c.spiritStones >= cost)) return [`Sponsoring ${loc.name} requires ${cost} stones.`];
+  c.spiritStones -= cost;
+  loc.invested = Math.min(100, (loc.invested || 0) + 20);
+  World.shiftProsperity(loc, 10);
+  World.shiftUnrest(loc, -6);
+  World.shiftSentiment(loc, 10);
+  const newcomers = wanderingNpcs(c).filter(n => n.home !== locId && World.locById(c, n.home))
+    .sort((a, b) => Number(loc.links?.includes(b.home)) - Number(loc.links?.includes(a.home))).slice(0, 2);
+  for (const npc of newcomers) moveWanderingNpc(npc, World.locById(c, npc.home), loc);
+  World.syncLocation(c);
+  return [`✦ You patronize ${loc.name} with ${cost} spirit stones — lanterns brighten the avenues and ${newcomers.length} wandering cultivator${newcomers.length === 1 ? "" : "s"} settle in.`];
+}
+
+export function ensureMarketDemand(c) {
+  if (!c.world) return {};
+  const demand = c.world.marketDemand ??= {};
+  for (const spec of D.BIOME_SPECIALTIES) {
+    demand[spec.key] = Number.isFinite(demand[spec.key]) ? clamp(demand[spec.key], 0.72, 1.38) : 1;
+  }
+  return demand;
+}
+
+export function marketDemandMult(c, specKey) {
+  if (!Object.hasOwn(D.SPECIALTY_BY_KEY, specKey)) return 1;
+  const demand = c.world?.marketDemand?.[specKey];
+  return Number.isFinite(demand) ? clamp(demand, 0.72, 1.38) : 1;
+}
+
+export function shiftMarketDemand(c, specKey, delta) {
+  if (!c.world || !Object.hasOwn(D.SPECIALTY_BY_KEY, specKey) || !Number.isFinite(delta))
+    return marketDemandMult(c, specKey);
+  const demand = ensureMarketDemand(c);
+  return demand[specKey] = clamp(demand[specKey] + delta, 0.72, 1.38);
+}
+
+export function tickMarketDemand(c, rng = new RNG()) {
+  const world = c.world;
+  if (!world || world.lastMarketDemandAge === c.age) return;
+  world.lastMarketDemandAge = c.age;
+  const demand = ensureMarketDemand(c);
+  for (const spec of D.BIOME_SPECIALTIES) {
+    const disruption = world.locations.some(l => l.biome === spec.biome && calamityAtLoc(c, l.id));
+    demand[spec.key] = clamp(1 + (demand[spec.key] - 1) * 0.8
+      + rng.uniform(-0.08, 0.08) + (disruption ? 0.08 : 0), 0.72, 1.38);
+  }
+}
+
+export function openTradeRoute(c, fromId, toId) {
+  const from = World.locById(c, fromId), to = World.locById(c, toId);
+  if (!c.alive || !from || !to || from === to || from.links?.includes(toId) || to.links?.includes(fromId))
+    return ["Choose two locations without a direct road."];
+  const road = World.path(c, fromId, toId, { roadsOnly: true });
+  if (!road || road.length < 3 || road.length > 4) return ["The sites must be two or three road hops apart."];
+  const cost = 70 * (road.length - 1);
+  if (!(c.spiritStones >= cost)) return [`Opening this road requires ${cost} stones.`];
+  c.spiritStones -= cost;
+  (from.links ??= []).push(toId);
+  (to.links ??= []).push(fromId);
+  World.shiftProsperity(from, 6);
+  World.shiftProsperity(to, 6);
+  World.syncLocation(c);
+  return [`✦ Guild banners raise along newly cleared mountain passes — a direct trade road (商道通衢) now links ${from.name} and ${to.name}!`];
+}
+
+export function activeCalamities(c) {
+  return (c.world?.calamities || []).filter(calamity => c.age < calamity.endAge);
+}
+
+export function calamityAtLoc(c, locId = c.location) {
+  return activeCalamities(c).find(calamity => calamity.locations.includes(locId)) || null;
+}
+
+export function tickCalamities(c, rng = new RNG()) {
+  const world = c.world;
+  if (!world || world.lastCalamityAge === c.age) return [];
+  world.lastCalamityAge = c.age;
+  const active = world.calamities = activeCalamities(c);
+  const lines = [];
+  const affected = new Set(active.flatMap(calamity => calamity.locations));
+  const sheltered = new Set(world.locations.filter(l => World.isProtectedByPagoda(c, l.id)).map(l => l.id));
+
+  for (const calamity of active) {
+    const spec = D.CALAMITY_BY_KEY[calamity.key];
+    if (!spec) continue;
+    const spread = new Set();
+    for (const locId of calamity.locations) {
+      const loc = World.locById(c, locId);
+      if (!loc || sheltered.has(locId)) continue;
+      World.shiftUnrest(loc, spec.unrestDelta);
+      World.shiftProsperity(loc, spec.prospDelta);
+      if (rng.random() < spec.veinRisk) World.shiftVein(loc, -1);
+      for (const neighbor of loc.links || []) {
+        if (!World.locById(c, neighbor) || affected.has(neighbor) || sheltered.has(neighbor) || spread.size >= spec.severity) continue;
+        if (rng.random() < spec.spreadChance) {
+          spread.add(neighbor);
+          affected.add(neighbor);
+        }
+      }
+    }
+    calamity.locations.push(...spread);
+  }
+  if (active.length < 2 && rng.random() < 0.18) {
+    const site = rng.choice(world.locations.filter(l => !affected.has(l.id) && !sheltered.has(l.id)));
+    if (site) {
+      const spec = rng.choice(D.WORLD_CALAMITIES);
+      active.push({ key: spec.key, locId: site.id, locations: [site.id], startAge: c.age, endAge: c.age + spec.severity + 2 });
+      const line = `☄ A World Calamity — ${spec.name} (${spec.cn}) — has erupted at ${site.name}!`;
+      recordRumor(c, line, "calamity", site.id);
+      lines.push(line);
+    }
+  }
+  World.syncLocation(c);
+  return lines;
+}
+
+export function spawnCalamity(c, key, locId = c.location) {
+  const spec = Object.hasOwn(D.CALAMITY_BY_KEY, key) && D.CALAMITY_BY_KEY[key];
+  const loc = World.locById(c, locId);
+  if (!c.world || !spec || !loc) return null;
+  const list = c.world.calamities = activeCalamities(c);
+  const existing = list.find(cal => cal.locations.includes(loc.id));
+  if (existing) return existing;
+  const entry = {
+    id: `cal_${spec.key}_${loc.id}_${c.age}`,
+    key: spec.key,
+    locId: loc.id,
+    locations: [loc.id],
+    startAge: c.age,
+    endAge: c.age + spec.severity + 2,
+  };
+  list.push(entry);
+  if (!World.isProtectedByPagoda(c, loc.id)) {
+    World.shiftUnrest(loc, Math.round(spec.unrestDelta * 0.6));
+  }
+  recordRumor(c, `☄ A World Calamity — ${spec.name} (${spec.cn}) — has erupted at ${loc.name}!`, "calamity", loc.id);
+  World.syncLocation(c);
+  return entry;
+}
+
+export function quellCalamity(c, locId, rng = new RNG(), opts = {}) {
+  const loc = World.locById(c, locId);
+  const calamity = calamityAtLoc(c, locId);
+  const spec = D.CALAMITY_BY_KEY[calamity?.key];
+  if (!c.alive || !loc || !spec) return ["There is no active calamity to quell there."];
+  const free = !!opts.free;
+  const herbs = free ? 0 : (spec.quellHerbs || 0);
+  const cost = free ? 0 : (spec.quellCost || 0);
+  if (!free) {
+    if (!(c.realm >= spec.minRealm) || !(c.spiritStones >= cost)
+      || (herbs > 0 && !(c.herbs >= herbs))
+      || (spec.quellKind === "array" && !(c.arraySkill >= spec.quellArray)))
+      return [`Quelling ${spec.name} requires Realm ${spec.minRealm}, ${cost} stones, ${herbs} herbs${spec.quellArray ? `, and ${spec.quellArray} Array Mastery` : ""}.`];
+    if (spec.quellKind === "combat" && c.realm === spec.minRealm && rng.random() < 0.25) {
+      c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.15));
+      return [`You are wounded while trying to defeat ${spec.name}.`];
+    }
+    c.spiritStones -= cost;
+    if (herbs) c.herbs -= herbs;
+  }
+  c.world.calamities = c.world.calamities.filter(event => event !== calamity);
+  if (!opts.skipRewards) {
+    c.karma += spec.karmaGain;
+    c.reputation += spec.repGain;
+  }
+  for (const id of calamity.locations) {
+    const site = World.locById(c, id);
+    if (!site) continue;
+    if (!World.isProtectedByPagoda(c, id)) {
+      World.shiftUnrest(site, -spec.unrestDelta);
+      World.shiftProsperity(site, -spec.prospDelta);
+      World.shiftSentiment(site, 12);
+    } else {
+      // Pagoda-shielded sites suffered no calamity erosion; grant gratitude only.
+      World.shiftSentiment(site, 6);
+    }
+  }
+  if (!World.isProtectedByPagoda(c, locId)) World.shiftVein(loc, 1);
+  World.syncLocation(c);
+  const text = `✦ You quell the ${spec.name} (${spec.cn}) at ${loc.name} — skies clear across the border and grateful crowds hail your name!`;
+  recordRumor(c, text, "calamity", locId);
+  recordEraDeed(c, text, "calamity", locId);
+  Meta.unlock("calamity_breaker");
+  return [text];
+}
+
+export function exploitCalamity(c, locId, rng = new RNG()) {
+  const loc = World.locById(c, locId);
+  const calamity = calamityAtLoc(c, locId);
+  const spec = D.CALAMITY_BY_KEY[calamity?.key];
+  if (!c.alive || !loc || !spec || !(c.realm >= spec.minRealm))
+    return ["You need an active calamity and sufficient cultivation to harvest its chaotic essence."];
+  if (calamity.lastHarvestAge === c.age) return ["You have already plundered this calamity's chaos this year."];
+  calamity.lastHarvestAge = c.age;
+  c.spiritStones += spec.exploitGain;
+  grantSpecialty(c, "beast_core", rng.randint(1, spec.severity));
+  c.qi += qiToNext(c) * 0.5;
+  c.karma += spec.exploitKarma;
+  World.shiftSentiment(loc, -18);
+  World.shiftUnrest(loc, 5);
+  World.syncLocation(c);
+  const text = `☠ Amid smoke and wailing at ${loc.name}, you siphon the ${spec.name}'s chaos for ${spec.exploitGain} spirit stones, beast cores, and surging qi.`;
+  recordRumor(c, `${c.name} plundered the ${spec.name} at ${loc.name} while mortals suffered.`, "calamity", locId);
+  return [text];
+}
+
+function teachWorldNpc(npc, teacherRealm, rng) {
+  if (npc.realm == null) return;
+  if (npc.realm < teacherRealm && npc.geno?.rootKey !== "none") {
+    npc.cultProgress = Math.max(npc.cultProgress || 0, 1);
+    advanceNpc(npc, rng);
+  }
+  npc.power = Math.max(npc.power || 0, npcPower(npc)) + rng.randint(2, 5);
+}
+
+export function recordDaoLecture(c, rng = new RNG()) {
+  const loc = World.currentLoc(c);
+  if (!c.alive || !loc) return [];
+  c.lastDaoLectureAge = c.age;
+  syncUnifiedNpcs(c);
+  const locals = new Set([...(c.world?.npcs || []), ...(c.relationships || [])]);
+  for (const npc of locals) {
+    if (!npc?.alive || (npc.home !== loc.id && !(npc.resides && c.abodeLocation === loc.id))) continue;
+    teachWorldNpc(npc, c.realm, rng);
+    npc.affinity = clamp((npc.affinity || 0) + 6, -100, 100);
+    grantFavor(c, npc, 2);
+  }
+  World.shiftUnrest(loc, -12);
+  World.shiftProsperity(loc, 8);
+  World.shiftSentiment(loc, 15);
+  World.syncLocation(c);
+  Meta.unlock("dao_preacher");
+  recordRumor(c, `${c.name} held a Public Dao Lecture at ${loc.name}.`, "lecture", loc.id);
+  return [`✦ Golden lotus-light lingers as you hold a Public Dao Lecture (开坛讲道) in ${loc.name} — listeners bow in enlightenment and peace settles over the streets.`];
+}
+
+export function holdDaoLecture(c, rng = new RNG()) {
+  const loc = World.currentLoc(c);
+  if (!c.alive || !(c.realm >= 4) || !loc || !World.typeOf(loc).settle)
+    return ["A Dao lecture requires Realm 4 and a settlement."];
+  if (c.lastDaoLectureAge === c.age) return ["You have already delivered a Dao lecture this year."];
+  if (!c.daos?.length && !c.techniques?.some(key => techTier(c, key) >= 2)
+    && !c.customTechs?.some(tech => tech.tier >= 2)) return ["You must know a Dao or a Tier 2 technique to teach."];
+  c.reputation += 10;
+  c.karma += 12;
+  c.daoInsight += rng.randint(8, 12);
+  return recordDaoLecture(c, rng);
+}
+
+export function mediateSectWar(c, sectA, sectB, rng = new RNG()) {
+  if (!c.alive || sectA === sectB || !SECT_KEYS.includes(sectA) || !SECT_KEYS.includes(sectB)
+    || !mediateSectTruce(c, sectA, sectB)) return ["Choose two sects currently at war to broker peace."];
+  const locations = c.world?.locations || [];
+  for (const loc of locations) {
+    const opponent = loc.controlSect === sectA ? sectB : loc.controlSect === sectB ? sectA : null;
+    if (opponent && loc.links?.some(id => World.locById(c, id)?.controlSect === opponent)) World.shiftUnrest(loc, -10);
+  }
+  for (const key of [sectA, sectB]) {
+    const members = (c.world?.npcs || []).filter(n => n?.alive && n.sectKey === key);
+    if (members.length) grantFavor(c, rng.choice(members), 4);
+  }
+  c.karma += 20;
+  c.reputation += 15;
+  World.syncLocation(c);
+  return [`✦ Under your mediation (调停宗战), the ${sectShort(sectA)} and ${sectShort(sectB)} sheathe their swords and seal a border truce!`];
+}
+
+export function inciteSectWar(c, sectA, sectB, rng = new RNG()) {
+  if (!c.alive || sectA === sectB || !SECT_KEYS.includes(sectA) || !SECT_KEYS.includes(sectB))
+    return ["Choose two distinct sects."];
+  const w = ensureSectWorld(c);
+  if (w[sectA].broken || w[sectB].broken || ["ally", "war"].includes(sectRelOf(c, sectA, sectB)))
+    return ["Only standing sects that are neither allied nor already at war may be incited."];
+  const cost = 160;
+  if (!(c.spiritStones >= cost) || ![sectA, sectB].includes(c.intel?.exposedSect))
+    return [`Stoking a proxy war requires ${cost} spirit stones and Pavilion intelligence on one of the two sects.`];
+  c.spiritStones -= cost;
+  c.intel.exposedSect = null;
+  w[sectA].rel[sectB] = w[sectB].rel[sectA] = "war";
+  w[sectA].warYears[sectB] = w[sectB].warYears[sectA] = 0;
+  c.karma -= rng.randint(16, 22);
+  const text = `⚔ Whispered schemes bear bitter fruit — war erupts between ${sectShort(sectA)} and ${sectShort(sectB)}!`;
+  recordRumor(c, text, "sectwar", World.sectSeat(c, sectA)?.id ?? c.location);
+  return [text];
+}
+
+export function restoreFallenSect(c, sectKey) {
+  if (!c.alive || !SECT_KEYS.includes(sectKey) || sectKey === c.sectKey)
+    return ["Choose an outside fallen sect to rebuild."];
+  const sect = ensureSectWorld(c)[sectKey], seat = World.sectSeat(c, sectKey);
+  const cost = 420, prestige = 60;
+  if (!sect.broken || !seat) return ["Only a shattered sect with a known mountain seat may be restored."];
+  if (!(c.spiritStones >= cost) || !(c.ownSect?.prestige >= prestige))
+    return [`Rebuilding ${sectShort(sectKey)} requires ${cost} spirit stones and ${prestige} prestige from your founded sect.`];
+  c.spiritStones -= cost;
+  c.ownSect.prestige -= prestige;
+  sect.broken = 0;
+  sect.strength = sectBaseMight(D.SECT_BY_KEY[sectKey]) * 0.7;
+  grantSectTreaty(c, sectKey, "ally");
+  World.setControlSect(seat, sectKey);
+  World.shiftUnrest(seat, -20);
+  World.shiftProsperity(seat, 15);
+  World.shiftSentiment(seat, 12);
+  World.syncLocation(c);
+  return [`✦ New bells ring atop ${seat.name} — you rebuild the ${sectShort(sectKey)} (重立山门) and bind them in sworn alliance!`];
+}
+
+export function collectDreadTribute(c, locId) {
+  const loc = World.locById(c, locId);
+  if (!c.alive || !loc || !(c.realm >= 4) || regionalSentiment(c, locId).score > -45)
+    return ["Exacting Dread Tribute demands Golden Core (Realm 4+) and regional dread (−45 sentiment or lower)."];
+  if (c.lastDreadTributeAge === c.age) return ["You have already exacted Dread Tribute this year."];
+  c.lastDreadTributeAge = c.age;
+  const stones = 40 + Math.floor((loc.prosperity ?? 50) / 2);
+  c.spiritStones += stones;
+  c.herbs += 5;
+  c.karma -= 18;
+  World.shiftUnrest(loc, 10);
+  World.shiftSentiment(loc, -8);
+  World.syncLocation(c);
+  const text = `☠ Trembling elders lay ${stones} spirit stones and 5 spirit herbs before your cloak at ${loc.name} (索取供奉).`;
+  recordRumor(c, `${c.name} exacted fearful tribute from ${loc.name}.`, "tribute", locId);
+  return [text];
+}
+
+export function nudgeEraMomentum(c, targetEra, delta = 25, rng = new RNG()) {
+  if (!c.world || !D.ERA_BY_KEY?.[targetEra] || !Number.isFinite(delta) || delta <= 0) return null;
+  if (c.era === targetEra) return { shifted: false, era: targetEra, score: 0 };
+  const previous = c.world.eraMomentum;
+  const score = (previous?.era === targetEra ? previous.score : 0) + delta;
+  if (score < 100) {
+    c.world.eraMomentum = { era: targetEra, score };
+    return { shifted: false, era: targetEra, score };
+  }
+  c.era = targetEra;
+  c.eraYears = rng.randint(25, 54);
+  c.world.eraMomentum = { era: null, score: 0 };
+  const text = `✦ Heaven's tide turns — a new era dawns: ${D.eraAt(c.era)[1]}!`;
+  recordEraDeed(c, text, "era");
+  Meta.unlock("era_turner");
+  return { shifted: true, era: targetEra, score: 100, text };
+}
+
+export function performEraRitual(c, ritualKey, rng = new RNG()) {
+  const ritual = Object.hasOwn(D.ERA_RITUAL_BY_KEY, ritualKey) && D.ERA_RITUAL_BY_KEY[ritualKey];
+  if (!c.alive || !c.world || !ritual) return ["Choose a known celestial ritual."];
+  if (c.era === ritual.targetEra) return ["Heaven's tide already flows in the era this rite invokes."];
+  if (!(c.realm >= ritual.minRealm) || !(c.arraySkill >= ritual.minArray)
+    || !(c.spiritStones >= ritual.stones) || !(c.herbs >= ritual.herbs)
+    || !(c.karma >= ritual.karmaReq) || (ritual.maxKarma != null && c.karma > ritual.maxKarma))
+    return [`You do not yet meet the realm, formation, material, or karmic threshold for ${ritual.name}.`];
+  c.spiritStones -= ritual.stones;
+  c.herbs -= ritual.herbs;
+  c.karma += ritual.karmaDelta;
+  const res = nudgeEraMomentum(c, ritual.targetEra, ritual.momentum, rng);
+  if (!res?.shifted) {
+    return [`✦ Celestial banners stir above the clouds as you conduct ${ritual.name} (${ritual.cn}) — Era Momentum climbs to ${res?.score || 0}/100.`];
+  }
+  return [`✦ The firmament answers ${ritual.name} (${ritual.cn}) — a new era dawns: ${D.eraAt(c.era)[1]}!`];
+}
+
+export function grantLandmark(c, locId, key) {
+  const loc = World.locById(c, locId);
+  const spec = Object.hasOwn(D.LANDMARK_BY_KEY, key) && D.LANDMARK_BY_KEY[key];
+  if (!loc || !spec) return { installed: false, existing: null, loc, spec };
+  if (loc.landmark) return { installed: false, existing: loc.landmark, loc, spec };
+  loc.landmark = { key, builderName: c.name, builtAge: c.age };
+  World.shiftProsperity(loc, spec.prospBonus);
+  World.shiftUnrest(loc, -spec.unrestReduce);
+  World.shiftSentiment(loc, 10);
+  World.syncLocation(c);
+  const text = `✦ Carved jade and formation stone rise above ${loc.name} — you raise the ${spec.name} (${spec.cn}) for ages to come!`;
+  recordEraDeed(c, text, "landmark", loc.id);
+  recordSiteLegacy(c, loc, "landmark", { landmarkKey: key }, text);
+  Meta.unlock("realm_architect");
+  return { installed: true, existing: null, loc, spec, text };
+}
+
+export function buildLandmark(c, locId, key) {
+  const loc = World.locById(c, locId);
+  const spec = Object.hasOwn(D.LANDMARK_BY_KEY, key) && D.LANDMARK_BY_KEY[key];
+  if (!c.alive || !loc || !spec) return ["Choose a valid location and landmark blueprint."];
+  if (loc.landmark) return ["A great monument already crowns this location."];
+  if (!(c.realm >= spec.minRealm) || !(c.arraySkill >= spec.minArray)
+    || !(c.spiritStones >= spec.stones) || !(c.herbs >= spec.herbs) || !(c.specialties?.[spec.specialty] >= 1))
+    return [`Constructing ${spec.name} requires ${D.REALMS[spec.minRealm][0]}, ${spec.minArray} Array Mastery, ${spec.stones} stones, ${spec.herbs} herbs, and 1 ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
+  c.spiritStones -= spec.stones;
+  c.herbs -= spec.herbs;
+  c.specialties[spec.specialty]--;
+  const res = grantLandmark(c, locId, key);
+  return [res.text || `You build the ${spec.name} at ${loc.name}.`];
+}
+
+export function tickLandmarks(c) {
+  const world = c.world;
+  if (!world || world.lastLandmarksAge === c.age) return [];
+  world.lastLandmarksAge = c.age;
+  let stones = 0, insight = 0;
+  for (const loc of world.locations) {
+    const landmark = loc.landmark;
+    if (!landmark || !Object.hasOwn(D.LANDMARK_BY_KEY, landmark.key)) continue;
+    const spec = D.LANDMARK_BY_KEY[landmark.key];
+    World.shiftProsperity(loc, spec.prospBonus);
+    World.shiftUnrest(loc, -spec.unrestReduce);
+    if (spec.blocksCalamity) {
+      for (const id of loc.links || []) World.shiftUnrest(World.locById(c, id), -Math.ceil(spec.unrestReduce / 2));
+    }
+    if (landmark.key === "dao_academy") {
+      for (const npc of world.npcs || []) {
+        if (npc?.alive && npc.home === loc.id && npc.geno && npc.geno.rootKey !== "none")
+          npc.cultProgress = (npc.cultProgress || 0) + 0.2;
+      }
+    }
+    stones += spec.yearlyStones;
+    insight += spec.yearlyInsight;
+  }
+  World.syncLocation(c);
+  c.spiritStones += stones;
+  c.daoInsight += insight;
+  return stones || insight ? [`The realm’s landmarks yield ${stones} stones and ${insight} Dao Insight.`] : [];
 }

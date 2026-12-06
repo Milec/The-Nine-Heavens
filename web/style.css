@@ -2208,3 +2208,175 @@ body::after {
   .sheet-visage { gap: 11px; padding: 11px; }
   .sheet-visage-art { width: 76px; height: 76px; }
 }
+
+/* --- Wave 3 Living Cosmos UI accents (zero-bloat contextual badges & arrays) --- */
+.w3-callout {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 95, .36);
+  background: linear-gradient(135deg, rgba(28, 34, 52, .82), rgba(16, 20, 34, .9));
+  font-size: .82rem;
+  line-height: 1.45;
+}
+.w3-callout strong { display: block; color: var(--accent); margin-bottom: 3px; font-weight: 600; }
+.w3-callout p { margin: 0; color: var(--ink2); }
+.w3-callout.warn { border-color: rgba(230, 178, 76, .52); background: linear-gradient(135deg, rgba(46, 36, 18, .72), rgba(18, 20, 30, .88)); }
+.w3-callout.danger { border-color: rgba(215, 86, 86, .52); background: linear-gradient(135deg, rgba(48, 18, 22, .74), rgba(18, 16, 26, .88)); }
+.w3-callout.danger strong { color: #f08e8e; }
+
+.w3-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+.pill-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(16, 21, 35, .82);
+  color: var(--ink2);
+  font-size: .78rem;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.pill-btn:hover { border-color: var(--accent); color: var(--ink); }
+.pill-btn.active {
+  border-color: var(--accent);
+  background: rgba(212, 175, 95, .18);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.trove-cell.natal {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(212, 175, 95, .45), inset 0 0 14px rgba(212, 175, 95, .14);
+}
+.trove-cell.natal .grade-cn { color: var(--accent); font-weight: 700; }
+
+.wm-badge-gathering {
+  background: radial-gradient(circle, #f8e29c 0%, #c68d28 100%);
+  color: #161108;
+  box-shadow: 0 0 8px rgba(248, 226, 156, .75);
+}
+.wm-badge-echo {
+  background: radial-gradient(circle, #a8e4dc 0%, #2d7a74 100%);
+  color: #071618;
+  box-shadow: 0 0 8px rgba(130, 220, 210, .65);
+}
+
+/* Tactical Grid Battle Array overlays */
+.gc-cell.has-array {
+  box-shadow: inset 0 0 0 1.5px rgba(212, 175, 95, .58), inset 0 0 12px rgba(212, 175, 95, .18);
+}
+.gc-cell.has-array.array-damage {
+  box-shadow: inset 0 0 0 1.5px rgba(132, 198, 255, .72), inset 0 0 14px rgba(110, 172, 255, .24);
+}
+.gc-cell.has-array.array-sanctuary {
+  box-shadow: inset 0 0 0 1.5px rgba(114, 224, 166, .7), inset 0 0 14px rgba(90, 210, 150, .24);
+}
+.gc-cell.has-array.array-drain {
+  box-shadow: inset 0 0 0 1.5px rgba(226, 98, 120, .72), inset 0 0 14px rgba(205, 62, 86, .24);
+}
+.gc-arr-rune {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: .56rem;
+  line-height: 1;
+  color: rgba(242, 216, 148, .85);
+  pointer-events: none;
+  z-index: 2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .85);
+}
+
+/* ==================== Wave 4 Immortal Cosmos Styles ==================== */
+.w4-stance-box {
+  margin: 4px 0 10px;
+  padding: 9px 11px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(212, 175, 95, .36);
+  background: linear-gradient(145deg, rgba(28, 30, 48, .86), rgba(14, 17, 29, .92));
+}
+.w4-stance-head {
+  font-size: .78rem;
+  color: var(--ink2);
+  margin-bottom: 4px;
+}
+.w4-stance-head b { color: var(--accent); }
+.w4-stance-box .note { margin: 2px 0 2px; font-size: .76rem; }
+
+/* Tactical Grid Dao Domain banner, glow & Battle Puppet avatar */
+.gc-domain-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(212, 175, 95, .58);
+  background: linear-gradient(90deg, rgba(48, 34, 16, .84), rgba(22, 26, 46, .9));
+  font-size: .76rem;
+  color: var(--ink);
+  box-shadow: 0 0 14px rgba(212, 175, 95, .2);
+}
+.gc-domain-banner strong { color: var(--accent); font-family: var(--font-engrave); }
+.gc-domain-banner span { color: var(--muted); font-size: .7rem; white-space: nowrap; }
+.gc-domain-banner.domain-flame { border-color: rgba(235, 118, 66, .7); background: linear-gradient(90deg, rgba(72, 26, 16, .88), rgba(24, 18, 28, .92)); }
+.gc-domain-banner.domain-thunder { border-color: rgba(176, 134, 255, .72); background: linear-gradient(90deg, rgba(44, 24, 78, .88), rgba(18, 20, 38, .92)); }
+.gc-domain-banner.domain-vitality { border-color: rgba(108, 214, 162, .7); background: linear-gradient(90deg, rgba(18, 56, 42, .88), rgba(16, 24, 34, .92)); }
+.gc-domain-banner.domain-void,
+.gc-domain-banner.domain-space,
+.gc-domain-banner.domain-dream { border-color: rgba(154, 134, 248, .7); background: linear-gradient(90deg, rgba(32, 22, 64, .88), rgba(16, 18, 32, .92)); }
+.gc-domain-banner.domain-slaughter,
+.gc-domain-banner.domain-devour { border-color: rgba(215, 72, 96, .72); background: linear-gradient(90deg, rgba(66, 16, 28, .88), rgba(22, 14, 22, .92)); }
+
+.gc-grid.has-domain {
+  box-shadow: 0 0 0 1.5px rgba(212, 175, 95, .55), 0 0 22px rgba(212, 175, 95, .22);
+}
+.gc-grid.has-domain.domain-flame { box-shadow: 0 0 0 1.5px rgba(235, 118, 66, .68), 0 0 22px rgba(235, 118, 66, .28); }
+.gc-grid.has-domain.domain-thunder { box-shadow: 0 0 0 1.5px rgba(176, 134, 255, .68), 0 0 22px rgba(176, 134, 255, .28); }
+.gc-grid.has-domain.domain-vitality { box-shadow: 0 0 0 1.5px rgba(108, 214, 162, .68), 0 0 22px rgba(108, 214, 162, .25); }
+.gc-grid.has-domain.domain-slaughter,
+.gc-grid.has-domain.domain-devour { box-shadow: 0 0 0 1.5px rgba(215, 72, 96, .68), 0 0 22px rgba(215, 72, 96, .28); }
+
+.gc-domain-btn {
+  border-color: rgba(212, 175, 95, .56) !important;
+  color: var(--accent) !important;
+}
+.gc-ava-puppet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle, rgba(212, 175, 95, .24), rgba(14, 18, 30, .92));
+}
+.gc-ava-puppet .gc-puppet-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ==================== Wave 5 Living World Map Badges ==================== */
+.wm-badge-calamity {
+  background: radial-gradient(circle, #ff7d8a 0%, #9e122b 100%);
+  color: #fff3f5;
+  box-shadow: 0 0 10px rgba(255, 86, 112, .85);
+}
+.wm-badge-landmark {
+  background: radial-gradient(circle, #9cf0d6 0%, #247864 100%);
+  color: #061816;
+  box-shadow: 0 0 9px rgba(124, 232, 198, .75);
+}
+.wm-node.has-calamity {
+  border-color: rgba(235, 84, 106, .85) !important;
+  box-shadow: 0 0 10px rgba(235, 84, 106, .5);
+}
+.wm-node.has-landmark {
+  border-color: rgba(112, 224, 186, .85) !important;
+}
