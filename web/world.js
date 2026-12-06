@@ -342,9 +342,33 @@ export function seedWorld(c, rng) {
   };
   Object.defineProperty(c, "world", {
     configurable: true, enumerable: true,
-    get() { const world = generateWorld(rng); setWorld(world); return world; },
+    get() { const world = ensureCelestialWorld(generateWorld(rng), c.age); setWorld(world); return world; },
     set: setWorld,
   });
+}
+
+function ensureCelestialWorld(world, age = 0) {
+  if (!Object.hasOwn(D.CONSTELLATION_BY_KEY, world.constellation))
+    world.constellation = D.CONSTELLATIONS[age % D.CONSTELLATIONS.length].key;
+  if (!Array.isArray(world.starfalls)) world.starfalls = [];
+  const defaults = {
+    nextYear: (Math.floor(age / 12) + 1) * 12, locId: null, locName: null,
+    active: false, attendedYear: null, championName: null,
+  };
+  world.assembly ??= {};
+  for (const [key, value] of Object.entries(defaults))
+    if (world.assembly[key] === undefined) world.assembly[key] = value;
+  return world;
+}
+
+export function starfallAt(c, locId) {
+  return (c.world?.starfalls || []).find(site => site.locId === locId &&
+    site.spawnedAge <= c.age && site.expiresAge > c.age && !site.harvested && !site.rivalClaimed) || null;
+}
+
+export function assemblyAt(c, locId) {
+  const assembly = c.world?.assembly;
+  return assembly?.active && assembly.nextYear === c.age && assembly.locId === locId ? assembly : null;
 }
 
 function ensureLivingWorld(world) {
@@ -387,6 +411,7 @@ export function ensureWorld(c, rng, fresh = false) {
     c.journeyTo = null;
   }
   ensureLivingWorld(c.world);
+  ensureCelestialWorld(c.world, c.age);
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
   // Backfill roads for any world saved before the network existed.
   if (c.world.locations[0] && !c.world.locations[0].links) buildLinks(c.world.locations);
