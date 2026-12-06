@@ -334,6 +334,37 @@ export function succeedAsHeir(old, child, rng) {
     c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
     World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
   }
+  if (old.clan) {
+    const oc = E.ensureClan(old);
+    const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
+    const tablets = (oc.ancestralTablets || []).slice(-7);
+    tablets.push({ name: old.name, title: old.titles?.[0] || E.realmLabel(old), realm: old.realm || 0, generation: old.generation || 1 });
+    c.clan = {
+      name: oc.name,
+      seatLoc: seat?.id ?? c.location,
+      standing: Math.round((oc.standing || 0) * 0.85),
+      wealth: Math.round((oc.wealth || 0) * 0.70),
+      hallTier: oc.hallTier || 0,
+      manuals: (oc.manuals || []).slice(),
+      vault: structuredClone(oc.vault || []),
+      ancestralTablets: tablets,
+      kinsmen: (oc.kinsmen || []).filter(k => k.alive).map(k => ({ ...k, recruited: false, lastNurturedAge: -99 })),
+      rivalClans: structuredClone(oc.rivalClans || {}),
+      crisis: null,
+      lastAided: null,
+      lastWorshipAge: -99,
+      lastAwakeningAge: -99,
+      lastDrawAge: -99,
+      lastDuelAge: -99,
+    };
+    E.ensureClan(c);
+    // Heir learns up to 2 clan manuals enshrined in the ancestral scripture pavilion
+    let learned = 0;
+    for (const tk of c.clan.manuals) {
+      if (learned >= 2) break;
+      if (D.TECHNIQUES[tk] && !c.techniques.includes(tk)) { c.techniques.push(tk); learned++; }
+    }
+  }
   c.spiritStones += Math.floor((old.spiritStones || 0) * 0.6);
   c.herbs += Math.floor((old.herbs || 0) * 0.5);
   c.pills += old.pills || 0;
@@ -475,7 +506,8 @@ export function ageUp(c, rng) {
   E.syncUnifiedNpcs(c);
   if (c.ascended) c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 2, 0, 100);
   E.tickGeography(c, rng);
-  E.tickClan(c, rng);
+  const clanLines = E.tickClan(c, rng);
+  if (clanLines?.length) events.push({ id: "clan_tick_" + c.age, auto: true, text: clanLines });
   worldEvent("celestial", E.tickCelestialYear(c, rng));
   worldEvent("soul_avatar", E.tickSoulAvatar(c, rng).messages);
   worldEvent("territory", E.tickTerritoryTribute(c).messages);

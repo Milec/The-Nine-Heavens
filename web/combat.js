@@ -893,3 +893,26 @@ function finishBattle(B) {
   if (c.alive) E.recomputeMaxHp(c);
   return lines;
 }
+
+export function makeClanRaiderEnemy(c, crisisKey, rng) {
+  const sp = D.CLAN_CRISIS_BY_KEY[crisisKey] || D.CLAN_CRISES[0];
+  const isBeast = crisisKey === "beast_incursion";
+  return makeEnemy(c, rng, {
+    kind: isBeast ? "beast" : "rogue",
+    name: `${sp.name} Leader`,
+    factor: sp.threatMult,
+    element: isBeast ? "Fire" : "Metal",
+    reward: sp.rewardStones,
+  });
+}
+
+export function makeRivalHouseChampion(c, houseKey, rng) {
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey] || D.RIVAL_CLANS[0];
+  return makeEnemy(c, rng, {
+    kind: "rogue",
+    name: `${house.name} Champion`,
+    factor: 1.05,
+    element: house.element || "Metal",
+    reward: 90,
+  });
+}

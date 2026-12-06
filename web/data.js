@@ -1084,6 +1084,47 @@ export function clanTierOf(standing) {
   return t;
 }
 
+export const CLAN_BG_STARTS = {
+  royal:   { standing: 115, wealth: 400, hallTier: 2 },
+  noble:   { standing: 65,  wealth: 180, hallTier: 1 },
+  martial: { standing: 30,  wealth: 70,  hallTier: 1 },
+  fallen:  { standing: 15,  wealth: 20,  hallTier: 0 },
+};
+
+export const CLAN_HALLS = [
+  { tier: 0, name: "Weathered Ancestral Shrine", cn: "旧氏族祠", cost: 0,   vaultCap: 1, maxKinsmen: 3, bloodlineBonus: 0,    standingYr: 0, blurb: "A modest courtyard shrine holding the family's oldest wooden tablets." },
+  { tier: 1, name: "Timber Lineage Hall",        cn: "宗族正堂", cost: 160, vaultCap: 2, maxKinsmen: 4, bloodlineBonus: 0.04, standingYr: 2, blurb: "Carved cedar pillars, a guarded scripture shelf, and rooms for clan elders." },
+  { tier: 2, name: "Jade-Tile Clan Compound",    cn: "青玉世家府", cost: 420, vaultCap: 3, maxKinsmen: 5, bloodlineBonus: 0.08, standingYr: 4, blurb: "Spirit-warded walls, a martial courtyard, and a vault for generational heirlooms." },
+  { tier: 3, name: "Spirit-Vein Grand Manor",    cn: "灵脉大族殿", cost: 950, vaultCap: 4, maxKinsmen: 6, bloodlineBonus: 0.12, standingYr: 7, blurb: "Built atop a spirit branch — accelerates kinsmen cultivation and bloodline awakening." },
+  { tier: 4, name: "Immortal Dynasty Citadel",   cn: "不朽仙族圣城", cost: 2200, vaultCap: 5, maxKinsmen: 7, bloodlineBonus: 0.18, standingYr: 12, blurb: "An eternal ancestral citadel whose tablets radiate immortal resonance across the realm." },
+];
+export const CLAN_HALL_BY_TIER = Object.fromEntries(CLAN_HALLS.map(h => [h.tier, h]));
+
+export const CLAN_ROLES = [
+  { key: "elder",   name: "Clan Elder",    cn: "族老",   blurb: "Guides clan affairs, steadies standing, and bolsters martial defense." },
+  { key: "captain", name: "Guard Captain", cn: "护族统领", blurb: "Leads the clan's martial retainers and fights beside you in clan duels." },
+  { key: "steward", name: "Chief Steward", cn: "总管事", blurb: "Manages estates, boosting yearly clan treasury yield by +15%." },
+  { key: "prodigy", name: "Clan Prodigy",  cn: "族中天骄", blurb: "A rising youth of your bloodline — nurture them to recruit as a gifted disciple." },
+];
+export const CLAN_ROLE_BY_KEY = Object.fromEntries(CLAN_ROLES.map(r => [r.key, r]));
+
+export const RIVAL_CLANS = [
+  { key: "house_bai",  name: "House Bai of Azure Peak",   cn: "青峰白氏", biome: "azuredomain", element: "Metal", power: 110, style: "orthodox", blurb: "Sword-tempered nobles renowned for rigid honor and crisp flying-blade lineages." },
+  { key: "house_su",   name: "House Su of Cloudmarsh",    cn: "云泽苏氏", biome: "cloudmarsh",  element: "Water", power: 130, style: "merchant", blurb: "Silk-and-elixir magnates whose river barges control half the marshland trade." },
+  { key: "house_han",  name: "House Han of Frostmere",    cn: "寒渊韩氏", biome: "frostpeaks",  element: "Ice",   power: 165, style: "aloof",    blurb: "Frost-blooded arcanists guarding glacial spirit springs and ancient seals." },
+  { key: "house_yan",  name: "House Yan of Demon Wastes", cn: "赤荒严氏", biome: "demonwastes", element: "Fire",  power: 195, style: "fierce",   blurb: "Battle-hardened crimson-iron smiths who respect only raw martial might." },
+  { key: "house_xing", name: "House Xing of Starfall",    cn: "星陨邢氏", biome: "starfall",    element: "Light", power: 240, style: "imperial", blurb: "Star-reading aristocrats claiming descent from an ancient immortal court." },
+];
+export const RIVAL_CLAN_BY_KEY = Object.fromEntries(RIVAL_CLANS.map(r => [r.key, r]));
+
+export const CLAN_CRISES = [
+  { key: "bandit_raid",     name: "Rogue Cultivator Raid",    cn: "散修劫族", threatMult: 0.85, rewardStones: 55,  standing: 24, blurb: "A band of lawless rogue cultivators demands tribute at your clan gates." },
+  { key: "vein_poachers",   name: "Spirit-Field Encroachers", cn: "强占灵田", threatMult: 0.95, rewardStones: 80,  standing: 28, blurb: "Armed retainers from a neighboring house have staked claims on your clan's spirit fields." },
+  { key: "beast_incursion", name: "Frontier Beast Pack",      cn: "妖兽袭庄", threatMult: 1.05, rewardStones: 95,  standing: 32, blurb: "A frenzied pack of spirit-beasts prowls the outskirts of your ancestral estate." },
+  { key: "rival_vendetta",  name: "Noble House Vendetta",     cn: "世家寻仇", threatMult: 1.15, rewardStones: 130, standing: 38, blurb: "Champions of a hostile noble house challenge your clan's banner before the ancestral gates." },
+];
+export const CLAN_CRISIS_BY_KEY = Object.fromEntries(CLAN_CRISES.map(x => [x.key, x]));
+
 // 8. Cultivation Physiology: Dao Scars (道伤) & Worldly Bottlenecks (心境瓶颈)
 export const DAO_SCAR_TYPES = {
   meridian_tear: { key: "meridian_tear", name: "Torn Meridians",   cn: "经脉暗伤", qiPen: 0.16, hpPen: 0.08, healHerb: 12, healStones: 140, blurb: "Ragged qi channels slow cultivation until mended by rare herbs, a master, or a major breakthrough." },

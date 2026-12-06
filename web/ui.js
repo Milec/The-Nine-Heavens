@@ -1252,24 +1252,25 @@ function openPeople(filter = "All") {
       body.appendChild(el("div", "w3-callout danger", `<strong>因果血仇 · Blood-Feud Active (${openFeuds.length})</strong><p>${names} swore vengeance for their fallen kin. Settle the score, fortify your abode with a Concealment Array, or call in a friend's favor to mediate.</p>`));
     }
     segments(body, "People filters", ["All", "Family", "Loves", "Bonds"], filter, openPeople);
-    // Compact collapsible Ancestral Clan & Mortal-Immortal Divide card inside All / Family
+    // Compact Ancestral Clan card inside All / Family with direct entry to the 4-tab Clan Hall
     if (filter === "All" || filter === "Family") {
       const clan = E.ensureClan(c);
       const tier = D.clanTierOf(clan.standing);
+      const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
       const seat = W.locById(c, clan.seatLoc);
       collapsibleSection(body, `Ancestral Clan 世家 · ${clan.name}`, "people.clan", w => {
+        if (clan.crisis) {
+          const sp = D.CLAN_CRISIS_BY_KEY[clan.crisis.key] || D.CLAN_CRISES[0];
+          w.appendChild(el("div", "w3-callout danger", `<strong>⚠ Clan Crisis · ${escapeHtml(sp.name)} (${escapeHtml(sp.cn)})</strong><p>${escapeHtml(sp.blurb)}</p>`));
+        }
         w.appendChild(infoRows([
           ["Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
-          ["Ancestral Seat", seat ? seat.name : "Home Village", "region"],
+          ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`, "region"],
+          ["Treasury & Power", `${clan.wealth} 💎 treasury · Martial ${E.clanMartialPower(c)}`],
           ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
         ]));
-        const aided = clan.lastAided === c.age;
         const cg = leafGrid(w);
-        cg.mk("Remit Stones 资助", aided ? "already aided this year" : "60 stones · +16 standing", () => { logMessages(E.clanAction(c, "remit")); renderProfile(); openPeople(filter); }, { disabled: aided || c.spiritStones < 60, splash: "deed_clan" });
-        cg.mk("Rebuild House 重振", aided ? "already aided this year" : "150 stones · +30 standing", () => { logMessages(E.clanAction(c, "rebuild")); renderProfile(); openPeople(filter); }, { disabled: aided || c.spiritStones < 150, splash: "deed_clan" });
-        const bestTech = (c.techniques || []).find(t => t !== "basic_breathing" && !(clan.manuals || []).includes(t));
-        cg.mk("Bestow Manual 赐法", bestTech ? E.techName(c, bestTech) : "no unbestowed manual", () => { logMessages(E.clanAction(c, "bestow_manual", bestTech)); renderProfile(); openPeople(filter); }, { disabled: aided || !bestTech });
-        cg.mk("Defend Clan 护族", c.realm < 2 ? "needs Realm 2+" : "+22 standing · −unrest", () => { logMessages(E.clanAction(c, "defend")); renderProfile(); openPeople(filter); }, { disabled: aided || c.realm < 2 });
+        cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : "hall upgrades, kinsmen, heirloom vault & noble houses", () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
         if (c.realm >= 4) {
           if (!c.statePreceptor) {
             cg.mk("Accept State Preceptor 国师", "mortal court homage · +20 💎/yr", () => { logMessages(E.acceptStatePreceptor(c)); renderProfile(); openPeople(filter); }, { full: true });
@@ -1278,7 +1279,7 @@ function openPeople(filter = "All") {
             cg.mk("Exploit Dynastic War 趁乱 (−35 Karma)", "+100 💎 · heavy karmic sin", () => { logMessages(E.interveneMortalWar(c, "exploit")); renderProfile(); openPeople(filter); });
           }
         }
-      }, { count: tier[1], startCollapsed: filter === "All" });
+      }, { count: clan.crisis ? "⚠ Crisis" : tier[1], startCollapsed: filter === "All" && !clan.crisis });
     }
     for (const [label, list] of [["Family", [...family, ...kids]], ["Loves", loves], ["Bonds", bonds]]) {
       if (filter !== "All" && filter !== label) continue;
@@ -5773,6 +5774,268 @@ function renderFlameMini() {
       body.appendChild(fin);
     }
   }, T.round === 1);
+}
+
+/* 8. Ancestral Clan Hall (世家宗祠 · 4-Tab Generational Hub) & Resonance Ritual */
+function openClanHall(tab = "Overview") {
+  if (typeof tab !== "string") tab = "Overview";
+  const c = state.c;
+  const clan = E.ensureClan(c);
+  const tier = D.clanTierOf(clan.standing);
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  const nextHall = D.CLAN_HALL_BY_TIER[(clan.hallTier || 0) + 1] || null;
+  const seat = W.locById(c, clan.seatLoc);
+  openOverlay(`${clan.name} · Ancestral Hall 世家`, body => {
+    segments(body, "Ancestral Clan Hall", ["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"], tab, openClanHall);
+
+    if (tab === "Kinsmen & Hall") {
+      body.appendChild(infoRows([
+        ["Ancestral Compound", `${hall.name} (${hall.cn}) · Tier ${hall.tier}/4`],
+        ["Hall Benefits", `Vault ${hall.vaultCap} · Kinsmen cap ${hall.maxKinsmen} · +${Math.round(hall.bloodlineBonus * 100)}% bloodline temper · +${hall.standingYr} standing/yr`],
+        ["Combined Funds", `${clan.wealth} 💎 Clan Treasury + ${c.spiritStones} 💎 personal`],
+      ]));
+      if (nextHall) {
+        const afford = (clan.wealth + c.spiritStones) >= nextHall.cost;
+        const ub = el("button", "mbtn full" + (afford ? " primary" : ""));
+        ub.innerHTML = `Upgrade to ${escapeHtml(nextHall.name)} (${escapeHtml(nextHall.cn)})<small>${nextHall.cost} 💎 (uses Clan Treasury first) · ${escapeHtml(nextHall.blurb)}</small>`;
+        ub.disabled = !afford;
+        ub.onclick = () => { const r = E.upgradeClanHall(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
+        body.appendChild(ub);
+      } else {
+        body.appendChild(el("p", "note", "✦ Your house stands as an Immortal Dynasty Citadel — the zenith of ancestral architecture."));
+      }
+
+      body.appendChild(el("div", "section-h", `Living Clan Roster 族中英杰 (${clan.kinsmen.filter(k => k.alive).length}/${hall.maxKinsmen})`));
+      for (const k of clan.kinsmen.filter(x => x.alive)) {
+        const rm = D.CLAN_ROLE_BY_KEY[k.role] || D.CLAN_ROLES[0];
+        const cost = 40 + k.realm * 25;
+        const canNurture = k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
+        const row = el("div", "listrow");
+        row.innerHTML = `<div class="lr-ava tint-gold">${icon(k.role === "captain" ? "blade" : k.role === "prodigy" ? "lotus" : "people", { size: 16 })}</div>
+          <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
+          <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · Talent ${k.talent} · Loyalty ${k.loyalty} · Progress ${k.qiExp || 0}%${k.recruited ? " · Direct Disciple" : ""}</div></div>`;
+        body.appendChild(row);
+        const actions = el("div", "w3-pills");
+        const nb = el("button", "pill-btn" + (canNurture ? " active" : ""), k.lastNurturedAge === c.age ? "Nurtured this yr" : `Nurture (${cost} 💎)`);
+        nb.disabled = !canNurture;
+        nb.onclick = () => { const r = E.nurtureKinsman(c, k.id, state.rng); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
+        actions.appendChild(nb);
+        if (k.role === "prodigy" && !k.recruited) {
+          const canRec = k.realm >= 2 && (c.relationships || []).filter(n => n.alive && n.role === "disciple").length < 3;
+          const rb = el("button", "pill-btn" + (canRec ? " active" : ""), k.realm < 2 ? "Needs Foundation" : "Recruit as Disciple");
+          rb.disabled = !canRec;
+          rb.onclick = () => { const r = E.recruitClanProdigy(c, k.id); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
+          actions.appendChild(rb);
+        }
+        body.appendChild(actions);
+      }
+      sheetBack(() => openPeople("Family"));
+      return;
+    }
+
+    if (tab === "Vault & Manuals") {
+      body.appendChild(el("div", "section-h", `Clan Heirloom Vault 世家宝库 (${clan.vault.length}/${hall.vaultCap})`));
+      body.appendChild(el("p", "note", "Heirlooms stored here strengthen your clan's martial power and pass safely to future heirs on succession, refinement intact."));
+      if (!clan.vault.length) body.appendChild(el("p", "note", "No heirlooms currently enshrined in the Clan Vault."));
+      for (const item of clan.vault) {
+        const r = el("div", "listrow bound");
+        r.innerHTML = `<div class="lr-ava tint-gold">${itemIconHtml("artifact", item.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)}${item.refinement ? ` +${item.refinement}` : ""} (${escapeHtml(item.grade || "Spirit")})</div><div class="lr-sub">Tap to withdraw into your inventory</div></div>`;
+        r.onclick = () => { const res = E.claimClanHeirloom(c, item.id); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+        body.appendChild(r);
+      }
+      const spares = (c.artifacts || []).filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
+      if (spares.length && clan.vault.length < hall.vaultCap) {
+        body.appendChild(el("div", "section-h", "Enshrine Spare Treasure 存宝入库"));
+        for (const ak of spares.slice(0, 6)) {
+          const am = E.artifactMeta(c, ak);
+          if (!am) continue;
+          const lv = E.refineLevel(c, ak);
+          const r = el("div", "listrow");
+          r.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", ak)}</div><div class="lr-main"><div class="lr-title">Store ${escapeHtml(am[1])}${lv ? ` +${lv}` : ""} (${am[3]})</div><div class="lr-sub">+10 clan standing · inherited by future heirs</div></div>`;
+          r.onclick = () => { const res = E.storeClanHeirloom(c, ak); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+          body.appendChild(r);
+        }
+      }
+
+      body.appendChild(el("div", "section-h", `Clan Scripture Pavilion 藏经阁 (${clan.manuals.length})`));
+      body.appendChild(el("p", "note", "Scriptures bestowed to your clan accelerate kinsmen breakthroughs and are automatically taught to your heirs (up to 2 on succession)."));
+      if (clan.manuals.length) {
+        body.appendChild(el("p", "note", "<b>Enshrined Manuals:</b> " + clan.manuals.map(k => escapeHtml(E.techName(c, k))).join(", ")));
+      }
+      const unbestowed = (c.techniques || []).filter(t => t !== "basic_breathing" && !clan.manuals.includes(t));
+      const aided = clan.lastAided === c.age;
+      if (!unbestowed.length) {
+        body.appendChild(el("p", "note", "You have already bestowed all your learned techniques to the clan."));
+      } else {
+        for (const tk of unbestowed.slice(0, 8)) {
+          const r = el("div", "listrow" + (aided ? " disabled" : ""));
+          r.innerHTML = `<div class="lr-ava">${itemIconHtml("manual", tk)}</div><div class="lr-main"><div class="lr-title">Bestow ${escapeHtml(E.techName(c, tk))}</div><div class="lr-sub">${aided ? "already aided clan this year" : `+${12 + E.techTier(c, tk) * 4} standing · boosts kinsmen cultivation`}</div></div>`;
+          if (!aided) r.onclick = () => { const res = E.clanAction(c, "bestow_manual", tk); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+          body.appendChild(r);
+        }
+      }
+      sheetBack(() => openPeople("Family"));
+      return;
+    }
+
+    if (tab === "Noble Houses") {
+      body.appendChild(el("p", "note", "Forge Marriage Alliances with rival cultivation houses for yearly trade income (+15 💎/yr) and a −5% market discount across their home biome, or challenge their champions in tactical duels."));
+      for (const h of D.RIVAL_CLANS) {
+        const st = clan.rivalClans[h.key] || { rel: 0, status: "neutral" };
+        const tag = st.status === "marriage_pact" ? "✦ MARRIAGE ALLIANCE 联姻" : st.status === "feud" ? "⚔ FEUD" : `Relation ${st.rel >= 0 ? "+" : ""}${st.rel}`;
+        const row = el("div", "listrow" + (st.status === "marriage_pact" ? " bound" : ""));
+        row.innerHTML = `<div class="lr-ava tint-gold">${icon("sect", { size: 16 })}</div>
+          <div class="lr-main"><div class="lr-title">${escapeHtml(h.name)} (${escapeHtml(h.cn)}) · ${tag}</div>
+          <div class="lr-sub">${escapeHtml(h.element)} · ${escapeHtml(h.blurb)}</div></div>`;
+        body.appendChild(row);
+        const pills = el("div", "w3-pills");
+        const canGift = (clan.wealth + c.spiritStones) >= 70;
+        const gb = el("button", "pill-btn", "Send Gifts (70 💎 · +20 rel)");
+        gb.disabled = !canGift;
+        gb.onclick = () => { const res = E.clanDiplomacy(c, h.key, "gift", state.rng); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Noble Houses"); };
+        pills.appendChild(gb);
+        if (st.status !== "marriage_pact") {
+          const canMarry = st.rel >= 20 && (clan.wealth + c.spiritStones) >= 120;
+          const mb = el("button", "pill-btn" + (canMarry ? " active" : ""), st.rel < 20 ? `Marriage (needs +20 rel)` : "Marriage Alliance (120 💎)");
+          mb.disabled = !canMarry;
+          mb.onclick = () => { const res = E.clanDiplomacy(c, h.key, "marriage", state.rng); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Noble Houses"); };
+          pills.appendChild(mb);
+        }
+        const canDuel = c.realm >= 2 && clan.lastDuelAge !== c.age;
+        const db = el("button", "pill-btn", clan.lastDuelAge === c.age ? "Dueled this yr" : "Challenge Champion 演武");
+        db.disabled = !canDuel;
+        db.onclick = () => {
+          closeOverlay();
+          const champ = C.makeRivalHouseChampion(c, h.key, state.rng);
+          startBattle(champ, { title: `Clan Duel · ${h.name}`, nonLethal: true, noSpoils: true }, outcome => {
+            const res = E.resolveClanDuel(c, h.key, outcome === "win");
+            logMessages(res); toast(res); renderProfile(); save();
+          });
+        };
+        pills.appendChild(db);
+        body.appendChild(pills);
+      }
+      sheetBack(() => openPeople("Family"));
+      return;
+    }
+
+    // Overview Tab
+    if (clan.crisis) {
+      const sp = D.CLAN_CRISIS_BY_KEY[clan.crisis.key] || D.CLAN_CRISES[0];
+      body.appendChild(el("div", "w3-callout danger", `<strong>⚠ Active Clan Crisis · ${escapeHtml(sp.name)} (${escapeHtml(sp.cn)})</strong><p>${escapeHtml(sp.blurb)}</p>`));
+      const cg = leafGrid(body);
+      cg.mk("Lead Defense Personally 亲征护族", `tactical grid battle · +${sp.standing} standing, +${sp.rewardStones} 💎`, () => {
+        const ck = clan.crisis.key;
+        closeOverlay();
+        const foe = C.makeClanRaiderEnemy(c, ck, state.rng);
+        startBattle(foe, { title: `Clan Defense · ${sp.name}` }, outcome => {
+          const res = E.resolveClanCrisis(c, "personal", outcome === "win", state.rng);
+          logMessages(res); toast(res); renderProfile(); save();
+        });
+      }, { primary: true });
+      cg.mk("Dispatch Clan Retainers 族兵退敌", `Clan Martial Power ${E.clanMartialPower(c)}`, () => {
+        const res = E.resolveClanCrisis(c, "retainers", null, state.rng);
+        logMessages(res); toast(res); renderProfile(); save(); openClanHall("Overview");
+      });
+    }
+
+    const pacts = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
+    body.appendChild(infoRows([
+      ["Clan Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
+      ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`],
+      ["Clan Treasury & Power", `${clan.wealth} 💎 treasury · Martial Power ${E.clanMartialPower(c)}`],
+      ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${pacts ? ` (+${pacts * 15} 💎 alliances)` : ""}${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
+      ["Kinsmen / Vault / Manuals", `${clan.kinsmen.filter(k => k.alive).length} kin · ${clan.vault.length}/${hall.vaultCap} heirlooms · ${clan.manuals.length} scriptures`],
+    ]));
+
+    const g = leafGrid(body);
+    const canWorship = clan.lastWorshipAge !== c.age;
+    g.mk("Ancestral Shrine Worship 祭祖祈福", canWorship ? "interactive ritual · +standing, +Dao Heart & bloodline" : "already worshipped this year", () => startClanRitualMini("worship"), { primary: canWorship, disabled: !canWorship });
+    const awakeCd = 5 - (c.age - (clan.lastAwakeningAge ?? -99));
+    const canAwake = awakeCd <= 0 && (clan.wealth + c.spiritStones) >= 80;
+    g.mk("Coming-of-Age Trial 开灵大典", awakeCd > 0 ? `opens in ${awakeCd} yr` : "80 💎 · interactive ceremony · discover Clan Prodigy", () => startClanRitualMini("awakening"), { disabled: !canAwake });
+
+    const aided = clan.lastAided === c.age;
+    g.mk("Remit Stones 资助", aided ? "already aided this year" : "60 stones · +16 standing & +60 treasury", () => { const r = E.clanAction(c, "remit"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.spiritStones < 60, splash: "deed_clan" });
+    g.mk("Rebuild House 重振", aided ? "already aided this year" : "150 stones · +30 standing & +prosperity", () => { const r = E.clanAction(c, "rebuild"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.spiritStones < 150, splash: "deed_clan" });
+
+    const canDraw = clan.lastDrawAge !== c.age && (clan.wealth || 0) >= 40;
+    g.mk("Draw Treasury Stipend 支取族库", clan.lastDrawAge === c.age ? "already drew this year" : `take 30% (${Math.max(20, Math.floor((clan.wealth || 0) * 0.3))} 💎) · −6 standing`, () => { const r = E.drawClanTreasury(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: !canDraw });
+    g.mk("Patrol Ancestral Borders 巡护族地", c.realm < 2 ? "needs Realm 2+" : aided ? "already aided this year" : "+22 standing · +5 karma · −unrest", () => { const r = E.clanAction(c, "defend"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.realm < 2 });
+
+    if (clan.ancestralTablets.length) {
+      body.appendChild(el("div", "section-h", `Ancestral Tablets 祖宗牌位 (${clan.ancestralTablets.length})`));
+      for (const tb of clan.ancestralTablets.slice(-5).reverse()) {
+        body.appendChild(el("p", "note", `✦ <b>${escapeHtml(tb.name)}</b> — ${escapeHtml(tb.title)} (${D.REALMS[tb.realm]?.[0] || "Mortal"} · Gen ${tb.generation})`));
+      }
+    }
+    sheetBack(() => openPeople("Family"));
+  });
+}
+
+function startClanRitualMini(mode = "worship") {
+  const c = state.c;
+  state.clanMini = MG.createClanRitualTrial(c, state.rng, mode);
+  renderClanRitualMini();
+}
+function finishClanRitualMini(useSummary = true) {
+  const T = state.clanMini, c = state.c;
+  if (!T) return;
+  const mode = T.mode;
+  const sum = useSummary ? MG.clanRitualSummary(T) : {};
+  state.clanMini = null;
+  closeOverlay();
+  const res = mode === "awakening"
+    ? E.hostClanAwakening(c, state.rng, sum)
+    : E.ancestralWorship(c, state.rng, sum);
+  logMessages(res); toast(res); renderProfile(); save(); openClanHall("Overview");
+}
+function renderClanRitualMini() {
+  const T = state.clanMini;
+  if (!T) return;
+  const sum = MG.clanRitualSummary(T);
+  const aura = T.auras[Math.min(T.step, T.auras.length - 1)];
+  openOverlay(T.mode === "awakening" ? "Clan Awakening Ceremony 开灵大典" : "Ancestral Shrine Ritual 祭祖共鸣", body => {
+    const card = el("div", "mg-card mg-relic");
+    const glow = { still: "#a8d8ff", crimson: "#ff7e8d", jade: "#74dcb4" }[aura.key] || "#f6cc70";
+    card.innerHTML = `<div class="mg-head">
+        <div><div class="mg-title">${T.done ? `Ceremony Complete · ${escapeHtml(sum.rating)}` : `Incense ${T.step + 1}/3 · ${escapeHtml(aura.name)}`}</div>
+        <div class="mg-sub">${T.done ? `Resonance ${T.score}/6 ✦` : `${escapeHtml(aura.cn)} · Hall Tier ${T.hallTier}`}</div></div>
+        <span class="mg-badge">${T.score}/6 ✦</span>
+      </div>
+      <div class="mg-stage">
+        <svg class="mg-svg" viewBox="0 0 220 84" aria-hidden="true">
+          <rect x="86" y="14" width="48" height="54" rx="4" fill="#1d1822" stroke="${glow}" stroke-width="2"/>
+          <text x="110" y="47" text-anchor="middle" fill="${glow}" font-size="18">祖</text>
+          <rect x="64" y="68" width="92" height="8" rx="2" fill="#2c2432" stroke="#d8b26e" stroke-width="1.2"/>
+          <path d="M96 68 Q94 48 100 34 M110 68 Q112 44 108 26 M124 68 Q126 50 120 36" fill="none" stroke="${glow}" stroke-width="1.4" opacity=".6"/>
+        </svg>
+      </div>
+      <p class="mg-telegraph">${escapeHtml(T.done ? T.msg : aura.hint)}</p>`;
+    body.appendChild(card);
+    if (!T.done) {
+      const g = el("div", "menu-grid");
+      for (const off of MG.CLAN_RITUAL_OFFERINGS) {
+        const b = el("button", "mbtn full");
+        b.innerHTML = `${escapeHtml(off.name)} (${escapeHtml(off.cn)})<small>${escapeHtml(off.desc)}</small>`;
+        b.onclick = () => { MG.actClanRitual(T, off.key); renderClanRitualMini(); };
+        g.appendChild(b);
+      }
+      body.appendChild(g);
+      const quick = el("button", "mbtn full");
+      quick.innerHTML = "Quick Ceremony<small>complete immediately at standard blessing</small>";
+      quick.onclick = () => finishClanRitualMini(false);
+      body.appendChild(quick);
+      if (T.step === 0) sheetBack(() => { state.clanMini = null; openClanHall("Overview"); });
+    } else {
+      const fin = el("button", "mbtn full primary");
+      fin.innerHTML = T.mode === "awakening"
+        ? `Test the Clan Youths 开灵启赋<small>${escapeHtml(sum.rating)} · +${12 + sum.bonusStanding} standing · +${Math.round(sum.prodigyBonus * 100)}% prodigy discovery</small>`
+        : `Receive Ancestral Blessing 承接祖荫<small>${escapeHtml(sum.rating)} · +${sum.bonusStanding} standing · +${sum.bonusHeart} Dao Heart${sum.bonusPurity ? ` · +${sum.bonusPurity}% bloodline` : ""}</small>`;
+      fin.onclick = () => finishClanRitualMini(true);
+      body.appendChild(fin);
+    }
+  }, T.step === 0);
 }
 
 /* --- Secret Realm: a themed, multi-stage delve with carried wounds, signature

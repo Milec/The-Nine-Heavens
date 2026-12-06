@@ -11438,6 +11438,146 @@ export const EVENTS = [
       } },
     ],
   },
+  // ====================== Ancestral Clan Expansion Events ======================
+  {
+    id: "w8_clan_prodigy_awakening", weight: 7, minAge: 16, awakened: true, cooldown: 14,
+    cond: c => (c.clan?.standing || 0) >= 20,
+    text: c => `A messenger arrives from ${ensureClanSafe(c).name}'s ancestral hall: a bright-eyed youth of the side branch cracked the courtyard testing-stone in half during morning drills!`,
+    choices: [
+      { label: "Bestow spirit stones (60 💎) and enroll them into the inner clan roster", cond: c => c.spiritStones >= 60, result: (c, rng, A) => {
+        A.stones(-60);
+        const clan = ensureClanSafe(c);
+        clan.standing += 16;
+        const hall = D.CLAN_HALL_BY_TIER[clan.hallTier || 0] || D.CLAN_HALLS[0];
+        const living = (clan.kinsmen || []).filter(k => k.alive).length;
+        if (living < hall.maxKinsmen) {
+          const surname = clan.name.split(/\s+/)[0];
+          const prod = { id: `k_ev_${c.age}_${(clan.kinsmen || []).length}`, name: `${surname} Xuan`, role: "prodigy", realm: 1, talent: 78 + rng.randint(0, 14), loyalty: 90, qiExp: 30, recruited: false, alive: true, lastNurturedAge: -99 };
+          (clan.kinsmen ||= []).push(prod);
+          return [`You fund the young genius's Foundation elixirs — ${prod.name} (Talent ${prod.talent}) joins your Clan Roster with fierce devotion (+16 clan standing)!`];
+        }
+        clan.wealth += 40;
+        return ["Your elders cheer your generosity as the youth's renown spreads across neighboring towns (+16 clan standing, +40 clan treasury)."];
+      } },
+      { label: "Send a copy of your martial notes to sharpen the whole courtyard", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 10;
+        for (const k of clan.kinsmen || []) if (k.alive) k.qiExp = (k.qiExp || 0) + 25;
+        A.happy(4);
+        return [`Your annotated breathing charts hang in the ${clan.name} courtyard — every kinsman's cultivation quickens (+10 standing).`];
+      } },
+    ],
+  },
+  {
+    id: "w8_clan_marriage_envoy", weight: 6, minAge: 20, minRealm: 2, awakened: true, cooldown: 16,
+    cond: c => (c.clan?.standing || 0) >= 40,
+    text: c => `Crimson-lacquered carriages bearing the crest of ${D.RIVAL_CLANS[0].name} halt before ${ensureClanSafe(c).name}'s gate. Their elders propose a formal covenant of trade and marriage ties.`,
+    choices: [
+      { label: "Host a lavish banquet (80 💎) and warm diplomatic ties", cond: c => c.spiritStones >= 80, result: (c, rng, A) => {
+        A.stones(-80);
+        const clan = ensureClanSafe(c);
+        const h = D.RIVAL_CLANS[rng.randint(0, D.RIVAL_CLANS.length - 1)];
+        const st = (clan.rivalClans ||= {})[h.key] ||= { rel: 0, status: "neutral" };
+        st.rel = Math.min(100, st.rel + 28);
+        clan.standing += 15;
+        return [`Wine cups clink beneath jade lanterns — ${h.name} departs warmly impressed (+28 relation with ${h.name}, +15 clan standing).`];
+      } },
+      { label: "Politely decline and guard your house's independence", result: (c, rng, A) => {
+        dh(c, 4);
+        ensureClanSafe(c).standing += 6;
+        return ["You answer with measured courtesy: your house rises on its own blade, not borrowed silk (+4 Dao Heart, +6 clan standing)."];
+      } },
+    ],
+  },
+  {
+    id: "w8_clan_branch_schism", weight: 6, minAge: 22, awakened: true, cooldown: 18,
+    cond: c => (c.clan?.standing || 0) >= 35,
+    text: c => `Bickering erupts inside ${ensureClanSafe(c).name}: two branch elders dispute control over the autumn spirit-field rents and threaten to split the treasury.`,
+    choices: [
+      { label: "Mediate with fair estate laws and share the harvest", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 14;
+        clan.wealth += 45;
+        A.karma(6);
+        return ["You draft clear clan statutes dividing rent by merit rather than birth. Both branches bow in relief (+14 standing, +45 clan treasury, +6 karma)."];
+      } },
+      { label: "Assert patriarch authority with overwhelming cultivation pressure", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 18;
+        for (const k of clan.kinsmen || []) if (k.alive) k.loyalty = Math.max(20, (k.loyalty || 70) - 6);
+        return ["Your cultivation aura shakes the cedar beams into instant silence. Order holds without a murmur (+18 standing, slight dip in kinsmen warmth)."];
+      } },
+    ],
+  },
+  {
+    id: "w8_clan_ancestral_tablet_glow", weight: 6, minAge: 18, awakened: true, cooldown: 16,
+    cond: c => (c.clan?.hallTier || 0) >= 1,
+    text: c => `At midnight, golden runes awaken across the wooden tablets of ${ensureClanSafe(c).name}'s Ancestral Shrine, humming in rhythm with your dantian!`,
+    choices: [
+      { label: "Kneel and harmonize your meridians with the ancestral resonance", result: (c, rng, A) => {
+        A.qi(0.28);
+        dh(c, 6);
+        if (c.bloodline && c.bloodline.purity < 100) {
+          c.bloodline.purity = Math.min(100, c.bloodline.purity + 5);
+          c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+          E.recomputeMaxHp?.(c);
+        }
+        return ["Warm ancestral qi washes through your marrow until dawn — your cultivation surges, your Dao Heart steadies (+6), and dormant bloodline sparks brighten!"];
+      } },
+      { label: "Record the glowing characters into the Clan Scripture Pavilion", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 16;
+        bumpDaoInsight(c, 12);
+        return ["You transcribe the fleeting golden characters onto jade slips for every future heir (+16 clan standing, +12 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "w8_clan_rival_encroachment", weight: 6, minAge: 24, minRealm: 2, awakened: true, cooldown: 16,
+    cond: c => (c.clan?.standing || 0) >= 30 && !c.clan?.crisis,
+    text: c => `Border ward-stones around ${ensureClanSafe(c).name}'s ancestral fields have been uprooted overnight — armed retainers from a rival house claim the vein!`,
+    choices: [
+      { label: "Ride out immediately and drive the trespassers back", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        const res = A.fight ? A.fight(["Rival House Enforcer", A.power() * rng.uniform(0.84, 1.04), (c.realm + 1) * 10, "rogue"]) : ["Steel rings across the ancestral boundary ridge."];
+        if (fightWon(c, res)) {
+          clan.standing += 20;
+          clan.wealth += 60;
+          res.push(`You replant ${clan.name}'s boundary steles in plain view of the valley (+20 standing, +60 clan treasury).`);
+        } else {
+          clan.standing = Math.max(0, clan.standing - 8);
+          res.push("Forced to yield the boundary ridge, your clan pulls back behind its courtyard walls (−8 standing).");
+        }
+        return res;
+      } },
+      { label: "Sound the clan bell and rally the house into defensive readiness", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.crisis = { key: "vein_poachers", spawnedAge: c.age };
+        return ["Your Guard Captain musters the clan retainers behind the warded gates — visit People → Clan Hall to crush the incursion or dispatch your retainers!"];
+      } },
+    ],
+  },
+  {
+    id: "w8_clan_heirloom_rediscovery", weight: 5, minAge: 20, awakened: true, cooldown: 20,
+    cond: c => (c.clan?.standing || 0) >= 25,
+    text: c => `While repairing a collapsed cellar beneath ${ensureClanSafe(c).name}'s ancestral hall, masons uncover a dust-sealed bronze chest stamped with your great-grandparent's seal!`,
+    choices: [
+      { label: "Open the chest and claim the ancestral legacy", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.wealth += 90;
+        clan.standing += 14;
+        const loot = A.giveArtifact ? A.giveArtifact(c.realm >= 4 ? "Earth" : "Spirit") : [];
+        return ["Inside lie neatly stacked spirit stones and an heirloom wrapped in oilcloth (+90 clan treasury, +14 standing).", ...loot];
+      } },
+      { label: "Leave the chest untouched inside the Clan Treasury to anchor family fortune", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.wealth += 160;
+        clan.standing += 22;
+        A.karma(5);
+        return ["You re-seal the bronze chest inside the central vault as an auspicious cornerstone (+160 clan treasury, +22 standing, +5 karma)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

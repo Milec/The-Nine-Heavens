@@ -766,6 +766,14 @@ export const EVENT_SPLASH_MAP = {
   dlg_w7_abyss_ferryman: "ev_abyssal_chasm",
   dlg_w7_samsara_keeper: "saga_avatar_dao",
 
+  // Ancestral Clan Expansion reactive events (6)
+  w8_clan_prodigy_awakening: "ev_awakening",
+  w8_clan_marriage_envoy: "ev_marriage",
+  w8_clan_branch_schism: "ev_sect_hall",
+  w8_clan_ancestral_tablet_glow: "ev_epiphany",
+  w8_clan_rival_encroachment: "ev_sect_war",
+  w8_clan_heirloom_rediscovery: "ev_ruin",
+
   // Childhood & family
   child_bully: "ev_childhood", child_scripture: "ev_childhood", child_firstword: "ev_childhood",
   child_flyby: "ev_childhood", child_storyteller: "ev_childhood", child_lost: "ev_childhood",

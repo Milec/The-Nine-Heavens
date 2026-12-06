@@ -505,7 +505,7 @@ export function generateCharacter(rng, name, opts = {}) {
       return world;
     },
   });
-  c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: c.location, standing: 0, wealth: 0, lastAided: null };
+  c.clan = null; ensureClan(c);
   note(c, `Born as ${c.name}, ${c.backgroundName}.`);
   note(c, `Spiritual root: ${c.root.display}.`);
   return c;
@@ -2039,8 +2039,10 @@ const marketMult = c => {
   const favor = c.merchantFavor?.[c.location] || 0;
   const sent = regionalSentiment(c).score;
   const sentAdj = sent >= 50 ? 0.06 : sent <= -45 ? -0.08 : 0;
+  const biome = World.biomeKeyOf(loc);
+  const clanAllianceDisc = D.RIVAL_CLANS.some(h => h.biome === biome && c.clan?.rivalClans?.[h.key]?.status === "marriage_pact") ? 0.05 : 0;
   const discount = clamp(Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0)
-    + (activeEpithetBoon(c).marketDisc || 0) + (activeOmen(c)?.tradeDisc || 0) + sentAdj, -0.15, 0.45);
+    + (activeEpithetBoon(c).marketDisc || 0) + (activeOmen(c)?.tradeDisc || 0) + sentAdj + clanAllianceDisc, -0.15, 0.45);
   return (D.eraAt(c.era)[7] || 1) * (c.priceMult || 1) * (1 - discount);
 };
 const TREASURE_BASE = { Mortal: 25, Spirit: 130, Earth: 600, Heaven: 3000, Immortal: 16000 };
@@ -3781,12 +3783,89 @@ export function tickFeuds(c, rng) {
   return [`${enemy.name} catches you in an ambush. You escape wounded.`];
 }
 
+const CLAN_GIVEN_NAMES = ["Ming", "Shan", "Yue", "Feng", "Hao", "Ling", "Chen", "Qing", "Zhe", "Ruo", "Xuan", "Bo"];
+
+function seedClanKinsmen(surname, hallTier = 0) {
+  const baseRealm = Math.min(3, Math.max(1, hallTier));
+  return [
+    { id: "k_elder_1",   name: `${surname} ${CLAN_GIVEN_NAMES[0]}`, role: "elder",   realm: Math.min(4, baseRealm + 1), talent: 55 + hallTier * 6, loyalty: 82, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "k_captain_1", name: `${surname} ${CLAN_GIVEN_NAMES[1]}`, role: "captain", realm: baseRealm,                   talent: 52 + hallTier * 5, loyalty: 80, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "k_steward_1", name: `${surname} ${CLAN_GIVEN_NAMES[2]}`, role: "steward", realm: Math.max(0, baseRealm - 1), talent: 48 + hallTier * 4, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+  ];
+}
+
+function defaultRivalClans(bgKey) {
+  const out = {};
+  for (const h of D.RIVAL_CLANS) {
+    out[h.key] = {
+      rel: bgKey === "royal" ? 15 : bgKey === "noble" ? 8 : bgKey === "fallen" ? -12 : 0,
+      status: "neutral", // "neutral" | "allied" | "marriage_pact" | "feud"
+    };
+  }
+  return out;
+}
+
 export function ensureClan(c) {
+  const surname = (c.name || "Lin").split(/\s+/)[0];
   if (!c.clan) {
     const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
-    c.clan = { name: `${c.name.split(/\s+/)[0]} Clan`, seatLoc: seat?.id ?? c.location, standing: 0, wealth: 0, lastAided: null };
+    const start = D.CLAN_BG_STARTS[c.backgroundKey] || { standing: 0, wealth: 0, hallTier: 0 };
+    c.clan = {
+      name: `${surname} Clan`,
+      seatLoc: seat?.id ?? c.location,
+      standing: start.standing,
+      wealth: start.wealth,
+      hallTier: start.hallTier,
+      manuals: [],
+      vault: [],
+      ancestralTablets: start.hallTier > 0 ? [{ name: `First Ancestor ${surname}`, title: "House Founder", realm: start.hallTier + 2, generation: 0 }] : [],
+      kinsmen: seedClanKinsmen(surname, start.hallTier),
+      rivalClans: defaultRivalClans(c.backgroundKey),
+      crisis: null,
+      lastAided: null,
+      lastWorshipAge: -99,
+      lastAwakeningAge: -99,
+      lastDrawAge: -99,
+      lastDuelAge: -99,
+    };
   }
-  return c.clan;
+  const clan = c.clan;
+  if (!Number.isFinite(clan.standing)) clan.standing = 0;
+  if (!Number.isFinite(clan.wealth)) clan.wealth = 0;
+  clan.hallTier = clamp(Math.trunc(clan.hallTier) || 0, 0, D.CLAN_HALLS.length - 1);
+  if (!Array.isArray(clan.manuals)) clan.manuals = [];
+  if (!Array.isArray(clan.vault)) clan.vault = [];
+  if (!Array.isArray(clan.ancestralTablets)) clan.ancestralTablets = [];
+  if (!Array.isArray(clan.kinsmen) || !clan.kinsmen.length) clan.kinsmen = seedClanKinsmen(surname, clan.hallTier);
+  if (!clan.rivalClans || typeof clan.rivalClans !== "object") clan.rivalClans = defaultRivalClans(c.backgroundKey);
+  for (const h of D.RIVAL_CLANS) {
+    if (!clan.rivalClans[h.key]) clan.rivalClans[h.key] = { rel: 0, status: "neutral" };
+  }
+  if (clan.lastWorshipAge == null) clan.lastWorshipAge = -99;
+  if (clan.lastAwakeningAge == null) clan.lastAwakeningAge = -99;
+  if (clan.lastDrawAge == null) clan.lastDrawAge = -99;
+  if (clan.lastDuelAge == null) clan.lastDuelAge = -99;
+  return clan;
+}
+
+export function clanMartialPower(c) {
+  const clan = ensureClan(c);
+  const tier = D.clanTierOf(clan.standing)[0];
+  const hall = clan.hallTier || 0;
+  const kinsPower = (clan.kinsmen || []).filter(k => k.alive).reduce((acc, k) => acc + (k.realm + 1) * 22 + Math.round((k.talent || 50) * 0.4), 0);
+  const pactBonus = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length * 35;
+  return tier * 25 + hall * 30 + clan.manuals.length * 14 + clan.vault.length * 18 + kinsPower + pactBonus;
+}
+
+function spendClanOrPersonal(c, cost) {
+  const clan = ensureClan(c);
+  const total = (clan.wealth || 0) + (c.spiritStones || 0);
+  if (total < cost) return null;
+  const fromClan = Math.min(clan.wealth || 0, cost);
+  const fromSelf = cost - fromClan;
+  clan.wealth -= fromClan;
+  c.spiritStones -= fromSelf;
+  return { fromClan, fromSelf };
 }
 
 export function clanAction(c, action, manual = null) {
@@ -3805,8 +3884,8 @@ export function clanAction(c, action, manual = null) {
     }
     case "bestow_manual":
       if (!manual || !c.techniques.includes(manual)) return ["Choose a manual you have learned."];
-      if (clan.manuals?.includes(manual)) return ["The clan already holds that manual."];
-      (clan.manuals ||= []).push(manual);
+      if (clan.manuals.includes(manual)) return ["The clan already holds that manual."];
+      clan.manuals.push(manual);
       clan.standing += 12 + techTier(c, manual) * 4;
       break;
     case "defend":
@@ -3814,6 +3893,7 @@ export function clanAction(c, action, manual = null) {
       clan.standing += 22;
       c.karma += 5;
       World.shiftUnrest(World.locById(c, clan.seatLoc), -10);
+      if (clan.crisis && !clan.crisis.resolved) clan.crisis = null;
       break;
     default: return ["Choose a clan action."];
   }
@@ -3822,17 +3902,287 @@ export function clanAction(c, action, manual = null) {
   return [`You aid the ${clan.name}. (Standing ${clan.standing})`, ...satisfyEnlightenment(c, 4)];
 }
 
-export function tickClan(c) {
+export function upgradeClanHall(c) {
+  const clan = ensureClan(c);
+  const next = D.CLAN_HALL_BY_TIER[(clan.hallTier || 0) + 1];
+  if (!c.alive || !next) return celestialResult(false, "Your Ancestral Clan Compound has reached the Immortal Dynasty Citadel peak.");
+  const paid = spendClanOrPersonal(c, next.cost);
+  if (!paid) return celestialResult(false, `Upgrading to ${next.name} requires ${next.cost} stones (combined Clan Treasury + personal stones).`);
+  clan.hallTier = next.tier;
+  clan.standing += 20 * next.tier;
+  World.shiftProsperity(World.locById(c, clan.seatLoc), 6);
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  return celestialResult(true, `✦ Banners rise over your new ${next.name} (${next.cn})! Vault cap ${next.vaultCap}, +${Math.round(next.bloodlineBonus * 100)}% bloodline tempering (${paid.fromClan} treasury + ${paid.fromSelf} personal stones).`, { hall: next });
+}
+
+export function drawClanTreasury(c) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot draw from the clan treasury.");
+  if (clan.lastDrawAge === c.age) return celestialResult(false, "You already drew a stipend from the Clan Treasury this year.");
+  if ((clan.wealth || 0) < 40) return celestialResult(false, "The Clan Treasury holds fewer than 40 spirit stones.");
+  const amount = Math.max(20, Math.floor(clan.wealth * 0.30));
+  clan.wealth -= amount;
+  c.spiritStones += amount;
+  clan.standing = Math.max(0, clan.standing - 6);
+  clan.lastDrawAge = c.age;
+  return celestialResult(true, `You draw ${amount} spirit stones from the ${clan.name} treasury (−6 standing; ${clan.wealth} stones remain).`, { amount });
+}
+
+export function storeClanHeirloom(c, artKey) {
+  const clan = ensureClan(c);
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  if (!c.alive) return celestialResult(false, "Cannot store an heirloom.");
+  if (clan.vault.length >= hall.vaultCap)
+    return celestialResult(false, `Clan Heirloom Vault is full (${clan.vault.length}/${hall.vaultCap}). Upgrade your Clan Hall or claim an heirloom first.`);
+  ensureEquipment(c);
+  const art = artifactMeta(c, artKey);
+  if (!art || !c.artifacts.includes(artKey) || isEquipped(c, artKey) || isNatalTreasure(c, artKey))
+    return celestialResult(false, "Choose a spare, unequipped, non-Natal treasure to enshrine in the Clan Vault.");
+  const customRecord = c.customArtifacts?.find(a => a[0] === artKey);
+  const item = {
+    id: `cv_${c.age}_${clan.vault.length}_${artKey}`,
+    key: artKey,
+    label: art[1],
+    grade: art[3],
+    refinement: refineLevel(c, artKey),
+    customRecord: customRecord ? structuredClone(customRecord) : null,
+  };
+  removeArtifact(c, artKey);
+  if (c.refinement) delete c.refinement[artKey];
+  clan.vault.push(item);
+  clan.standing += 10;
+  return celestialResult(true, `✦ You enshrine ${item.label}${item.refinement ? ` +${item.refinement}` : ""} in the ${clan.name} Heirloom Vault (+10 standing; inherited by future heirs).`, { item });
+}
+
+export function claimClanHeirloom(c, itemId) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot claim an heirloom.");
+  const idx = clan.vault.findIndex(v => v.id === itemId);
+  if (idx < 0) return celestialResult(false, "Heirloom not found in the Clan Vault.");
+  const item = clan.vault[idx];
+  if (c.artifacts.includes(item.key)) return celestialResult(false, `You already carry ${item.label}.`);
+  clan.vault.splice(idx, 1);
+  if (item.customRecord && !c.customArtifacts?.some(a => a[0] === item.key)) {
+    (c.customArtifacts ||= []).push(structuredClone(item.customRecord));
+  }
+  acquireArtifact(c, item.key);
+  if (item.refinement > 0) bumpRefinement(c, item.key, item.refinement);
+  return celestialResult(true, `You withdraw ${item.label}${item.refinement ? ` +${item.refinement}` : ""} from the ${clan.name} Heirloom Vault.`, { item });
+}
+
+export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
+  const clan = ensureClan(c);
+  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive);
+  if (!c.alive || !k) return celestialResult(false, "Choose a living clan kinsman to nurture.");
+  if (k.lastNurturedAge === c.age) return celestialResult(false, `${k.name} has already received clan guidance this year.`);
+  const cost = 40 + k.realm * 25;
+  const paid = spendClanOrPersonal(c, cost);
+  if (!paid) return celestialResult(false, `Nurturing ${k.name} requires ${cost} stones (treasury + personal).`);
+  k.lastNurturedAge = c.age;
+  k.loyalty = clamp((k.loyalty || 70) + 6, 0, 100);
+  k.talent = clamp((k.talent || 50) + rng.randint(2, 5), 10, 100);
+  k.qiExp = (k.qiExp || 0) + 45 + clan.manuals.length * 6;
+  let broke = false;
+  if (k.qiExp >= 100 && k.realm < Math.min(7, c.realm + 1)) {
+    k.qiExp -= 100;
+    k.realm++;
+    clan.standing += 12;
+    broke = true;
+  } else {
+    clan.standing += 6;
+  }
+  return celestialResult(true, broke
+    ? `✦ Under your personal tutelage, ${k.name} breaks through to ${D.REALMS[k.realm][0]}! (+12 clan standing)`
+    : `You mentor ${k.name} with elixirs and scripture insights (Talent ${k.talent}, Progress ${k.qiExp}% · +6 standing).`, { kinsman: k, broke });
+}
+
+export function recruitClanProdigy(c, kinsmanId) {
+  const clan = ensureClan(c);
+  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive && x.role === "prodigy" && !x.recruited);
+  if (!c.alive || !k) return celestialResult(false, "Choose an unrecruited Clan Prodigy.");
+  if (k.realm < 2) return celestialResult(false, `${k.name} must reach at least ${D.REALMS[2][0]} before taking formal discipleship.`);
+  const curDisciples = (c.relationships || []).filter(n => n.alive && n.role === "disciple").length;
+  if (curDisciples >= 3) return celestialResult(false, "You already mentor 3 direct disciples (maximum cap).");
+  k.recruited = true;
+  const npc = {
+    nid: 880000 + Math.floor(Math.abs(c.age * 97 + clan.kinsmen.length * 13)),
+    name: k.name,
+    role: "disciple",
+    alive: true,
+    realm: k.realm,
+    affinity: 75,
+    resides: !!c.abode,
+    power: Math.round(D.REALMS[k.realm][4] * 1.4),
+    element: c.root?.elements?.[0] || "Metal",
+    fromClan: clan.name,
+  };
+  (c.relationships ||= []).push(npc);
+  clan.standing += 10;
+  return celestialResult(true, `✦ ${k.name} bows three times before the ancestral tablets and enters your personal lineage as a Direct Disciple!`, { disciple: npc });
+}
+
+export function ancestralWorship(c, rng = new RNG(), opts = {}) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot perform ancestral worship.");
+  if (clan.lastWorshipAge === c.age) return celestialResult(false, "You have already offered incense at the Ancestral Shrine this year.");
+  clan.lastWorshipAge = c.age;
+  const bonusStanding = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 6;
+  const bonusHeart = Number.isFinite(opts.bonusHeart) ? Math.floor(clamp(opts.bonusHeart, 0, 12)) : 3;
+  const bonusPurity = Number.isFinite(opts.bonusPurity) ? Math.floor(clamp(opts.bonusPurity, 0, 10)) : 0;
+  clan.standing += bonusStanding + (clan.hallTier || 0) * 2;
+  c.daoHeart = clamp((c.daoHeart || 0) + bonusHeart, 0, DAO_HEART_MAX);
+  let bloodMsg = "";
+  if (c.bloodline && bonusPurity > 0 && c.bloodline.purity < 100) {
+    c.bloodline.purity = Math.min(100, c.bloodline.purity + bonusPurity);
+    c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+    recomputeMaxHp(c);
+    bloodMsg = ` Ancestral Qi stirs your bloodline (+${bonusPurity}% purity)!`;
+  }
+  if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+  return celestialResult(true, `✦ Sandalwood smoke rises before the ${clan.name} tablets (+${bonusStanding + (clan.hallTier || 0) * 2} standing, +${bonusHeart} Dao Heart).${bloodMsg}`, { standing: clan.standing });
+}
+
+export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot host a Coming-of-Age Awakening.");
+  if (c.age - (clan.lastAwakeningAge ?? -99) < 5)
+    return celestialResult(false, `The next Coming-of-Age Awakening Ceremony opens in ${5 - (c.age - clan.lastAwakeningAge)} year(s).`);
+  const paid = spendClanOrPersonal(c, 80);
+  if (!paid) return celestialResult(false, "Hosting the Coming-of-Age Awakening Ceremony costs 80 stones (treasury + personal).");
+  clan.lastAwakeningAge = c.age;
+  const bonusS = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 8;
+  clan.standing += 12 + bonusS;
+  World.shiftSentiment?.(World.locById(c, clan.seatLoc), 6);
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  const living = clan.kinsmen.filter(k => k.alive);
+  const pBonus = Number.isFinite(opts.prodigyBonus) ? clamp(opts.prodigyBonus, 0, 0.5) : 0;
+  let prodigy = null;
+  if (living.length < hall.maxKinsmen && rng.random() < 0.55 + clan.hallTier * 0.08 + pBonus) {
+    const surname = clan.name.split(/\s+/)[0];
+    const given = CLAN_GIVEN_NAMES[(clan.kinsmen.length + rng.randint(0, 11)) % CLAN_GIVEN_NAMES.length];
+    prodigy = {
+      id: `k_prod_${c.age}_${clan.kinsmen.length}`,
+      name: `${surname} ${given}`,
+      role: "prodigy",
+      realm: 1,
+      talent: clamp(68 + clan.hallTier * 5 + rng.randint(0, 18), 65, 99),
+      loyalty: 85,
+      qiExp: 20,
+      recruited: false,
+      alive: true,
+      lastNurturedAge: -99,
+    };
+    clan.kinsmen.push(prodigy);
+  }
+  return celestialResult(true, prodigy
+    ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${12 + bonusS} standing)`
+    : `You preside over the ${clan.name} Coming-of-Age Ceremony, steadying your house's mortal roots (+${12 + bonusS} standing).`, { prodigy });
+}
+
+export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
+  const clan = ensureClan(c);
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey];
+  if (!c.alive || !house) return celestialResult(false, "Unknown noble house.");
+  const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
+  if (action === "gift") {
+    const paid = spendClanOrPersonal(c, 70);
+    if (!paid) return celestialResult(false, `Sending envoys to ${house.name} requires 70 stones (treasury + personal).`);
+    st.rel = clamp(st.rel + 20, -100, 100);
+    if (st.status === "feud" && st.rel >= -10) st.status = "neutral";
+    clan.standing += 6;
+    return celestialResult(true, `Your envoys deliver jade gifts to ${house.name} (Relation ${st.rel}, +6 standing).`, { house, rel: st.rel });
+  }
+  if (action === "marriage") {
+    if (st.status === "marriage_pact") return celestialResult(false, `You already hold a Marriage Alliance with ${house.name}.`);
+    if (st.rel < 20) return celestialResult(false, `${house.name} requires at least +20 relation before considering a Marriage Alliance (currently ${st.rel}).`);
+    const paid = spendClanOrPersonal(c, 120);
+    if (!paid) return celestialResult(false, `Betrothal gifts for ${house.name} require 120 stones (treasury + personal).`);
+    st.status = "marriage_pact";
+    st.rel = clamp(st.rel + 15, -100, 100);
+    clan.standing += 18;
+    return celestialResult(true, `✦ Red silk lanterns span the roads — ${clan.name} and ${house.name} seal a Marriage Alliance (+18 standing, +15 stones/yr trade, −5% market prices in their biome)!`, { house, status: st.status });
+  }
+  return celestialResult(false, "Choose a clan diplomacy action.");
+}
+
+export function resolveClanDuel(c, houseKey, won) {
+  const clan = ensureClan(c);
+  const house = D.RIVAL_CLAN_BY_KEY[houseKey];
+  if (!house) return celestialResult(false, "Unknown noble house.");
+  const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
+  clan.lastDuelAge = c.age;
+  if (won) {
+    clan.standing += 24;
+    clan.wealth += 80;
+    c.reputation += 12;
+    st.rel = clamp(st.rel + (st.status === "feud" ? 10 : -5), -100, 100);
+    if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+    return celestialResult(true, `✦ Your martial victory over ${house.name}'s champion echoes across the realm (+24 standing, +80 clan treasury, +12 reputation)!`, { won: true });
+  }
+  clan.standing = Math.max(0, clan.standing - 8);
+  st.rel = clamp(st.rel - 8, -100, 100);
+  return celestialResult(true, `${house.name}'s champion claims the ring — your clan bows and withdraws (−8 standing).`, { won: false });
+}
+
+export function resolveClanCrisis(c, mode = "retainers", won = null, rng = new RNG()) {
+  const clan = ensureClan(c);
+  if (!clan.crisis) return celestialResult(false, "No crisis currently threatens your ancestral clan.");
+  const sp = D.CLAN_CRISIS_BY_KEY[clan.crisis.key] || D.CLAN_CRISES[0];
+  let victory = won;
+  if (mode === "retainers") {
+    const threat = Math.round(90 + D.clanTierOf(clan.standing)[0] * 45 * sp.threatMult);
+    const mp = clanMartialPower(c);
+    victory = mp >= threat || rng.random() < clamp(mp / Math.max(1, threat) * 0.75, 0.15, 0.92);
+  }
+  clan.crisis = null;
+  if (victory) {
+    clan.standing += sp.standing;
+    clan.wealth += sp.rewardStones;
+    c.karma += 5;
+    World.shiftUnrest(World.locById(c, clan.seatLoc), -12);
+    if (clan.standing >= 180) Meta.unlock("clan_patriarch");
+    return celestialResult(true, `✦ ${sp.name} repelled! The ${clan.name} stands unbroken (+${sp.standing} standing, +${sp.rewardStones} clan treasury, −12 unrest).`, { won: true });
+  }
+  clan.standing = Math.max(0, clan.standing - 14);
+  clan.wealth = Math.max(0, clan.wealth - Math.min(clan.wealth, 50));
+  return celestialResult(true, `The ${sp.name} plundered the outer estates before withdrawing (−14 standing, −50 treasury).`, { won: false });
+}
+
+export function tickClan(c, rng = new RNG()) {
   if (!c.clan) return [];
-  const clan = c.clan, tier = D.clanTierOf(clan.standing);
+  const clan = ensureClan(c), tier = D.clanTierOf(clan.standing);
   if (clan.lastIncome === c.age) return [];
   clan.lastIncome = c.age;
-  c.spiritStones += tier[4];
+  const hasSteward = clan.kinsmen.some(k => k.alive && k.role === "steward");
+  const pactCount = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
+  const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
+  const baseStones = Math.round(tier[4] * (hasSteward ? 1.15 : 1)) + pactCount * 15;
+  c.spiritStones += baseStones;
   c.herbs += tier[5];
-  clan.wealth += tier[4];
+  clan.wealth += baseStones;
+  if (hall.standingYr > 0) clan.standing += hall.standingYr;
   if (clan.standing >= 180) Meta.unlock("clan_patriarch");
   if (c.statePreceptor) c.spiritStones += 20;
-  return [];
+  // Living kinsmen cultivate each year powered by clan manuals & hall tier
+  const msgs = [];
+  const cultRate = 12 + clan.manuals.length * 4 + clan.hallTier * 4;
+  for (const k of clan.kinsmen) {
+    if (!k.alive) continue;
+    k.qiExp = (k.qiExp || 0) + Math.round(cultRate * (0.6 + (k.talent || 50) / 100));
+    if (k.qiExp >= 100 && k.realm < Math.min(7, Math.max(2, c.realm))) {
+      k.qiExp -= 100;
+      k.realm++;
+      clan.standing += 8;
+      msgs.push(`✦ Clan ${D.CLAN_ROLE_BY_KEY[k.role]?.name || "Kinsman"} ${k.name} broke through to ${D.REALMS[k.realm][0]}! (+8 clan standing)`);
+    }
+  }
+  // Occasionally spawn a living Clan Crisis for Realm 2+ established houses
+  if (!clan.crisis && c.realm >= 2 && clan.standing >= 20 && rng.random() < 0.16) {
+    const picked = D.CLAN_CRISES[rng.randint(0, D.CLAN_CRISES.length - 1)];
+    clan.crisis = { key: picked.key, spawnedAge: c.age };
+    msgs.push(`⚠ Clan Crisis (${picked.cn}): ${picked.name} threatens the ${clan.name}! Visit People → Clan Hall to defend your house.`);
+  }
+  return msgs;
 }
 
 export function acceptStatePreceptor(c, preferredLocId = null) {
@@ -5183,7 +5533,8 @@ export function temperBloodline(c, rng = new RNG()) {
   const stellar = c.starCores > 0;
   if (stellar) c.starCores--;
   else stock.beast_core--;
-  const gain = rng.randint(9, 15) + (stellar ? 8 : 0) + (c.lineageTenet === "bloodline_vault" ? 5 : 0);
+  const clanHallBonus = Math.round((D.CLAN_HALL_BY_TIER[c.clan?.hallTier || 0]?.bloodlineBonus || 0) * 50);
+  const gain = rng.randint(9, 15) + (stellar ? 8 : 0) + (c.lineageTenet === "bloodline_vault" ? 5 : 0) + clanHallBonus;
   bloodline.purity = Math.min(100, bloodline.purity + gain);
   bloodline.rank = Math.max(bloodline.rank, Math.min(4, 1 + Math.floor(bloodline.purity / 25)));
   if (bloodline.rank === 4) Meta.unlock("bloodline_sovereign");

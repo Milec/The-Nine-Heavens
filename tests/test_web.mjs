@@ -3785,6 +3785,141 @@ function testInteractiveMinigames() {
   assert(!/\bMeta\./.test(uiSrc), "web/ui.js still has zero uppercase Meta.* references");
 }
 
+function testAncestralClanSystem() {
+  const rng = new E.RNG(108001);
+
+  // 1. Background-aware clan starting origins
+  const royal = L.bornCharacter(new E.RNG(108002), "Long Tian", "male", { backgroundKey: "royal", rootKey: "heavenly" });
+  const rClan = E.ensureClan(royal);
+  assert(rClan.standing === 115 && rClan.wealth === 400 && rClan.hallTier === 2 && rClan.kinsmen.length === 3,
+    `Imperial Bloodline starts with standing 115, wealth 400, hallTier 2 (got ${rClan.standing}/${rClan.wealth}/${rClan.hallTier})`);
+  const peasant = L.bornCharacter(new E.RNG(108003), "Han Li", "male", { backgroundKey: "peasant", rootKey: "heavenly" });
+  const pClan = E.ensureClan(peasant);
+  assert(pClan.standing === 0 && pClan.wealth === 0 && pClan.hallTier === 0, "Peasant starts at Ruined House tier 0");
+
+  // 2. Hall upgrades (treasury-first spend) + Bloodline tempering bonus + Treasury Stipend
+  royal.awakened = true; royal.age = 40; royal.realm = 5; royal.spiritStones = 2000; royal.herbs = 80;
+  royal.specialties = { ...(royal.specialties || {}), cloud_jade: 2, beast_core: 3 };
+  royal.techniques = ["basic_breathing", "azure_cloud", "frost_lotus"];
+  const stonesBeforeUp = royal.spiritStones;
+  const upRes = E.upgradeClanHall(royal); // tier 2 -> 3 costs 950 (400 treasury + 550 personal)
+  assert(upRes.ok && rClan.hallTier === 3 && rClan.wealth === 0 && stonesBeforeUp - royal.spiritStones === 550,
+    `Hall upgrade spends Clan Treasury first then personal stones (tier=${rClan.hallTier}, wealth=${rClan.wealth}, spent=${stonesBeforeUp - royal.spiritStones})`);
+  rClan.wealth = 200;
+  const drawRes = E.drawClanTreasury(royal);
+  assert(drawRes.ok && drawRes.amount === 60 && rClan.wealth === 140, "drawClanTreasury pays 30% stipend once per year");
+  assert(!E.drawClanTreasury(royal).ok, "drawClanTreasury limited to once per year");
+
+  // Bloodline tempering gets Ancestral Hall bonus
+  E.awakenBloodline(royal, new E.RNG(108004), "sword_bone");
+  const cHall0 = structuredClone(royal); cHall0.clan.hallTier = 0; cHall0.bloodline.purity = 10; cHall0.starCores = 2;
+  const cHall3 = structuredClone(royal); cHall3.clan.hallTier = 3; cHall3.bloodline.purity = 10; cHall3.starCores = 2;
+  E.temperBloodline(cHall0, new E.RNG(108005));
+  E.temperBloodline(cHall3, new E.RNG(108005));
+  assert(cHall3.bloodline.purity > cHall0.bloodline.purity,
+    `Tier 3 Ancestral Hall accelerates Bloodline tempering (${cHall3.bloodline.purity} vs ${cHall0.bloodline.purity})`);
+
+  // 3. Clan Heirloom Vault (refinement + custom artifact persistence, strict cap, refuses equipped)
+  E.forgeArtifact(royal, new E.RNG(108006), "cloud_jade", "weapon", "Clan Ancestral Blade");
+  const forgedKey = royal.artifacts[royal.artifacts.length - 1];
+  E.bumpRefinement(royal, forgedKey, 2);
+  if (E.isEquipped(royal, forgedKey)) {
+    assert(!E.storeClanHeirloom(royal, forgedKey).ok, "storeClanHeirloom refuses currently equipped artifact");
+    E.equipArtifact(royal, forgedKey); // unequip
+  }
+  const stRes = E.storeClanHeirloom(royal, forgedKey);
+  assert(stRes.ok && !royal.artifacts.includes(forgedKey) && rClan.vault.length === 1 && rClan.vault[0].refinement === 2,
+    "storeClanHeirloom preserves custom artifact and +2 refinement");
+  const clRes = E.claimClanHeirloom(royal, rClan.vault[0].id);
+  assert(clRes.ok && royal.artifacts.includes(forgedKey) && E.refineLevel(royal, forgedKey) === 2,
+    "claimClanHeirloom restores exact custom artifact and +2 refinement");
+  if (E.isEquipped(royal, forgedKey)) E.equipArtifact(royal, forgedKey);
+  // Re-store it so heir succession inherits it!
+  assert(E.storeClanHeirloom(royal, forgedKey).ok, "re-stored heirloom for heir inheritance");
+
+  // 4. Clan Scripture Pavilion, Kinsmen Nurture, Awakening Ceremony & Prodigy Recruitment
+  E.clanAction(royal, "bestow_manual", "azure_cloud");
+  assert(rClan.manuals.includes("azure_cloud"), "bestow_manual records chosen manual in clan pavilion");
+  const rit = MG.createClanRitualTrial(royal, new E.RNG(108007), "worship");
+  while (!rit.done) MG.actClanRitual(rit, rit.auras[rit.step].best);
+  const ritSum = MG.clanRitualSummary(rit);
+  assert(ritSum.rating === "Ancestral Epiphany" && ritSum.bonusPurity === 6, "perfect Ancestral Shrine ritual yields Ancestral Epiphany");
+  const purBefore = royal.bloodline.purity;
+  const worRes = E.ancestralWorship(royal, new E.RNG(108008), ritSum);
+  assert(worRes.ok && royal.bloodline.purity >= Math.min(100, purBefore + 6), "ancestralWorship applies ritual purity & standing bonus");
+
+  // Awakening discovers prodigy, nurture raises realm, recruit respects 3-disciple cap
+  let discovered = null;
+  for (let s = 1; s <= 15 && !discovered; s++) {
+    rClan.lastAwakeningAge = -99;
+    const aw = E.hostClanAwakening(royal, new E.RNG(108010 + s), { bonusStanding: 14, prodigyBonus: 0.35 });
+    if (aw.prodigy) discovered = aw.prodigy;
+  }
+  assert(discovered && discovered.role === "prodigy", "Coming-of-Age Awakening Ceremony discovers a Clan Prodigy");
+  discovered.qiExp = 80;
+  const nurt = E.nurtureKinsman(royal, discovered.id, new E.RNG(108030));
+  assert(nurt.ok && discovered.realm >= 2, "nurtureKinsman pushes prodigy into Foundation Establishment");
+  const rec = E.recruitClanProdigy(royal, discovered.id);
+  assert(rec.ok && royal.relationships.some(n => n.name === discovered.name && n.role === "disciple"),
+    "recruitClanProdigy recruits Foundation+ prodigy as direct disciple");
+
+  // 5. Rival Noble Houses (Marriage Alliance biome discount + trade income + Duel + Crisis)
+  const house = D.RIVAL_CLANS[0]; // azuredomain
+  const azLoc = royal.world.locations.find(l => W.biomeKeyOf(l) === house.biome);
+  if (azLoc) { royal.location = azLoc.id; W.syncLocation(royal); }
+  const priceBefore = E.pricePill(royal, D.PILL_RECIPES[0][0]);
+  rClan.rivalClans[house.key].rel = 25;
+  const marRes = E.clanDiplomacy(royal, house.key, "marriage", new E.RNG(108040));
+  assert(marRes.ok && rClan.rivalClans[house.key].status === "marriage_pact", "Marriage Alliance forged with rival noble house");
+  if (azLoc) {
+    const priceAfter = E.pricePill(royal, D.PILL_RECIPES[0][0]);
+    assert(priceAfter < priceBefore, `Marriage Alliance grants -5% biome market discount (${priceAfter} < ${priceBefore})`);
+  }
+  assert(C.makeRivalHouseChampion(royal, house.key, new E.RNG(108041)).power > 0, "makeRivalHouseChampion builds valid enemy");
+  assert(C.makeClanRaiderEnemy(royal, "bandit_raid", new E.RNG(108042)).power > 0, "makeClanRaiderEnemy builds valid enemy");
+  const duelRes = E.resolveClanDuel(royal, house.key, true);
+  assert(duelRes.ok && duelRes.won, "resolveClanDuel awards victory standing & treasury");
+  rClan.crisis = { key: "vein_poachers", spawnedAge: royal.age };
+  const defRes = E.resolveClanCrisis(royal, "personal", true, new E.RNG(108043));
+  assert(defRes.ok && !rClan.crisis, "resolveClanCrisis clears active crisis");
+
+  // 6. Multi-Generational Heir Succession carries over clan standing, wealth, hallTier, vault, manuals, tablets & kinsmen
+  const child = { nid: 99501, name: "Long Chen", kin: "Son", role: "family", alive: true, born: royal.age - 18, geno: { rootKey: "heavenly", physiqueKey: "swordheart" } };
+  royal.relationships.push(child);
+  const heir = L.succeedAsHeir(royal, child, new E.RNG(108050));
+  assert(heir.clan && heir.clan.name === rClan.name && heir.clan.hallTier === 3, "heir inherits clan name and Hall Tier 3");
+  assert(heir.clan.standing === Math.round(rClan.standing * 0.85), "heir inherits 85% of clan standing");
+  assert(heir.clan.vault.length === 1 && heir.clan.vault[0].key === forgedKey && heir.clan.vault[0].refinement === 2,
+    "heir inherits Clan Heirloom Vault with +2 refinement intact");
+  assert(heir.techniques.includes("azure_cloud"), "heir automatically learns enshrined clan manual on succession");
+  assert(heir.clan.ancestralTablets.some(t => t.name === royal.name), "previous patriarch/matriarch enshrined on Ancestral Tablets");
+
+  // 7. Save migration backfill + 6 reactive w8_clan_* events + UI navigation invariants
+  const oldSave = { name: "Old Clan", age: 25, maxAge: 80, realm: 2, stage: 0, qi: 0, hp: 60, maxHp: 60, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [], clan: { name: "Old Clan", seatLoc: 0, standing: 55, wealth: 100, lastAided: null } };
+  E.migrateSave(oldSave);
+  assert(oldSave.clan.standing === 55 && Array.isArray(oldSave.clan.vault) && Array.isArray(oldSave.clan.kinsmen) && oldSave.clan.kinsmen.length === 3 && oldSave.clan.rivalClans.house_bai,
+    "migrateSave backfills rich clan fields without losing legacy standing/wealth");
+
+  const w8Ids = ["w8_clan_prodigy_awakening", "w8_clan_marriage_envoy", "w8_clan_branch_schism", "w8_clan_ancestral_tablet_glow", "w8_clan_rival_encroachment", "w8_clan_heirloom_rediscovery"];
+  for (const id of w8Ids) {
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev && Assets.EVENT_SPLASH_MAP[id], `Clan event ${id} exists and has explicit splash mapping`);
+    for (const ch of ev.choices) {
+      const tc = structuredClone(royal);
+      const out = ch.result(tc, new E.RNG(108060), {
+        happy: () => {}, heal: () => {}, wound: () => {}, stones: n => { tc.spiritStones = Math.max(0, tc.spiritStones + n); },
+        herbs: n => { tc.herbs = Math.max(0, tc.herbs + n); }, karma: n => { tc.karma += n; },
+        qi: () => {}, note: () => {}, power: () => E.power(tc), fight: () => ["Victory! You drive them back!"],
+        giveArtifact: () => ["Heirloom."], learnTech: () => "Art",
+      });
+      assert(Array.isArray(out) && out.length > 0, `${id} choice returns narrative lines`);
+    }
+  }
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(uiSrc.includes("function openClanHall(") && uiSrc.includes('["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"]') && uiSrc.includes("function startClanRitualMini("),
+    "openClanHall 4-tab hub and startClanRitualMini wired in web/ui.js");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3846,6 +3981,7 @@ try {
   test("wave 7 review fixes: vault eviction guard, insect rank/XP persistence, consign cap, forbidden targeting, abyss saga, legacy seat, repair cost, connected tribute & Heaven appraisal", testWave7ReviewFixes);
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
+  test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

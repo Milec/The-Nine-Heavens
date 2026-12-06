@@ -582,3 +582,72 @@ export function flameSummary(trial) {
     wildness: w,
   };
 }
+
+/* =========================================================================
+ * 8. ANCESTRAL SHRINE RESONANCE RITUAL (祭祖共鸣)
+ *    3-incense ceremony harmonizing Spirit Smoke, Bloodline Offering, and Dao Chant
+ *    against the Ancestral Tablet's shifting aura.
+ * ========================================================================= */
+const CLAN_RITUAL_AURAS = [
+  { key: "still",   name: "Serene Incense Aura",  cn: "静香凝神", hint: "Pale sandalwood smoke curls straight upward — answer with Spirit Incense!", best: "incense" },
+  { key: "crimson", name: "Bloodline Pulse Aura", cn: "血脉悸动", hint: "The ancestral tablets hum with warm crimson light — offer Bloodline Resonance!", best: "blood" },
+  { key: "jade",    name: "Dao-Echo Aura",        cn: "祖训道音", hint: "Ancient jade script glows along the rafters — intone the Ancestral Chant!", best: "chant" },
+];
+
+export const CLAN_RITUAL_OFFERINGS = [
+  { key: "incense", name: "Spirit Incense",     cn: "灵香敬祖", desc: "Matches Serene Incense Aura (+2 resonance, +Dao Heart)" },
+  { key: "blood",   name: "Bloodline Offering", cn: "血脉引灵", desc: "Matches Bloodline Pulse Aura (+2 resonance, +Bloodline Purity)" },
+  { key: "chant",   name: "Ancestral Chant",    cn: "诵读祖训", desc: "Matches Dao-Echo Aura (+2 resonance, +Clan Standing & Qi)" },
+];
+
+export function createClanRitualTrial(c, rng, mode = "worship") {
+  const auras = [];
+  for (let i = 0; i < 3; i++) {
+    auras.push(CLAN_RITUAL_AURAS[rng.randint(0, CLAN_RITUAL_AURAS.length - 1)]);
+  }
+  const hallTier = c?.clan?.hallTier || 0;
+  return {
+    kind: "clan_ritual",
+    mode: mode === "awakening" ? "awakening" : "worship",
+    auras,
+    step: 0,
+    score: 0,
+    hallTier,
+    done: false,
+    msg: mode === "awakening"
+      ? "The clan's youths kneel before the Ancestral Tablets. Harmonize all 3 incense phases to awaken hidden prodigies!"
+      : "Light the three ritual incense sticks and answer each aura from your ancestors' tablets.",
+  };
+}
+
+export function actClanRitual(trial, offeringKey) {
+  if (!trial || trial.done) return trial;
+  const aura = trial.auras[trial.step];
+  const off = CLAN_RITUAL_OFFERINGS.find(o => o.key === offeringKey);
+  if (!aura || !off) return trial;
+  if (offeringKey === aura.best) {
+    trial.score += 2;
+    trial.msg = `✦ Golden radiance pours from the tablets — ${off.name} resonates in pure harmony!`;
+  } else {
+    trial.score += 1;
+    trial.msg = `The incense smoke drifts gently; the ancestors accept your ${off.name} politely.`;
+  }
+  trial.step++;
+  if (trial.step >= trial.auras.length) trial.done = true;
+  return trial;
+}
+
+export function clanRitualSummary(trial) {
+  const s = trial?.score || 0;
+  const perfect = s >= 6;
+  const strong = s >= 5;
+  return {
+    rating: perfect ? "Ancestral Epiphany" : strong ? "Auspicious Blessing" : "Humble Tribute",
+    score: s,
+    maxScore: 6,
+    bonusStanding: perfect ? 14 : strong ? 8 : 3,
+    bonusHeart: perfect ? 8 : strong ? 5 : 2,
+    bonusPurity: perfect ? 6 : strong ? 3 : 0,
+    prodigyBonus: perfect ? 0.35 : strong ? 0.15 : 0,
+  };
+}
