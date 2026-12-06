@@ -50,6 +50,11 @@ export const ACHIEVEMENTS = [
   ["dao_preacher", "Sage of Ten Thousand Listeners", "Hold a Public Dao Lecture that enlightens fellow cultivators."],
   ["realm_architect", "Architect of the Nine Heavens", "Construct a lasting World Landmark or Teleportation Array."],
   ["era_turner", "Turner of the Heavenly Tide", "Steer the World Era itself through a grand celestial ritual."],
+  ["star_seer", "Reader of the Star-Chart", "Divine the celestial heavens and harvest a fallen Starfall Crater."],
+  ["bloodline_sovereign", "Awakened Ancestral Blood", "Awaken a Primordial Bloodline to the Sovereign rank."],
+  ["assembly_champion", "Champion of the Grand Assembly", "Claim victory in a 12-year Grand Daoist Assembly."],
+  ["demon_slayer", "Severer of the Inner Demon", "Conquer your Inner Demon in the Heart-Demon Crucible."],
+  ["heaven_ascendant", "Immortal of the Nine Heavens", "Pass the Upper Heavenly Gate and enter the Immortal Hall."],
 ];
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a[0], a]));
 
@@ -153,5 +158,104 @@ export function listWorldLegacy() {
 export function clearWorldLegacy() {
   load();
   M.worldLegacy = [];
+  save();
+}
+
+/* Upper Nine Heavens Immortal Hall (九天飞升仙录).
+ * Enshrines cultivators who passed the Ascension Gate so future mortal lives
+ * can pray to their Ascended Ancestor once per life for a Celestial Blessing. */
+export function recordAscendedImmortal(entry) {
+  if (!entry || !entry.name) return null;
+  load();
+  M.immortalHall = Array.isArray(M.immortalHall) ? M.immortalHall : [];
+  const item = {
+    id: entry.id || `imm_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    name: entry.name,
+    epithet: entry.epithet || "Immortal Ancestor",
+    daoKey: entry.daoKey || null,
+    bloodlineKey: entry.bloodlineKey || null,
+    element: entry.element || "Light",
+    realm: entry.realm || 8,
+    age: entry.age || 0,
+    grottoTier: entry.grottoTier || 0,
+    sectName: entry.sectName || "",
+    createdAt: Date.now(),
+  };
+  const idx = M.immortalHall.findIndex(x => x && x.name === item.name && x.epithet === item.epithet);
+  if (idx >= 0) M.immortalHall.splice(idx, 1);
+  M.immortalHall.unshift(item);
+  if (M.immortalHall.length > 8) M.immortalHall = M.immortalHall.slice(0, 8);
+  save();
+  return item;
+}
+export function listAscendedImmortals() {
+  load();
+  return Array.isArray(M.immortalHall) ? M.immortalHall.slice() : [];
+}
+export function clearAscendedImmortals() {
+  load();
+  M.immortalHall = [];
+  save();
+}
+
+/* Living Lineage Codices (宗门镇派典籍) & Grand Assembly Roll of Honor (群仙榜). */
+export function recordLineageCodex(entry) {
+  if (!entry || !entry.title) return null;
+  load();
+  M.lineageCodices = Array.isArray(M.lineageCodices) ? M.lineageCodices : [];
+  const item = {
+    id: entry.id || `codex_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    title: entry.title,
+    founderName: entry.founderName || "",
+    sectName: entry.sectName || "",
+    tenetKey: entry.tenetKey || "sword_hall",
+    techKey: entry.techKey || null,
+    techName: entry.techName || "",
+    daoKey: entry.daoKey || null,
+    element: entry.element || "Light",
+    createdAt: Date.now(),
+  };
+  const idx = M.lineageCodices.findIndex(x => x && x.title === item.title && x.sectName === item.sectName);
+  if (idx >= 0) M.lineageCodices.splice(idx, 1);
+  M.lineageCodices.unshift(item);
+  if (M.lineageCodices.length > 6) M.lineageCodices = M.lineageCodices.slice(0, 6);
+  save();
+  return item;
+}
+export function listLineageCodices() {
+  load();
+  return Array.isArray(M.lineageCodices) ? M.lineageCodices.slice() : [];
+}
+export function clearLineageCodices() {
+  load();
+  M.lineageCodices = [];
+  save();
+}
+
+export function recordAssemblyChampion(entry) {
+  if (!entry || !entry.name) return null;
+  load();
+  M.assemblyRoll = Array.isArray(M.assemblyRoll) ? M.assemblyRoll : [];
+  const item = {
+    id: entry.id || `asm_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    name: entry.name,
+    bracket: entry.bracket || "martial",
+    locName: entry.locName || "",
+    year: entry.year || 0,
+    realm: entry.realm || 0,
+    createdAt: Date.now(),
+  };
+  M.assemblyRoll.unshift(item);
+  if (M.assemblyRoll.length > 12) M.assemblyRoll = M.assemblyRoll.slice(0, 12);
+  save();
+  return item;
+}
+export function listAssemblyChampions() {
+  load();
+  return Array.isArray(M.assemblyRoll) ? M.assemblyRoll.slice() : [];
+}
+export function clearAssemblyChampions() {
+  load();
+  M.assemblyRoll = [];
   save();
 }

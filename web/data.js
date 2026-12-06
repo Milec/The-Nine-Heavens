@@ -1279,3 +1279,100 @@ export function sentimentTierOf(score = 0) {
   for (const t of SENTIMENT_TIERS) if (score >= t[0]) out = t;
   return out;
 }
+
+/* =================== Wave 6 Celestial Destiny, Lineages & Upper Heavens =================== */
+// 31. Celestial Constellations & Star-Chart Divination (星象命盘)
+export const CONSTELLATIONS = [
+  { key: "azure_dragon",      name: "Azure Dragon Ascendant",   cn: "青龙抬头", element: "Wood",  cultBonus: 0.08, breakBonus: 0.02, atkBonus: 0.02, alchemyBonus: 0.04, starfallChance: 0.14, blurb: "Verdant spring starlight nourishes spirit veins, herbs, and steady cultivation." },
+  { key: "vermilion_phoenix", name: "Vermilion Phoenix Star",   cn: "朱雀展翼", element: "Fire",  cultBonus: 0.04, breakBonus: 0.04, atkBonus: 0.04, alchemyBonus: 0.09, starfallChance: 0.16, blurb: "Crimson celestial fire steadies pill furnaces and kindles phoenix bloodlines." },
+  { key: "white_tiger",       name: "White Tiger Fang",         cn: "白虎煞星", element: "Metal", cultBonus: 0.02, breakBonus: 0.02, atkBonus: 0.09, alchemyBonus: 0.00, starfallChance: 0.20, blurb: "Razor autumn stars sharpen sword intent, arena bouts, and martial breakthroughs." },
+  { key: "black_tortoise",    name: "Black Tortoise Vault",     cn: "玄武镇渊", element: "Water", cultBonus: 0.06, breakBonus: 0.05, atkBonus: 0.00, alchemyBonus: 0.03, starfallChance: 0.12, blurb: "Deep winter stillness calms Heart Demons and anchors perilous breakthroughs." },
+  { key: "seven_killings",    name: "Seven-Killings Star",      cn: "七杀星临", element: "Dark",  cultBonus: 0.03, breakBonus: 0.00, atkBonus: 0.12, alchemyBonus: 0.00, starfallChance: 0.24, blurb: "Fierce martial starlight spurs blood feuds, fierce strikes, and falling iron stars." },
+  { key: "purple_tenuity",    name: "Purple Tenuity Imperial",  cn: "紫微帝星", element: "Light", cultBonus: 0.10, breakBonus: 0.06, atkBonus: 0.05, alchemyBonus: 0.05, starfallChance: 0.22, blurb: "The sovereign pole star shines brightly — an auspicious year for breakthroughs and lineages." },
+  { key: "lonely_heaven",     name: "Lonely Star of Heaven",    cn: "天孤星照", element: "Void",  cultBonus: 0.05, breakBonus: 0.08, atkBonus: 0.03, alchemyBonus: 0.02, starfallChance: 0.18, blurb: "Solitary stars reward quiet seclusion, vow-keepers, and inner-world refinement." },
+  { key: "void_eclipse",      name: "Void-Devouring Eclipse",   cn: "蚀天虚星", element: "Void",  cultBonus: 0.02, breakBonus: 0.02, atkBonus: 0.07, alchemyBonus: 0.00, starfallChance: 0.34, blurb: "The heavens dim under a dark halo, raining Starfall Meteors across the Nine Heavens." },
+];
+export const CONSTELLATION_BY_KEY = Object.fromEntries(CONSTELLATIONS.map(x => [x.key, x]));
+
+export const OMEN_SEALS = [
+  { key: "auspice_break",  name: "Sky-Opening Omen",     cn: "开天吉兆", breakBonus: 0.08, alchemyBonus: 0,    atkBonus: 0,    tradeDisc: 0,    tribSoften: 0,    hazeReduce: 0,  blurb: "+8% breakthrough odds until the next star cycle." },
+  { key: "auspice_pill",   name: "Pill-Furnace Star",    cn: "丹星高照", breakBonus: 0,    alchemyBonus: 0.12, atkBonus: 0,    tradeDisc: 0,    tribSoften: 0,    hazeReduce: 0,  blurb: "+12% alchemy refinement fortune for the year." },
+  { key: "auspice_blade",  name: "Sword-Edge Alignment", cn: "锋芒毕露", breakBonus: 0,    alchemyBonus: 0,    atkBonus: 0.10, tradeDisc: 0,    tribSoften: 0,    hazeReduce: 0,  blurb: "+10% battle attack edge under aligned martial stars." },
+  { key: "auspice_wealth", name: "Golden Carriage Star", cn: "禄存星临", breakBonus: 0,    alchemyBonus: 0,    atkBonus: 0,    tradeDisc: 0.12, tribSoften: 0,    hazeReduce: 0,  blurb: "−12% market prices and brighter merchant fortune." },
+  { key: "auspice_ward",   name: "Thunder-Shield Star",  cn: "避雷天印", breakBonus: 0.03, alchemyBonus: 0,    atkBonus: 0,    tradeDisc: 0,    tribSoften: 0.12, hazeReduce: 0,  blurb: "−12% Heavenly Tribulation fury & +3% breakthrough steadiness." },
+  { key: "auspice_calm",   name: "Clear-Heart Star",     cn: "澄心明镜", breakBonus: 0.04, alchemyBonus: 0,    atkBonus: 0,    tradeDisc: 0,    tribSoften: 0,    hazeReduce: 15, blurb: "Purges 15 Heart-Demon Haze immediately and steadies breakthroughs (+4%)." },
+];
+export const OMEN_BY_KEY = Object.fromEntries(OMEN_SEALS.map(x => [x.key, x]));
+
+// 33. Bloodline Awakening & Ancestral Physique (血脉觉醒·先天圣体)
+export const BLOODLINE_RANKS = ["Dormant", "Stirring", "Awakened", "Sovereign"];
+export const BLOODLINES = [
+  { key: "azure_dragon",      name: "Azure Dragon Blood",       cn: "青龙真血", element: "Wood",  cultPerRank: 0.04, atkPerRank: 0.03, hpPerRank: 0.05, burstName: "Dragon-Blood Surge",  burstCn: "青龙沸血", burstAtk: 0.18, burstShield: 0.16, burstSpeed: 1, burstHpCost: 0.05, blurb: "Ancient dragon vitality — bolsters HP, steady cultivation, and a restorative battle surge." },
+  { key: "vermilion_phoenix", name: "Vermilion Phoenix Marrow", cn: "朱雀神髓", element: "Fire",  cultPerRank: 0.03, atkPerRank: 0.05, hpPerRank: 0.04, burstName: "Phoenix Rebirth Flame",burstCn: "涅槃真炎", burstAtk: 0.24, burstShield: 0.10, burstSpeed: 1, burstHpCost: 0.06, blurb: "Scorching immortal fire in the marrow — explosive attack power and fiery battle bursts." },
+  { key: "sword_bone",        name: "Ancient Sword-Bone",       cn: "太古剑骨", element: "Metal", cultPerRank: 0.02, atkPerRank: 0.06, hpPerRank: 0.02, burstName: "Bone-Sword Resonance", burstCn: "剑骨鸣霄", burstAtk: 0.28, burstShield: 0.06, burstSpeed: 1, burstHpCost: 0.06, blurb: "Born for the blade — sharpens every strike into a heaven-cleaving edge." },
+  { key: "void_star",         name: "Void-Star Physique",       cn: "星辰虚体", element: "Void",  cultPerRank: 0.04, atkPerRank: 0.04, hpPerRank: 0.03, burstName: "Starlight Phase-Step", burstCn: "星虚瞬影", burstAtk: 0.20, burstShield: 0.12, burstSpeed: 2, burstHpCost: 0.05, blurb: "Attuned to starlight and folded space — swift movement and star-forged resonance." },
+  { key: "nine_yin",          name: "Nine-Yin Moon Vessel",     cn: "九阴玄脉", element: "Water", cultPerRank: 0.05, atkPerRank: 0.03, hpPerRank: 0.03, burstName: "Moon-Veil Aegis",      burstCn: "九阴玄盾", burstAtk: 0.16, burstShield: 0.22, burstSpeed: 1, burstHpCost: 0.04, blurb: "Luminous yin meridians — swift cultivation and crystalline protective bursts." },
+  { key: "chaos_gourd",       name: "Chaos-Gourd Constitution", cn: "混沌灵胎", element: "Light", cultPerRank: 0.05, atkPerRank: 0.04, hpPerRank: 0.04, burstName: "Primordial Chaos Pulse",burstCn: "混沌脉动", burstAtk: 0.22, burstShield: 0.15, burstSpeed: 1, burstHpCost: 0.05, blurb: "Harmonizes all elements — balanced supremacy in cultivation, vitality, and combat." },
+];
+export const BLOODLINE_BY_KEY = Object.fromEntries(BLOODLINES.map(x => [x.key, x]));
+
+// 34. Karma Web & Heavenly Dao Vows (因果契约·天道誓言)
+export const HEAVENLY_VOWS = [
+  { key: "unbroken_blade",  name: "Vow of the Unbroken Blade", cn: "不退剑誓", cultBonus: 0.03, atkBonus: 0.10, breakBonus: 0.02, daoHeartYear: 3, backlashHaze: 22, rule: "Never withdraw from tactical battle.", blurb: "+10% attack and yearly Dao Heart resolve; fleeing a fight shatters the vow." },
+  { key: "merciful_hand",   name: "Vow of Mercy",              cn: "慈悲戒杀誓", cultBonus: 0.08, atkBonus: 0.00, breakBonus: 0.05, daoHeartYear: 4, backlashHaze: 24, rule: "Never exploit calamities or fall below −20 karma.", blurb: "+8% cultivation, +5% breakthrough odds, and serene Dao Heart growth." },
+  { key: "solitary_peak",   name: "Vow of Solitude",           cn: "孤峰问道誓", cultBonus: 0.14, atkBonus: 0.03, breakBonus: 0.04, daoHeartYear: 3, backlashHaze: 20, rule: "Walk the Dao unmarried (no living spouses).", blurb: "+14% solitary cultivation speed; taking a spouse breaks the oath." },
+  { key: "iron_temperance", name: "Vow of Pure Meridians",     cn: "辟丹净脉誓", cultBonus: 0.08, atkBonus: 0.02, breakBonus: 0.06, daoHeartYear: 3, backlashHaze: 20, rule: "Keep pill toxicity at or below 25.", blurb: "+8% cultivation and +6% breakthrough clarity while meridians remain pure." },
+  { key: "blood_feud",      name: "Vow of the Blood-Feud",     cn: "血海深仇誓", cultBonus: 0.05, atkBonus: 0.12, breakBonus: 0.00, daoHeartYear: 2, backlashHaze: 22, rule: "Carry unyielding wrath until vengeance is claimed.", blurb: "+12% martial ferocity and +5% cultivation speed forged in resolve." },
+  { key: "realm_patron",    name: "Vow of the Benefactor",     cn: "济世安民誓", cultBonus: 0.09, atkBonus: 0.02, breakBonus: 0.03, daoHeartYear: 4, backlashHaze: 22, rule: "Never drain a Spirit Vein or collect Dread Tribute.", blurb: "+9% cultivation and steady Dao Heart while uplifting the mortal realm." },
+];
+export const VOW_BY_KEY = Object.fromEntries(HEAVENLY_VOWS.map(x => [x.key, x]));
+
+// 35. Portable Pocket Grotto & Inner World (洞天福地·体内小世界)
+export const GROTTO_STAGES = [
+  { tier: 1, name: "Mustard-Seed Space",     cn: "芥子空间",     minRealm: 4, stones: 400,  starCores: 1, dilation: 1.4, gardenBonus: 1, cultBonus: 0.10, suppressPct: 0.05, blurb: "A palm-sized spatial fold carrying spirit mist (+10% cult, +1 extra herb growth/yr, 5% combat suppression)." },
+  { tier: 2, name: "Jade Spirit Grotto",     cn: "碧玉洞天",     minRealm: 5, stones: 800,  starCores: 2, dilation: 1.8, gardenBonus: 1, cultBonus: 0.18, suppressPct: 0.09, blurb: "A miniature valley of jade springs (+18% cult, faster beasts & herbs, 9% combat suppression)." },
+  { tier: 3, name: "Blessed Immortal Realm", cn: "福地灵界",     minRealm: 6, stones: 1400, starCores: 3, dilation: 2.3, gardenBonus: 2, cultBonus: 0.26, suppressPct: 0.14, blurb: "Mountains and clouds inside your dantian (+26% cult, +2 herb growth/yr, 14% combat suppression)." },
+  { tier: 4, name: "Sovereign Inner World",  cn: "体内大千世界", minRealm: 7, stones: 2400, starCores: 5, dilation: 3.0, gardenBonus: 2, cultBonus: 0.36, suppressPct: 0.20, blurb: "A living cosmos with sun and moon (+36% cult, triple time dilation, 20% world-weight combat suppression)." },
+];
+export const GROTTO_BY_TIER = Object.fromEntries(GROTTO_STAGES.map(x => [x.tier, x]));
+
+// 37. Grand Daoist Assembly Brackets (群仙大会)
+export const ASSEMBLY_BRACKETS = [
+  { key: "martial", name: "Martial Dao Arena",       cn: "演武擂台", blurb: "Step onto the cloud-stage for a 3-round tactical gauntlet against realm prodigies." },
+  { key: "alchemy", name: "Alchemy & Crafting Trial",cn: "丹器大比", blurb: "Refine an immortal cauldron and array seal before the Grand Judges." },
+  { key: "debate",  name: "Dao Debate Pavilion",     cn: "论道天梯", blurb: "Match Dao comprehension, Soul, and Dao Heart against ten-thousand-year elders." },
+];
+export const ASSEMBLY_BRACKET_BY_KEY = Object.fromEntries(ASSEMBLY_BRACKETS.map(x => [x.key, x]));
+
+// 38. Sect Lineage Hall Tenets & Disciple Dispatches (道统传承·宗门秘殿)
+export const LINEAGE_TENETS = [
+  { key: "sword_hall",       name: "Sword-Sovereign Hall",     cn: "剑尊主殿", atkBonus: 0.08, cultBonus: 0.02, alchemyBonus: 0,    yearlyStones: 20, yearlyHerbs: 0,  yearlyArray: 0, blurb: "+8% attack for the Founder and martial sharpening for every disciple." },
+  { key: "alchemy_pavilion", name: "Jade-Furnace Pavilion",    cn: "玉鼎丹阁", atkBonus: 0.00, cultBonus: 0.03, alchemyBonus: 0.08, yearlyStones: 30, yearlyHerbs: 8,  yearlyArray: 0, blurb: "+8% alchemy mastery plus yearly herb and stone dividends from your pill hall." },
+  { key: "array_sanctum",    name: "Star-Array Sanctum",       cn: "星阵秘殿", atkBonus: 0.02, cultBonus: 0.04, alchemyBonus: 0,    yearlyStones: 25, yearlyHerbs: 0,  yearlyArray: 3, blurb: "+3 yearly Array Mastery and fortified mountain-gate wards." },
+  { key: "bloodline_vault",  name: "Ancestral Bloodline Vault",cn: "血脉祖祠", atkBonus: 0.03, cultBonus: 0.08, alchemyBonus: 0,    yearlyStones: 20, yearlyHerbs: 3,  yearlyArray: 0, blurb: "+8% cultivation speed and accelerated bloodline tempering for your lineage." },
+  { key: "mercenary_banner", name: "Roaming Banner Hall",      cn: "游侠义堂", atkBonus: 0.04, cultBonus: 0.02, alchemyBonus: 0,    yearlyStones: 65, yearlyHerbs: 4,  yearlyArray: 0, blurb: "+65 yearly Spirit Stones and richer spoils whenever disciples are dispatched." },
+];
+export const LINEAGE_TENET_BY_KEY = Object.fromEntries(LINEAGE_TENETS.map(x => [x.key, x]));
+
+export const DISCIPLE_MISSIONS = [
+  { key: "ruin_scout",    name: "Explore Ancient Ruins", cn: "探寻古迹", blurb: "Send a disciple to map forgotten caves for stones, insights, and rare Star-Cores." },
+  { key: "herb_gather",   name: "Harvest Spirit Herbs",  cn: "采药寻灵", blurb: "Dispatch a disciple into misty valleys to gather Spirit Herbs and beast materials." },
+  { key: "border_patrol", name: "Patrol Sect Borders",   cn: "巡山护道", blurb: "Quell local bandits, lower regional unrest, and raise regional sentiment." },
+  { key: "intel_network", name: "Gather Realm Secrets",  cn: "刺探天机", blurb: "Scout rumors, Dao insight, and news of Starfall Craters across the realm." },
+];
+export const DISCIPLE_MISSION_BY_KEY = Object.fromEntries(DISCIPLE_MISSIONS.map(x => [x.key, x]));
+
+// 39. Severing the Three Corpses (斩三尸)
+export const CORPSE_SEALS = [
+  { key: "avarice",  name: "Corpse of Avarice",  cn: "斩贪尸", minRealm: 6, soulGain: 12, cultBonus: 0.06, atkBonus: 0,    breakBonus: 0.02, blurb: "Sever mortal greed — +12 Soul, +6% cultivation speed, +2% breakthrough clarity." },
+  { key: "wrath",    name: "Corpse of Wrath",    cn: "斩嗔尸", minRealm: 7, soulGain: 10, cultBonus: 0.02, atkBonus: 0.12, breakBonus: 0.03, blurb: "Subdue inner fury — +12% disciplined battle power, +10 Soul, +15 Dao Heart." },
+  { key: "delusion", name: "Corpse of Delusion", cn: "斩痴尸", minRealm: 8, soulGain: 15, cultBonus: 0.05, atkBonus: 0.05, breakBonus: 0.10, blurb: "Shatter illusion — +10% breakthrough odds, +15 Soul, and permanent Heart-Demon resistance." },
+];
+export const CORPSE_BY_KEY = Object.fromEntries(CORPSE_SEALS.map(x => [x.key, x]));
+
+// 40. Upper Nine Heavens Ascension Gate Layers (九天仙门)
+export const ASCENSION_LAYERS = [
+  { layer: 1, name: "Southern Heavenly Gate",      cn: "南天门",   powerMult: 1.05, blurb: "Celestial Armored Wardens test whether your mortal foundation can bear immortal pressure." },
+  { layer: 2, name: "Star-River Tribulation Bridge",cn: "星河劫桥", powerMult: 1.18, blurb: "Ancient Star-Sovereign Phantoms judge your Dao, Bloodline, and Karma across the Milky River." },
+  { layer: 3, name: "Empyrean Dao Throne",         cn: "九霄仙座", powerMult: 1.32, blurb: "The Final Heavenly Arbiter — prevail to tear the firmament and enter the Upper Immortal Hall." },
+];
