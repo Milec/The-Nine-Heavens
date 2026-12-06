@@ -252,13 +252,15 @@ const discoverFlameSafe = (c, key) => {
   return [`✦ Flame Clue Recorded: ${f.name} (${f.cn}) now burns as a lead in your Flame Ledger.`];
 };
 const claimFlameSafe = (c, key) => {
+  if (E.awardFlame) return E.awardFlame(c, key);
   const f = D.FLAME_BY_KEY?.[key];
-  if (!f) return null;
+  if (!f) return { flame: null, bound: false, keptExisting: false };
   const list = c.discoveredFlames ||= [];
   if (!list.includes(key)) list.push(key);
   const cur = c.flame ? D.FLAME_BY_KEY?.[c.flame] : null;
-  if (!cur || (f.tier || 0) >= (cur.tier || 0)) c.flame = key;
-  return f;
+  if (cur && (cur.tier || 0) > (f.tier || 0)) return { flame: f, existing: cur, bound: false, keptExisting: true };
+  c.flame = key;
+  return { flame: f, existing: cur, bound: true, keptExisting: false };
 };
 const grantSteleSafe = (c, steleKey, n = 1) => {
   const st = D.STELE_BY_KEY?.[steleKey] || D.ANCIENT_STELES?.[0];
@@ -318,8 +320,11 @@ const rivalSectKeyFor = c => {
   return list[(c.age || 0) % list.length];
 };
 const setTreatySafe = (c, sectKey, kind = "truce") => {
-  if (!sectKey) return;
+  if (!sectKey) return false;
+  if (E.grantSectTreaty) return E.grantSectTreaty(c, sectKey, kind);
   (c.sectTreaties ||= {})[sectKey] = kind;
+  if (c.ownSect?.threat?.key === sectKey) c.ownSect.threat = null;
+  return true;
 };
 const activeEpithetObj = c => {
   const es = Array.isArray(c.epithets) ? c.epithets : [];
@@ -353,6 +358,7 @@ const tunePuppetSafe = (c, powerBump = 0.08) => {
   return true;
 };
 const installPuppetSafe = (c, tierNum = 3, customName = null) => {
+  if (E.awardPuppet) return E.awardPuppet(c, tierNum, customName);
   const spec = D.puppetTierAt?.(tierNum) || D.PUPPET_TIERS?.[2] || D.PUPPET_TIERS?.[0];
   if (!spec) return null;
   const curTier = (c.puppet && typeof c.puppet === "object" && c.puppet.tier) ? c.puppet.tier : 0;
@@ -5627,9 +5633,17 @@ export const EVENTS = [
     text: () => "Purple squalls grumble across a blackened basalt ridge where copper needles jut from stacked cairns. Beneath an oiled-hemp canopy sits a gaunt old cultivator whose hair stands faintly on end — scars like silver tree-branches tracing his collarbones. \"Sky's thickening early this year,\" he rasps, tapping a charcoal diagram of thunder-lines. \"Nine fools out of ten wait till the Heavenly Tribulation (天劫) splits their roof before asking how to meet it. Care to learn how lightning behaves before it asks for your bones?\"",
     choices: [
       { label: "Study his lightning-grounding array notes (set Anchor Array stance)", result: (c, rng, A) => {
-        bumpArray(c, 5); setStanceSafe(c, "array_anchor");
+        bumpArray(c, 5);
+        const hasAnchor = Object.values(c.battleArrays || {}).some(v => v > 0) || !!c.abodeWard;
+        let flagNote = "";
+        if (!hasAnchor) {
+          c.battleArrays ||= {};
+          c.battleArrays.nine_palace = (c.battleArrays.nine_palace || 0) + 1;
+          flagNote = " Seeing your bare belt, he tosses you a weathered Nine-Palace grounding flag so you have an anchor ready.";
+        }
+        setStanceSafe(c, "array_anchor");
         cap(c, "comprehension", 1);
-        return ["He traces how a corner-anchored formation channels twenty percent of heavenly wrath straight into bedrock (引雷入阵). Your Formation Mastery climbs (+5), and your tribulation stance shifts cleanly to Anchor with Battle Array."];
+        return [`He traces how a corner-anchored formation channels twenty percent of heavenly wrath straight into bedrock (引雷入阵).${flagNote} Your Formation Mastery climbs (+5), and your tribulation stance shifts cleanly to Anchor with Battle Array.`];
       } },
       { label: "Stand bare-armed in the crackling rain to practice Lightning Body Tempering (雷劫淬体)", result: (c, rng, A) => {
         A.heal(-7); addBodyTemperSafe(c, 95); cap(c, "constitution", 2);
@@ -5654,14 +5668,15 @@ export const EVENTS = [
         setStanceSafe(c, "lightning_body"); dh(c, 3);
         return ["Rather than recoiling, you open your pores to the dry static hum. Bone sings like tempered iron as you commit to Lightning Body Tempering (雷劫淬体) — ready to turn Heaven's whip into your anvil."];
       } },
-      { label: "Channel the humming static into your Natal Treasure (天雷祭宝)", cond: c => !!natalArtifactKey(c), result: (c, rng, A) => {
-        const key = natalArtifactKey(c);
+      { label: "Channel the humming static into your Natal Treasure (天雷祭宝)", cond: c => !!c.natalTreasure, result: (c, rng, A) => {
+        const key = c.natalTreasure;
         setStanceSafe(c, "thunder_quench");
-        if (key) { c.refinement = c.refinement || {}; c.refinement[key] = (c.refinement[key] || 0) + 1; }
+        const gained = E.bumpRefinement ? E.bumpRefinement(c, key, 1) : 0;
+        if (!gained) bumpDaoInsight(c, 12);
         if (c.weaponSpirit && typeof c.weaponSpirit === "object") {
           c.weaponSpirit.mood = clampN((c.weaponSpirit.mood || 50) + 10, 0, 100);
         }
-        return [`Pale blue sparks leap off your fingertips and dance eagerly along ${natalArtifactName(c)}. Your stance aligns to Thunder-Quench Natal Blade (天雷祭宝), priming the treasure to drink future tribulation-fire.`];
+        return [`Pale blue sparks leap off your fingertips and dance eagerly along ${natalArtifactName(c)}. Your stance aligns to Thunder-Quench Natal Blade (天雷祭宝), priming the treasure to drink future tribulation-fire.${gained ? ` (Refinement rises to +${E.refineLevel ? E.refineLevel(c, key) : (c.refinement?.[key] || 1)}.)` : " (Already at +6 peak — +12 Dao Insight.)"}`];
       } },
       { label: "Quiet the omen with serene breath and cleanse your dantian", result: (c, rng, A) => {
         dh(c, 5); purgeToxSafe(c, 12); cap(c, "soul", 2);
@@ -5705,7 +5720,9 @@ export const EVENTS = [
   },
   {
     id: "w4_soul_lantern_flicker", weight: 7, minRealm: 2, awakened: true, cooldown: 16,
-    cond: c => (Array.isArray(c.soulLanterns) && c.soulLanterns.length > 0) || !!livingCompanion(c) || livingDisciples(c).length > 0,
+    cond: c => Array.isArray(c.soulLanterns) && c.soulLanterns.some(l => l && (
+      (l.nid != null && npcById(c, l.nid)?.alive) || rels(c).some(n => n && n.alive && n.name === l.name)
+    )),
     text: c => {
       const target = lanternTargetNpc(c);
       const who = target ? target.name : "a distant sworn companion";
@@ -6241,28 +6258,34 @@ export const EVENTS = [
         const fKey = arcOf(c, "heavenly_fire")?.flameKey || ((c.realm || 0) >= 5 ? "sun_serpent" : "azure_lotus");
         const f = flameMetaOf(fKey);
         arcSet(c, "heavenly_fire", 99);
+        const claimed = claimFlameSafe(c, fKey);
+        const keepNote = claimed?.keptExisting && claimed.existing
+          ? ` Your stronger ${claimed.existing.name} absorbs its fire-essence while remaining sovereign in your dantian.`
+          : "";
         if (rng.random() < 0.58 + (c.constitution || 0) / 260 + (c.soul || 0) / 260) {
-          claimFlameSafe(c, fKey);
           c.alchemySkill = (c.alchemySkill || 0) + 8; c.reputation += 14; dh(c, 5);
           A.note(`Subdued the sentient ${f.name} (${f.cn}) beneath the Scarlet Caldera (异火之争).`);
-          return [`White-hot agony turns suddenly to clear, singing warmth! The ${f.name} (${f.cn}) folds its blazing petals and glides straight into your dantian as your bound Heavenly Flame (异火). Rising out of the smoke-ringed crater, you scatter the stunned sect scouts with a single flick of your luminous sleeve.`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
+          return [`White-hot agony turns suddenly to clear, singing warmth! The ${f.name} (${f.cn}) bows before your dantian.${keepNote || ` It folds its blazing petals and settles as your bound Heavenly Flame (异火).`} Rising out of the smoke-ringed crater, you scatter the stunned sect scouts with a single flick of your luminous sleeve.`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
         }
-        claimFlameSafe(c, fKey);
         A.heal(-14); const scar = inflictScarSafe(c, "meridian_tear");
         c.alchemySkill = (c.alchemySkill || 0) + 6; c.reputation += 10;
         A.note(`Claimed the ${f.name} (${f.cn}) at heavy cost to your meridians (异火之争).`);
-        return [`The wild flame fights every inch down your channels before bowing at last to your stubborn will. You climb from the crater clutching a bound ${f.name} (${f.cn}) — victorious, though your scorched meridians ache for careful mending.`, ...scar];
+        return [`The wild flame fights every inch down your channels before bowing at last to your stubborn will.${keepNote || ` You climb from the crater with a bound ${f.name} (${f.cn})`} — victorious, though your scorched meridians ache for careful mending.`, ...scar];
       } },
       { label: "Forge an equal Dao-covenant with the flame to temper both alchemy and blade", result: (c, rng, A) => {
         const fKey = arcOf(c, "heavenly_fire")?.flameKey || ((c.realm || 0) >= 5 ? "sun_serpent" : "azure_lotus");
         const f = flameMetaOf(fKey);
         arcSet(c, "heavenly_fire", 99);
-        claimFlameSafe(c, fKey);
+        const claimed = claimFlameSafe(c, fKey);
+        const keepNote = claimed?.keptExisting && claimed.existing
+          ? ` Your reigning ${claimed.existing.name} welcomes its kin and remains your primary flame.`
+          : "";
         const key = natalArtifactKey(c);
-        if (key) { c.refinement = c.refinement || {}; c.refinement[key] = (c.refinement[key] || 0) + 2; }
+        if (key && E.bumpRefinement) E.bumpRefinement(c, key, 2);
+        else if (key) { c.refinement = c.refinement || {}; c.refinement[key] = Math.min(E.REFINE_MAX || 6, (c.refinement[key] || 0) + 2); }
         purgeToxSafe(c, 22); bumpDaoInsight(c, 25); dh(c, 6);
         A.note(`Bound an equal covenant with the ${f.name} (${f.cn}) (异火之争).`);
-        return [`You lower your blade and offer not chains, but a shared horizon beyond this cramped volcano. The ${f.name} (${f.cn}) chimes like a thousand glass bells, tempering ${natalArtifactName(c)} in pure lotus-fire before nestling willingly beside your heart.`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.35 }) : [])];
+        return [`You lower your blade and offer not chains, but a shared horizon beyond this cramped volcano. The ${f.name} (${f.cn}) chimes like a thousand glass bells, tempering ${natalArtifactName(c)} in pure lotus-fire before sealing the pact.${keepNote}`, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.35 }) : [])];
       } },
       { label: "Calm the caldera's wrath and free the flame skyward to save the foothills", result: (c, rng, A) => {
         const fKey = arcOf(c, "heavenly_fire")?.flameKey || ((c.realm || 0) >= 5 ? "sun_serpent" : "azure_lotus");

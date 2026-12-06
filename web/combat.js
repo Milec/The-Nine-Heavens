@@ -187,7 +187,8 @@ export function makeBoss(c, rng, opts = {}) {
 
 export function makeTribulation(c, rng) {
   // A survival race: endure the heavenly lightning while dispersing the cloud.
-  const stance = E.tribulationStanceEffect ? E.tribulationStanceEffect(c) : D.TRIBULATION_STANCE_BY_KEY[c.tribulationStance];
+  const stance = E.reserveTribulationStance ? E.reserveTribulationStance(c)
+    : (E.tribulationStanceEffect ? E.tribulationStanceEffect(c) : D.TRIBULATION_STANCE_BY_KEY[c.tribulationStance]);
   const tier = E.meritTier ? E.meritTier(c) : (c.karma <= -70 ? "karma_fire" : c.karma >= 90 ? "halo" : "balanced");
   const karmic = tier === "karma_fire";
   const karmaMult = karmic ? 1.12 : tier === "halo" ? 0.90 : 1;
@@ -196,6 +197,7 @@ export function makeTribulation(c, rng) {
     * (1 - (activeEpithetBoon(c)?.tribSoften || 0));
   const e = makeEnemy(c, rng, { kind: "tribulation", name, power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
   e.karmic = karmic;
+  e.tribulationStance = stance?.key || "standard";
   e.kit = { basic: { name: "Heavenly Bolt", range: 5, dmg: 0.50, element: "Lightning" }, moves: [
     { w: 5, m: { name: "Forked Lightning", range: 5, shape: "blast", radius: 1, dmg: 0.66, element: "Lightning" } },
     { w: 2, m: { name: "Heart-Demon Surge", range: 5, shape: "line", dmg: 0.40, element: "Dark", target: { type: "weaken", turns: 2, value: 0.2 } } },
@@ -738,20 +740,20 @@ export function recoverFromFatalBlow(c, hpFraction, scarKey, rng) {
   return "⚡ Death brushed your throat — yet a hair's-breadth of fortune twists the fatal strike aside and drags you back alive!" + scarLine;
 }
 
-export function resolveTribulationOutcome(c, outcome, frac, rng, karmic = c.karma <= -70) {
+export function resolveTribulationOutcome(c, outcome, frac, rng, karmic = c.karma <= -70, stanceKey = null) {
   const lines = [];
   if (outcome === "win") {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     c.qi += E.qiToNext(c) * 0.3;
     c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + rng.randint(2, 5));   // crossing the heavens steels the heart
     lines.push("⚡ You weather the Heavenly Tribulation! The clouds disperse and your new realm settles, unshakable.");
-    lines.push(...(E.consumeTribulationStance?.(c, true, rng) || []));
+    lines.push(...(E.consumeTribulationStance?.(c, true, rng, stanceKey) || []));
     if (karmic) {
       c.karmicAttackResonance = 0.15;
       lines.push("The Blood-Red Karma Lightning settles into your meridians. Your demonic arts gain +15% attack resonance.");
     }
   } else {
-    lines.push(...(E.consumeTribulationStance?.(c, false, rng) || []));
+    lines.push(...(E.consumeTribulationStance?.(c, false, rng, stanceKey) || []));
     if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
   }
@@ -770,7 +772,7 @@ function finishBattle(B) {
   }
 
   // The Heavenly Tribulation is its own kind of trial.
-  if (En.tribulation) return resolveTribulationOutcome(c, B.outcome, frac, rng, B.def.karmic);
+  if (En.tribulation) return resolveTribulationOutcome(c, B.outcome, frac, rng, B.def.karmic, B.def.tribulationStance);
 
   if (B.outcome === "win") {
     c.hp = Math.max(1, c.maxHp * Math.max(0.15, frac));

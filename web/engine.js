@@ -191,6 +191,14 @@ export function refineTreasure(c, key, rng) {
   }
   return [`The ${name} bucks against the refining flame; the qi disperses and ${cost} stones are spent in vain. (Refinement holds at +${refineLevel(c, key)}.)`];
 }
+export function bumpRefinement(c, key, delta = 1) {
+  if (!key || !Number.isFinite(delta) || delta <= 0) return 0;
+  c.refinement ||= {};
+  const before = refineLevel(c, key);
+  const after = Math.min(REFINE_MAX, before + Math.floor(delta));
+  c.refinement[key] = after;
+  return after - before;
+}
 export const artifactOf = c => c.equippedArtifact ? artifactMeta(c, c.equippedArtifact) : null;
 const artifactAtkPct = c => equipmentEffects(c).atk;
 const artifactQiBonus = c => equipmentEffects(c).qi;
@@ -198,7 +206,7 @@ const artifactQiBonus = c => equipmentEffects(c).qi;
 export const daoTierOf = (c, k) => (c.daoLevels && c.daoLevels[k]) || 1;
 export const daoPowerBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_KEY[d] ? D.DAO_BY_KEY[d][2] * D.daoTierFactor(daoTierOf(c, d)) : 0), 0);
 export const daoBreakthroughBonus = c => (c.daos || []).reduce((a, d) => a + (D.DAO_BY_KEY[d] ? D.DAO_BY_KEY[d][3] * D.daoTierFactor(daoTierOf(c, d)) : 0), 0);
-export const beastPower = c => (c.beast && c.beast.alive) ? c.beast.power : 0;
+export const beastPower = c => (c.beast && c.beast.alive) ? c.beast.power * (1 + (activeEpithetBoon(c).beastPower || 0)) : 0;
 export const abodeQiBonus = c => { const a = D.abodeAt(c.abode || 0); return a ? a[4] : 0; };
 // Spirit-gathering arrays ease breakthroughs by 1.5 percentage points per tier above tier 2.
 export const abodeBreakBonus = c => clamp((c.abode || 0) - 2, 0, 4) * 0.015 + abodeWardBonus(c, "breakBonus");
@@ -2621,6 +2629,11 @@ export function resolveOwnSectRaid(c, rng, won) {
 // A raid left unanswered too long is pressed home by the rival — to your cost.
 export function lapseOwnSectThreat(c, rng) {
   const own = c.ownSect; if (!own || !own.threat) return null;
+  if (c.sectTreaties?.[own.threat.key]) {
+    const target = D.SECT_BY_KEY[own.threat.key];
+    own.threat = null;
+    return [`✦ Honoring your sworn treaty, the ${target ? target[1].split(" (")[0] : "rival"} host lowers its banners and withdraws from your mountain gates.`];
+  }
   if (c.age - own.threat.since < 2) return null;
   return resolveOwnSectRaid(c, rng, false);
 }
@@ -3929,6 +3942,21 @@ export function discoverFlame(c, key) {
   return [`✦ A whisper of primordial heat leads you to the trail of the ${D.FLAME_BY_KEY[key].name} (异火).`];
 }
 
+export function awardFlame(c, key) {
+  if (!Object.hasOwn(D.FLAME_BY_KEY, key)) return { flame: null, bound: false, keptExisting: false };
+  const flame = D.FLAME_BY_KEY[key];
+  const discoveries = c.discoveredFlames ||= [];
+  if (!discoveries.includes(key)) discoveries.push(key);
+  const existing = activeFlame(c);
+  if (existing && (existing.tier || 0) > (flame.tier || 0)) {
+    Meta.unlock("flame_tamer");
+    return { flame, existing, bound: false, keptExisting: true };
+  }
+  c.flame = key;
+  Meta.unlock("flame_tamer");
+  return { flame, existing, bound: true, keptExisting: false };
+}
+
 export function tameFlame(c, key, rng) {
   if (!c.alive || !c.discoveredFlames?.includes(key) || !Object.hasOwn(D.FLAME_BY_KEY, key))
     return ["Uncover a Heavenly Flame's trail before daring to subdue it."];
@@ -3987,6 +4015,7 @@ export function harvestPlot(c, idx) {
   c.daoInsight += seed.insight;
   if (seed.healBody) c.hp = Math.min(c.maxHp, c.hp + seed.healBody);
   const lines = [`You gather mature ${seed.name} from your Spirit Field (+${seed.yieldHerbs} herbs).`];
+  if (seed.bodyTemper) lines.push(...advanceBodyTempering(c, seed.bodyTemper));
   if (seed.clearWall || plot.seedKey === "phoenix_bloom") lines.push(...satisfyEnlightenment(c));
   const scar = c.daoScars?.find(key => Object.hasOwn(D.DAO_SCAR_TYPES, key));
   if (plot.seedKey === "phoenix_bloom" && scar) lines.push(...mendDaoScar(c, scar));
@@ -3995,6 +4024,22 @@ export function harvestPlot(c, idx) {
 
 /* ------------------------ cultivation puppets --------------------------- */
 export const puppetPower = c => c.puppet && !c.puppet.damaged && c.puppet.hp > 0 ? c.puppet.power : 0;
+
+export function awardPuppet(c, tier, customName = null) {
+  const spec = D.puppetTierAt(tier);
+  if (!spec) return null;
+  if (c.puppet && c.puppet.tier >= spec.tier) {
+    c.puppet.damaged = false;
+    c.puppet.hp = c.puppet.maxHp;
+    c.puppet.power = Math.round(c.puppet.power * 1.14);
+    if (c.puppet.tier >= 3) Meta.unlock("puppet_master");
+    return c.puppet;
+  }
+  const maxHp = Math.max(80, Math.round((c.maxHp || 120) * spec.hpMult));
+  c.puppet = { tier: spec.tier, name: customName || spec.name, hp: maxHp, maxHp, power: Math.max(25, Math.round(basePower(c) * spec.powerMult)), damaged: false };
+  if (spec.tier >= 3) Meta.unlock("puppet_master");
+  return c.puppet;
+}
 
 export function craftPuppet(c, tier) {
   const spec = D.puppetTierAt(tier);
@@ -4076,7 +4121,7 @@ export function tickCaravanTravel(c, rng) {
     const node = World.locById(c, id);
     World.shiftProsperity(node, 5);
     World.shiftUnrest(node, -4);
-    favor[id] = Math.min(7, (favor[id] || 0) + 1);
+    favor[id] = Math.min(10, Math.max(favor[id] || 0, (favor[id] || 0) + 1));
   }
   c.caravan = null;
   World.syncLocation(c);
@@ -4147,13 +4192,30 @@ export function tribulationStanceEffect(c) {
   return stanceRequirement(c, stance) ? stances.standard : stance;
 }
 
-export function consumeTribulationStance(c, won, rng) {
+export function reserveTribulationStance(c) {
   const stance = tribulationStanceEffect(c);
-  c.tribulationStance = "standard";
+  let anchorExpended = false;
   if (stance.needsArray) {
     const key = anchorArray(c);
-    if (key) c.battleArrays[key]--;
-    else c.abodeWard = null;
+    if (key) { c.battleArrays[key]--; anchorExpended = true; }
+    else if (c.abodeWard) { c.abodeWard = null; anchorExpended = true; }
+  }
+  c._tribStanceReserved = { key: stance.key, anchorExpended };
+  return stance;
+}
+
+export function consumeTribulationStance(c, won, rng, recordedKey = null) {
+  const reserved = c._tribStanceReserved || null;
+  const key = recordedKey || reserved?.key || tribulationStanceEffect(c).key;
+  const stance = D.TRIBULATION_STANCE_BY_KEY[key] || D.TRIBULATION_STANCE_BY_KEY.standard;
+  c._tribStanceReserved = null;
+  c.tribulationStance = "standard";
+  if (stance.needsArray) {
+    if (!reserved?.anchorExpended) {
+      const ak = anchorArray(c);
+      if (ak) c.battleArrays[ak]--;
+      else if (c.abodeWard) c.abodeWard = null;
+    }
     return ["Your anchoring formation shatters in white light as it channels the Heavenly Tribulation into the earth."];
   }
   if (!won) return [];
@@ -4161,12 +4223,21 @@ export function consumeTribulationStance(c, won, rng) {
     `✦ Skyfire scours your bones and rebirths your flesh! (+${stance.bodyGain} Body Tempering)`,
     ...advanceBodyTempering(c, stance.bodyGain),
   ];
-  if (stance.refineSpirit) {
-    const levels = c.refinement ||= {};
-    levels[c.natalTreasure] = refineLevel(c, c.natalTreasure) + 1;
-    if (c.weaponSpirit) c.weaponSpirit.level = (c.weaponSpirit.level || 0) + 1;
-    return [`✦ Heavenly thunder quenches your Natal Treasure to +${levels[c.natalTreasure]}!`,
-      ...(c.weaponSpirit ? [`Its awakened Weapon Spirit drinks the lightning and rises to Level ${c.weaponSpirit.level}.`] : [])];
+  if (stance.refineSpirit && c.natalTreasure) {
+    const out = [];
+    const gained = bumpRefinement(c, c.natalTreasure, 1);
+    if (gained > 0) out.push(`✦ Heavenly thunder quenches your Natal Treasure to +${refineLevel(c, c.natalTreasure)}!`);
+    else { c.daoInsight += 15; out.push("✦ Your Natal Treasure already stands at peak +6 refinement — excess thunder crystallizes into +15 Dao Insight!"); }
+    if (c.weaponSpirit) {
+      if ((c.weaponSpirit.level || 0) < 10) {
+        c.weaponSpirit.level = Math.min(10, (c.weaponSpirit.level || 0) + 1);
+        out.push(`Its awakened Weapon Spirit drinks the lightning and rises to Level ${c.weaponSpirit.level}.`);
+      } else {
+        c.daoInsight += 10;
+        out.push("Its Level-10 Weapon Spirit resonates at the zenith, sharing +10 Dao Insight.");
+      }
+    }
+    return out;
   }
   return [];
 }
@@ -4174,6 +4245,15 @@ export function consumeTribulationStance(c, won, rng) {
 /* ------------------------ sect treaties and soul lanterns --------------- */
 function treatyAid(c) {
   return Math.min(0.20, Object.values(c.sectTreaties || {}).filter(kind => kind === "ally").length * 0.04);
+}
+
+export function grantSectTreaty(c, sectKey, kind = "truce") {
+  if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind)) return false;
+  const standing = sectStanding(c, sectKey);
+  if (standing.broken) return false;
+  (c.sectTreaties ||= {})[sectKey] = kind;
+  if (c.ownSect?.threat?.key === sectKey) c.ownSect.threat = null;
+  return true;
 }
 
 export function proposeSectTreaty(c, sectKey, kind, rng) {
@@ -4190,8 +4270,7 @@ export function proposeSectTreaty(c, sectKey, kind, rng) {
     (c.intel?.exposedSect === sectKey ? 0.20 : 0), 0.08, 0.95);
   const name = D.SECT_BY_KEY[sectKey][1];
   if (rng.random() >= chance) return [`The elders of ${name} turn away your jade missive.`];
-  treaties[sectKey] = kind;
-  if (c.ownSect?.threat?.key === sectKey) c.ownSect.threat = null;
+  grantSectTreaty(c, sectKey, kind);
   return [`✦ Seals are pressed in crimson wax — ${name} enters ${kind === "ally" ? "a sworn Alliance (盟约)" : "a Truce (停战)"} with your banner!`];
 }
 

@@ -581,12 +581,12 @@ function openCultivate(tab = "Cultivate") {
         for (const st of D.TRIBULATION_STANCES) {
           const active = effStance.key === st.key;
           const b = el("button", "pill-btn" + (active ? " active" : ""), `${escapeHtml(st.name)} · ${escapeHtml(st.cn)}`);
-          b.title = st.desc;
+          b.title = st.blurb || st.desc || "";
           b.onclick = () => { logMessages(E.setTribulationStance(c, st.key)); renderProfile(); openCultivate(tab); };
           pills.appendChild(b);
         }
         stWrap.appendChild(pills);
-        stWrap.appendChild(el("p", "note", escapeHtml(effStance.desc)));
+        stWrap.appendChild(el("p", "note", escapeHtml(effStance.blurb || effStance.desc || "")));
         body.appendChild(stWrap);
       }
       const cta = el("div", "menu-grid");
@@ -631,7 +631,7 @@ function openCultivate(tab = "Cultivate") {
       }
       const brew = E.activeBrewEffects(c);
       if (brew.key) {
-        w.appendChild(el("p", "note", `✦ Savoring <b>${escapeHtml(brew.name)}</b> (${escapeHtml(brew.cn)}) until age ${c.activeBrew.untilAge} — ${escapeHtml(brew.desc)}`));
+        w.appendChild(el("p", "note", `✦ Savoring <b>${escapeHtml(brew.name)}</b> (${escapeHtml(brew.cn)}) until age ${c.activeBrew.untilAge} — ${escapeHtml(brew.blurb || brew.desc || "")}`));
       }
       const g = el("div", "menu-grid");
       addBtn(g, "Focused Cultivation", "deepen your qi", () => runTimed(() => E.gainQi(c, state.rng, 0.15), "cult", { stay: openCultivate }), { deed: "cult", splash: "deed_cultivate" });
@@ -1715,7 +1715,7 @@ function actAdventure() {
         const have = c.steleFragments?.[st.key] || 0;
         const can = !done && have >= st.fragmentsNeeded;
         const row = el("div", "listrow" + (done ? " bound" : can ? "" : " disabled"));
-        row.innerHTML = `<div class="lr-ava">${itemIconHtml("manual", st.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(st.name)} (${escapeHtml(st.cn)})${done ? " · DECIPHERED" : ""}</div><div class="lr-sub">${done ? escapeHtml(st.desc) : `Rubbings ${have}/${st.fragmentsNeeded} · ${escapeHtml(st.desc)}`}</div></div>`;
+        row.innerHTML = `<div class="lr-ava">${itemIconHtml("manual", st.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(st.name)} (${escapeHtml(st.cn)})${done ? " · DECIPHERED" : ""}</div><div class="lr-sub">${done ? escapeHtml(st.blurb || st.desc || "") : `Rubbings ${have}/${st.fragmentsNeeded} · ${escapeHtml(st.blurb || st.desc || "")}`}</div></div>`;
         if (can) row.onclick = () => { logMessages(E.decipherStele(c, st.key)); renderProfile(); actAdventure(); };
         w.appendChild(row);
       }
@@ -2218,7 +2218,7 @@ function openMarket(tab = "Market") {
         if (!offers.length) {
           w.appendChild(el("p", "note", "No merchant convoys are hiring guards from this market today."));
         } else {
-          w.appendChild(el("p", "note", "Accept an escort banner and travel via the Realm Map to earn spirit stones, lower unrest, and win lasting Merchant Favor (up to −14% market prices)."));
+          w.appendChild(el("p", "note", "Accept an escort banner and travel via the Realm Map to earn spirit stones, lower unrest, and win lasting Merchant Favor (up to −20% market prices)."));
           for (const ofr of offers) {
             const dest = W.locById(c, ofr.toId);
             const r = el("div", "listrow");
@@ -2329,7 +2329,7 @@ function openAbode() {
           for (const seed of D.SPIRIT_SEEDS) {
             const can = c.spiritStones >= seed.cost;
             const sr = el("div", "listrow" + (can ? "" : " disabled"));
-            sr.innerHTML = `<div class="lr-ava">${itemIconHtml("herb", seed.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(seed.name)} (${escapeHtml(seed.cn)}) · ${seed.cost} 💎</div><div class="lr-sub">${seed.years} yrs · +${seed.yieldHerbs} herbs${seed.insight ? ` · +${seed.insight} insight` : ""}${seed.toxPurge ? ` · −${seed.toxPurge} tox` : ""} · ${escapeHtml(seed.desc)}</div></div>`;
+            sr.innerHTML = `<div class="lr-ava">${itemIconHtml("herb", seed.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(seed.name)} (${escapeHtml(seed.cn)}) · ${seed.cost} 💎</div><div class="lr-sub">${seed.years} yrs · +${seed.yieldHerbs} herbs${seed.insight ? ` · +${seed.insight} insight` : ""}${seed.toxPurge ? ` · −${seed.toxPurge} tox` : ""} · ${escapeHtml(seed.blurb || seed.desc || "")}</div></div>`;
             applySplashRow(sr, "deed_spirit_field");
             if (can) sr.onclick = () => { logMessages(E.plantSeed(c, seed.key)); renderProfile(); save(); openAbode(); };
             w.appendChild(sr);
@@ -2453,7 +2453,7 @@ function openAlchemy() {
     if (E.abodeAlchemyBonus(c) > 0) body.appendChild(el("p", "note", `✦ Your abode's pill room steadies the furnace (+${Math.round(E.abodeAlchemyBonus(c) * 100)}% success, a wider jade band).`));
     const flame = E.activeFlame(c);
     if (flame) {
-      body.appendChild(el("p", "note", `🔥 Bound Heavenly Flame (异火): <b>${escapeHtml(flame.name)} (${escapeHtml(flame.cn)})</b> — +${Math.round(flame.alchBonus * 100)}% alchemy, −${flame.toxReduce} toxicity, +${Math.round(flame.forgeBonus * 100)}% forge elevation, ${Math.round(flame.combatBurn * 100)}% battle scorch.`));
+      body.appendChild(el("p", "note", `🔥 Bound Heavenly Flame (异火): <b>${escapeHtml(flame.name)} (${escapeHtml(flame.cn)})</b> — +${Math.round((flame.alchemyBonus || 0) * 100)}% alchemy, −${flame.toxReduce} toxicity, +${Math.round((flame.forgeBonus || 0) * 100)}% forge elevation, ${Math.round((flame.combatBurn || 0) * 100)}% battle scorch.`));
     }
     for (const r of D.PILL_RECIPES) {
       const can = c.herbs >= r[2];
@@ -2474,7 +2474,7 @@ function openAlchemy() {
           const bound = c.flame === fk;
           const can = !bound && c.realm >= fl.minRealm;
           const fr = el("div", "listrow" + (bound ? " bound" : can ? "" : " disabled"));
-          fr.innerHTML = `<div class="lr-ava tint-gold">${icon("flame", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(fl.name)} (${escapeHtml(fl.cn)})${bound ? " · BOUND" : ""}</div><div class="lr-sub">${bound ? fl.desc : `Requires ${D.REALMS[fl.minRealm][0]} · +${Math.round(fl.alchBonus * 100)}% alch · ${Math.round(fl.combatBurn * 100)}% burn · Tap to subdue`}</div></div>`;
+          fr.innerHTML = `<div class="lr-ava tint-gold">${icon("flame", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(fl.name)} (${escapeHtml(fl.cn)})${bound ? " · BOUND" : ""}</div><div class="lr-sub">${bound ? escapeHtml(fl.blurb || fl.desc || "") : `Requires ${D.REALMS[fl.minRealm][0]} · +${Math.round((fl.alchemyBonus || 0) * 100)}% alch · ${Math.round((fl.combatBurn || 0) * 100)}% burn · Tap to subdue`}</div></div>`;
           if (can) fr.onclick = () => { logMessages(E.tameFlame(c, fk, state.rng)); renderProfile(); save(); openAlchemy(); };
           w.appendChild(fr);
         }
@@ -2487,7 +2487,7 @@ function openAlchemy() {
       for (const b of D.SPIRIT_BREWS) {
         const can = c.herbs >= b.herbs && c.spiritStones >= b.stones;
         const br = el("div", "listrow" + (curBrew.key === b.key ? " bound" : can ? "" : " disabled"));
-        br.innerHTML = `<div class="lr-ava">${itemIconHtml("brew", b.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(b.name)} (${escapeHtml(b.cn)})</div><div class="lr-sub">${b.herbs} 🌿 · ${b.stones} 💎 · ${b.duration} yrs · ${escapeHtml(b.desc)}</div></div>`;
+        br.innerHTML = `<div class="lr-ava">${itemIconHtml("brew", b.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(b.name)} (${escapeHtml(b.cn)})</div><div class="lr-sub">${b.herbs} 🌿 · ${b.stones} 💎 · ${b.duration} yrs · ${escapeHtml(b.blurb || b.desc || "")}</div></div>`;
         if (can) br.onclick = () => { logMessages(E.brewSpiritDrink(c, b.key)); renderProfile(); save(); openAlchemy(); };
         w.appendChild(br);
       }
@@ -4915,8 +4915,8 @@ function renderGridBattle(B, onDone) {
           const tag = sh.push ? `${baseTag} · push ${sh.push}` : baseTag;
           let matchup = "";
           if (clearFoeEl && (s.dmg || 0) > 0 && !sh.self) {
-            const skEl = s.element || B.player.element;
-            const mult = C.elementMult(skEl, clearFoeEl);
+            const skEls = Array.isArray(s.elements) && s.elements.length ? s.elements : [s.element || B.player.element].filter(Boolean);
+            const mult = skEls.length ? skEls.reduce((acc, el) => acc + C.elementMult(el, clearFoeEl), 0) / skEls.length : 1;
             if (mult > 1.05) matchup = `<span class="cs-matchup adv">▲ Advantage</span>`;
             else if (mult < 0.95) matchup = `<span class="cs-matchup res">▼ Resisted</span>`;
           }

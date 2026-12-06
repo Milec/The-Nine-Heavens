@@ -1143,7 +1143,7 @@ export const FLAME_BY_KEY = Object.fromEntries(HEAVENLY_FLAMES.map(f => [f.key, 
 export const SPIRIT_SEEDS = [
   { key: "spirit_grass",  name: "Centennial Spirit Grass", cn: "百年灵草", cost: 30,  years: 3, yieldHerbs: 10, yieldSpecialty: null,          toxPurge: 0,  insight: 0,  blurb: "Hardy spirit grass that yields lush batches of refined alchemy herbs." },
   { key: "ice_lotus_seed",name: "Frostmere Lotus Seed",    cn: "寒渊冰莲种", cost: 65,  years: 4, yieldHerbs: 4,  yieldSpecialty: "frost_lotus", toxPurge: 10, insight: 0,  blurb: "Grows Frostmere Ice-Lotus petals prized for purging pill toxicity and cold forging." },
-  { key: "blood_ginseng", name: "Blood-Marrow Ginseng",    cn: "血髓灵参", cost: 90,  years: 5, yieldHerbs: 8,  yieldSpecialty: "cloud_jade",  toxPurge: 0,  insight: 0,  healBody: 18, blurb: "Crimson roots that nourish flesh, accelerate body tempering, and mend meridian strain." },
+  { key: "blood_ginseng", name: "Blood-Marrow Ginseng",    cn: "血髓灵参", cost: 90,  years: 5, yieldHerbs: 8,  yieldSpecialty: "cloud_jade",  toxPurge: 0,  insight: 0,  healBody: 18, bodyTemper: 22, blurb: "Crimson roots that nourish flesh, accelerate body tempering, and mend meridian strain." },
   { key: "bodhi_leaf",    name: "Bodhi Enlightenment Leaf",cn: "悟道菩提叶", cost: 140, years: 6, yieldHerbs: 6,  yieldSpecialty: null,          toxPurge: 8,  insight: 28, clearWall: true, blurb: "Steeped into Enlightenment Tea, its fragrance quiets Heart Demons and dissolves bottlenecks." },
   { key: "phoenix_bloom", name: "Phoenix-Ash Blossom",     cn: "凤烬仙葩", cost: 220, years: 7, yieldHerbs: 14, yieldSpecialty: "starfall_ore",toxPurge: 15, insight: 20, blurb: "An immortal-vein flower whose ashes condense starlight essence and heal Dao Scars." },
 ];
@@ -1175,19 +1175,19 @@ export const TRIBULATION_STANCES = [
 ];
 export const TRIBULATION_STANCE_BY_KEY = Object.fromEntries(TRIBULATION_STANCES.map(s => [s.key, s]));
 
-// 18. Dao Domains for Tactical Grid Combat (道域 — Nascent Soul+ & Dao Tier 3+)
+// 18. Dao Domains for Tactical Grid Combat (道域 — Nascent Soul+ & Dao Tier 3+, 1-to-1 with D.DAOS)
 export const DAO_DOMAINS = {
   sword:     { key: "sword",     name: "Myriad-Sword Domain",  cn: "万剑道域", element: "Metal",     duration: 3, qiCost: 32, desc: "Razor sword-qi fills the field (+22% ally atk, piercing follow-ups each round)." },
   flame:     { key: "flame",     name: "Scorching Heaven Domain", cn: "焚天道域", element: "Fire",   duration: 3, qiCost: 32, desc: "Sea of immortal fire sears every foe on the grid each turn." },
-  ice:       { key: "ice",       name: "Absolute Frost Domain",cn: "极寒道域", element: "Ice",       duration: 3, qiCost: 30, desc: "Glacial mist slows all enemies (-1 move) and chills their strikes." },
-  thunder:   { key: "thunder",   name: "Nine-Heavens Thunder Domain", cn: "九霄雷域", element: "Lightning", duration: 3, qiCost: 34, desc: "Crackling thunderbolts lash foes each round with stun pressure." },
-  void:      { key: "void",      name: "Shattered Void Domain",cn: "虚空道域", element: "Void",      duration: 3, qiCost: 34, desc: "Warps space — allies gain +15% evasion & attacks shred enemy shields." },
-  life:      { key: "life",      name: "Evergreen Life Domain",cn: "长生道域", element: "Wood",      duration: 3, qiCost: 28, desc: "Verdant vitality heals allies (+8% max HP) and cleanses burn/bleed each turn." },
-  slaughter: { key: "slaughter", name: "Asura Blood Domain",   cn: "修罗杀域", element: "Dark",      duration: 3, qiCost: 34, desc: "Blood-mist amplifies ally crits (+18%) and drains life from bleeding foes." },
-  dream:     { key: "dream",     name: "Illusory Dream Domain",cn: "太虚梦域", element: "Water",     duration: 3, qiCost: 30, desc: "Misty illusions weaken all enemies (-18% atk) and restore caster qi." },
-  earth:     { key: "earth",     name: "Immovable Mountain Domain", cn: "厚土道域", element: "Earth", duration: 3, qiCost: 28, desc: "Granite qi grants allies sturdy shields each round and roots foes." },
+  space:     { key: "space",     name: "Folded Space Domain",  cn: "缩地虚空域", element: "Void",    duration: 3, qiCost: 30, desc: "Folds distance — slows enemies (−1 move) while weaving spatial wards (+10% shield) around allies." },
   time:      { key: "time",      name: "River of Time Domain", cn: "岁月道域", element: "Light",     duration: 3, qiCost: 36, desc: "Dilates time — allies gain +1 move & faster qi recovery while foes falter." },
+  vitality:  { key: "vitality",  name: "Evergreen Life Domain",cn: "长生道域", element: "Wood",      duration: 3, qiCost: 28, desc: "Verdant vitality heals allies (+8% max HP) and cleanses burn/bleed each turn." },
+  slaughter: { key: "slaughter", name: "Asura Blood Domain",   cn: "修罗杀域", element: "Dark",      duration: 3, qiCost: 34, desc: "Blood-mist amplifies ally crits (+18%) and drains life from bleeding foes." },
   karma:     { key: "karma",     name: "Karmic Wheel Domain",  cn: "因果道域", element: "Light",     duration: 3, qiCost: 34, desc: "Reflects a portion of enemy aggression and weakens sinful/demonic foes." },
+  void:      { key: "void",      name: "Shattered Void Domain",cn: "虚空道域", element: "Void",      duration: 3, qiCost: 34, desc: "Warps space — allies gain +15% evasion & attacks shred enemy shields." },
+  thunder:   { key: "thunder",   name: "Nine-Heavens Thunder Domain", cn: "九霄雷域", element: "Lightning", duration: 3, qiCost: 34, desc: "Crackling thunderbolts lash foes each round with stun pressure." },
+  devour:    { key: "devour",    name: "Devouring Abyss Domain", cn: "吞天噬道域", element: "Dark",  duration: 3, qiCost: 34, desc: "Dark vortex saps enemy vitality each round, siphoning stolen qi and HP to the caster." },
+  dream:     { key: "dream",     name: "Illusory Dream Domain",cn: "太虚梦域", element: "Water",     duration: 3, qiCost: 30, desc: "Misty illusions weaken all enemies (−18% atk) and restore caster qi." },
 };
 
 // 19. Ancient Stele Rubbings & Lost Scriptures (古碑拓印)

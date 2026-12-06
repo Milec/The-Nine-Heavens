@@ -2432,14 +2432,14 @@ function testWave4ImmortalCosmosSystems() {
   assert(fuseMsgs.length > 0 && c.customTechs.length === 1 && c.customTechs[0].name === "Blazing Sword Lotus",
     "fuseTechniques creates named composite art");
   assert(Array.isArray(c.customTechs[0].elements) && c.customTechs[0].elements.length === 2, "fused scripture retains both source elements");
-  c.daos = Object.keys(D.DAO_DOMAINS);
+  c.daos = D.DAOS.map(d => d[0]);
   c.daoLevels = Object.fromEntries(c.daos.map(k => [k, 3]));
-  assert(G.availableDaoDomains(c).length === 11, "all 11 Dao Domains unlock at Realm 5+ with Dao tier 3+");
-  for (const domKey of Object.keys(D.DAO_DOMAINS)) {
+  assert(G.availableDaoDomains(c).length === 11, "all 11 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
+  for (const domKey of c.daos) {
     const db = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Test Foe", factor: 0.9 })], map: "ring", noAllies: true }, new E.RNG(4400));
     db.cur = db.player; db.player.acted = false; db.player.qi = db.player.maxQi;
     const res = G.playerDomain(db, domKey);
-    assert(res.domain?.key === domKey && db.domainUsed === true, `Dao Domain ${domKey} activates cleanly on grid`);
+    assert(res.domain?.key === domKey && db.domainUsed === true, `Canonical Dao Domain ${domKey} activates cleanly on grid`);
   }
 
   // 19. Ruin Atlas & Ancient Steles
@@ -2582,6 +2582,116 @@ function testWave4NarrativeAndSagas() {
   }
 }
 
+function testWave4ReviewFixes() {
+  const rng = new E.RNG(7070);
+  const c = L.bornCharacter(rng, "Verifier", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 10000; c.herbs = 150;
+  c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 80; c.abode = 4; c.abodeLocation = c.location;
+  E.recomputeMaxHp(c);
+
+  // 1. All 11 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
+  const canonDaos = D.DAOS.map(d => d[0]);
+  assert(canonDaos.length === 11 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
+    "all 11 canonical Daos have matching DAO_DOMAINS entries");
+
+  // 2. Rival envoy truce cancels active ownSect threat and lapseOwnSectThreat honors treaties
+  c.ownSect = { name: "Jade Peak", founded: 100, prestige: 200, members: 20, alignment: "righteous", threat: { key: "azure", since: 115 }, conquered: [] };
+  E.grantSectTreaty(c, "azure", "truce");
+  assert(c.ownSect.threat === null && c.sectTreaties.azure === "truce", "grantSectTreaty cancels matching ownSect threat");
+  c.ownSect.threat = { key: "azure", since: 115 };
+  const lapse = E.lapseOwnSectThreat(c, rng);
+  assert(c.ownSect.threat === null && c.ownSect.members === 20 && lapse?.length > 0, "lapseOwnSectThreat honors treaty instead of sacking halls");
+
+  // 3. Anchor Battle Array is reserved immediately at makeTribulation (cannot double-spend inside fight)
+  c.battleArrays = { nine_palace: 1 };
+  E.setTribulationStance(c, "array_anchor");
+  const trib = C.makeTribulation(c, rng);
+  assert(c.battleArrays.nine_palace === 0 && trib.tribulationStance === "array_anchor",
+    "makeTribulation consumes anchoring Battle Array immediately");
+  const settleLines = C.resolveTribulationOutcome(c, "win", 0.7, rng, false, trib.tribulationStance);
+  assert(c.tribulationStance === "standard" && settleLines.some(l => /anchoring formation/i.test(l)),
+    "resolveTribulationOutcome settles recorded anchor stance cleanly without double-spending");
+
+  // 4. Thunder Quench & scar event respect REFINE_MAX (+6) and Weapon Spirit Lv10 cap
+  c.artifacts.push("jade_pendant");
+  c.natalTreasure = "jade_pendant";
+  c.refinement = { jade_pendant: E.REFINE_MAX };
+  c.weaponSpirit = { name: "Qingfeng", temperament: "fierce", level: 10, mood: 80 };
+  E.setTribulationStance(c, "thunder_quench");
+  const qLines = E.consumeTribulationStance(c, true, rng, "thunder_quench");
+  assert(E.refineLevel(c, "jade_pendant") === E.REFINE_MAX && c.weaponSpirit.level === 10 && qLines.length > 0,
+    "Thunder Quench respects +6 refinement and Lv10 Weapon Spirit caps");
+  const scarEv = EVENTS.find(e => e.id === "w4_tribulation_scar_hum");
+  c.natalTreasure = null;
+  assert(!scarEv.choices[1].cond(c), "w4_tribulation_scar_hum Thunder Quench choice requires a bound Natal Treasure");
+
+  // 5. Fused multi-element previewSkill matches multi-element averaged multiplier
+  const fused = { id: "fuse_test", name: "Frostfire", dmg: 0.9, qi: 10, element: "Fire", elements: ["Fire", "Ice"], range: 2 };
+  const fireFoe = C.makeEnemy(c, rng, { name: "Wood Foe", element: "Wood", factor: 0.7 });
+  const B = G.createGridBattle(c, { enemies: [fireFoe], map: "ring", noAllies: true }, new E.RNG(7100));
+  const fUnit = B.units.find(u => u.side === "enemy");
+  B.player.x = 2; B.player.y = 2; fUnit.x = 3; fUnit.y = 2; fUnit.element = "Wood";
+  B.cur = B.player;
+  const pv = G.previewSkill(B, fused, fUnit.x, fUnit.y);
+  const expectedAvg = (C.elementMult("Fire", "Wood") + C.elementMult("Ice", "Wood")) / 2;
+  assert(pv.targets.length === 1 && Math.abs(pv.targets[0].elementMult - expectedAvg) < 0.01,
+    `fused previewSkill averages all elements (got ${pv.targets[0]?.elementMult?.toFixed(3)}, expected ${expectedAvg.toFixed(3)})`);
+
+  // 6. Beast Sovereign boon boosts beastPower without inflating player's own atk
+  c.beast = { name: "Azure Wolf", species: "Frost Wolf", alive: true, power: 100, rank: 2, bond: 60, exp: 0, element: "Ice" };
+  c.epithets = [{ id: "beastmaster", text: "Beast Sovereign", tier: 4 }, { id: "pill_adept", text: "Pill Adept", tier: 2 }];
+  E.setActiveEpithet(c, "pill_adept");
+  const bpBase = E.beastPower(c), atkBase = C.playerCombatStats(c).atk;
+  E.setActiveEpithet(c, "beastmaster");
+  const bpBoost = E.beastPower(c), atkBoost = C.playerCombatStats(c).atk;
+  assert(Math.abs(bpBoost - bpBase * 1.12) < 0.01 && Math.abs(atkBoost - atkBase) < 0.5,
+    `beastmaster boon boosts beastPower (+12%) without inflating player atk (bp ${bpBase}->${bpBoost}, atk ${atkBase.toFixed(1)}->${atkBoost.toFixed(1)})`);
+
+  // 7. Casting Dao Domain when caster is last in initiative order pulses ONCE (not twice!)
+  c.daos = ["flame"]; c.daoLevels = { flame: 3 };
+  const foe2 = C.makeEnemy(c, rng, { name: "Durable Foe", factor: 1.0, hpMult: 8 });
+  const B2 = G.createGridBattle(c, { enemies: [foe2], map: "ring", noAllies: true }, new E.RNG(7200));
+  const e2 = B2.units.find(u => u.side === "enemy");
+  e2.hp = e2.maxHp = 100000;
+  B2.order = [e2, B2.player]; B2.idx = 1; B2.cur = B2.player; B2.player.acted = false; B2.player.qi = B2.player.maxQi;
+  const domRes = G.playerDomain(B2, "flame");
+  const strikeLines = domRes.lines.filter(l => /Scorching Heaven Domain strikes/i.test(l));
+  assert(strikeLines.length === 1, `last-in-order Dao Domain pulses once on cast, not twice (got ${strikeLines.length})`);
+
+  // 8. P3 fixes: storm watcher anchor succeeds on bare state, soul lantern cond requires lit lantern,
+  //    blood_ginseng grants tempering, caravan never lowers favor from 10->7, Battle Puppet gets combat-scale HP
+  const bare = L.bornCharacter(new E.RNG(7300), "Bare", null, { rootKey: "heavenly" });
+  bare.awakened = true; bare.realm = 4; bare.battleArrays = {}; bare.abodeWard = null;
+  const stormEv = EVENTS.find(e => e.id === "w4_storm_watcher_tips");
+  stormEv.choices[0].result(bare, new E.RNG(7301), { heal:()=>{}, karma:()=>{}, stones:()=>{} });
+  assert(E.tribulationStanceEffect(bare).key === "array_anchor", "w4_storm_watcher_tips equips working array_anchor even without prior arrays");
+
+  const lanternEv = EVENTS.find(e => e.id === "w4_soul_lantern_flicker");
+  bare.soulLanterns = [];
+  bare.relationships = [{ name: "Companion", role: "companion", alive: true, nid: 99 }];
+  assert(!lanternEv.cond(bare), "w4_soul_lantern_flicker does not fire when no Life-Soul Lantern is lit");
+
+  c.temper = 0; c.gardenPlots = [{ seedKey: "blood_ginseng", plantedAge: 110, matureAge: 115, ready: true }];
+  E.harvestPlot(c, 0);
+  assert(c.temper > 0, "harvesting Blood-Marrow Ginseng advances body tempering");
+
+  const mktLocs = c.world.locations.filter(l => W.typeOf(l).market);
+  if (mktLocs.length >= 2) {
+    c.merchantFavor = { [mktLocs[0].id]: 10, [mktLocs[1].id]: 10 };
+    c.location = mktLocs[1].id; W.syncLocation(c);
+    c.caravan = { fromId: mktLocs[0].id, toId: mktLocs[1].id, reward: 50, goods: "spirit herbs", hopsLeft: 1, ambushed: false };
+    E.tickCaravanTravel(c, rng);
+    assert(c.merchantFavor[mktLocs[1].id] === 10, `caravan delivery preserves max favor 10 (got ${c.merchantFavor[mktLocs[1].id]})`);
+  }
+
+  E.grantSpecialty(c, "beast_core", 5); E.grantSpecialty(c, "cloud_jade", 2);
+  c.puppet = null;
+  E.craftPuppet(c, 2);
+  const B3 = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Foe", factor: 0.8 })], map: "wilds" }, new E.RNG(7400));
+  const pupU = B3.units.find(u => u.kind === "puppet");
+  assert(pupU && pupU.maxHp >= B3.player.maxHp * 0.8, "Battle Puppet scales to combat-grade HP on tactical grid");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2631,6 +2741,7 @@ try {
   test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
   test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
   test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
+  test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

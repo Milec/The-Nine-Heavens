@@ -2326,19 +2326,21 @@ body::after {
 .gc-domain-banner span { color: var(--muted); font-size: .7rem; white-space: nowrap; }
 .gc-domain-banner.domain-flame { border-color: rgba(235, 118, 66, .7); background: linear-gradient(90deg, rgba(72, 26, 16, .88), rgba(24, 18, 28, .92)); }
 .gc-domain-banner.domain-thunder { border-color: rgba(176, 134, 255, .72); background: linear-gradient(90deg, rgba(44, 24, 78, .88), rgba(18, 20, 38, .92)); }
-.gc-domain-banner.domain-life { border-color: rgba(108, 214, 162, .7); background: linear-gradient(90deg, rgba(18, 56, 42, .88), rgba(16, 24, 34, .92)); }
+.gc-domain-banner.domain-vitality { border-color: rgba(108, 214, 162, .7); background: linear-gradient(90deg, rgba(18, 56, 42, .88), rgba(16, 24, 34, .92)); }
 .gc-domain-banner.domain-void,
 .gc-domain-banner.domain-space,
 .gc-domain-banner.domain-dream { border-color: rgba(154, 134, 248, .7); background: linear-gradient(90deg, rgba(32, 22, 64, .88), rgba(16, 18, 32, .92)); }
-.gc-domain-banner.domain-blood { border-color: rgba(215, 72, 96, .72); background: linear-gradient(90deg, rgba(66, 16, 28, .88), rgba(22, 14, 22, .92)); }
+.gc-domain-banner.domain-slaughter,
+.gc-domain-banner.domain-devour { border-color: rgba(215, 72, 96, .72); background: linear-gradient(90deg, rgba(66, 16, 28, .88), rgba(22, 14, 22, .92)); }
 
 .gc-grid.has-domain {
   box-shadow: 0 0 0 1.5px rgba(212, 175, 95, .55), 0 0 22px rgba(212, 175, 95, .22);
 }
 .gc-grid.has-domain.domain-flame { box-shadow: 0 0 0 1.5px rgba(235, 118, 66, .68), 0 0 22px rgba(235, 118, 66, .28); }
 .gc-grid.has-domain.domain-thunder { box-shadow: 0 0 0 1.5px rgba(176, 134, 255, .68), 0 0 22px rgba(176, 134, 255, .28); }
-.gc-grid.has-domain.domain-life { box-shadow: 0 0 0 1.5px rgba(108, 214, 162, .68), 0 0 22px rgba(108, 214, 162, .25); }
-.gc-grid.has-domain.domain-blood { box-shadow: 0 0 0 1.5px rgba(215, 72, 96, .68), 0 0 22px rgba(215, 72, 96, .28); }
+.gc-grid.has-domain.domain-vitality { box-shadow: 0 0 0 1.5px rgba(108, 214, 162, .68), 0 0 22px rgba(108, 214, 162, .25); }
+.gc-grid.has-domain.domain-slaughter,
+.gc-grid.has-domain.domain-devour { box-shadow: 0 0 0 1.5px rgba(215, 72, 96, .68), 0 0 22px rgba(215, 72, 96, .28); }
 
 .gc-domain-btn {
   border-color: rgba(212, 175, 95, .56) !important;
