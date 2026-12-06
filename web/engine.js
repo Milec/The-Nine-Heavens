@@ -252,7 +252,7 @@ export function basePower(c, includeEpithet = true) {
   const rf = c.realm * 10 + c.stage + 1;
   const base = Math.pow(rf, 2.1) + bodyMartialBase(c);
   const might = base * (1 + c.constitution * 0.8 / 100 + c.soul * 0.5 / 100) + techAtkBonus(c) * rf;
-  return might * (1 + (includeEpithet ? activeEpithetBoon(c).atk || 0 : 0) + celestialModifier(c, "atkBonus"));
+  return might * (1 + (includeEpithet ? (activeEpithetBoon(c).atk || 0) + celestialModifier(c, "atkBonus") : 0));
 }
 export function power(c, includeEpithet = true) {
   return basePower(c, includeEpithet) * (1 + artifactAtkPct(c) + daoPowerBonus(c)) + beastPower(c);
@@ -3143,7 +3143,7 @@ export function sparReward(c, rng, outcome, opts = {}) {
   if (!c.alive) return [];
   const scale = opts.scale != null ? opts.scale : 1;
   const win = outcome === "win";
-  const msgs = outcome === "flee" ? checkVowIntegrity(c, "flee") : [];
+  const msgs = [];
   c.mastery = c.mastery || {};
   // Deepen the technique you rely on most (else your most advanced one).
   const techs = (c.techniques || []).filter(t => D.TECHNIQUES[t]);
@@ -4220,8 +4220,7 @@ export function reserveTribulationStance(c) {
     else if (c.abodeWard) { c.abodeWard = null; anchorExpended = true; }
   }
   c._tribStanceReserved = { key: stance.key, anchorExpended };
-  const soften = activeOmen(c)?.tribSoften || 0;
-  return soften ? { ...stance, tribPowerMult: stance.tribPowerMult * (1 - soften) } : stance;
+  return stance;
 }
 
 export function consumeTribulationStance(c, won, rng, recordedKey = null) {
@@ -5329,12 +5328,17 @@ export function inscribeLineageCodex(c, title, techKey, daoKey) {
   });
   c.lineageCodices = [codex, ...c.lineageCodices.filter(entry =>
     entry.title !== codex.title || entry.sectName !== codex.sectName)].slice(0, 6);
+  const studied = (c.studiedLineageCodices ||= []);
+  const sig = `${codex.title}::${codex.sectName || ""}`;
+  if (!studied.includes(codex.id)) studied.push(codex.id);
+  if (!studied.includes(sig)) studied.push(sig);
   return celestialResult(true, `You enshrine ${title} in your lineage hall.`, { codex });
 }
 
 export function studyLineageCodex(c, codexId) {
   const codex = [...(c.lineageCodices || []), ...Meta.listLineageCodices()].find(entry => entry.id === codexId);
-  if (!c.alive || !codex || c.studiedLineageCodices?.includes(codexId))
+  const sig = codex ? `${codex.title}::${codex.sectName || ""}` : null;
+  if (!c.alive || !codex || c.studiedLineageCodices?.includes(codexId) || (sig && c.studiedLineageCodices?.includes(sig)))
     return celestialResult(false, "That codex is unavailable or already studied.");
   if (celestialEntry(D.TECHNIQUES, codex.techKey) && !c.techniques.includes(codex.techKey))
     c.techniques.push(codex.techKey);
@@ -5343,7 +5347,9 @@ export function studyLineageCodex(c, codexId) {
     c.daoLevels[codex.daoKey] = 1;
   }
   c.daoInsight += 12;
-  (c.studiedLineageCodices ||= []).push(codexId);
+  const studied = (c.studiedLineageCodices ||= []);
+  if (!studied.includes(codexId)) studied.push(codexId);
+  if (sig && !studied.includes(sig)) studied.push(sig);
   return celestialResult(true, `You study the teachings of ${codex.title}.`, { codex });
 }
 

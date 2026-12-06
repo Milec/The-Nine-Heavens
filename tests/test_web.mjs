@@ -3151,6 +3151,127 @@ function testWave6NarrativeAndArt() {
   }
 }
 
+function testWave6ReviewFixes() {
+  Meta.clearAscendedImmortals();
+  Meta.clearLineageCodices();
+  const rng = new E.RNG(66099);
+
+  // P1-1 & P1-2 & P3-1 & P3-2: ui.js Meta ref, empty Annals Star-Chart, event splash URLs, valid map keys
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js must use lowercase meta.* (no undefined Meta.*)");
+  assert(!/map:\s*["']peaks["']/.test(uiSrc), "web/ui.js must not pass unsupported map: 'peaks'");
+  const annalsIdx = uiSrc.indexOf("function openAnnals()");
+  const starIdx = uiSrc.indexOf("E.currentConstellation(c)", annalsIdx);
+  const earlyRet = uiSrc.indexOf("sheetBack(actWorld); return;", annalsIdx);
+  assert(starIdx > annalsIdx && (earlyRet < 0 || starIdx < earlyRet), "openAnnals renders Star-Chart even when chronicle is empty");
+  assert(Assets.deedSplashUrl("ev_starfall_crater").includes("/events/ev_starfall_crater.webp"), "deedSplashUrl routes event splash keys to events/");
+  assert(Assets.deedSplashUrl("saga_nine_heavens_ascension").includes("/events/saga_nine_heavens_ascension.webp"), "deedSplashUrl routes saga splash keys to events/");
+
+  // P2-4 & P2-5: No double-stacking of celestial atk or Thunder-Shield tribulation softening
+  const cAtk = L.bornCharacter(rng, "Probe Lin", "male", { rootKey: "heavenly" });
+  cAtk.awakened = true; cAtk.age = 45; cAtk.realm = 5; cAtk.world.constellation = "black_tortoise"; // 0 atkBonus
+  const baseStats = C.playerCombatStats(cAtk);
+  cAtk.omenSeal = { key: "auspice_blade", age: cAtk.age };
+  const bladeStats = C.playerCombatStats(cAtk);
+  const atkRatio = bladeStats.atk / baseStats.atk;
+  assert(atkRatio > 1.09 && atkRatio < 1.11, `auspice_blade (+10%) must apply once, got ratio ${atkRatio.toFixed(4)}`);
+  cAtk.omenSeal = null;
+  const baseTrib = C.makeTribulation(cAtk, new E.RNG(11));
+  cAtk.omenSeal = { key: "auspice_ward", age: cAtk.age };
+  const wardTrib = C.makeTribulation(cAtk, new E.RNG(11));
+  const tribRatio = wardTrib.power / baseTrib.power;
+  assert(tribRatio > 0.87 && tribRatio < 0.89, `auspice_ward (-12%) must apply once, got ratio ${tribRatio.toFixed(4)}`);
+
+  // P2-3: Friendly spar flee must NOT shatter Vow of the Unbroken Blade
+  assert(E.swearHeavenlyVow(cAtk, "unbroken_blade").ok, "swore unbroken_blade");
+  E.sparReward(cAtk, rng, "flee");
+  assert(cAtk.vows.some(v => v.key === "unbroken_blade") && cAtk.brokenVows.length === 0, "spar flee does not break Unbroken Blade");
+
+  // P2-10: Lineage Codex re-inscription preserves ID and prevents infinite +12 study farming
+  cAtk.ownSect = { name: "Jade Star Sect", prestige: 200, members: 10, alignment: "righteous", founded: 40, library: [] };
+  cAtk.daos = ["sword"]; cAtk.daoLevels = { sword: 2 }; cAtk.techniques = ["azure_sword"];
+  E.setLineageTenet(cAtk, "sword_hall");
+  const ins1 = E.inscribeLineageCodex(cAtk, "Jade Sword Canon", "azure_sword", "sword");
+  const ins2 = E.inscribeLineageCodex(cAtk, "Jade Sword Canon", "azure_sword", "sword");
+  assert(ins1.codex.id === ins2.codex.id, "re-inscribing codex preserves canonical id");
+  assert(!E.studyLineageCodex(cAtk, ins1.codex.id).ok, "author cannot repeatedly study own newly inscribed codex");
+
+  // Shared event adapter
+  const mkAdap = c => ({
+    happy: () => {}, heal: () => {}, wound: () => {}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); }, karma: n => { c.karma += n; },
+    qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => [], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => null, kinAdjust: () => {}, nemesis: () => null, makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true }),
+    marry: () => [], spouses: () => [], lovers: () => [],
+  });
+
+  // P2-1: Oath-Broker shatters {key, age} vow & adds haze
+  const evVow = EVENTS.find(e => e.id === "w6_vow_temptation");
+  cAtk.heartDemonHaze = 0;
+  evVow.choices[1].result(cAtk, rng, mkAdap(cAtk));
+  assert(!cAtk.vows.some(v => v.key === "unbroken_blade") && cAtk.heartDemonHaze >= 20, "w6_vow_temptation breaks vow object & adds haze");
+
+  // P2-2: Dual-cultivation event writes nid-keyed {rank, age} object readable by engine
+  const mate = { nid: 77701, name: "Lin Yue", role: "companion", married: true, alive: true, affinity: 80, realm: 4 };
+  cAtk.relationships.push(mate);
+  const evDual = EVENTS.find(e => e.id === "w6_moonlit_dual_harmony");
+  evDual.choices[0].result(cAtk, rng, mkAdap(cAtk));
+  assert(E.companionResonanceOf(cAtk, mate) >= 1, "w6_moonlit_dual_harmony updates engine-readable nid resonance");
+
+  // P2-6: nine_heavens_ascension_climax must NOT put Realm 6 / low Dao Heart into Immortal Hall
+  const lowC = L.bornCharacter(rng, "Unready Qi", "male", { rootKey: "heavenly" });
+  lowC.awakened = true; lowC.age = 80; lowC.realm = 6; lowC.daoHeart = 34; lowC.heartDemonHaze = 10;
+  const evAsc = EVENTS.find(e => e.id === "nine_heavens_ascension_climax");
+  evAsc.choices[1].result(lowC, rng, mkAdap(lowC));
+  assert(!lowC.ascensionProgress?.ascendedUpper && Meta.listAscendedImmortals().length === 0, "Realm 6 cannot bypass Mahayana Gate into Immortal Hall");
+
+  // P2-7: Spatial seed respects grotto minRealm & Tier 4 cap
+  const r3 = L.bornCharacter(rng, "Young Seed", "female", { rootKey: "heavenly" });
+  r3.awakened = true; r3.age = 25; r3.realm = 3; r3.starCores = 2;
+  const evSeed = EVENTS.find(e => e.id === "w6_spatial_seed_find");
+  evSeed.choices[0].result(r3, rng, mkAdap(r3));
+  assert((r3.grotto?.tier || 0) === 0, "Realm 3 cannot bypass minRealm 4 for Grotto Tier 1");
+  r3.realm = 8; r3.grotto = { tier: 4, name: "Sovereign Inner World", essence: 100 };
+  assert(!evSeed.choices[1].cond(r3), "Tier 4 grotto cannot be charged Star-Core in w6_spatial_seed_find");
+
+  // P2-8: w6_starfall_descent marks spawned crater harvested so it cannot be double-harvested
+  const sfC = L.bornCharacter(rng, "Crater Probe", "male", { rootKey: "heavenly" });
+  sfC.awakened = true; sfC.age = 35; sfC.realm = 4; W.ensureWorld(sfC, rng);
+  const evSf = EVENTS.find(e => e.id === "w6_starfall_descent");
+  evSf.choices[0].result(sfC, rng, mkAdap(sfC));
+  assert(W.starfallAt(sfC, sfC.location) === null, "harvesting in w6_starfall_descent marks crater harvested");
+
+  // P2-9: Full 8-debt karma ledger does not evict unresolved debts
+  sfC.karmaLinks = Array.from({ length: 8 }, (_, i) => ({ id: `d_${i}`, npcName: `Elder ${i}`, kind: "debt", reason: "owed", age: 30, settled: false }));
+  const evDebt = EVENTS.find(e => e.id === "w6_karmic_debt_collector");
+  evDebt.choices[1].result(sfC, rng, mkAdap(sfC));
+  assert(sfC.karmaLinks.every(k => k.id.startsWith("d_")) && sfC.karmaLinks.length === 8, "full unresolved karma ledger never evicts existing debt");
+
+  // P2-11: w6_sect_hall_pilgrims respects 3-disciple cap
+  sfC.relationships = [
+    { name: "D1", role: "disciple", alive: true },
+    { name: "D2", role: "disciple", alive: true },
+    { name: "D3", role: "disciple", alive: true },
+  ];
+  const evPilg = EVENTS.find(e => e.id === "w6_sect_hall_pilgrims");
+  assert(!evPilg.choices[0].cond(sfC), "w6_sect_hall_pilgrims blocks taking a 4th disciple");
+
+  // P2-12 & P2-13: Bloodline purity/rank & HP sync + same-age omen not overwritten
+  const blC = L.bornCharacter(rng, "Blood Omen", "female", { rootKey: "heavenly" });
+  blC.awakened = true; blC.age = 30; blC.realm = 4;
+  E.divineStarChart(blC, rng, "auspice_ward");
+  const evObs = EVENTS.find(e => e.id === "w6_star_observatory");
+  evObs.choices[0].result(blC, rng, mkAdap(blC));
+  assert(blC.omenSeal.key === "auspice_ward", "w6_star_observatory does not overwrite an existing same-age omen");
+  const evBl = EVENTS.find(e => e.id === "w6_bloodline_stirring");
+  const hpBefore = blC.maxHp;
+  evBl.choices[0].result(blC, rng, mkAdap(blC));
+  assert(blC.bloodline && blC.bloodline.rank === Math.min(4, 1 + Math.floor(blC.bloodline.purity / 25)), "bloodline rank matches canonical purity formula");
+  assert(blC.maxHp >= hpBefore, "maxHp recomputed after bloodline event");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3206,6 +3327,7 @@ try {
   test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
   test("wave 6 celestial destiny & lineages: all 10 systems, bloodline burst, grotto suppression, companion resonance, assembly & ascension gate", testWave6CelestialSystems);
   test("wave 6 narrative & art: 37 Gemini events/dialogues/sagas & 8 bespoke WebP artworks verified", testWave6NarrativeAndArt);
+  test("wave 6 review fixes: lowercase meta, empty annals, single atk/ward stack, spar vow exemption, codex id, gate/grotto/crater/disciple/omen/bloodline invariants", testWave6ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

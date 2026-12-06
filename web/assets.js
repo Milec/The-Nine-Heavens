@@ -913,6 +913,7 @@ export function deedSplashKey(deedId) {
 }
 
 export function deedSplashUrl(deedId) {
+  if (EVENT_SPLASH_SET.has(deedId)) return url("events", deedId);
   return url("deeds", deedSplashKey(deedId));
 }
 

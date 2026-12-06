@@ -813,7 +813,7 @@ function openCultivate(tab = "Cultivate") {
     }, { count: haze >= 25 ? `Haze ${haze}` : `${activeVows.length}/2 vows`, startCollapsed: haze < 25 && !activeVows.length && !karmaOpen.length });
 
     // ---- Wave 6: Upper Nine Heavens Gate & Ascended Ancestors (九天仙门) ----
-    const immortals = Meta.listAscendedImmortals();
+    const immortals = meta.listAscendedImmortals();
     const ascInfo = E.ascensionReadiness(c);
     if (c.realm >= 8 || c.ascensionProgress?.sensed || immortals.length) {
       collapsibleSection(body, "Upper Nine Heavens 九天仙门", "cult.upper", w => {
@@ -837,7 +837,7 @@ function openCultivate(tab = "Cultivate") {
             applySplashBtn(cb, "saga_nine_heavens_ascension");
             cb.onclick = () => {
               const guardian = C.makeAscensionGuardianEnemy(c, lay.layer, state.rng);
-              startBattle(guardian, { title: `Heavenly Gate · ${lay.name}`, map: "peaks", solo: true, nonLethal: true, noSpoils: true }, outcome => {
+              startBattle(guardian, { title: `Heavenly Gate · ${lay.name}`, map: "tribulation", solo: true, nonLethal: true, noSpoils: true }, outcome => {
                 if (c.alive) logMessages(E.resolveAscensionLayer(c, lay.layer, outcome === "win", state.rng));
                 renderProfile(); save(); if (!c.alive) checkDeath(); else openCultivate("Cultivate");
               });
@@ -2016,18 +2016,16 @@ function openAnnals() {
   const c = state.c;
   openOverlay("Annals of the Realm 风云录", body => {
     const log = ((c.world && c.world.chronicle) || []).slice().reverse();
-    if (!log.length) {
-      body.appendChild(el("p", "note", "The realm's history is yet unwritten. As the years turn, its cultivators will feud, swear brotherhood, duel, rise and fall — and their deeds will be set down here for you to follow."));
-      sheetBack(actWorld); return;
-    }
     const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
-    body.appendChild(el("p", "note", `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`));
+    body.appendChild(el("p", "note", log.length
+      ? `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`
+      : "The realm's history is yet unwritten. As the years turn, its cultivators will feud, swear brotherhood, duel, rise and fall — and their deeds will be set down here for you to follow."));
     // Wave 6 Celestial Observatory, Starfalls & Grand Daoist Assembly (星象命盘·群仙大会)
     const curStar = E.currentConstellation(c);
     const curOmen = E.activeOmen(c);
     const starfalls = E.activeStarfalls(c);
     const asm = E.currentAssembly(c);
-    const asmRoll = Meta.listAssemblyChampions();
+    const asmRoll = meta.listAssemblyChampions();
     collapsibleSection(body, "Celestial Star-Chart & Grand Assembly 星象·群仙会", "annals.celestial", w => {
       w.appendChild(infoRows([
         ["Constellation 星象", `${curStar.name} (${curStar.cn}) · ${curStar.element}`],
@@ -3185,13 +3183,13 @@ function openLocationCard(id) {
         sfg.mk("Harvest Star-Cores 采摘星核", `+${sfLoc.starCores} Star-Core &amp; Star-Iron ore`, () => { logMessages(E.harvestStarfall(c, id, state.rng, "core")); renderProfile(); save(); openLocationCard(id); }, { primary: true, splash: "ev_starfall_crater" });
         sfg.mk("Comprehend Star-Scripture 参悟星纹", "+10–20 Dao Insight", () => { logMessages(E.harvestStarfall(c, id, state.rng, "scripture")); renderProfile(); save(); openLocationCard(id); });
         sfg.mk("Infuse Spirit Vein 引星灌脉", "+1 Vein Grade &amp; surge of Qi", () => { logMessages(E.harvestStarfall(c, id, state.rng, "vein")); renderProfile(); save(); openLocationCard(id); });
-        sfg.mk("Duel Crater Rival 夺星论剑", "contest a rival prodigy for extra spoils", () => {
+        sfg.mk("Duel Crater Rival 夺星论剑", sfLoc.rivalDueled ? "rival already bested at this crater" : "contest a rival prodigy for 1 bonus Star-Core", () => {
           const foe = C.makeStarfallRivalEnemy(c, state.rng);
-          startBattle(foe, { title: "Starfall Contest · 夺星之战", map: "peaks" }, outcome => {
-            if (c.alive && outcome === "win") { c.starCores = (c.starCores || 0) + 1; logMessages(["✦ You defeat the rival prodigy and claim an extra Star-Core from the crater's rim!"]); }
+          startBattle(foe, { title: "Starfall Contest · 夺星之战", map: "battlefield" }, outcome => {
+            if (c.alive && outcome === "win") { sfLoc.rivalDueled = true; c.starCores = (c.starCores || 0) + 1; logMessages(["✦ You defeat the rival prodigy and claim a bonus Star-Core from the crater's rim!"]); }
             renderProfile(); save(); if (!c.alive) checkDeath(); else openLocationCard(id);
           });
-        });
+        }, { disabled: !!sfLoc.rivalDueled });
       }
     }
     // Wave 6 Grand Daoist Assembly (群仙大会)
@@ -3973,7 +3971,7 @@ function renderOwnSect(c, body) {
   }, { count: treatyCount ? `${treatyCount} pact${treatyCount === 1 ? "" : "s"}` : "None", startCollapsed: true });
   // ---- Wave 6 Living Lineage Halls, Codices & Disciple Dispatches (道统传承) ----
   const curTenet = c.lineageTenet && D.LINEAGE_TENET_BY_KEY[c.lineageTenet];
-  const allCodices = [...(c.lineageCodices || []), ...Meta.listLineageCodices().filter(mc => !(c.lineageCodices || []).some(lc => lc.id === mc.id))];
+  const allCodices = [...(c.lineageCodices || []), ...meta.listLineageCodices().filter(mc => !(c.lineageCodices || []).some(lc => lc.id === mc.id || (lc.title === mc.title && lc.sectName === mc.sectName)))];
   const activeDispatches = c.discipleDispatches || [];
   collapsibleSection(body, "Lineage Hall & Disciple Dispatches 道统·派遣", "sect.lineage", w => {
     w.appendChild(el("p", "note", curTenet ? `Active Tenet: <b>${escapeHtml(curTenet.name)} (${escapeHtml(curTenet.cn)})</b> — ${escapeHtml(curTenet.blurb)}` : "Adopt a Lineage Hall Tenet to shape your sect's yearly yields, combat aura, and permanent Codices."));
@@ -3999,7 +3997,8 @@ function renderOwnSect(c, body) {
     if (allCodices.length) {
       w.appendChild(el("div", "section-h", `Ancestral Lineage Codices 镇派典籍 (${allCodices.length})`));
       for (const cd of allCodices.slice(0, 4)) {
-        const studied = (c.studiedLineageCodices || []).includes(cd.id);
+        const sig = `${cd.title}::${cd.sectName || ""}`;
+        const studied = (c.studiedLineageCodices || []).includes(cd.id) || (c.studiedLineageCodices || []).includes(sig);
         const cr = el("div", "listrow" + (studied ? " bound" : ""));
         cr.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(cd.title)}${studied ? " · STUDIED" : ""}</div><div class="lr-sub">${escapeHtml(cd.founderName || "Founder")} · ${escapeHtml(cd.techName || cd.techKey || "")} · +12 Dao Insight</div></div>`;
         if (!studied) cr.onclick = () => { logMessages(E.studyLineageCodex(c, cd.id)); renderProfile(); save(); openSect(); };

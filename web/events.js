@@ -689,10 +689,14 @@ const currentConstellationSafe = c => {
     || { key: "purple_tenuity", name: "Purple Tenuity Imperial", cn: "紫微帝星", element: "Light" };
 };
 const setOmenSafe = (c, key = "auspice_break") => {
+  const age = c.age || 0;
+  if (c.omenSeal && c.omenSeal.age === age && D.OMEN_BY_KEY?.[c.omenSeal.key]) {
+    return D.OMEN_BY_KEY[c.omenSeal.key];
+  }
   const omen = D.OMEN_BY_KEY?.[key] || D.OMEN_SEALS?.[0]
     || { key: "auspice_break", name: "Sky-Opening Omen", cn: "开天吉兆", hazeReduce: 0 };
-  c.omenSeal = { key: omen.key, age: c.age || 0 };
-  c.lastDivinationAge = c.age || 0;
+  c.omenSeal = { key: omen.key, age };
+  c.lastDivinationAge = age;
   if (omen.hazeReduce) shiftHazeSafe(c, -omen.hazeReduce, omen.name);
   return omen;
 };
@@ -741,24 +745,23 @@ const bloodlineMetaOf = key => (key && D.BLOODLINE_BY_KEY?.[key]) || D.BLOODLINE
   || { key: "azure_dragon", name: "Azure Dragon Blood", cn: "青龙真血", element: "Wood" };
 const ensureBloodlineSafe = (c, preferredKey = null) => {
   if (c.bloodline && typeof c.bloodline === "object" && D.BLOODLINE_BY_KEY?.[c.bloodline.key]) {
-    c.bloodline.rank = clampN(Math.round(c.bloodline.rank || 1), 1, 4);
     c.bloodline.purity = clampN(Math.round(c.bloodline.purity || 20), 0, 100);
+    c.bloodline.rank = Math.max(clampN(Math.round(c.bloodline.rank || 1), 1, 4), Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+    if (c.alive) E.recomputeMaxHp?.(c);
     return c.bloodline;
   }
   const key = (preferredKey && D.BLOODLINE_BY_KEY?.[preferredKey]) ? preferredKey : pickBloodlineKeyFor(c);
   c.bloodline = { key, rank: 1, purity: 20 };
+  if (c.alive) E.recomputeMaxHp?.(c);
   return c.bloodline;
 };
 const temperBloodlineSafe = (c, purityGain = 15, preferredKey = null) => {
   const bl = ensureBloodlineSafe(c, preferredKey);
   const prevRank = bl.rank;
-  let nextPurity = (bl.purity || 20) + Math.max(0, purityGain);
-  while (nextPurity >= 100 && bl.rank < 4) {
-    bl.rank += 1;
-    nextPurity = Math.max(20, nextPurity - 80);
-  }
-  bl.purity = clampN(nextPurity, 0, 100);
+  bl.purity = clampN((bl.purity || 20) + Math.max(0, purityGain), 0, 100);
+  bl.rank = Math.max(bl.rank, Math.min(4, 1 + Math.floor(bl.purity / 25)));
   if (bl.rank >= 4) unlockAchSafe("bloodline_sovereign");
+  if (c.alive) E.recomputeMaxHp?.(c);
   const meta = bloodlineMetaOf(bl.key);
   const rankTitle = (D.BLOODLINE_RANKS || ["Dormant", "Stirring", "Awakened", "Sovereign"])[bl.rank - 1] || "Stirring";
   return { bloodline: bl, meta, rankTitle, rankedUp: bl.rank > prevRank };
@@ -780,11 +783,15 @@ const firstKarmaLinkOf = (c, kind) => ensureKarmaLinksSafe(c).find(k => k && !k.
 const recordKarmaLinkSafe = (c, npcName, kind, reason) => {
   if (typeof E.recordKarmaLink === "function") {
     try {
-      const out = E.recordKarmaLink(c, npcName, kind, reason);
-      if (out) return out;
+      return E.recordKarmaLink(c, npcName, kind, reason);
     } catch (_) { /* fallback */ }
   }
   const list = ensureKarmaLinksSafe(c);
+  if (list.length >= 8) {
+    const settledIdx = list.findIndex(k => k && k.settled);
+    if (settledIdx < 0) return null;
+    list.splice(settledIdx, 1);
+  }
   const entry = {
     id: `kl_${kind}_${c.age || 0}_${list.length}`,
     npcName: npcName || "A Wandering Cultivator",
@@ -793,13 +800,13 @@ const recordKarmaLinkSafe = (c, npcName, kind, reason) => {
     age: c.age || 0,
     settled: false,
   };
-  list.unshift(entry);
-  if (list.length > 8) list.length = 8;
+  list.push(entry);
   return entry;
 };
 const settleKarmaLinkSafe = (c, link) => {
   if (link) link.settled = true;
 };
+const vowKeyOf = v => (typeof v === "string" ? v : v?.key);
 const ensureVowsSafe = c => {
   if (!Array.isArray(c.vows)) c.vows = [];
   if (!Array.isArray(c.brokenVows)) c.brokenVows = [];
@@ -809,28 +816,29 @@ const swearVowSafe = (c, key) => {
   const vow = D.VOW_BY_KEY?.[key];
   if (!vow) return { sworn: false, vow: null };
   const list = ensureVowsSafe(c);
-  if (list.includes(key)) return { sworn: false, already: true, vow };
+  if (list.some(v => vowKeyOf(v) === key)) return { sworn: false, already: true, vow };
   if (list.length >= 2) return { sworn: false, full: true, vow };
   if (typeof E.swearHeavenlyVow === "function") {
     try {
-      E.swearHeavenlyVow(c, key);
-      if (c.vows.includes(key)) return { sworn: true, vow };
+      const res = E.swearHeavenlyVow(c, key);
+      return { sworn: !!res?.ok, vow };
     } catch (_) { /* fallback */ }
   }
-  list.push(key);
+  list.push({ key, age: c.age || 0 });
   return { sworn: true, vow };
 };
-const breakVowSafe = (c, key, reason = "Broken before temptation") => {
+const breakVowSafe = (c, vowOrKey, reason = "Broken before temptation") => {
+  const key = vowKeyOf(vowOrKey);
   const vow = D.VOW_BY_KEY?.[key] || { key, name: "Heavenly Vow", cn: "天道誓言", backlashHaze: 22 };
   if (typeof E.breakVow === "function") {
     try {
-      E.breakVow(c, key, reason);
-      return vow;
+      const res = E.breakVow(c, key, reason);
+      if (res?.ok) return vow;
     } catch (_) { /* fallback */ }
   }
   ensureVowsSafe(c);
-  c.vows = c.vows.filter(k => k !== key);
-  if (!c.brokenVows.includes(key)) c.brokenVows.push(key);
+  c.vows = c.vows.filter(v => vowKeyOf(v) !== key);
+  if (!c.brokenVows.some(v => vowKeyOf(v) === key)) c.brokenVows.push({ key, age: c.age || 0, brokenAge: c.age || 0, reason });
   shiftHazeSafe(c, vow.backlashHaze || 22, reason);
   return vow;
 };
@@ -847,10 +855,10 @@ const advanceGrottoSafe = (c, essenceGain = 15, allowTierUp = false) => {
   const g = ensureGrottoSafe(c);
   const prevTier = g.tier;
   g.essence += Math.max(0, essenceGain);
-  if (allowTierUp && g.tier < 4) {
+  const nextStage = D.GROTTO_BY_TIER?.[g.tier + 1];
+  if (allowTierUp && nextStage && (c.realm || 0) >= (nextStage.minRealm || 4)) {
     g.tier += 1;
-    const stage = D.GROTTO_BY_TIER?.[g.tier];
-    if (stage) g.name = stage.name;
+    g.name = nextStage.name;
   }
   const stage = D.GROTTO_BY_TIER?.[g.tier] || D.GROTTO_STAGES?.[0]
     || { tier: 1, name: "Mustard-Seed Space", cn: "芥子空间" };
@@ -858,9 +866,11 @@ const advanceGrottoSafe = (c, essenceGain = 15, allowTierUp = false) => {
 };
 const bumpDualResonanceSafe = (c, npc, delta = 1) => {
   const map = c.dualCultResonance = (c.dualCultResonance && typeof c.dualCultResonance === "object") ? c.dualCultResonance : {};
-  const k = (npc && npc.name) || "Kindred Dao-Partner";
-  map[k] = clampN((map[k] || 0) + delta, 1, 5);
-  return map[k];
+  const k = (npc && (npc.nid ?? npc.id ?? npc.name)) || "Kindred Dao-Partner";
+  const prev = typeof map[k] === "number" ? map[k] : (map[k]?.rank ?? map[k]?.level ?? 0);
+  const rank = clampN(prev + delta, 1, 5);
+  map[k] = { rank, age: c.age || 0 };
+  return rank;
 };
 const assemblyInfoSafe = c => {
   if (typeof E.currentAssembly === "function") {
@@ -881,11 +891,13 @@ const ensureAscensionSafe = c => {
   return c.ascensionProgress;
 };
 const senseUpperHeavensSafe = c => {
-  if (typeof E.senseUpperHeavens === "function") {
-    try { E.senseUpperHeavens(c); } catch (_) { /* fallback */ }
-  }
   const ap = ensureAscensionSafe(c);
-  ap.sensed = true;
+  if (typeof E.senseUpperHeavens === "function") {
+    try { E.senseUpperHeavens(c); return ap; } catch (_) { /* fallback */ }
+  }
+  if ((c.realm || 0) >= 9 && (c.daoHeart || 0) >= 70 && (c.heartDemonHaze || 0) <= 25 && !ap.ascendedUpper) {
+    ap.sensed = true;
+  }
   return ap;
 };
 const severNextCorpseSafe = c => {
@@ -8488,10 +8500,11 @@ export const EVENTS = [
     choices: [
       { label: "Race into the smoking Starfall Crater to harvest its glowing Celestial Star-Core", result: (c, rng, A) => {
         const loc = curLoc(c);
-        spawnStarfallSafe(c, rng, loc);
+        const sf = spawnStarfallSafe(c, rng, loc);
         const divined = c.omenSeal && (c.age || 0) - (c.omenSeal.age || 0) <= 2;
         const gain = divined ? 2 : 1;
         addStarCoresSafe(c, gain);
+        if (sf) sf.harvested = true;
         if (divined) unlockAchSafe("star_seer");
         A.heal(-6); cap(c, "luck", 1);
         return [`Searing star-wind singes your robe-hem as you vault straight into the incandescent pit and pry free ${gain} shimmering Celestial Star-Core${gain > 1 ? "s" : ""}${divined ? " — your prior Star-Chart Divination guiding your hand straight to the twin heart of the meteor!" : " before the outer crust cools to obsidian!"}`];
@@ -8745,7 +8758,7 @@ export const EVENTS = [
         const s = rng.randint(130, 220);
         A.qi(0.55); A.stones(s); A.karma(-18);
         if (vows.length) {
-          const broken = breakVowSafe(c, vows[0], "Yielded to the Oath-Broker's shortcut");
+          const broken = breakVowSafe(c, vowKeyOf(vows[0]), "Yielded to the Oath-Broker's shortcut");
           return [`Heat floods your meridians alongside ${s} spirit stones — yet overhead a crisp crack splits the quiet air as 「${broken.name} · ${broken.cn}」 shatters into crimson ash! Dark backlash clouds your sea of consciousness (+${broken.backlashHaze || 22} Heart-Demon Haze).`];
         }
         shiftHazeSafe(c, 18, "forbidden shortcut");
@@ -8779,7 +8792,7 @@ export const EVENTS = [
           ? `The translucent pearl dissolves into silver ripples inside your dantian — unfolding your very own 「${res.stage.name} · ${res.stage.cn}」 (Tier ${res.grotto.tier}/4), a living pocket sanctuary you can carry across the Nine Heavens!`
           : `Silver spatial ripples melt seamlessly into your ${res.grotto.name || "Pocket Grotto"}, deepening its spatial essence to ${res.grotto.essence} and expanding its misty inner sky.`];
       } },
-      { label: "Fuse a Celestial Star-Core into the pearl to force a grand spatial expansion (1 Star-Core)", cond: c => (c.starCores || 0) >= 1, result: (c, rng, A) => {
+      { label: "Fuse a Celestial Star-Core into the pearl to force a grand spatial expansion (1 Star-Core)", cond: c => (c.starCores || 0) >= 1 && (c.grotto?.tier || 0) < 4 && (c.realm || 0) >= (D.GROTTO_BY_TIER?.[(c.grotto?.tier || 0) + 1]?.minRealm || 4), result: (c, rng, A) => {
         addStarCoresSafe(c, -1);
         const res = advanceGrottoSafe(c, 40, true);
         bumpArray(c, 5); cap(c, "soul", 2); A.qi(0.36);
@@ -9082,19 +9095,24 @@ export const EVENTS = [
       { label: "Inscribe your clearest cultivation commentary into a permanent Lineage Codex", result: (c, rng, A) => {
         const tenet = lineageTenetInfo(c);
         const title = `${(c.name || "Founder").split(/\s+/)[0]}'s ${tenet.name} Treatise`;
+        const sect = sectName(c);
         const list = c.lineageCodices = Array.isArray(c.lineageCodices) ? c.lineageCodices : [];
-        if (!list.some(x => x && x.title === title)) {
-          list.unshift({ id: `codex_${c.age || 0}`, title, tenetKey: tenet.key, daoKey: (c.daos || [])[0] || null });
-        }
+        let saved = null;
         try {
-          Meta.recordLineageCodex?.({
+          saved = Meta.recordLineageCodex?.({
             title,
             founderName: c.name || "Unnamed Founder",
-            sectName: sectName(c),
+            sectName: sect,
             tenetKey: tenet.key,
             daoKey: (c.daos || [])[0] || null,
           });
         } catch (_) { /* ignore */ }
+        const codex = saved || { id: `codex_${c.age || 0}`, title, sectName: sect, tenetKey: tenet.key, daoKey: (c.daos || [])[0] || null };
+        c.lineageCodices = [codex, ...list.filter(x => x && (x.title !== codex.title || (x.sectName || "") !== (codex.sectName || "")))].slice(0, 6);
+        const studied = (c.studiedLineageCodices ||= []);
+        const sig = `${codex.title}::${codex.sectName || ""}`;
+        if (!studied.includes(codex.id)) studied.push(codex.id);
+        if (!studied.includes(sig)) studied.push(sig);
         bumpDaoInsight(c, 26); cap(c, "comprehension", 2); sectMerit(c, 12); c.reputation = (c.reputation || 0) + 12;
         return [`Brush and spirit-ink glide smoothly until cockcrow as you seal 「${title}」 into your Lineage Hall! Setting hard-won truths into lucid script untangles two quiet knots in your own comprehension as well.`];
       } },
@@ -9117,7 +9135,7 @@ export const EVENTS = [
     speaker: () => "Hopeful Pilgrims Beneath the Mountain Archway",
     text: c => `Mist parts below ${locName(c)} to reveal a winding column of earnest youths, scarred veteran wanderers, and incense-bearing craftsmen climbing up to your threshold — drawn by growing tales of ${sectName(c)} and asking to kneel before your Lineage Hall (问道山门).`,
     choices: [
-      { label: "Test the steadiest youth's resolve and take them in as a sworn disciple", result: (c, rng, A) => {
+      { label: "Test the steadiest youth's resolve and take them in as a sworn disciple", cond: c => (c.relationships || []).filter(n => n.role === "disciple" && n.alive).length < 3, result: (c, rng, A) => {
         const loc = curLoc(c);
         const disc = A.meet ? A.meet("disciple", { affinity: 40 }) : { name: "Shen Qingshan" };
         sectMerit(c, 10); c.reputation = (c.reputation || 0) + 10; A.karma(10); shiftSentimentSafe(c, 10, loc);
@@ -9684,9 +9702,11 @@ export const EVENTS = [
           shiftHazeSafe(c, -35, "Star-River Heart-Demon slain"); dh(c, 8); cap(c, "soul", 3);
           unlockAchSafe("demon_slayer");
           const ap = ensureAscensionSafe(c);
-          ap.layersCleared = Math.max(ap.layersCleared, 1);
+          if (typeof E.resolveAscensionLayer === "function" && ap.sensed && ap.layersCleared === 0 && E.ascensionReadiness?.(c)?.ready) {
+            E.resolveAscensionLayer(c, 1, true, rng);
+          }
           arcSet(c, "nine_heavens_ascension", 2, { edge: "slayer" });
-          res.push("With a silent clap of silver thunder, your Heart-Demon shatters into harmless starlight! The first celestial seal breaks open ahead of your boots.");
+          res.push("With a silent clap of silver thunder, your Heart-Demon shatters into harmless starlight! The first celestial seal trembles open ahead of your boots.");
         } else if (c.alive) {
           A.heal(-11); shiftHazeSafe(c, -12, "endured heart-demon bridge");
           arcSet(c, "nine_heavens_ascension", 2, { edge: "scarred" });
@@ -9698,7 +9718,9 @@ export const EVENTS = [
         const severed = severNextCorpseSafe(c);
         shiftHazeSafe(c, -30, "Three Corpses Ascension Severing"); dh(c, 8); bumpDaoInsight(c, 26);
         const ap = ensureAscensionSafe(c);
-        ap.layersCleared = Math.max(ap.layersCleared, 1);
+        if (typeof E.resolveAscensionLayer === "function" && ap.sensed && ap.layersCleared === 0 && E.ascensionReadiness?.(c)?.ready) {
+          E.resolveAscensionLayer(c, 1, true, rng);
+        }
         arcSet(c, "nine_heavens_ascension", 2, { edge: "severed" });
         return [severed
           ? `Three crisp chimes ring across the starry river as you sever 「${severed.name} · ${severed.cn}」 right on the bridge! Starved of every mortal tether, the Inner Demon fades like dawn mist before you.`
@@ -9707,7 +9729,9 @@ export const EVENTS = [
       { label: "Acknowledge every scar and mistake calmly — fold your shadow back into one whole Dao Heart", result: (c, rng, A) => {
         shiftHazeSafe(c, -26, "integrated Dao Heart"); dh(c, 9); cap(c, "comprehension", 3); A.karma(12);
         const ap = ensureAscensionSafe(c);
-        ap.layersCleared = Math.max(ap.layersCleared, 1);
+        if (typeof E.resolveAscensionLayer === "function" && ap.sensed && ap.layersCleared === 0 && E.ascensionReadiness?.(c)?.ready) {
+          E.resolveAscensionLayer(c, 1, true, rng);
+        }
         arcSet(c, "nine_heavens_ascension", 2, { edge: "whole" });
         return ["\"Every stumble forged the step that brought me here.\" Lowering your blade, you walk straight into the crimson shadow without fear — and emerge on the far side of the Star-River Bridge radiant, whole, and unafraid."];
       } },
@@ -9724,26 +9748,20 @@ export const EVENTS = [
         const res = A.fight ? A.fight(["Empyrean Gate Celestial Arbiter", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 15, "rogue"]) : ["Golden lightning and supreme mortal Dao shatter the Empyrean Gate."];
         const ap = ensureAscensionSafe(c);
         if (fightWon(c, res)) {
-          ap.sensed = true; ap.layersCleared = 3; ap.ascendedUpper = true;
           shiftHazeSafe(c, -40, "Empyrean Gate triumph");
           addStarCoresSafe(c, 2); A.qi(1.2); bumpDaoInsight(c, 45); cap(c, "soul", 4); dh(c, 10); c.reputation = (c.reputation || 0) + 30;
-          unlockAchSafe("heaven_ascendant");
-          try {
-            Meta.recordAscendedImmortal?.({
-              name: c.name || "Unnamed Ascendant",
-              epithet: activeEpithetTitle(c),
-              daoKey: (c.daos || [])[0] || null,
-              bloodlineKey: c.bloodline?.key || null,
-              realm: c.realm || 6,
-              age: c.age || 0,
-              grottoTier: c.grotto?.tier || 0,
-              sectName: sectName(c),
-            });
-          } catch (_) { /* ignore */ }
-          A.note(`Broke through the Upper Heavenly Gate and inscribed their name in the Upper Nine Heavens Immortal Hall (九天飞升)!`);
-          res.push("The Empyrean Gate swings wide in blinding gold! Your name blazes permanently across the Upper Nine Heavens Immortal Hall (九天飞升仙录) as two Celestial Star-Cores and boundless immortal qi crown your triumph!");
+          const gateReady = typeof E.ascensionReadiness === "function" ? E.ascensionReadiness(c).ready : ((c.realm || 0) >= 9 && (c.daoHeart || 0) >= 70 && (c.heartDemonHaze || 0) <= 25);
+          if (gateReady && ap.sensed && ap.layersCleared >= 2) {
+            if (typeof E.resolveAscensionLayer === "function") E.resolveAscensionLayer(c, 3, true, rng);
+            A.note(`Broke through the Upper Heavenly Gate and inscribed their name in the Upper Nine Heavens Immortal Hall (九天飞升)!`);
+            res.push("The Empyrean Gate swings wide in blinding gold! Your name blazes permanently across the Upper Nine Heavens Immortal Hall (九天飞升仙录) as two Celestial Star-Cores and boundless immortal qi crown your triumph!");
+          } else {
+            if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
+            A.note(`Besting the Arbiter's projection, earned the Empyrean Seal of the Nine Heavens (九天仙印).`);
+            res.push("The Arbiter's phantom bows amidst shattering thunder, bestowing two Celestial Star-Cores and a gleaming Empyrean Seal: \"Reach Mahayana and clear the three layers of the Upper Gate in full — the Immortal Hall awaits your true ascent!\"");
+          }
         } else if (c.alive) {
-          A.heal(-12); ap.sensed = true; ap.layersCleared = Math.max(ap.layersCleared, 2);
+          A.heal(-12);
           bumpDaoInsight(c, 30); dh(c, 6); c.reputation = (c.reputation || 0) + 18;
           res.push("The Arbiter's golden halberd drives you back through the cloud-deck with aching bones, yet his ringing praise follows you down: \"One step from immortality — temper that final inch and return!\"");
         }
@@ -9752,32 +9770,24 @@ export const EVENTS = [
       { label: "Unite your Dao, Bloodline, and Pocket Grotto to walk serenely across the Empyrean threshold", result: (c, rng, A) => {
         arcSet(c, "nine_heavens_ascension", 99);
         const ap = ensureAscensionSafe(c);
-        ap.sensed = true; ap.layersCleared = 3; ap.ascendedUpper = true;
         shiftHazeSafe(c, -40, "Serene Ascension");
         advanceGrottoSafe(c, 45, true);
         temperBloodlineSafe(c, 35);
         A.qi(1.1); bumpDaoInsight(c, 42); cap(c, "comprehension", 4); dh(c, 10); A.karma(24); c.reputation = (c.reputation || 0) + 28;
-        unlockAchSafe("heaven_ascendant");
-        try {
-          Meta.recordAscendedImmortal?.({
-            name: c.name || "Unnamed Ascendant",
-            epithet: activeEpithetTitle(c),
-            daoKey: (c.daos || [])[0] || null,
-            bloodlineKey: c.bloodline?.key || null,
-            realm: c.realm || 6,
-            age: c.age || 0,
-            grottoTier: c.grotto?.tier || 0,
-            sectName: sectName(c),
-          });
-        } catch (_) { /* ignore */ }
-        A.note(`Harmonized Dao, Bloodline, and Inner World to enter the Upper Nine Heavens Immortal Hall (九天飞升).`);
-        return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! The Golden-Armored Arbiter bows low and steps aside — inscribing your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+        const gateReady = typeof E.ascensionReadiness === "function" ? E.ascensionReadiness(c).ready : ((c.realm || 0) >= 9 && (c.daoHeart || 0) >= 70 && (c.heartDemonHaze || 0) <= 25);
+        if (gateReady && ap.sensed && ap.layersCleared >= 2) {
+          if (typeof E.resolveAscensionLayer === "function") E.resolveAscensionLayer(c, 3, true, rng);
+          A.note(`Harmonized Dao, Bloodline, and Inner World to enter the Upper Nine Heavens Immortal Hall (九天飞升).`);
+          return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! The Golden-Armored Arbiter bows low and steps aside — inscribing your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+        }
+        if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
+        A.note(`Harmonized Dao, Bloodline, and Inner World beneath the Empyrean Gate (九天感应).`);
+        return ["Your comprehended Dao, ancestral bloodline, and inner cosmos ring in serene chord before the cloudy pillars! The Arbiter nods with quiet respect — blessing your foundation with immortal clarity until you stand at Mahayana to challenge the Gate's three layers in person.", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
       } },
       { label: "Touch the Empyrean Gate, leave a starlight blessing for future heirs, and remain below to finish your mortal legend", result: (c, rng, A) => {
         const loc = curLoc(c);
         arcSet(c, "nine_heavens_ascension", 99);
-        const ap = ensureAscensionSafe(c);
-        ap.sensed = true; ap.layersCleared = Math.max(ap.layersCleared, 2);
+        ensureAscensionSafe(c);
         shiftHazeSafe(c, -30, "Earthbound Sovereign resolve");
         addStarCoresSafe(c, 2); A.qi(0.95); bumpDaoInsight(c, 36); dh(c, 10);
         A.karma(32); shiftSentimentSafe(c, 26, loc); c.reputation = (c.reputation || 0) + 26;

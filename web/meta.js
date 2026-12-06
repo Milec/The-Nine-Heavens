@@ -203,8 +203,10 @@ export function recordLineageCodex(entry) {
   if (!entry || !entry.title) return null;
   load();
   M.lineageCodices = Array.isArray(M.lineageCodices) ? M.lineageCodices : [];
+  const existingIdx = M.lineageCodices.findIndex(x => x && x.title === entry.title && x.sectName === (entry.sectName || ""));
+  const existing = existingIdx >= 0 ? M.lineageCodices[existingIdx] : null;
   const item = {
-    id: entry.id || `codex_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    id: existing?.id || entry.id || `codex_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
     title: entry.title,
     founderName: entry.founderName || "",
     sectName: entry.sectName || "",
@@ -213,10 +215,9 @@ export function recordLineageCodex(entry) {
     techName: entry.techName || "",
     daoKey: entry.daoKey || null,
     element: entry.element || "Light",
-    createdAt: Date.now(),
+    createdAt: existing?.createdAt || Date.now(),
   };
-  const idx = M.lineageCodices.findIndex(x => x && x.title === item.title && x.sectName === item.sectName);
-  if (idx >= 0) M.lineageCodices.splice(idx, 1);
+  if (existingIdx >= 0) M.lineageCodices.splice(existingIdx, 1);
   M.lineageCodices.unshift(item);
   if (M.lineageCodices.length > 6) M.lineageCodices = M.lineageCodices.slice(0, 6);
   save();
