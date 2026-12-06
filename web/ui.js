@@ -757,7 +757,7 @@ function openCultivate(tab = "Cultivate") {
       const canCrucible = haze >= 25 || brokenVows.length > 0;
       const cbtn = el("button", "mbtn full" + (canCrucible ? " primary" : ""));
       cbtn.innerHTML = `Enter Heart-Demon Crucible 斩心魔<small>${canCrucible ? "tactical duel vs Inner-Demon Shadow · purges all haze &amp; broken vows" : "requires 25+ Heart-Demon Haze or a broken vow"}</small>`;
-      applySplashBtn(cbtn, "ev_inner_crucible");
+      applySplashBtn(cbtn, "ev_heart_demon");
       cbtn.disabled = !canCrucible;
       cbtn.onclick = () => {
         const prep = E.prepareInnerDemonCrucible(c, state.rng);
@@ -826,7 +826,7 @@ function openCultivate(tab = "Cultivate") {
           if (!ascInfo.sensed) {
             const sb = el("button", "mbtn full" + (ascInfo.ready ? " primary" : ""));
             sb.innerHTML = `Sense the Upper Nine Heavens 感应上界<small>${ascInfo.ready ? "open the 3-layer Ascension Gate" : "complete Mahayana requirements first"}</small>`;
-            applySplashBtn(sb, "saga_nine_heavens");
+            applySplashBtn(sb, "saga_nine_heavens_ascension");
             sb.disabled = !ascInfo.ready;
             sb.onclick = () => { logMessages(E.senseUpperHeavens(c)); renderProfile(); save(); openCultivate("Cultivate"); };
             w.appendChild(sb);
@@ -834,7 +834,7 @@ function openCultivate(tab = "Cultivate") {
             const lay = ascInfo.layer;
             const cb = el("button", "mbtn full primary");
             cb.innerHTML = `Challenge Layer ${lay.layer}: ${escapeHtml(lay.name)} (${escapeHtml(lay.cn)})<small>tactical boss trial · ${lay.layer}/3</small>`;
-            applySplashBtn(cb, "saga_nine_heavens");
+            applySplashBtn(cb, "saga_nine_heavens_ascension");
             cb.onclick = () => {
               const guardian = C.makeAscensionGuardianEnemy(c, lay.layer, state.rng);
               startBattle(guardian, { title: `Heavenly Gate · ${lay.name}`, map: "peaks", solo: true, nonLethal: true, noSpoils: true }, outcome => {

@@ -3014,6 +3014,143 @@ function testWave5ReviewFixes() {
   Meta.clearWorldLegacy();
 }
 
+function testWave6CelestialSystems() {
+  Meta.clearAscendedImmortals();
+  Meta.clearLineageCodices();
+  Meta.clearAssemblyChampions();
+  const rng = new E.RNG(66001);
+  const c = L.bornCharacter(rng, "Starborn Lin", "male", { rootKey: "heavenly", physiqueKey: "astral", bgKey: "scholar" });
+  c.awakened = true; c.age = 40; c.realm = 6; c.spiritStones = 6000; c.herbs = 120; c.soul = 95; c.luck = 90; c.daoHeart = 80;
+  c.daos = ["sword"]; c.daoLevels = { sword: 3 }; c.techniques = ["azure_sword"];
+  c.specialties = { ...(c.specialties || {}), beast_core: 3 };
+  W.ensureWorld(c, rng);
+
+  // F31: Constellations & Star-Chart Divination
+  const c0 = E.currentConstellation(c);
+  assert(c0 && D.CONSTELLATION_BY_KEY[c0.key], "current constellation valid");
+  const div = E.divineStarChart(c, rng, "auspice_blade");
+  assert(div.ok && E.activeOmen(c)?.key === "auspice_blade", "divination seals active omen");
+  assert(!E.divineStarChart(c, rng).ok, "divination limited to once per year");
+
+  // F32: Starfall Crater spawn & harvest
+  const sf = E.spawnStarfall(c, c.location, rng);
+  assert(sf && W.starfallAt(c, c.location)?.id === sf.id, "starfall spawned at current node");
+  const harv = E.harvestStarfall(c, c.location, rng, "core");
+  assert(harv.ok && c.starCores >= 1, "harvesting starfall grants Star-Cores");
+
+  // F33: Bloodline Awakening, Tempering & Tactical Bloodline Burst
+  const aw = E.awakenBloodline(c, rng, "sword_bone");
+  assert(aw.ok && c.bloodline?.key === "sword_bone" && c.bloodline.rank === 1, "bloodline awakened");
+  c.starCores += 6;
+  for (let i = 0; i < 6 && c.bloodline.purity < 100; i++) assert(E.temperBloodline(c, rng).ok, "bloodline tempers cleanly");
+  assert(c.bloodline.rank >= 3, "bloodline rank rises through tempering");
+
+  // F34: Heavenly Vows & Karma Links + Unbroken Blade grid withdrawal enforcement
+  assert(E.swearHeavenlyVow(c, "unbroken_blade").ok, "swore Vow of the Unbroken Blade");
+  assert(E.swearHeavenlyVow(c, "merciful_hand").ok, "swore second vow");
+  assert(!E.swearHeavenlyVow(c, "solitary_peak").ok, "max 2 active vows enforced");
+  const kl = E.recordKarmaLink(c, "Elder Mo", "boon", "Saved his disciple");
+  assert(kl && E.settleKarmaLink(c, kl.id, rng).ok && kl.settled, "karmic boon settles cleanly");
+
+  // F35: Pocket Grotto expansion + combat suppression
+  c.starCores += 4;
+  assert(E.expandPocketGrotto(c, rng).ok && c.grotto.tier === 1, "grotto formed tier 1");
+  assert(E.grottoBonus(c).suppressPct > 0, "grotto combat suppression active");
+
+  // F36: Dao Companion Dual Cultivation & Resonance Shield
+  const mate = { nid: 99101, name: "Su Qingwan", role: "companion", married: true, alive: true, realm: 4, qi: 10, daoHeart: 40, affinity: 85, element: "Water" };
+  c.relationships.push(mate);
+  c.dualCultResonance[mate.nid] = { rank: 3, age: c.age - 1 };
+  const dual = E.dualCultivate(c, mate, rng);
+  assert(dual.ok && E.companionResonanceOf(c, mate) === 4, "dual cultivation raises resonance to 4");
+
+  // Tactical Grid Combat integration (Bloodline Burst, Grotto Suppression, Companion Resonance, 4 enemy builders, Unbroken Blade)
+  for (const enemy of [C.makeInnerDemonEnemy(c, rng), C.makeAssemblyRivalEnemy(c, 2, rng), C.makeStarfallRivalEnemy(c, rng), C.makeAscensionGuardianEnemy(c, 2, rng)]) {
+    assert(enemy && enemy.name && enemy.power > 0, `Wave 6 enemy builder valid (${enemy?.name})`);
+  }
+  const B = G.createGridBattle(c, { enemies: [C.makeStarfallRivalEnemy(c, rng)], map: "peaks" }, rng);
+  assert(B.grottoSuppressed > 0, "Pocket Grotto suppresses foes in grid combat");
+  assert(B.player.shield > 0, "Dao Companion Resonance grants opening shield");
+  G.advance(B);
+  assert(G.canBloodlineBurst(B), "Bloodline Burst available on player turn");
+  const hpBeforeBurst = B.player.hp;
+  const burstRes = G.playerBloodlineBurst(B);
+  assert(burstRes.lines.length > 0 && B.player.hp < hpBeforeBurst && !G.canBloodlineBurst(B), "Bloodline Burst spends HP and is once per battle");
+  // Non-spar withdrawal shatters Vow of the Unbroken Blade via finishGridBattle
+  G.playerWithdraw(B);
+  B.over = true; B.outcome = "flee";
+  G.finishGridBattle(B);
+  assert(!c.vows.some(v => (typeof v === "string" ? v : v.key) === "unbroken_blade"), "withdrawing shatters Vow of the Unbroken Blade");
+  assert(c.brokenVows.some(v => (typeof v === "string" ? v : v.key) === "unbroken_blade") && c.heartDemonHaze > 0, "broken vow adds Heart-Demon Haze");
+
+  // F37: Grand Daoist Assembly
+  c.world.assembly = { nextYear: c.age, locId: c.location, locName: W.currentLoc(c).name, active: true, attendedYear: null, championName: null };
+  const asmRes = E.competeAssemblyBracket(c, "martial", rng);
+  assert(asmRes.ok && asmRes.rounds === 3, "martial assembly bracket returns 3 rounds");
+  const asmWin = E.resolveAssemblyVictory(c, "martial", rng);
+  assert(asmWin.ok && Meta.listAssemblyChampions().length >= 1, "assembly victory recorded in Meta Roll of Honor");
+
+  // F38: Living Lineage Hall, Codex & Disciple Dispatch
+  c.ownSect = { name: "Starfall Pavilion", prestige: 200, members: 12, alignment: "righteous", founded: c.age - 2, library: [] };
+  assert(E.setLineageTenet(c, "sword_hall").ok, "lineage tenet adopted");
+  const codexRes = E.inscribeLineageCodex(c, "Starfall Sword Sutra", "azure_sword", "sword");
+  assert(codexRes.ok && Meta.listLineageCodices().length >= 1, "lineage codex persisted in Meta");
+  const disc = { nid: 99102, name: "Chen Fan", role: "disciple", alive: true, realm: 3, affinity: 70 };
+  c.relationships.push(disc);
+  assert(E.dispatchDisciple(c, disc.nid, "ruin_scout").ok && c.discipleDispatches.length === 1, "disciple dispatched");
+  c.age += 1;
+  const dispLines = E.tickDiscipleDispatches(c, rng);
+  assert(dispLines.length >= 1 && c.discipleDispatches.length === 0, "disciple returns after 1 year");
+
+  // F39: Heart-Demon Crucible & Severing the Three Corpses
+  assert(E.prepareInnerDemonCrucible(c, rng).ok, "Inner Demon Crucible opens with broken vow/haze");
+  assert(E.resolveInnerDemonVictory(c, rng).ok && c.heartDemonHaze === 0 && c.brokenVows.length === 0, "winning Crucible purges haze & broken vows");
+  assert(E.severCorpse(c, "avarice", rng).ok && c.severedCorpses.includes("avarice"), "Corpse of Avarice severed at Realm 6+");
+
+  // F40: Upper Nine Heavens Ascension Gate & Immortal Hall Ancestor Blessing
+  c.realm = 9; c.daoHeart = 90; c.heartDemonHaze = 0;
+  assert(E.senseUpperHeavens(c).ok, "Mahayana cultivator senses Upper Nine Heavens");
+  for (let layer = 1; layer <= 3; layer++) assert(E.resolveAscensionLayer(c, layer, true, rng).ok, `cleared Ascension Layer ${layer}`);
+  assert(c.ascensionProgress.ascendedUpper && Meta.listAscendedImmortals().length >= 1, "Ascended Immortal enshrined in Meta Hall");
+
+  // Heir Bloodline inheritance & future-life Ancestor prayer
+  const child = { nid: 99103, name: "Lin Xiao", kin: "Son", role: "family", alive: true, born: c.age - 18, geno: { rootKey: "heavenly", physiqueKey: "astral" } };
+  c.relationships.push(child);
+  const heir = L.succeedAsHeir(c, child, rng);
+  assert(heir.bloodline?.key === "sword_bone" && heir.bloodline.rank >= 1, "heir inherits ancestral bloodline");
+  const imm = Meta.listAscendedImmortals()[0];
+  assert(E.invokeAscendedAncestor(heir, imm.id, rng).ok && heir.ancestorInvoked, "future life can invoke Ascended Ancestor once");
+  assert(!E.invokeAscendedAncestor(heir, imm.id, rng).ok, "Ancestor prayer limited to once per life");
+}
+
+function testWave6NarrativeAndArt() {
+  const w6Events = EVENTS.filter(e => e.id.startsWith("w6_"));
+  const w6Dlgs = EVENTS.filter(e => e.id.startsWith("dlg_w6_"));
+  assert(w6Events.length >= 28, `expected >= 28 Wave 6 events, got ${w6Events.length}`);
+  assert(w6Dlgs.length >= 3, `expected >= 3 Wave 6 dialogues, got ${w6Dlgs.length}`);
+  for (const arcKey of ["starfall_destiny", "nine_heavens_ascension"]) {
+    assert(Ev.ARC_META[arcKey], `missing Wave 6 saga ARC_META: ${arcKey}`);
+    const sp = Assets.eventSplashKey(arcKey);
+    assert(sp.startsWith("saga_"), `Wave 6 saga ${arcKey} should map to saga_* splash, got ${sp}`);
+  }
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newArts = [
+    "events/ev_starfall_crater.webp",
+    "events/ev_grand_assembly.webp",
+    "events/saga_starfall_destiny.webp",
+    "events/saga_nine_heavens_ascension.webp",
+    "deeds/deed_star_divine.webp",
+    "deeds/deed_bloodline_awaken.webp",
+    "deeds/deed_pocket_grotto.webp",
+    "items/star_core.webp",
+  ];
+  for (const rel of newArts) {
+    const fileUrl = new URL(`../web/assets/${rel}`, import.meta.url);
+    assert(existsSync(fileUrl), `missing Wave 6 artwork: ${rel}`);
+    assert(swSrc.includes(`./assets/${rel}`), `sw.js missing precache entry for ${rel}`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3067,6 +3204,8 @@ try {
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
   test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
+  test("wave 6 celestial destiny & lineages: all 10 systems, bloodline burst, grotto suppression, companion resonance, assembly & ascension gate", testWave6CelestialSystems);
+  test("wave 6 narrative & art: 37 Gemini events/dialogues/sagas & 8 bespoke WebP artworks verified", testWave6NarrativeAndArt);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
