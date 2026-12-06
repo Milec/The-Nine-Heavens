@@ -3513,10 +3513,14 @@ function testConsolidationSynergiesAndNavigation() {
   const avAlch = E.alchemySuccess(cAlch, recipe);
   assert(avAlch > beeAlch + 0.055, `Active Alchemy-Vessel Avatar adds +0.06 to alchemy (delta ${(avAlch - beeAlch).toFixed(4)})`);
 
-  // Cauldron reduces pillToxicity ONCE (both standard & ancient)
-  c.pillToxicity = 0; c.cauldronTier = 2; // toxReduce = 0.25
+  // Cauldron reduces pillToxicity ONCE with baseline layer order (cauldron before flat flame reduction)
+  c.pillToxicity = 0; c.cauldronTier = 2; c.flame = null; // toxReduce = 0.25
   E.addPillToxicity(c, 8);
   assert(Math.abs(c.pillToxicity - 6) < 1e-6, `Tier 2 cauldron reduces 8 tox by 25% once to 6, got ${c.pillToxicity}`);
+  c.pillToxicity = 0; c.flame = "earth_core"; // toxReduce: 2
+  E.addPillToxicity(c, 8);
+  assert(Math.abs(c.pillToxicity - 4) < 1e-6, `Tier 2 cauldron + Earth-Core Flame yields exact 4 tox (8*0.75-2), got ${c.pillToxicity}`);
+  c.flame = null;
   // Soul Avatar cultivation bonus applies ONCE (only via celestialModifier on cultivate post, no double-stack)
   c.soulAvatar = { key: "sword_shadow", tier: 2, post: "guard", dormantUntil: 0 };
   const speedGuard = E.cultivationSpeed(c);
@@ -3526,14 +3530,16 @@ function testConsolidationSynergiesAndNavigation() {
   const expectedAv = 1 + D.AVATAR_BY_KEY.sword_shadow.cultBonus * 2;
   assert(Math.abs(avCultRatio - expectedAv) < 0.03, `Cultivate-post avatar applies once (ratio ${avCultRatio.toFixed(4)} vs ~${expectedAv.toFixed(4)})`);
 
-  // 2. Active forage/alchemy_vessel avatar accelerates tickGarden & Pocket Grotto nurtures living Spirit Beast
+  // 2. Active forage/alchemy_vessel avatar accelerates tickGarden & Pocket Grotto nurtures beast in beastGrow (single pass, fractional-safe)
   c.gardenPlots = [{ seedKey: D.SPIRIT_SEEDS[0].key, plantedAge: c.age - 1, matureAge: c.age + 4, ready: false }];
   c.grotto = { tier: 2, name: "Jade Grotto", essence: 40 };
-  c.beast = { name: "Cloudpaw", species: "Spirit Fox", alive: true, bond: 40, power: 100 };
+  c.beast = { name: "Cloudpaw", species: "Spirit Fox", alive: true, bond: 40, power: 10.1 };
   c.soulAvatar = { key: "alchemy_vessel", tier: 1, post: "forage", dormantUntil: 0 };
   E.tickGarden(c);
   assert(c.gardenPlots[0].matureAge < c.age + 3, `Avatar + Grotto accelerate herb garden (matureAge=${c.gardenPlots[0].matureAge})`);
-  assert(c.beast.bond === 43 && c.beast.power === 103, `Tier 2 Grotto nurtures living beast (+3 bond, +3% power; got bond=${c.beast.bond}, power=${c.beast.power})`);
+  assert(c.beast.power === 10.1, `tickGarden does not run a duplicate beast power phase (power=${c.beast.power})`);
+  E.beastGrow(c, new E.RNG(12));
+  assert(c.beast.bond === 43 && c.beast.power > 10.1, `beastGrow applies Tier 2 Grotto bond (+3) and strictly increases fractional power (bond=${c.beast.bond}, power=${c.beast.power})`);
 
   // 3. Regional Sentiment discounts/marks up market prices via marketMult
   const loc = W.currentLoc(c);
@@ -3558,6 +3564,9 @@ function testConsolidationSynergiesAndNavigation() {
   assert(expAfterTrain >= 4 && c.weaponIntent.style, `trainTechnique grows Weapon Intent (exp=${expAfterTrain}, style=${c.weaponIntent.style})`);
   E.sparReward(c, new E.RNG(3), "win");
   assert(c.weaponIntent.exp > expAfterTrain, `sparReward grows Weapon Intent (${expAfterTrain} -> ${c.weaponIntent.exp})`);
+  const expBeforeSkip = c.weaponIntent.exp;
+  E.sparReward(c, new E.RNG(3), "win", { skipWeaponIntent: true });
+  assert(c.weaponIntent.exp === expBeforeSkip, "sparReward skips Weapon Intent when skipWeaponIntent is set (no Arena double-award)");
   const expBeforeGrid = c.weaponIntent.exp;
   const B = G.createGridBattle(c, { enemies: [{ name: "Bandit", power: 10, hp: 10, maxHp: 10, atk: 5, def: 1, realm: 1 }], map: "ring" }, new E.RNG(4));
   const foe = B.units.find(u => u.side === "enemy");
@@ -3624,6 +3633,10 @@ function testConsolidationSynergiesAndNavigation() {
   assert(uiSrc.includes('["Chronicle", "Heavens & Era", "Threats & Rumors"]'), "openAnnals consolidated into 3 clean tabs");
   assert(uiSrc.includes('["Market", "Trade & Relics", "Secrets & Bounties"]'), "openMarket consolidated into 3 clean tabs");
   assert(uiSrc.includes("gc-arcane-row") && uiSrc.includes("Arcane Powers 秘法"), "grid combat groups arcane powers into dedicated row");
+  assert(uiSrc.includes("E.alchemyAssistBonus(c)"), "interactive alchemy furnace brewZone reflects cauldron/bee/avatar assist bonuses");
+  assert(uiSrc.includes("skipWeaponIntent: outcome === \"win\""), "doArena avoids double-awarding Weapon Intent on grid victory");
+  assert(uiSrc.includes("c.ancientFormulas") && !uiSrc.includes("c.knownFormulas"), "openSheet reads canonical c.ancientFormulas");
+  assert(uiSrc.includes("Array.isArray(msgs.messages)"), "toast safely unwraps { ok, messages } result objects from appraisal & consignment");
   assert(!/\bMeta\./.test(uiSrc), "web/ui.js keeps strictly lowercase meta.*");
 }
 

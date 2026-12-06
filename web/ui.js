@@ -407,7 +407,8 @@ function preserveAge(fn) {
  * in place, so repeatable deeds don't slam the sheet shut. The full narration
  * always lands in the life log behind it too. */
 function toast(msgs) {
-  const lines = (typeof msgs === "string" ? [msgs] : (msgs || [])).filter(m => m && String(m).trim());
+  const raw = typeof msgs === "string" ? [msgs] : Array.isArray(msgs) ? msgs : (msgs && Array.isArray(msgs.messages) ? msgs.messages : []);
+  const lines = raw.filter(m => m && String(m).trim());
   if (!lines.length) return;
   let t = $("toast");
   if (!t) { t = el("div"); t.id = "toast"; document.body.appendChild(t); t.addEventListener("click", () => t.classList.remove("show")); }
@@ -4514,8 +4515,8 @@ function openSheet() {
       if ((c.cauldronTier || 0) > 0 && D.CAULDRON_BY_TIER[c.cauldronTier]) {
         resRows.push(["Refining Cauldron 丹炉", `${D.CAULDRON_BY_TIER[c.cauldronTier].name} (Tier ${c.cauldronTier})`]);
       }
-      if ((c.knownFormulas || []).length) {
-        resRows.push(["Ancient Formulas 古丹方", `${c.knownFormulas.length} / ${D.ANCIENT_PILL_FORMULAS.length} known`]);
+      if ((c.ancientFormulas || []).length) {
+        resRows.push(["Ancient Formulas 古丹方", `${c.ancientFormulas.length} / ${D.ANCIENT_PILL_FORMULAS.length} known`]);
       }
       if (c.talismans && Object.values(c.talismans).some(n => n > 0)) {
         resRows.push(["Talismans 符箓", D.TALISMAN_ORDER.filter(k => (c.talismans[k] || 0) > 0).map(k => `${D.TALISMANS[k].name.split(" ")[0]}×${c.talismans[k]}`).join(", ")]);
@@ -5072,7 +5073,7 @@ function doSlayDemon(demon) {
 /* ----------------------- alchemy furnace minigame ------------------------ */
 // Keep the heat needle inside the drifting target band over several phases to
 // build pill quality; stray too far and instability risks an explosion.
-function brewZone(c) { return Math.round(Math.min(52, 18 + c.soul / 8 + c.comprehension / 14 + c.alchemySkill * 0.4 + E.abodeAlchemyBonus(c) * 90)); }
+function brewZone(c) { return Math.round(Math.min(58, 18 + c.soul / 8 + c.comprehension / 14 + c.alchemySkill * 0.4 + E.abodeAlchemyBonus(c) * 90 + E.alchemyAssistBonus(c) * 60)); }
 function startBrew(recipe) {
   const c = state.c; if (c.herbs < recipe[2]) return;
   if (!useAction()) return;
@@ -5980,7 +5981,7 @@ function doArena() {
     if (state.c.alive) {
       c.happiness = Math.min(100, c.happiness + 4);
       if (outcome === "win") logMessages([inSect ? "A clean victory in the ring earns your sect’s notice." : "The watching cultivators murmur in approval of your clean victory."]);
-      logMessages(E.sparReward(c, state.rng, outcome, { scale: 1.5 }));
+      logMessages(E.sparReward(c, state.rng, outcome, { scale: 1.5, skipWeaponIntent: outcome === "win" }));
     }
     endActivityYear();
   });

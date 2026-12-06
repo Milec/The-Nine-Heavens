@@ -1908,6 +1908,7 @@ export function beastGrow(c, rng) {
   b.fedThisYear = 0;
   const dilation = grottoBonus(c).dilation;
   b.power *= 1 + (rng.uniform(1.0, 1.03) - 1) * dilation;
+  if ((c.grotto?.tier || 0) >= 1) b.bond = clamp((b.bond || 0) + Math.round(1.5 * c.grotto.tier), 0, 100);
   // higher-ranked beasts pace closer to their master's strength.
   const target = power(c) * (0.45 + 0.09 * (b.rank || 1));
   if (b.power < target) b.power += (target - b.power) * 0.06;
@@ -1957,15 +1958,18 @@ export function advanceBeast(c, rng) {
 export function alchemySuccess(c, recipe) {
   return alchemyChance(c, recipe[3]);
 }
-function alchemyChance(c, baseChance, includeCauldronFull = false) {
+export function alchemyAssistBonus(c, includeCauldronFull = false) {
   const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
   const cauldronBonus = cauldron ? cauldron.alchBonus * (includeCauldronFull ? 1 : 0.5) : 0;
   const beeBonus = c.spiritInsects?.some(i => i.key === "jade_bees") ? 0.04 : 0;
   const av = activeSoulAvatar(c);
   const avatarAlchBonus = av?.key === "alchemy_vessel" ? 0.03 * av.tier : 0;
+  return (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0)
+    + celestialModifier(c, "alchemyBonus") + cauldronBonus + beeBonus + avatarAlchBonus;
+}
+function alchemyChance(c, baseChance, includeCauldronFull = false) {
   return clamp(baseChance + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c)
-    + (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0) + celestialModifier(c, "alchemyBonus")
-    + cauldronBonus + beeBonus + avatarAlchBonus, 0.05, 0.97);
+    + alchemyAssistBonus(c, includeCauldronFull), 0.05, 0.97);
 }
 export function refine(c, rng, recipeKey) {
   const recipe = D.PILL_BY_KEY[recipeKey]; if (!recipe) return ["No such recipe."];
@@ -3178,8 +3182,10 @@ export function sparReward(c, rng, outcome, opts = {}) {
     msgs.push(`  Crossing blows hones ${name}. (+${gain} mastery)`);
     if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
   }
-  const wiRes = gainWeaponIntent(c, win ? rng.randint(4, 7) : rng.randint(2, 4));
-  if (wiRes.messages?.length) msgs.push(...wiRes.messages.map(m => `  ✦ ${m}`));
+  if (!opts.skipWeaponIntent) {
+    const wiRes = gainWeaponIntent(c, win ? rng.randint(4, 7) : rng.randint(2, 4));
+    if (wiRes.messages?.length) msgs.push(...wiRes.messages.map(m => `  ✦ ${m}`));
+  }
   // A hard exchange clarifies the dao: a little qi toward your next stage.
   if (c.awakened && c.root && c.root.key !== "none") {
     const frac = (win ? rng.uniform(0.06, 0.12) : rng.uniform(0.02, 0.05)) * scale;
@@ -3429,7 +3435,7 @@ export function addPillToxicity(c, quality = "normal") {
   const amount = typeof quality === "number" ? quality : ({ crude: 8, normal: 4, fine: 0, flawless: -10 })[quality.toLowerCase()] ?? 4;
   const cauldronTox = D.CAULDRON_BY_TIER[c.cauldronTier]?.toxReduce || 0;
   const adjusted = amount > 0
-    ? Math.max(0, amount - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1) * (1 - cauldronTox)
+    ? Math.max(0, amount * (1 - cauldronTox) - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1)
     : amount;
   c.pillToxicity = clamp((c.pillToxicity || 0) + adjusted, 0, 100);
   checkVowIntegrity(c, "pillToxicity");
@@ -4041,10 +4047,6 @@ export function tickGarden(c) {
     plot.ready = true;
     const seed = D.SEED_BY_KEY[plot.seedKey];
     if (seed) lines.push(`✦ Fragrance drifts from your Spirit Field — ${seed.name} is ripe for harvest!`);
-  }
-  if ((c.grotto?.tier || 0) >= 1 && c.beast?.alive) {
-    c.beast.bond = clamp((c.beast.bond || 0) + Math.round(1.5 * c.grotto.tier), 0, 100);
-    c.beast.power = Math.round((c.beast.power || 10) * (1 + 0.015 * c.grotto.tier));
   }
   return lines;
 }
