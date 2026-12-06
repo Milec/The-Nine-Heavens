@@ -2641,7 +2641,7 @@ export function sectWarRivals(c) {
 export function wageSectWar(c, rng, key) {
   const own = c.ownSect; if (!own) return ["You lead no sect to send to war."];
   const target = D.SECT_BY_KEY[key]; if (!target) return ["No such sect."];
-  if (c.sectTreaties?.[key]) return ["A treaty protects this sect from your banner."];
+  if (c.sectTreaties?.[key]) return ["A sworn treaty stays your banner from marching on this sect."];
   const w = ensureSectWorld(c), st = w[key];
   const r = sectWarRivals(c).find(x => x.key === key);
   const chance = r ? r.chance : 0.4;
@@ -3922,29 +3922,29 @@ export function recordLifeEcho(c) {
 export const activeFlame = c => Object.hasOwn(D.FLAME_BY_KEY, c.flame) ? D.FLAME_BY_KEY[c.flame] : null;
 
 export function discoverFlame(c, key) {
-  if (!Object.hasOwn(D.FLAME_BY_KEY, key)) return ["There is no such Heavenly Flame."];
+  if (!Object.hasOwn(D.FLAME_BY_KEY, key)) return ["No chronicle speaks of such a Heavenly Flame."];
   const discoveries = c.discoveredFlames ||= [];
   if (discoveries.includes(key)) return [];
   discoveries.push(key);
-  return [`✦ You discover a clue to the ${D.FLAME_BY_KEY[key].name}.`];
+  return [`✦ A whisper of primordial heat leads you to the trail of the ${D.FLAME_BY_KEY[key].name} (异火).`];
 }
 
 export function tameFlame(c, key, rng) {
   if (!c.alive || !c.discoveredFlames?.includes(key) || !Object.hasOwn(D.FLAME_BY_KEY, key))
-    return ["Discover a Heavenly Flame before attempting to tame it."];
+    return ["Uncover a Heavenly Flame's trail before daring to subdue it."];
   const flame = D.FLAME_BY_KEY[key];
-  if (c.flame === key) return ["You have already bound this flame."];
-  if (c.realm < flame.minRealm) return [`Taming this flame requires ${D.REALMS[flame.minRealm][0]}.`];
+  if (c.flame === key) return [`The ${flame.name} already coils obediently within your dantian.`];
+  if (c.realm < flame.minRealm) return [`Subduing the ${flame.name} demands at least ${D.REALMS[flame.minRealm][0]}.`];
   const strength = (c.soul + c.constitution) / 2 + c.realm * 5;
   if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100, 0.08, 0.95)) {
     c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.25));
     if (Number.isFinite(c.health)) c.health = Math.max(1, c.health - 12);
-    return [`The ${flame.name} burns through your defenses and escapes.`,
+    return [`The ${flame.name} roars loose, searing your meridians before vanishing in a swirl of embers!`,
       ...(rng.random() < 0.35 ? inflictDaoScar(c, "meridian_tear") : [])];
   }
   c.flame = key;
   Meta.unlock("flame_tamer");
-  return [`✦ You bind the ${flame.name} to your dantian.`];
+  return [`✦ You bend the ${flame.name} to your will — its undying fire settles like a lotus in your dantian!`];
 }
 
 /* ------------------------ spirit medicine garden ------------------------ */
@@ -3952,13 +3952,13 @@ export const gardenCapacity = c => Math.min(6, Math.max(0, c.abode || 0));
 
 export function plantSeed(c, seedKey) {
   const seed = Object.hasOwn(D.SEED_BY_KEY, seedKey) && D.SEED_BY_KEY[seedKey];
-  if (!seed) return ["Unknown spirit seed."];
+  if (!seed) return ["No such spirit seed exists."];
   const plots = c.gardenPlots ||= [];
-  if (plots.length >= gardenCapacity(c)) return ["Your garden has no free plots."];
-  if (c.spiritStones < seed.cost) return [`Planting requires ${seed.cost} stones.`];
+  if (plots.length >= gardenCapacity(c)) return ["Every spirit-earth bed in your garden is already sown."];
+  if (c.spiritStones < seed.cost) return [`Sowing ${seed.name} requires ${seed.cost} spirit stones.`];
   c.spiritStones -= seed.cost;
   plots.push({ seedKey, plantedAge: c.age, matureAge: c.age + seed.years, ready: false });
-  return [`You plant ${seed.name} in your spirit garden.`];
+  return [`You press ${seed.name} into the qi-rich loam of your Spirit Field (灵田).`];
 }
 
 export function tickGarden(c) {
@@ -3971,7 +3971,7 @@ export function tickGarden(c) {
     if (c.age < plot.matureAge) continue;
     plot.ready = true;
     const seed = D.SEED_BY_KEY[plot.seedKey];
-    if (seed) lines.push(`Your ${seed.name} is ready to harvest.`);
+    if (seed) lines.push(`✦ Fragrance drifts from your Spirit Field — ${seed.name} is ripe for harvest!`);
   }
   return lines;
 }
@@ -3979,14 +3979,14 @@ export function tickGarden(c) {
 export function harvestPlot(c, idx) {
   const plot = Number.isInteger(idx) && c.gardenPlots?.[idx];
   const seed = plot && D.SEED_BY_KEY[plot.seedKey];
-  if (!seed || !plot.ready) return ["That plot is not ready to harvest."];
+  if (!seed || !plot.ready) return ["That spirit bed has not yet reached maturity."];
   c.gardenPlots.splice(idx, 1);
   c.herbs += seed.yieldHerbs;
   if (seed.yieldSpecialty) grantSpecialty(c, seed.yieldSpecialty);
   if (seed.toxPurge) purgeToxicity(c, seed.toxPurge);
   c.daoInsight += seed.insight;
   if (seed.healBody) c.hp = Math.min(c.maxHp, c.hp + seed.healBody);
-  const lines = [`You harvest ${seed.name}. (+${seed.yieldHerbs} herbs)`];
+  const lines = [`You gather mature ${seed.name} from your Spirit Field (+${seed.yieldHerbs} herbs).`];
   if (seed.clearWall || plot.seedKey === "phoenix_bloom") lines.push(...satisfyEnlightenment(c));
   const scar = c.daoScars?.find(key => Object.hasOwn(D.DAO_SCAR_TYPES, key));
   if (plot.seedKey === "phoenix_bloom" && scar) lines.push(...mendDaoScar(c, scar));
@@ -3998,31 +3998,31 @@ export const puppetPower = c => c.puppet && !c.puppet.damaged && c.puppet.hp > 0
 
 export function craftPuppet(c, tier) {
   const spec = D.puppetTierAt(tier);
-  if (!spec) return ["Unknown puppet tier."];
-  if (c.puppet?.tier >= spec.tier) return ["Your current puppet already matches or exceeds that tier."];
+  if (!spec) return ["Unknown puppet blueprint."];
+  if (c.puppet?.tier >= spec.tier) return ["Your current Battle Puppet already rivals or surpasses that tier."];
   const stock = c.specialties || {};
   if ((c.arraySkill || 0) < spec.minArray || c.spiritStones < spec.stones ||
       (stock.beast_core || 0) < spec.cores || !(stock[spec.specialty] > 0))
-    return [`Crafting requires ${spec.minArray} Array Mastery, ${spec.stones} stones, ${spec.cores} beast cores and one ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
+    return [`Refining ${spec.name} requires ${spec.minArray} Array Mastery, ${spec.stones} spirit stones, ${spec.cores} Beast Cores, and 1 ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
   c.spiritStones -= spec.stones;
   stock.beast_core -= spec.cores;
   stock[spec.specialty]--;
   const maxHp = Math.max(1, Math.round(c.maxHp * spec.hpMult));
   c.puppet = { tier, name: spec.name, hp: maxHp, maxHp, power: Math.max(1, Math.round(basePower(c) * spec.powerMult)), damaged: false };
   if (tier >= 3) Meta.unlock("puppet_master");
-  return [`You assemble the ${spec.name}.`];
+  return [`✦ Runes flare across its joints as the ${spec.name} (战傀) awakens to guard your side.`];
 }
 
 export function repairPuppet(c) {
   const p = c.puppet;
   const spec = D.puppetTierAt(p?.tier);
-  if (!spec) return ["You have no puppet to repair."];
-  if (!p.damaged && p.hp >= p.maxHp) return ["Your puppet is already in good repair."];
-  if (c.spiritStones < spec.repairCost) return [`Repairs require ${spec.repairCost} stones.`];
+  if (!spec) return ["You possess no Battle Puppet to mend."];
+  if (!p.damaged && p.hp >= p.maxHp) return ["Your Battle Puppet's spirit-core hums unbroken."];
+  if (c.spiritStones < spec.repairCost) return [`Mending the ${p.name} requires ${spec.repairCost} spirit stones.`];
   c.spiritStones -= spec.repairCost;
   p.damaged = false;
   p.hp = p.maxHp;
-  return [`You restore the ${p.name}.`];
+  return [`You re-inscribe the fractured runes and restore the ${p.name} to full combat readiness.`];
 }
 
 /* ------------------------ caravan escorts ------------------------------- */
@@ -4036,20 +4036,20 @@ export function caravanOffers(c, rng) {
   return nearby.slice(0, 3).map(({ loc, hops }) => ({
     fromId: from.id, toId: loc.id, hopsLeft: hops, ambushed: false,
     reward: 30 + hops * 12 + rng.randint(0, 15),
-    goods: rng.choice(["spirit herbs", "formation supplies", "refined ores"]),
+    goods: rng.choice(["spirit herbs", "formation flags", "star-forged ores"]),
   }));
 }
 
 export function acceptCaravan(c, offer) {
-  if (c.caravan) return ["You already escort a caravan."];
+  if (c.caravan) return ["You are already sworn to escort a merchant caravan."];
   const dest = World.locById(c, offer?.toId);
   const route = dest && World.path(c, c.location, dest.id);
   if (!offer || offer.fromId !== c.location || !World.hasMarket(c) || !route || route.length < 2 ||
       !World.typeOf(dest).market || !Number.isSafeInteger(offer.reward) || offer.reward <= 0 || typeof offer.goods !== "string")
-    return ["That caravan contract is unavailable here."];
+    return ["That escort contract is no longer posted at this market."];
   c.caravan = { fromId: offer.fromId, toId: dest.id, reward: offer.reward, goods: offer.goods,
     hopsLeft: route.length - 1, ambushed: false };
-  return [`You agree to escort a shipment of ${offer.goods} to ${dest.name}.`];
+  return [`You accept the escort banner (押镖) for a convoy of ${offer.goods} bound for ${dest.name}.`];
 }
 
 export function tickCaravanTravel(c, rng) {
@@ -4066,7 +4066,7 @@ export function tickCaravanTravel(c, rng) {
   if (!contract.ambushed && rng.random() < 0.08 + (loc.unrest || 0) / 250) {
     contract.ambushed = true;
     c.hp = Math.max(1, c.hp - Math.round(c.maxHp * 0.15));
-    lines.push("Bandits ambush the caravan. You drive them off, wounded, and save the cargo.");
+    lines.push("Rogue cultivators descend from the ridge! You scatter the ambushers, taking minor wounds to keep the cargo intact.");
   }
   if (remaining > 0) return lines;
   c.spiritStones += contract.reward;
@@ -4081,7 +4081,7 @@ export function tickCaravanTravel(c, rng) {
   c.caravan = null;
   World.syncLocation(c);
   if (c.caravansCompleted >= 3) Meta.unlock("caravan_lord");
-  lines.push(`Your caravan delivers its cargo in ${dest.name}. (+${contract.reward} stones, merchant favor)`);
+  lines.push(`✦ Your caravan rolls safely into ${dest.name}! The guild pays ${contract.reward} spirit stones and grants lasting Merchant Favor.`);
   return lines;
 }
 
@@ -4095,22 +4095,22 @@ export function brewSpiritDrink(c, key) {
   const brew = Object.hasOwn(D.BREW_BY_KEY, key) && D.BREW_BY_KEY[key];
   if (!brew) return ["Unknown spirit brew."];
   if (c.herbs < brew.herbs || c.spiritStones < brew.stones)
-    return [`Brewing requires ${brew.herbs} herbs and ${brew.stones} stones.`];
+    return [`Brewing ${brew.name} requires ${brew.herbs} herbs and ${brew.stones} spirit stones.`];
   c.herbs -= brew.herbs;
   c.spiritStones -= brew.stones;
   addPillToxicity(c, -brew.toxPurge);
   c.activeBrew = { key, untilAge: c.age + brew.duration };
-  return [`You drink ${brew.name}. Its effects last ${brew.duration} years.`];
+  return [`You steep and savor ${brew.name} (灵酒) — warm spirit aroma lingers in your meridians for ${brew.duration} years.`];
 }
 
 export function hostAbodeBanquet(c, rng) {
-  if (!c.abode || c.location !== c.abodeLocation) return ["Return to your abode to host a banquet."];
+  if (!c.abode || c.location !== c.abodeLocation) return ["Return to your Cave Abode to host a Dao Banquet."];
   if (c.lastBanquetAge === c.age) return ["You have already hosted a banquet this year."];
   const guests = (c.relationships || []).filter(n => n.alive &&
     (n.resides || n.home === c.location || (n.home == null && ["companion", "disciple"].includes(n.role))));
-  if (!guests.length) return ["None of your bonds are nearby to attend a banquet."];
+  if (!guests.length) return ["None of your companions, kin, or disciples are nearby to attend."];
   const cost = 35 + guests.length * 5;
-  if (c.spiritStones < cost) return [`Hosting your guests requires ${cost} stones.`];
+  if (c.spiritStones < cost) return [`Preparing a spirit feast for ${guests.length} guest(s) requires ${cost} spirit stones.`];
   c.spiritStones -= cost;
   c.lastBanquetAge = c.age;
   const social = activeBrewEffects(c).socialBonus || 0;
@@ -4118,7 +4118,7 @@ export function hostAbodeBanquet(c, rng) {
     guest.affinity = clamp((guest.affinity || 0) + rng.randint(4, 8) + social, -100, 100);
     grantFavor(c, guest, 2 + Math.floor(social / 4));
   }
-  return [`You host a spirit banquet for ${guests.map(guest => guest.name).join(", ")}. Bonds deepen and favors are earned.`];
+  return [`✦ Lanterns glow over your Cave Abode as you host a Dao Banquet (洞府雅集) for ${guests.map(guest => guest.name).join(", ")}. Warmth deepens every bond.`];
 }
 
 /* ------------------------ heavenly tribulation stances ------------------ */
@@ -4127,8 +4127,8 @@ function anchorArray(c) {
 }
 
 function stanceRequirement(c, stance) {
-  if (stance.needsArray && !anchorArray(c) && !c.abodeWard) return "An anchor requires a Battle Array or an installed Abode Ward.";
-  if (stance.needsNatal && !c.natalTreasure) return "Bind a Natal Treasure before attempting a thunder quench.";
+  if (stance.needsArray && !anchorArray(c) && !c.abodeWard) return "Grounding the storm requires a Battle Array in stock or an installed Abode Ward.";
+  if (stance.needsNatal && !c.natalTreasure) return "Bind a Natal Treasure first before attempting a Thunder Quench.";
   return null;
 }
 
@@ -4138,7 +4138,7 @@ export function setTribulationStance(c, key) {
   const requirement = stanceRequirement(c, stance);
   if (requirement) return [requirement];
   c.tribulationStance = key;
-  return [`You prepare to ${stance.name.toLowerCase()}.`];
+  return [`You steady your breath and adopt the 「${stance.name}」 tribulation stance.`];
 }
 
 export function tribulationStanceEffect(c) {
@@ -4154,19 +4154,19 @@ export function consumeTribulationStance(c, won, rng) {
     const key = anchorArray(c);
     if (key) c.battleArrays[key]--;
     else c.abodeWard = null;
-    return ["Your anchoring formation burns out as it grounds the heavenly lightning."];
+    return ["Your anchoring formation shatters in white light as it channels the Heavenly Tribulation into the earth."];
   }
   if (!won) return [];
   if (stance.bodyGain) return [
-    `Heavenly lightning tempers your flesh. (+${stance.bodyGain} body temper)`,
+    `✦ Skyfire scours your bones and rebirths your flesh! (+${stance.bodyGain} Body Tempering)`,
     ...advanceBodyTempering(c, stance.bodyGain),
   ];
   if (stance.refineSpirit) {
     const levels = c.refinement ||= {};
     levels[c.natalTreasure] = refineLevel(c, c.natalTreasure) + 1;
     if (c.weaponSpirit) c.weaponSpirit.level = (c.weaponSpirit.level || 0) + 1;
-    return [`Thunder quenches your Natal Treasure to +${levels[c.natalTreasure]}.`,
-      ...(c.weaponSpirit ? [`Its Weapon Spirit rises to level ${c.weaponSpirit.level}.`] : [])];
+    return [`✦ Heavenly thunder quenches your Natal Treasure to +${levels[c.natalTreasure]}!`,
+      ...(c.weaponSpirit ? [`Its awakened Weapon Spirit drinks the lightning and rises to Level ${c.weaponSpirit.level}.`] : [])];
   }
   return [];
 }
@@ -4178,31 +4178,31 @@ function treatyAid(c) {
 
 export function proposeSectTreaty(c, sectKey, kind, rng) {
   if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind))
-    return ["Choose an outside sect and either an alliance or a truce."];
-  if (!c.sectKey && !c.ownSect) return ["You must represent a sect to propose a treaty."];
+    return ["Choose an outside sect and propose either a sworn alliance or a truce."];
+  if (!c.sectKey && !c.ownSect) return ["Only a sect's envoy or founder may negotiate formal treaties."];
   const treaties = c.sectTreaties ||= {};
-  if (treaties[sectKey] === kind) return ["That treaty is already in force."];
+  if (treaties[sectKey] === kind) return ["That pact is already sealed in jade."];
   const standing = sectStanding(c, sectKey);
-  if (standing.broken) return ["That sect lies in ruins and cannot negotiate."];
+  if (standing.broken) return ["That sect lies shattered in ruin and cannot receive envoys."];
   const favor = (c.world?.npcs || []).reduce((best, n) =>
     n.alive && n.sectKey === sectKey ? Math.max(best, n.favor || 0) : best, 0);
   const chance = clamp((kind === "ally" ? 0.25 : 0.45) + (c.charm || 0) / 300 + favor / 200 +
     (c.intel?.exposedSect === sectKey ? 0.20 : 0), 0.08, 0.95);
   const name = D.SECT_BY_KEY[sectKey][1];
-  if (rng.random() >= chance) return [`The ${name} declines your proposal.`];
+  if (rng.random() >= chance) return [`The elders of ${name} turn away your jade missive.`];
   treaties[sectKey] = kind;
   if (c.ownSect?.threat?.key === sectKey) c.ownSect.threat = null;
-  return [`The ${name} agrees to ${kind === "ally" ? "an alliance" : "a truce"} with your sect.`];
+  return [`✦ Seals are pressed in crimson wax — ${name} enters ${kind === "ally" ? "a sworn Alliance (盟约)" : "a Truce (停战)"} with your banner!`];
 }
 
 export function enshrineSoulLantern(c, npc) {
   if (!npc?.alive || !c.world || (!(c.relationships || []).includes(npc) && !c.world.npcs?.includes(npc)))
-    return ["Choose a living person to link to a Soul Lantern."];
+    return ["Select a living soul to bind to a Life-Soul Lantern."];
   linkWorldNpc(c, npc);
   const lanterns = c.soulLanterns ||= [];
-  if (lanterns.some(lantern => lantern.nid === npc.nid)) return ["Their Soul Lantern is already lit."];
+  if (lanterns.some(lantern => lantern.nid === npc.nid)) return [`${npc.name}'s Life-Soul Lantern already burns on your shrine.`];
   lanterns.push({ nid: npc.nid, name: npc.name, role: npc.role, litAge: c.age });
-  return [`You light a Soul Lantern and link its flame to ${npc.name}.`];
+  return [`You kindle a Life-Soul Lantern (命魂灯) in your abode, linking its pale flame to ${npc.name}.`];
 }
 
 export function checkSoulLanterns(c) {
@@ -4213,13 +4213,13 @@ export function checkSoulLanterns(c) {
   if (!extinguished.length) return [];
   c.soulLanterns = c.soulLanterns.filter(lantern => living.has(lantern.nid));
   c.daoInsight += extinguished.length * 12;
-  return extinguished.map(lantern => `The Soul Lantern for ${lantern.name} goes dark. The severed bond yields +12 Dao insight.`);
+  return extinguished.map(lantern => `🕯 The Life-Soul Lantern of ${lantern.name} shivers and goes dark. In silent grief over life's impermanence, you gain +12 Dao Insight.`);
 }
 
 /* ------------------------ scripture fusion ------------------------------ */
 export function fuseTechniques(c, rng, techA, techB, customName) {
-  if (c.realm < 4) return ["Reach Golden Core before fusing scriptures."];
-  if (techA === techB) return ["Choose two distinct techniques to fuse."];
+  if (c.realm < 4) return ["Reach Golden Core before attempting Scripture Fusion (功法融合)."];
+  if (techA === techB) return ["Choose two distinct scriptures to weave together."];
   const customs = c.customTechs ||= [];
   const learned = key => customs.find(tech => tech.key === key) ||
     (c.techniques?.includes(key) && Object.hasOwn(D.TECHNIQUES, key) ? {
@@ -4227,8 +4227,8 @@ export function fuseTechniques(c, rng, techA, techB, customName) {
       atkPct: D.TECHNIQUES[key][3], skill: SKILLS[key],
     } : null);
   const a = learned(techA), b = learned(techB);
-  if (!a || !b) return ["You can only fuse two techniques you have learned."];
-  if (customs.length >= forgeTechCap(c)) return ["Your mind cannot hold another self-forged art yet."];
+  if (!a || !b) return ["You may only fuse scriptures you have already mastered."];
+  if (customs.length >= forgeTechCap(c)) return ["Your Sea of Consciousness cannot hold another self-created art yet."];
   const elements = [...new Set([a, b].flatMap(tech =>
     tech.skill?.elements || [tech.skill?.element || tech.element]).filter(Boolean))];
   const damage = tech => (tech.skill?.dmg || 0) * (tech.skill?.hits || 1);
@@ -4236,8 +4236,8 @@ export function fuseTechniques(c, rng, techA, techB, customName) {
   let index = customs.length;
   let key = `custom_fusion_${suffix}_${index}`;
   while (customs.some(tech => tech.key === key)) key = `custom_fusion_${suffix}_${++index}`;
-  const name = customName?.trim() || `${a.name} and ${b.name}`;
-  const desc = `A fusion of ${a.name} and ${b.name}.`;
+  const name = customName?.trim() || `${a.name} · ${b.name}`;
+  const desc = `A composite Dao art forged by fusing ${a.name} with ${b.name}.`;
   const element = elements[0] || null;
   const skill = forgedSkill({ id: key, tech: key, name, desc, element, elements,
     qi: Math.max(a.skill?.qi || 14, b.skill?.qi || 14) + 4,
@@ -4245,7 +4245,7 @@ export function fuseTechniques(c, rng, techA, techB, customName) {
   customs.push({ key, name, tier: Math.min(3, Math.max(a.tier, b.tier) + 1), element, elements,
     qiBonus: round2(Math.max(a.qiBonus || 0, b.qiBonus || 0) * 1.1),
     atkPct: Math.max(a.atkPct || 0, b.atkPct || 0) + 2, blurb: desc, skill });
-  return [`✦ You fuse the two scriptures into ${name}.`];
+  return [`✦ Yin and Yang converge in your mind — you fuse two scriptures into 「${name}」!`];
 }
 
 /* ------------------------ realm atlas and ancient steles ---------------- */
@@ -4255,34 +4255,34 @@ export function recordRealmClear(c, themeKey) {
   atlas[themeKey] = (atlas[themeKey] || 0) + 1;
   const theme = D.SECRET_REALM_BY_KEY[themeKey];
   const stele = theme.element === "Fire" ? "stele_flame" : theme.element === "Metal" ? "stele_sword" : "stele_puppet";
-  return [`You chart the ${theme.name} in your Realm Atlas.`, ...grantSteleFragment(c, stele, 1)];
+  return [`You ink the ley-lines of ${theme.name} into your Ruin Atlas (秘境堪舆).`, ...grantSteleFragment(c, stele, 1)];
 }
 
 export function grantSteleFragment(c, steleKey, n = 1) {
   if (!Object.hasOwn(D.STELE_BY_KEY, steleKey) || !Number.isSafeInteger(n) || n <= 0) return [];
   const fragments = c.steleFragments ||= {};
   fragments[steleKey] = (fragments[steleKey] || 0) + n;
-  return [`You recover ${n} fragment(s) of the ${D.STELE_BY_KEY[steleKey].name}.`];
+  return [`You recover ${n} weathered rubbing${n > 1 ? "s" : ""} of the ${D.STELE_BY_KEY[steleKey].name}.`];
 }
 
 export function decipherStele(c, steleKey) {
-  if (!Object.hasOwn(D.STELE_BY_KEY, steleKey)) return ["Unknown ancient stele."];
+  if (!Object.hasOwn(D.STELE_BY_KEY, steleKey)) return ["No such ancient stele is recorded."];
   const stele = D.STELE_BY_KEY[steleKey];
   const deciphered = c.decipheredSteles ||= [];
-  if (deciphered.includes(steleKey)) return ["You have already deciphered this stele."];
+  if (deciphered.includes(steleKey)) return ["You have already unraveled the secrets of this stele."];
   if ((c.steleFragments?.[steleKey] || 0) < stele.fragmentsNeeded)
-    return [`You need ${stele.fragmentsNeeded} fragments to decipher this stele.`];
+    return [`Deciphering the ${stele.name} requires ${stele.fragmentsNeeded} stele rubbings.`];
   c.steleFragments[steleKey] -= stele.fragmentsNeeded;
   deciphered.push(steleKey);
-  const lines = [`✦ You decipher the ${stele.name}.`];
+  const lines = [`✦ Ancient script aligns in golden light — you decipher the ${stele.name} (古碑)!`];
   if (stele.rewardKind === "flame_clue") lines.push(...discoverFlame(c, stele.rewardKey));
   else if (stele.rewardKind === "array_boost") {
     c.arraySkill = Math.min(100, (c.arraySkill || 0) + stele.rewardVal);
     grantSpecialty(c, "beast_core", 3);
-    lines.push(`+${stele.rewardVal} Array Mastery (up to 100) and 3 beast cores.`);
+    lines.push(`Forgotten mechanism diagrams flood your mind (+${stele.rewardVal} Array Mastery, +3 Beast Cores).`);
   } else if (stele.rewardKind === "dao_insight") {
     c.daoInsight += stele.rewardVal;
-    lines.push(`+${stele.rewardVal} Dao insight.`);
+    lines.push(`Sword-intent echoes across millennia (+${stele.rewardVal} Dao Insight).`);
   }
   return lines;
 }
@@ -4302,9 +4302,9 @@ export function meritTier(c) {
 
 export function setActiveEpithet(c, id) {
   const epithet = c.epithets?.find(e => e.id === id);
-  if (id != null && !epithet) return ["You have not earned that epithet."];
+  if (id != null && !epithet) return ["You have not yet earned that epithet."];
   c.activeEpithetId = epithet?.id ?? null;
-  return [epithet ? `You take up the epithet 「${epithet.text}」.` : "Your most renowned epithet will be used."];
+  return [epithet ? `✦ You bear the title 「${epithet.text}」 across the Nine Heavens — its renown empowers your path.` : "Your highest-tier epithet now leads your name."];
 }
 
 export function activeEpithetBoon(c) {

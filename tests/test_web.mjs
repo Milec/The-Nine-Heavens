@@ -2315,6 +2315,273 @@ function testWave3ReviewFixes() {
   assert(c.world.gatherings[0].lots[0].sold === true, "second failed bid closes the lot cleanly");
 }
 
+function testWave4ImmortalCosmosSystems() {
+  const rng = new E.RNG(4040);
+  const c = L.bornCharacter(rng, "Shen Yan", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 15000; c.herbs = 200;
+  c.soul = 90; c.constitution = 90; c.charm = 85; c.arraySkill = 80; c.alchemySkill = 70;
+  c.abode = 4; c.abodeLocation = c.location; c.maxHp = 2000; c.hp = 2000;
+  E.recomputeMaxHp(c);
+
+  // 11. Heavenly Flames (discovery, taming, alchemy/tox reduction, combat burn)
+  const dMsgs = E.discoverFlame(c, "azure_lotus");
+  assert(dMsgs.length > 0 && c.discoveredFlames.includes("azure_lotus"), "discoverFlame records clue");
+  let tamed = false;
+  for (let i = 0; i < 15 && !tamed; i++) {
+    E.tameFlame(c, "azure_lotus", new E.RNG(4100 + i));
+    if (c.flame === "azure_lotus") tamed = true;
+  }
+  assert(tamed && E.activeFlame(c)?.key === "azure_lotus", "tameFlame binds discovered Heavenly Flame");
+  c.pillToxicity = 0;
+  E.addPillToxicity(c, "normal");
+  assert(c.pillToxicity < 4, "active Heavenly Flame lowers incoming pill toxicity");
+  const dummyAtt = { atk: 200, hp: 500, maxHp: 500, element: "Fire", statuses: [] };
+  const dummyDef = { name: "Foe", hp: 500, maxHp: 500, shield: 0, element: "Wood", statuses: [] };
+  const burnLines = [];
+  const proc = C.flameCombatProc(c, dummyAtt, dummyDef, rng, burnLines);
+  assert(proc && dummyDef.hp < 500 && burnLines.length > 0, "flameCombatProc deals extra elemental burn damage");
+
+  // 12. Spirit Medicine Garden (plant, tick, harvest + scar mend)
+  assert(E.gardenCapacity(c) === 4, "gardenCapacity scales with abode tier up to 6");
+  E.plantSeed(c, "phoenix_bloom");
+  assert(c.gardenPlots.length === 1, "plantSeed occupies one garden plot");
+  c.daoScars = ["meridian_tear"];
+  for (let y = 0; y < 8; y++) { c.age++; E.tickGarden(c); }
+  assert(c.gardenPlots[0].ready === true, "tickGarden matures planted spirit seed");
+  const hBefore = c.herbs;
+  E.harvestPlot(c, 0);
+  assert(c.gardenPlots.length === 0 && c.herbs > hBefore && !c.daoScars.includes("meridian_tear"),
+    "harvestPlot yields herbs and phoenix_bloom mends a Dao Scar");
+
+  // 13. Cultivation Puppets (craft, grid deployment, battle persistence & repair)
+  E.grantSpecialty(c, "beast_core", 10);
+  E.grantSpecialty(c, "cloud_jade", 3);
+  E.craftPuppet(c, 2);
+  assert(c.puppet && c.puppet.tier === 2 && E.puppetPower(c) > 0, "craftPuppet builds active Battle Puppet");
+  const foe = C.makeEnemy(c, rng, { name: "Ruin Sentinel", kind: "rogue", factor: 0.7 });
+  const B = G.createGridBattle(c, { enemies: [foe], map: "wilds" }, new E.RNG(4200));
+  const pupUnit = B.units.find(u => u.kind === "puppet" && u.side === "ally");
+  assert(pupUnit && pupUnit.alive, "Battle Puppet deploys onto tactical grid in ally-enabled combat");
+  pupUnit.hp = 0; pupUnit.alive = false;
+  B.over = true; B.outcome = "win";
+  G.finishGridBattle(B);
+  assert(c.puppet.damaged === true && E.puppetPower(c) === 0, "destroyed grid puppet persists damaged state");
+  E.repairPuppet(c);
+  assert(!c.puppet.damaged && c.puppet.hp === c.puppet.maxHp && E.puppetPower(c) > 0, "repairPuppet restores puppet");
+
+  // 14. Caravan Escort Contracts (offers, accept, travel completion & Merchant Favor)
+  const marketLoc = c.world.locations.find(l => W.typeOf(l).market);
+  c.location = marketLoc.id; W.syncLocation(c);
+  const offers = E.caravanOffers(c, rng);
+  assert(offers.length > 0, "caravanOffers generates contracts at market towns");
+  const offer = offers[0];
+  const stonesBeforeCaravan = c.spiritStones;
+  E.acceptCaravan(c, offer);
+  assert(c.caravan && c.caravan.toId === offer.toId, "acceptCaravan sets active escort contract");
+  c.location = offer.toId; W.syncLocation(c);
+  const carLines = E.tickCaravanTravel(c, rng);
+  assert(c.caravan === null && c.spiritStones >= stonesBeforeCaravan + offer.reward && (c.merchantFavor?.[offer.toId] || 0) >= 1 && carLines.length > 0,
+    "tickCaravanTravel completes delivery, pays reward, and grants Merchant Favor");
+
+  // 15. Spirit Tea/Wine & Cave Abode Banquets
+  c.pillToxicity = 40;
+  E.brewSpiritDrink(c, "cloud_tea");
+  assert(E.activeBrewEffects(c).key === "cloud_tea" && c.pillToxicity < 40, "brewSpiritDrink activates multi-year buff and purges toxicity");
+  c.location = c.abodeLocation; W.syncLocation(c);
+  const guest = { name: "Lin Qing", role: "companion", alive: true, affinity: 20, resides: true, age: 40, maxAge: 200 };
+  c.relationships.push(guest);
+  const bqLines = E.hostAbodeBanquet(c, rng);
+  assert(guest.affinity > 20 && c.lastBanquetAge === c.age && bqLines.length > 0, "hostAbodeBanquet raises guest affinity and records banquet year");
+
+  // 16. Heavenly Tribulation Stances & Merit Halo / Karmic Blood-Lightning
+  c.battleArrays = { nine_palace: 1 };
+  E.setTribulationStance(c, "array_anchor");
+  assert(E.tribulationStanceEffect(c).key === "array_anchor", "setTribulationStance activates array_anchor stance");
+  c.karma = 120;
+  assert(E.meritTier(c) === "halo", "high karma unlocks Golden Merit Halo");
+  const tribHalo = C.makeTribulation(c, rng);
+  c.karma = -120;
+  assert(E.meritTier(c) === "karma_fire", "deep negative karma invokes Karmic Blood-Lightning");
+  const tribBlood = C.makeTribulation(c, rng);
+  assert(tribBlood.karmic === true && tribBlood.power > tribHalo.power, "Karmic Blood-Lightning is stronger than Golden Merit Halo tribulation");
+  E.consumeTribulationStance(c, false, rng);
+  assert(c.battleArrays.nine_palace === 0 && c.tribulationStance === "standard", "anchor stance consumes battle array even on defeat");
+
+  // 17. Sect Diplomacy Treaties & Life-Soul Lanterns
+  c.ownSect = { name: "Cloud Apex Sect", founded: 100, prestige: 250, members: 25, alignment: "righteous", threat: { key: "azure", yearsLeft: 2 }, conquered: [] };
+  let treatySigned = false;
+  for (let i = 0; i < 20 && !treatySigned; i++) {
+    E.proposeSectTreaty(c, "azure", "ally", new E.RNG(4300 + i));
+    if (c.sectTreaties?.azure === "ally") treatySigned = true;
+  }
+  assert(treatySigned && c.ownSect.threat === null, "proposeSectTreaty signs alliance and clears rival threat");
+  const warBlocked = E.wageSectWar(c, rng, "azure");
+  assert(/treaty/i.test(warBlocked.join(" ")), "wageSectWar refuses to attack a treaty-protected sect");
+  E.enshrineSoulLantern(c, guest);
+  assert(c.soulLanterns.length === 1, "enshrineSoulLantern links a living bond");
+  guest.alive = false;
+  const insightBefore = c.daoInsight;
+  const lanternLines = E.checkSoulLanterns(c);
+  assert(lanternLines.length === 1 && c.soulLanterns.length === 0 && c.daoInsight === insightBefore + 12,
+    "checkSoulLanterns dims lantern on NPC death and grants +12 Dao Insight");
+
+  // 18. Scripture Fusion & All 11 Tactical Grid Dao Domains
+  c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
+  c.customTechs = [];
+  const fuseMsgs = E.fuseTechniques(c, rng, "nine_yang", "sword_rain", "Blazing Sword Lotus");
+  assert(fuseMsgs.length > 0 && c.customTechs.length === 1 && c.customTechs[0].name === "Blazing Sword Lotus",
+    "fuseTechniques creates named composite art");
+  assert(Array.isArray(c.customTechs[0].elements) && c.customTechs[0].elements.length === 2, "fused scripture retains both source elements");
+  c.daos = Object.keys(D.DAO_DOMAINS);
+  c.daoLevels = Object.fromEntries(c.daos.map(k => [k, 3]));
+  assert(G.availableDaoDomains(c).length === 11, "all 11 Dao Domains unlock at Realm 5+ with Dao tier 3+");
+  for (const domKey of Object.keys(D.DAO_DOMAINS)) {
+    const db = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Test Foe", factor: 0.9 })], map: "ring", noAllies: true }, new E.RNG(4400));
+    db.cur = db.player; db.player.acted = false; db.player.qi = db.player.maxQi;
+    const res = G.playerDomain(db, domKey);
+    assert(res.domain?.key === domKey && db.domainUsed === true, `Dao Domain ${domKey} activates cleanly on grid`);
+  }
+
+  // 19. Ruin Atlas & Ancient Steles
+  const clearLines = E.recordRealmClear(c, "pillfurnace");
+  assert(c.realmAtlas.pillfurnace === 1 && clearLines.length > 0, "recordRealmClear charts realm and awards stele rubbing");
+  E.grantSteleFragment(c, "stele_puppet", 3);
+  const arrBefore = c.arraySkill;
+  const stLines = E.decipherStele(c, "stele_puppet");
+  assert(c.decipheredSteles.includes("stele_puppet") && c.arraySkill >= arrBefore && stLines.length > 0,
+    "decipherStele unlocks ancient stele reward");
+
+  // 20. Active Epithet Boons (no double-counting in combat) & Save Migration Backfill
+  c.epithets = [{ id: "war_god", text: "War God of the Nine Heavens", tier: 4 }, { id: "pill_sage", text: "Immortal Pill Sovereign", tier: 4 }];
+  E.setActiveEpithet(c, "pill_sage");
+  const statsPill = C.playerCombatStats(c);
+  E.setActiveEpithet(c, "war_god");
+  const statsWar = C.playerCombatStats(c);
+  assert(E.activeEpithetBoon(c).atk > 0, "War God epithet grants combat atk boon");
+  const ratio = statsWar.atk / statsPill.atk;
+  assert(ratio > 1.05 && ratio < 1.13, `epithet attack boon applies once without double-stacking (ratio=${ratio.toFixed(3)})`);
+  const legacy = { name: "Old", age: 20, maxAge: 80, realm: 1, stage: 0, qi: 0, hp: 50, maxHp: 50, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [] };
+  E.migrateSave(legacy);
+  assert(Array.isArray(legacy.discoveredFlames) && Array.isArray(legacy.gardenPlots) && Array.isArray(legacy.soulLanterns) &&
+    legacy.tribulationStance === "standard" && legacy.realmAtlas && legacy.steleFragments,
+    "migrateSave backfills all Wave 4 character fields safely");
+}
+
+function testWave4NarrativeAndSagas() {
+  assert(EVENTS.length >= 346, `expected >= 346 total events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 24, `expected >= 24 sagas in ARC_META, got ${Object.keys(Ev.ARC_META).length}`);
+
+  const w4Ids = [
+    "w4_volcanic_flame_rumor", "w4_furnace_flame_resonance", "w4_rival_alchemist_covet",
+    "w4_dew_spirit_blessing", "w4_garden_spirit_thief", "w4_derelict_puppet_workshop",
+    "w4_rogue_ironwood_bridge", "w4_bandit_toll_road", "w4_black_market_lantern",
+    "w4_escort_guild_gratitude", "w4_drunken_sword_immortal", "w4_moonlit_tea_pavilion",
+    "w4_storm_watcher_tips", "w4_tribulation_scar_hum", "w4_rival_sect_envoy",
+    "w4_soul_lantern_flicker", "w4_waterfall_element_fusion", "w4_ancient_dao_domain_glimpse",
+    "w4_cliffside_stele_rubbing", "w4_ruin_cartographer_trade", "w4_merit_halo_parting_storm",
+    "w4_karmic_blood_whispers", "w4_tavern_epithet_ballad", "w4_merit_debt_pilgrim",
+    "dlg_w4_flame_keeper", "dlg_w4_puppet_automaton", "dlg_w4_merit_arbiter",
+    "heavenly_fire_start", "heavenly_fire_trial", "heavenly_fire_climax",
+    "puppet_legacy_start", "puppet_legacy_trial", "puppet_legacy_climax",
+    "immortal_court_start", "immortal_court_trial", "immortal_court_climax",
+  ];
+  const makeBaseChar = seed => {
+    const rng = new E.RNG(seed);
+    const c = L.bornCharacter(rng, "Cloud Walker", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.age = 130; c.spiritStones = 8000; c.herbs = 120;
+    c.soul = 85; c.constitution = 85; c.charm = 80; c.arraySkill = 75; c.alchemySkill = 75;
+    c.abode = 4; c.abodeLocation = c.location; c.karma = 100; c.sectKey = "azure";
+    c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+    c.flame = "azure_lotus"; c.discoveredFlames = ["azure_lotus"];
+    c.gardenPlots = [{ seedKey: "spirit_grass", plantedAge: 129, matureAge: 132, ready: false }];
+    c.puppet = { tier: 2, name: "Ironwood Sentinel", hp: 500, maxHp: 500, power: 150, damaged: false };
+    c.caravan = { fromId: c.location, toId: (c.location + 1) % c.world.locations.length, reward: 120, goods: "spirit herbs", hopsLeft: 2, ambushed: false };
+    c.activeBrew = { key: "cloud_tea", untilAge: 135 };
+    c.epithets = [{ id: "war_god", text: "War God", tier: 4 }];
+    c.soulLanterns = [{ nid: 1, name: "Lin", role: "companion", litAge: 125 }];
+    c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
+    return { c, rng };
+  };
+  const makeAdap = c => ({
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 85) + n)); },
+    wound: n => { c.health = Math.max(1, Math.min(100, (c.health || 85) - Math.abs(n))); },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+    karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+    makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+    marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+  });
+  const walkChoices = (choices, evId, seedBase) => {
+    for (let i = 0; i < choices.length; i++) {
+      const ch = choices[i];
+      if (ch.next) {
+        assert(typeof ch.next === "object" && Array.isArray(ch.next.choices), `${evId} branch ${i} has valid dialogue node`);
+        walkChoices(ch.next.choices, `${evId}.${i}`, seedBase + i * 17);
+      } else if (ch.result) {
+        const { c, rng } = makeBaseChar(seedBase + i * 13);
+        const out = ch.result(c, rng, makeAdap(c));
+        if (out && !Array.isArray(out) && Array.isArray(out.choices)) {
+          const text = typeof out.text === "function" ? out.text(c) : (out.text || out.body || out.prompt || "");
+          assert(typeof text === "string" && text.length > 0, `${evId} dialogue turn ${i} has non-empty text`);
+          walkChoices(out.choices, `${evId}.${i}`, seedBase + i * 29);
+        } else {
+          assert(Array.isArray(out) && out.length > 0, `${evId} choice ${i} returns non-empty narrative lines`);
+        }
+        assert(c.health >= 0 && c.health <= 100, `${evId} choice ${i} keeps health on 0-100 scale (got ${c.health})`);
+      }
+    }
+  };
+  for (let idx = 0; idx < w4Ids.length; idx++) {
+    const id = w4Ids[idx];
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev, `Wave 4 event ${id} exists in EVENTS`);
+    assert(Assets.EVENT_SPLASH_MAP[id], `Wave 4 event ${id} has explicit splash mapping`);
+    walkChoices(ev.choices, id, 5000 + idx * 101);
+  }
+
+  // Verify all 3 Wave 4 sagas progress cleanly start -> trial -> climax -> stage 99
+  for (const arcId of ["heavenly_fire", "puppet_legacy", "immortal_court"]) {
+    assert(Ev.ARC_META[arcId], `Wave 4 saga ${arcId} registered in ARC_META`);
+    const { c, rng } = makeBaseChar(6000 + arcId.length * 19);
+    const A = makeAdap(c);
+    const startEv = EVENTS.find(e => e.id === `${arcId}_start`);
+    const trialEv = EVENTS.find(e => e.id === `${arcId}_trial`);
+    const climaxEv = EVENTS.find(e => e.id === `${arcId}_climax`);
+    const pick = ev => ev.choices.find(ch => !ch.cond || ch.cond(c));
+    pick(startEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 1, `${arcId} advances to stage 1`);
+    c.age += 6;
+    assert(trialEv.cond(c), `${arcId}_trial eligible after years`);
+    pick(trialEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 2, `${arcId} advances to stage 2`);
+    c.age += 6;
+    assert(climaxEv.cond(c), `${arcId}_climax eligible after years`);
+    pick(climaxEv).result(c, rng, A);
+    assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves to stage 99`);
+  }
+
+  // Verify all 19 new bespoke WebP artworks exist on disk and are precached in sw.js
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newWebps = [
+    "events/ev_beast_tide.webp", "events/ev_formation_array.webp", "events/ev_artifact_forge.webp",
+    "events/ev_tianji_pavilion.webp", "events/ev_dao_debate.webp",
+    "events/saga_heavenly_fire.webp", "events/saga_puppet_legacy.webp", "events/saga_immortal_court.webp",
+    "deeds/deed_array.webp", "deeds/deed_forge_artifact.webp", "deeds/deed_clan.webp",
+    "deeds/deed_spirit_field.webp", "deeds/deed_caravan.webp",
+    "items/array_flag.webp", "items/beast_core.webp", "items/specialty_ore.webp",
+    "items/spirit_wine.webp", "items/puppet_core.webp", "items/soul_lantern.webp",
+  ];
+  for (const rel of newWebps) {
+    const fileUrl = new URL(`../web/assets/${rel}`, import.meta.url);
+    assert(existsSync(fileUrl), `bespoke artwork exists: web/assets/${rel}`);
+    assert(swText.includes(`./assets/${rel}`), `sw.js precaches ./assets/${rel}`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2362,6 +2629,8 @@ try {
   test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
   test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
   test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
+  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
+  test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

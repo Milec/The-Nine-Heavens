@@ -2290,3 +2290,72 @@ body::after {
   z-index: 2;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .85);
 }
+
+/* ==================== Wave 4 Immortal Cosmos Styles ==================== */
+.w4-stance-box {
+  margin: 4px 0 10px;
+  padding: 9px 11px 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(212, 175, 95, .36);
+  background: linear-gradient(145deg, rgba(28, 30, 48, .86), rgba(14, 17, 29, .92));
+}
+.w4-stance-head {
+  font-size: .78rem;
+  color: var(--ink2);
+  margin-bottom: 4px;
+}
+.w4-stance-head b { color: var(--accent); }
+.w4-stance-box .note { margin: 2px 0 2px; font-size: .76rem; }
+
+/* Tactical Grid Dao Domain banner, glow & Battle Puppet avatar */
+.gc-domain-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(212, 175, 95, .58);
+  background: linear-gradient(90deg, rgba(48, 34, 16, .84), rgba(22, 26, 46, .9));
+  font-size: .76rem;
+  color: var(--ink);
+  box-shadow: 0 0 14px rgba(212, 175, 95, .2);
+}
+.gc-domain-banner strong { color: var(--accent); font-family: var(--font-engrave); }
+.gc-domain-banner span { color: var(--muted); font-size: .7rem; white-space: nowrap; }
+.gc-domain-banner.domain-flame { border-color: rgba(235, 118, 66, .7); background: linear-gradient(90deg, rgba(72, 26, 16, .88), rgba(24, 18, 28, .92)); }
+.gc-domain-banner.domain-thunder { border-color: rgba(176, 134, 255, .72); background: linear-gradient(90deg, rgba(44, 24, 78, .88), rgba(18, 20, 38, .92)); }
+.gc-domain-banner.domain-life { border-color: rgba(108, 214, 162, .7); background: linear-gradient(90deg, rgba(18, 56, 42, .88), rgba(16, 24, 34, .92)); }
+.gc-domain-banner.domain-void,
+.gc-domain-banner.domain-space,
+.gc-domain-banner.domain-dream { border-color: rgba(154, 134, 248, .7); background: linear-gradient(90deg, rgba(32, 22, 64, .88), rgba(16, 18, 32, .92)); }
+.gc-domain-banner.domain-blood { border-color: rgba(215, 72, 96, .72); background: linear-gradient(90deg, rgba(66, 16, 28, .88), rgba(22, 14, 22, .92)); }
+
+.gc-grid.has-domain {
+  box-shadow: 0 0 0 1.5px rgba(212, 175, 95, .55), 0 0 22px rgba(212, 175, 95, .22);
+}
+.gc-grid.has-domain.domain-flame { box-shadow: 0 0 0 1.5px rgba(235, 118, 66, .68), 0 0 22px rgba(235, 118, 66, .28); }
+.gc-grid.has-domain.domain-thunder { box-shadow: 0 0 0 1.5px rgba(176, 134, 255, .68), 0 0 22px rgba(176, 134, 255, .28); }
+.gc-grid.has-domain.domain-life { box-shadow: 0 0 0 1.5px rgba(108, 214, 162, .68), 0 0 22px rgba(108, 214, 162, .25); }
+.gc-grid.has-domain.domain-blood { box-shadow: 0 0 0 1.5px rgba(215, 72, 96, .68), 0 0 22px rgba(215, 72, 96, .28); }
+
+.gc-domain-btn {
+  border-color: rgba(212, 175, 95, .56) !important;
+  color: var(--accent) !important;
+}
+.gc-ava-puppet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle, rgba(212, 175, 95, .24), rgba(14, 18, 30, .92));
+}
+.gc-ava-puppet .gc-puppet-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
