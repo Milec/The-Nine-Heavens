@@ -55,6 +55,11 @@ export const ACHIEVEMENTS = [
   ["assembly_champion", "Champion of the Grand Assembly", "Claim victory in a 12-year Grand Daoist Assembly."],
   ["demon_slayer", "Severer of the Inner Demon", "Conquer your Inner Demon in the Heart-Demon Crucible."],
   ["heaven_ascendant", "Immortal of the Nine Heavens", "Pass the Upper Heavenly Gate and enter the Immortal Hall."],
+  ["soul_avatar", "One Soul, Two Bodies", "Forge an External Soul Avatar to walk the realm alongside you."],
+  ["insect_lord", "Sovereign of the Spirit Swarm", "Raise a Spirit-Insect Swarm to Swarm-Lord or Immortal Gu rank."],
+  ["ancient_alchemist", "Grandmaster of Lost Formulas", "Refine an Ancient Pill Formula and awaken a Heaven-Patterned Pill."],
+  ["abyss_conqueror", "Conqueror of the Nine Nethers", "Clear the ninth floor of the Abyssal Chasm."],
+  ["samsara_keeper", "Keeper of the Samsara Mirror", "Enshrine a generational heirloom inside the Samsara Mirror Vault."],
 ];
 const BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a[0], a]));
 
@@ -258,5 +263,57 @@ export function listAssemblyChampions() {
 export function clearAssemblyChampions() {
   load();
   M.assemblyRoll = [];
+  save();
+}
+
+/* Samsara Mirror Vault (轮回镜宝库) & Deepest Abyssal Record (九幽深渊志).
+ * Stores up to 2 generational heirlooms (artifact, ancient formula, or spirit insect)
+ * that future reincarnations or heirs may reclaim once per life. */
+export function storeSamsaraHeirloom(entry) {
+  if (!entry || !entry.kind || !entry.key) return null;
+  load();
+  M.samsaraVault = Array.isArray(M.samsaraVault) ? M.samsaraVault : [];
+  const idx = M.samsaraVault.findIndex(x => x && x.kind === entry.kind && x.key === entry.key);
+  const existing = idx >= 0 ? M.samsaraVault[idx] : null;
+  const item = {
+    id: existing?.id || entry.id || `sam_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
+    kind: entry.kind,         // "artifact" | "formula" | "insect"
+    key: entry.key,
+    label: entry.label || entry.key,
+    ownerName: entry.ownerName || "",
+    artifactData: entry.artifactData || null,
+    createdAt: existing?.createdAt || Date.now(),
+  };
+  if (idx >= 0) M.samsaraVault.splice(idx, 1);
+  M.samsaraVault.unshift(item);
+  if (M.samsaraVault.length > 2) M.samsaraVault = M.samsaraVault.slice(0, 2);
+  save();
+  return item;
+}
+export function listSamsaraVault() {
+  load();
+  return Array.isArray(M.samsaraVault) ? M.samsaraVault.slice() : [];
+}
+export function clearSamsaraVault() {
+  load();
+  M.samsaraVault = [];
+  save();
+}
+export function recordAbyssDepth(depth, name = "") {
+  load();
+  const d = Math.max(0, Math.min(9, Math.trunc(depth || 0)));
+  if (!M.abyssBest || d > (M.abyssBest.depth || 0)) {
+    M.abyssBest = { depth: d, name, at: Date.now() };
+    save();
+  }
+  return M.abyssBest;
+}
+export function bestAbyssDepth() {
+  load();
+  return M.abyssBest || { depth: 0, name: "" };
+}
+export function clearAbyssRecord() {
+  load();
+  M.abyssBest = { depth: 0, name: "" };
   save();
 }

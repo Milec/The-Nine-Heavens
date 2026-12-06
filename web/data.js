@@ -1376,3 +1376,104 @@ export const ASCENSION_LAYERS = [
   { layer: 2, name: "Star-River Tribulation Bridge",cn: "星河劫桥", powerMult: 1.18, blurb: "Ancient Star-Sovereign Phantoms judge your Dao, Bloodline, and Karma across the Milky River." },
   { layer: 3, name: "Empyrean Dao Throne",         cn: "九霄仙座", powerMult: 1.32, blurb: "The Final Heavenly Arbiter — prevail to tear the firmament and enter the Upper Immortal Hall." },
 ];
+
+/* =================== Wave 7 Forbidden Arcana, Soul Avatars & Abyssal Expeditions =================== */
+// 41. External Soul Avatar Archetypes & Posts (身外化身)
+export const AVATAR_ARCHETYPES = [
+  { key: "sword_shadow",  name: "Sword-Shadow Avatar",     cn: "剑影化身", element: "Metal", atkMult: 0.72, hpMult: 0.65, cultBonus: 0.08, blurb: "Forged from keen sword-intent — excels as a lethal tactical ally on the battlefield." },
+  { key: "alchemy_vessel",name: "Alchemy-Vessel Avatar",   cn: "丹鼎化身", element: "Fire",  atkMult: 0.55, hpMult: 0.72, cultBonus: 0.10, blurb: "Attuned to pill-fires and spirit gardens — harvests herbs and refines pills each year." },
+  { key: "void_scout",    name: "Void-Scout Avatar",       cn: "虚空巡化身", element: "Void",  atkMult: 0.62, hpMult: 0.60, cultBonus: 0.09, blurb: "Glides through folded space — uncovers stones, Dao Insight, and hidden Starfalls." },
+  { key: "demon_warden",  name: "Demon-Suppression Avatar",cn: "镇魔化身", element: "Light", atkMult: 0.66, hpMult: 0.80, cultBonus: 0.07, blurb: "Radiates golden guardian light — shields your body and purges Heart-Demon Haze." },
+];
+export const AVATAR_BY_KEY = Object.fromEntries(AVATAR_ARCHETYPES.map(x => [x.key, x]));
+export const AVATAR_POSTS = [
+  { key: "cultivate", name: "Co-Cultivate Qi 共修灵气",  blurb: "Meditates in tandem, adding steady yearly Qi toward your next stage." },
+  { key: "forage",    name: "Tend Furnace & Fields 司丹采药", blurb: "Gathers Spirit Herbs and refines bonus Qi Pills each year." },
+  { key: "scout",     name: "Scout the Nine Heavens 巡天探秘", blurb: "Collects Spirit Stones, Dao Insight, and Nether-Essence on the road." },
+  { key: "guard",     name: "Fight at Your Side 随行护道", blurb: "Deploys beside you as an active ally unit in tactical grid battles." },
+];
+export const AVATAR_POST_BY_KEY = Object.fromEntries(AVATAR_POSTS.map(x => [x.key, x]));
+
+// 42. Spirit-Insect Swarm & Gu-Refining (灵虫宝匣)
+export const SPIRIT_INSECTS = [
+  { key: "gold_beetle",    name: "Gold-Devouring Beetles",    cn: "噬金虫", element: "Metal", role: "shred",   dmgMult: 0.58, shieldShred: 0.75, passiveDesc: "Shreds enemy shields and armor in battle.", blurb: "Legendary metal-eating swarm feared even by ancient elders." },
+  { key: "frost_centipede",name: "Six-Winged Frost Centipede",cn: "六翼霜蜈", element: "Ice",   role: "chill",   dmgMult: 0.52, stunChance: 0.45,  passiveDesc: "Lashes foes with freezing venom (stun chance).", blurb: "Glacial winged centipedes that numb meridians on contact." },
+  { key: "jade_bees",      name: "Jade-Cloud Spirit Bees",    cn: "碧云灵蜂", element: "Wood",  role: "honey",   dmgMult: 0.36, yearlyHerbs: 6,    passiveDesc: "Pollinate your Herb Garden and produce Immortal Honey each year.", blurb: "Golden-winged spirit bees prized by immortal alchemists." },
+  { key: "blood_silkworm", name: "Blood-Silk Spirit Silkworm",cn: "血丝灵蚕", element: "Earth", role: "ward",    dmgMult: 0.35, mitigBonus: 0.05,  passiveDesc: "Spins spirit-silk armor (+5% mitigation & battle shield).", blurb: "Weaves translucent immortal silk stronger than cold iron." },
+  { key: "void_moths",     name: "Void-Moth Swarm",           cn: "虚空灵蛾", element: "Void",  role: "evade",   dmgMult: 0.46, dodgeBonus: 0.05,  passiveDesc: "Shimmers through space (+5% dodge & extra ruin finds).", blurb: "Silver-dusted moths that drink stray spatial ripples." },
+];
+export const INSECT_BY_KEY = Object.fromEntries(SPIRIT_INSECTS.map(x => [x.key, x]));
+export const INSECT_RANKS = ["Larval", "Awakened", "Mature", "Swarm-Lord", "Immortal Gu"];
+
+// 43. Ancient Pill Formulas & Refining Cauldrons (上古丹方·丹鼎)
+export const ANCIENT_PILL_FORMULAS = [
+  { key: "nine_turn_soul",   name: "Nine-Turn Return-Soul Pill", cn: "九转还魂丹", minRealm: 4, minAlch: 40, herbs: 16, stones: 160, nether: 1, tox: 8,  effect: "soul_heal", blurb: "Restores full health, +10 Soul Sense, and purges 25 Heart-Demon Haze." },
+  { key: "dragon_tiger_bone",name: "Dragon-Tiger Bone Elixir",   cn: "龙虎锻骨丹", minRealm: 3, minAlch: 30, herbs: 14, stones: 120, nether: 0, tox: 10, effect: "body_surge", blurb: "Tempests the bones — +12 Constitution and massive Body Cultivation surge." },
+  { key: "star_marrow_long", name: "Star-Marrow Longevity Pill", cn: "星髓延寿丹", minRealm: 5, minAlch: 55, herbs: 20, stones: 240, nether: 1, tox: 6,  effect: "longevity", blurb: "Draws celestial marrow to add +14 years of lifespan (up to 3 times per life)." },
+  { key: "clear_sky_lotus",  name: "Clear-Sky Heart-Lotus Pill", cn: "澄空心莲丹", minRealm: 4, minAlch: 42, herbs: 14, stones: 150, nether: 0, tox: 2,  effect: "clear_haze", blurb: "Washes away 40 Heart-Demon Haze, −20 Pill Toxicity, and +14 Dao Heart." },
+  { key: "void_breaking_dao",name: "Void-Breaking Dao Pill",     cn: "破虚悟道丹", minRealm: 6, minAlch: 65, herbs: 22, stones: 300, nether: 2, tox: 10, effect: "dao_surge", blurb: "+35 Dao Insight, +8% next breakthrough fortune, and deep Qi surge." },
+  { key: "bloodline_elixir", name: "Ancestral Bloodline Elixir", cn: "太古血脉丹", minRealm: 4, minAlch: 48, herbs: 18, stones: 200, nether: 1, tox: 8,  effect: "bloodline", blurb: "Awakens a dormant bloodline or surges Bloodline Purity by +22%." },
+];
+export const ANCIENT_FORMULA_BY_KEY = Object.fromEntries(ANCIENT_PILL_FORMULAS.map(x => [x.key, x]));
+
+export const CAULDRON_TIERS = [
+  { tier: 1, name: "Bronze Spirit Tripod",      cn: "青铜灵鼎", stones: 180, alchBonus: 0.08, toxReduce: 0.12, patternChance: 0.15, blurb: "+8% ancient pill success, −12% toxicity, 15% Heaven-Patterned Pill chance." },
+  { tier: 2, name: "Earth-Fire Jade Cauldron",  cn: "地火玉鼎", stones: 520, alchBonus: 0.16, toxReduce: 0.25, patternChance: 0.30, blurb: "+16% ancient pill success, −25% toxicity, 30% Heaven-Patterned Pill chance." },
+  { tier: 3, name: "Nine-Dragon Immortal Tripod",cn: "九龙仙鼎", stones: 1200, alchBonus: 0.25, toxReduce: 0.40, patternChance: 0.50, blurb: "+25% ancient pill success, −40% toxicity, 50% Heaven-Patterned Pill chance." },
+];
+export const CAULDRON_BY_TIER = Object.fromEntries(CAULDRON_TIERS.map(x => [x.tier, x]));
+
+// 44. Weapon Intent & Dao Weapon Resonance (剑意通神)
+export const WEAPON_INTENT_TIERS = [
+  { tier: 0, name: "Unawakened Edge",       cn: "未悟器意", exp: 0,   pierce: 0,    crit: 0,    execBonus: 0 },
+  { tier: 1, name: "Initial Edge",          cn: "初窥剑意", exp: 25,  pierce: 0.05, crit: 0.03, execBonus: 0.08 },
+  { tier: 2, name: "Heart-Blade Unity",     cn: "心剑合一", exp: 65,  pierce: 0.11, crit: 0.06, execBonus: 0.16 },
+  { tier: 3, name: "Heaven-Man Resonance",  cn: "天人合一", exp: 125, pierce: 0.18, crit: 0.10, execBonus: 0.25 },
+  { tier: 4, name: "Myriad-Weapon Sovereign",cn: "万器至尊", exp: 210, pierce: 0.26, crit: 0.14, execBonus: 0.35 },
+];
+export function weaponIntentTierOf(exp = 0) {
+  let out = WEAPON_INTENT_TIERS[0];
+  for (const t of WEAPON_INTENT_TIERS) if (exp >= t.exp) out = t;
+  return out;
+}
+
+// 45. Mystery Relics for Appraisal (奇珍鉴宝)
+export const MYSTERY_RELICS = [
+  { key: "cracked_embryo", name: "Cracked Stone Embryo", cn: "残纹石胎", cost: 85,  tier: 1, blurb: "A heavy river-stone hiding faint spirit ripples inside its crust." },
+  { key: "sealed_casket",  name: "Sealed Jade Casket",   cn: "封灵古匣", cost: 185, tier: 2, blurb: "An ancient lacquer-and-jade box bound by faded formation talismans." },
+  { key: "sunken_tablet",  name: "Sunken Star-Iron Stele",cn: "沉渊星碑", cost: 340, tier: 3, blurb: "Dredged from an abyssal trench — hums with forgotten immortal resonance." },
+];
+export const MYSTERY_RELIC_BY_KEY = Object.fromEntries(MYSTERY_RELICS.map(x => [x.key, x]));
+
+// 46. Forbidden Taboo Arts (禁忌秘术)
+export const FORBIDDEN_ARTS = [
+  { key: "blood_escape",    name: "Blood-Escape Shadow Art",   cn: "血遁秘术", minRealm: 3, kind: "escape",  lifeCost: 2, hazeCost: 10, dmgMult: 0,    blurb: "Burn 2 years of lifespan to tear through any blockade and flee with certainty." },
+  { key: "burn_lifespan",   name: "Burning-Lifespan Fury",     cn: "燃寿秘法", minRealm: 4, kind: "buff",    lifeCost: 3, hazeCost: 14, dmgMult: 0.45, blurb: "Burn 3 years of lifespan for +45% attack and +40% shield for 3 turns." },
+  { key: "soul_devour",     name: "Soul-Devouring Gaze",       cn: "噬魂魔瞳", minRealm: 5, kind: "drain",   lifeCost: 2, hazeCost: 18, dmgMult: 1.55, blurb: "Tear a foe's spirit directly (1.55× strike, restores 45% of damage as HP; +18 Haze)." },
+  { key: "nether_shift",    name: "Nine-Nether Corpse Shift",  cn: "九幽移尸术", minRealm: 5, kind: "aegis",   lifeCost: 3, hazeCost: 15, dmgMult: 0,    blurb: "Wrap yourself in nether armor (+70% maxHP shield & cleanse debuffs; −3 yrs lifespan)." },
+  { key: "heaven_sever",    name: "Heaven-Severing Taboo Slash",cn: "断天禁忌斩", minRealm: 6, kind: "nuke",    lifeCost: 5, hazeCost: 22, dmgMult: 2.35, blurb: "Unleash a devastating 2.35× void-piercing strike at the price of 5 years of life & +22 Haze." },
+];
+export const FORBIDDEN_ART_BY_KEY = Object.fromEntries(FORBIDDEN_ARTS.map(x => [x.key, x]));
+
+// 47. Abyssal Chasm Nine-Nether Floors (幽冥深渊·九层)
+export const ABYSSAL_FLOORS = [
+  { depth: 1, name: "Misty Bone-Threshold",    cn: "白骨雾口", minRealm: 3, powerMult: 0.92, netherGain: 1, stones: 90,  boss: "Bone-Lantern Warden" },
+  { depth: 2, name: "Weeping Yin-River",       cn: "泣阴幽河", minRealm: 4, powerMult: 1.00, netherGain: 1, stones: 130, boss: "Yin-Tide Ferryman" },
+  { depth: 3, name: "Cinder-Ash Catacombs",    cn: "灰烬古冢", minRealm: 4, powerMult: 1.08, netherGain: 2, stones: 170, boss: "Ashen Corpse General" },
+  { depth: 4, name: "Shattered-Soul Bridge",   cn: "碎魂断桥", minRealm: 5, powerMult: 1.16, netherGain: 2, stones: 220, boss: "Seven-Sorrow Specter" },
+  { depth: 5, name: "Blood-Iron Forge Pit",    cn: "血铁炼坑", minRealm: 5, powerMult: 1.24, netherGain: 3, stones: 280, boss: "Abyssal Forge-Fiend" },
+  { depth: 6, name: "Frozen Nether-Sea",       cn: "玄冰冥海", minRealm: 6, powerMult: 1.32, netherGain: 3, stones: 350, boss: "Frost-Abyss Leviathan" },
+  { depth: 7, name: "Fallen Immortal Ossuary", cn: "陨仙骨殿", minRealm: 7, powerMult: 1.40, netherGain: 4, stones: 440, boss: "Fallen Dao Remnant" },
+  { depth: 8, name: "Void-Maw Sanctum",        cn: "虚噬魔坛", minRealm: 8, powerMult: 1.50, netherGain: 5, stones: 560, boss: "Devouring Void Monarch" },
+  { depth: 9, name: "Throne of Nine Nethers",  cn: "九幽冥座", minRealm: 8, powerMult: 1.62, netherGain: 6, stones: 750, boss: "Sovereign of the Nine Nethers" },
+];
+export const ABYSSAL_FLOOR_BY_DEPTH = Object.fromEntries(ABYSSAL_FLOORS.map(x => [x.depth, x]));
+
+// 48. Immortal Talisman Scrolls (神符刻录)
+export const IMMORTAL_TALISMANS = [
+  { key: "sword_rain",   name: "Grand Sword-Rain Talisman",  cn: "万剑神符", minSkill: 20, herbs: 8,  stones: 75,  kind: "aoe",      element: "Metal",     dmg: 1.15, blurb: "Calls down a 3×3 storm of golden flying swords across the grid." },
+  { key: "spatial_blink",name: "Spatial Blink Talisman",     cn: "缩地神符", minSkill: 25, herbs: 6,  stones: 80,  kind: "teleport", element: "Void",      dmg: 0,    blurb: "Instantly blink to any open tile on the tactical battlefield." },
+  { key: "thunder_seal", name: "Nine-Heavens Thunder Seal",  cn: "九霄神雷符", minSkill: 35, herbs: 10, stones: 110, kind: "strike",   element: "Lightning", dmg: 1.50, stun: 2, blurb: "Calls down a pillar of celestial thunder (1.5× damage + stun)." },
+  { key: "golden_aegis", name: "Golden-Body Aegis Talisman", cn: "金刚护体符", minSkill: 15, herbs: 7,  stones: 70,  kind: "aegis",    element: "Light",     shield: 0.75, blurb: "Grants a massive +75% maxHP golden barrier and cleanses debuffs." },
+];
+export const IMMORTAL_TALISMAN_BY_KEY = Object.fromEntries(IMMORTAL_TALISMANS.map(x => [x.key, x]));
