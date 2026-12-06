@@ -855,6 +855,43 @@ function openRankboard() {
     });
 
     const summaryEl = el("div", "ui-filter-meta");
+    // Wave 5 World Sect Diplomacy & Proxy Schemes (宗门博弈)
+    const brokenSects = D.SECTS.map(s => s[0]).filter(k => k !== c.sectKey && E.sectStanding(c, k).broken);
+    const exposedKey = c.intel?.exposedSect;
+    if (wars.length || brokenSects.length || exposedKey) {
+      collapsibleSection(body, "World Sect Politics 宗门博弈", "sects.politics", w => {
+        if (wars.length) {
+          for (const wr of wars) {
+            const aName = D.SECT_BY_KEY[wr.a]?.[1].split(" (")[0] || wr.a;
+            const bName = D.SECT_BY_KEY[wr.b]?.[1].split(" (")[0] || wr.b;
+            const mb = el("button", "mbtn full primary");
+            mb.innerHTML = `Mediate Truce: ${escapeHtml(aName)} ↔ ${escapeHtml(bName)} 调停宗战<small>free · end war · −10 border unrest · +20 Karma &amp; favors</small>`;
+            mb.onclick = () => { logMessages(E.mediateSectWar(c, wr.a, wr.b, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(mb);
+          }
+        }
+        if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
+          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
+          if (rival) {
+            const ib = el("button", "mbtn full danger");
+            ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
+            ib.disabled = c.spiritStones < 160;
+            ib.onclick = () => { logMessages(E.inciteSectWar(c, exposedKey, rival, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(ib);
+          }
+        }
+        for (const bk of brokenSects) {
+          const bName = D.SECT_BY_KEY[bk]?.[1].split(" (")[0] || bk;
+          const can = c.spiritStones >= 420 && (c.ownSect?.prestige || 0) >= 60;
+          const rb = el("button", "mbtn full");
+          rb.innerHTML = `Rebuild Fallen ${escapeHtml(bName)} 重立山门<small>420 💎 + 60 own-sect prestige · restores sect as sworn Ally</small>`;
+          rb.disabled = !can;
+          rb.onclick = () => { logMessages(E.restoreFallenSect(c, bk)); renderProfile(); save(); openSectsRealm(); };
+          w.appendChild(rb);
+        }
+      }, { count: wars.length + brokenSects.length + (exposedKey ? 1 : 0), startCollapsed: false });
+    }
+
     const listWrap = el("div", "ui-list-wrap");
     body.append(summaryEl, listWrap);
 
@@ -1424,6 +1461,43 @@ function openSagas() {
     }
 
     let filter = "all";
+    // Wave 5 World Sect Diplomacy & Proxy Schemes (宗门博弈)
+    const brokenSects = D.SECTS.map(s => s[0]).filter(k => k !== c.sectKey && E.sectStanding(c, k).broken);
+    const exposedKey = c.intel?.exposedSect;
+    if (wars.length || brokenSects.length || exposedKey) {
+      collapsibleSection(body, "World Sect Politics 宗门博弈", "sects.politics", w => {
+        if (wars.length) {
+          for (const wr of wars) {
+            const aName = D.SECT_BY_KEY[wr.a]?.[1].split(" (")[0] || wr.a;
+            const bName = D.SECT_BY_KEY[wr.b]?.[1].split(" (")[0] || wr.b;
+            const mb = el("button", "mbtn full primary");
+            mb.innerHTML = `Mediate Truce: ${escapeHtml(aName)} ↔ ${escapeHtml(bName)} 调停宗战<small>free · end war · −10 border unrest · +20 Karma &amp; favors</small>`;
+            mb.onclick = () => { logMessages(E.mediateSectWar(c, wr.a, wr.b, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(mb);
+          }
+        }
+        if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
+          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
+          if (rival) {
+            const ib = el("button", "mbtn full danger");
+            ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
+            ib.disabled = c.spiritStones < 160;
+            ib.onclick = () => { logMessages(E.inciteSectWar(c, exposedKey, rival, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(ib);
+          }
+        }
+        for (const bk of brokenSects) {
+          const bName = D.SECT_BY_KEY[bk]?.[1].split(" (")[0] || bk;
+          const can = c.spiritStones >= 420 && (c.ownSect?.prestige || 0) >= 60;
+          const rb = el("button", "mbtn full");
+          rb.innerHTML = `Rebuild Fallen ${escapeHtml(bName)} 重立山门<small>420 💎 + 60 own-sect prestige · restores sect as sworn Ally</small>`;
+          rb.disabled = !can;
+          rb.onclick = () => { logMessages(E.restoreFallenSect(c, bk)); renderProfile(); save(); openSectsRealm(); };
+          w.appendChild(rb);
+        }
+      }, { count: wars.length + brokenSects.length + (exposedKey ? 1 : 0), startCollapsed: false });
+    }
+
     const listWrap = el("div", "ui-list-wrap");
     const renderSagas = () => {
       listWrap.innerHTML = "";
@@ -1619,8 +1693,14 @@ function openActivities() {
     const vein = W.veinInfoOf(loc);
     const gHere = E.gatheringAtLoc(c, loc.id);
     const carDest = c.caravan && W.locById(c, c.caravan.toId);
+    const calHere = E.calamityAtLoc(c, loc.id);
+    const calSpec = calHere && D.CALAMITY_BY_KEY[calHere.key];
+    const lmSpec = loc.landmark && D.LANDMARK_BY_KEY[loc.landmark.key];
     const banner = el("div", "pursuits-location");
-    const place = el("div", "location-name", `<strong>${escapeHtml(loc.name)}</strong><small>${DANGER_TIER(worldDanger(c))} · ${escapeHtml(W.typeOf(loc).label)} · ${escapeHtml(vein[2])}${gHere ? ` · ✦ ${escapeHtml(gHere.name)}` : ""}${carDest ? ` · ⚑ Escort → ${escapeHtml(carDest.name)} (${c.caravan.hopsLeft})` : ""}</small>`);
+    const place = el("div", "location-name", `<strong>${escapeHtml(loc.name)}</strong><small>${DANGER_TIER(worldDanger(c))} · ${escapeHtml(W.typeOf(loc).label)} · ${escapeHtml(vein[2])}${lmSpec ? ` · ◈ ${escapeHtml(lmSpec.cn)}` : ""}${gHere ? ` · ✦ ${escapeHtml(gHere.name)}` : ""}${calSpec ? ` · ☄ ${escapeHtml(calSpec.name)}` : ""}${carDest ? ` · ⚑ Escort → ${escapeHtml(carDest.name)} (${c.caravan.hopsLeft})` : ""}</small>`);
+    place.style.cursor = "pointer";
+    place.title = "Inspect & shape this location";
+    place.onclick = () => openLocationCard(loc.id);
     const map = el("button", "mbtn", "Map &amp; Travel");
     map.onclick = openWorldMap;
     banner.append(place, map);
@@ -1860,6 +1940,49 @@ function openAnnals() {
     }
     const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
     body.appendChild(el("p", "note", `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`));
+    // Wave 5 Active World Calamities & Living Rumors
+    const actCals = E.activeCalamities(c);
+    const rumors = (c.world?.rumors || []).slice(0, 6);
+    if (actCals.length || rumors.length) {
+      collapsibleSection(body, "World Calamities & Rumors 天灾·传闻", "annals.calamities", w => {
+        for (const cal of actCals) {
+          const sp = D.CALAMITY_BY_KEY[cal.key];
+          const origin = W.locById(c, cal.locId);
+          if (!sp) continue;
+          const r = el("div", "listrow");
+          r.innerHTML = `<div class="lr-ava tint-jade">${icon("flame", { size: 16 })}</div><div class="lr-main"><div class="lr-title">☄ ${escapeHtml(sp.name)} (${escapeHtml(sp.cn)})</div><div class="lr-sub">${escapeHtml(origin ? origin.name : "Frontier")} · ${cal.locations.length} node${cal.locations.length === 1 ? "" : "s"} afflicted · Tap to inspect &amp; quell</div></div>`;
+          r.onclick = () => openLocationCard(cal.locId);
+          w.appendChild(r);
+        }
+        for (const rm of rumors) {
+          const r = el("div", "listrow");
+          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rm.text)}</div><div class="lr-sub">Year ${rm.age ?? c.age} · circulating through realm teahouses</div></div>`;
+          if (rm.locId != null) r.onclick = () => openLocationCard(rm.locId);
+          w.appendChild(r);
+        }
+      }, { count: actCals.length ? `${actCals.length} active` : rumors.length, startCollapsed: !actCals.length });
+    }
+    // Wave 5 Heavenly Mandate & Era Steering (天时感应·改换纪元)
+    const em = c.world?.eraMomentum || { era: null, score: 0 };
+    const eraHist = (c.world?.eraHistory || []).slice(0, 5);
+    collapsibleSection(body, "Heavenly Mandate & Era Steering 天时·纪元", "annals.era", w => {
+      const curEra = D.eraAt(c.era);
+      w.appendChild(el("p", "note", `Current Era: <b>${escapeHtml(curEra[1])} (${escapeHtml(curEra[2])})</b>.${em.era ? ` Era Momentum toward <b>${escapeHtml(D.eraAt(em.era)[1])}</b>: <b>${em.score}/100</b>.` : ""} Great cultivators (Realm 6+) may perform celestial rituals to steer Heaven's tide.`));
+      for (const rt of D.ERA_RITUALS) {
+        const isCurrent = c.era === rt.targetEra;
+        const can = !isCurrent && c.realm >= rt.minRealm && (c.arraySkill || 0) >= rt.minArray &&
+          c.spiritStones >= rt.stones && c.herbs >= rt.herbs &&
+          c.karma >= rt.karmaReq && (rt.maxKarma == null || c.karma <= rt.maxKarma);
+        const r = el("div", "listrow" + (isCurrent ? " bound" : can ? "" : " disabled"));
+        r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rt.name)} (${escapeHtml(rt.cn)})${isCurrent ? " · ACTIVE ERA" : ""}</div><div class="lr-sub">${D.REALMS[rt.minRealm][0]} · Array ${rt.minArray}+ · ${rt.stones} 💎 · ${rt.herbs} 🌿 · +${rt.momentum} momentum · ${escapeHtml(rt.blurb)}</div></div>`;
+        if (can) r.onclick = () => { logMessages(E.performEraRitual(c, rt.key, state.rng)); renderProfile(); save(); openAnnals(); };
+        w.appendChild(r);
+      }
+      if (eraHist.length) {
+        w.appendChild(el("div", "section-h", "Historic Turning Points 纪年铭刻"));
+        for (const h of eraHist) w.appendChild(el("p", "note", `· Year ${h.age}: ${escapeHtml(h.text)}`));
+      }
+    }, { count: D.eraAt(c.era)[2], startCollapsed: c.realm < 6 && !em.score });
     // Wave 3 Realm Calendar (active/upcoming Grand Gatherings) & Past-Life Echoes
     const actG = E.activeGatherings(c), upG = E.upcomingGatherings(c), echoes = (c.world?.echoes || []).filter(e => !e.resolved && !e.conquered);
     if (actG.length || upG.length || echoes.length) {
@@ -1990,6 +2113,43 @@ function openSectsRealm() {
       pills.update(align);
       renderSects();
     });
+
+    // Wave 5 World Sect Diplomacy & Proxy Schemes (宗门博弈)
+    const brokenSects = D.SECTS.map(s => s[0]).filter(k => k !== c.sectKey && E.sectStanding(c, k).broken);
+    const exposedKey = c.intel?.exposedSect;
+    if (wars.length || brokenSects.length || exposedKey) {
+      collapsibleSection(body, "World Sect Politics 宗门博弈", "sects.politics", w => {
+        if (wars.length) {
+          for (const wr of wars) {
+            const aName = D.SECT_BY_KEY[wr.a]?.[1].split(" (")[0] || wr.a;
+            const bName = D.SECT_BY_KEY[wr.b]?.[1].split(" (")[0] || wr.b;
+            const mb = el("button", "mbtn full primary");
+            mb.innerHTML = `Mediate Truce: ${escapeHtml(aName)} ↔ ${escapeHtml(bName)} 调停宗战<small>free · end war · −10 border unrest · +20 Karma &amp; favors</small>`;
+            mb.onclick = () => { logMessages(E.mediateSectWar(c, wr.a, wr.b, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(mb);
+          }
+        }
+        if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
+          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
+          if (rival) {
+            const ib = el("button", "mbtn full danger");
+            ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
+            ib.disabled = c.spiritStones < 160;
+            ib.onclick = () => { logMessages(E.inciteSectWar(c, exposedKey, rival, state.rng)); renderProfile(); save(); openSectsRealm(); };
+            w.appendChild(ib);
+          }
+        }
+        for (const bk of brokenSects) {
+          const bName = D.SECT_BY_KEY[bk]?.[1].split(" (")[0] || bk;
+          const can = c.spiritStones >= 420 && (c.ownSect?.prestige || 0) >= 60;
+          const rb = el("button", "mbtn full");
+          rb.innerHTML = `Rebuild Fallen ${escapeHtml(bName)} 重立山门<small>420 💎 + 60 own-sect prestige · restores sect as sworn Ally</small>`;
+          rb.disabled = !can;
+          rb.onclick = () => { logMessages(E.restoreFallenSect(c, bk)); renderProfile(); save(); openSectsRealm(); };
+          w.appendChild(rb);
+        }
+      }, { count: wars.length + brokenSects.length + (exposedKey ? 1 : 0), startCollapsed: false });
+    }
 
     const listWrap = el("div", "ui-list-wrap");
     body.appendChild(listWrap);
@@ -2199,8 +2359,10 @@ function openMarket(tab = "Market") {
       for (const sp of D.BIOME_SPECIALTIES) {
         const have = c.specialties?.[sp.key] || 0, buyP = E.specialtyPrice(c, sp.key, false), sellP = E.specialtyPrice(c, sp.key, true);
         const isLocal = sp.biome === biome;
+        const dm = E.marketDemandMult(c, sp.key);
+        const demandTag = dm >= 1.08 ? ` · ▲ Scarce +${Math.round((dm - 1) * 100)}%` : dm <= 0.92 ? ` · ▼ Surplus ${Math.round((dm - 1) * 100)}%` : "";
         const iconKind = sp.key === "beast_core" ? "beast_core" : sp.forForge ? "specialty" : "herb";
-        row(w, itemIconHtml(iconKind, sp.key), `${sp.name} (${sp.cn}) · have ${have}`, `${isLocal ? "Local bargain" : "Imported"} · buy ${buyP} 💎 · sell ${sellP} 💎`, c.spiritStones >= buyP, () => E.buySpecialty(c, sp.key, 1));
+        row(w, itemIconHtml(iconKind, sp.key), `${sp.name} (${sp.cn}) · have ${have}`, `${isLocal ? "Local bargain" : "Imported"}${demandTag} · buy ${buyP} 💎 · sell ${sellP} 💎`, c.spiritStones >= buyP, () => E.buySpecialty(c, sp.key, 1));
         if (have > 0) row(w, itemIconHtml("stone"), `Sell ${sp.name} ×1`, `+${sellP} 💎${!isLocal ? " (foreign arbitrage!)" : ""}`, true, () => E.sellSpecialty(c, sp.key, 1));
       }
     }, { count: D.BIOME_SPECIALTIES.length, startCollapsed: true });
@@ -2599,6 +2761,7 @@ function openWorldMap() {
     const gatheringLocs = new Map();
     for (const g of E.activeGatherings(c)) gatheringLocs.set(g.locId, g);
     const echoLocs = new Set((c.world?.echoes || []).filter(e => !e.resolved && !e.conquered).map(e => e.locId));
+    const calamityLocs = new Set(E.activeCalamities(c).flatMap(cal => cal.locations));
     const nodeIconSize = isDense ? 11 : 13;
     for (const loc of locs) {
       const isHere = loc.id === c.location;
@@ -2608,6 +2771,8 @@ function openWorldMap() {
       const hasDemon = demonLocs.has(loc.id);
       const hasGathering = gatheringLocs.has(loc.id);
       const hasEcho = echoLocs.has(loc.id);
+      const hasCalamity = calamityLocs.has(loc.id);
+      const hasLandmark = !!loc.landmark;
       const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && isAbode);
       const cls = [
         "wm-node",
@@ -2617,6 +2782,8 @@ function openWorldMap() {
         isSeat ? "seat" : "",
         isAbode ? "abode" : "",
         hasDemon ? "has-demon" : "",
+        hasCalamity ? "has-calamity" : "",
+        hasLandmark ? "has-landmark" : "",
         hasGathering ? "has-gathering" : "",
         hasEcho ? "has-echo" : "",
         atWar ? "at-war" : "",
@@ -2625,9 +2792,11 @@ function openWorldMap() {
       node.type = "button";
       node.style.left = loc.x + "%"; node.style.top = loc.y + "%";
       let badges = "";
-      if (hasDemon) badges += `<span class="wm-badge wm-badge-demon" aria-hidden="true">☄</span>`;
+      if (hasCalamity) badges += `<span class="wm-badge wm-badge-calamity" aria-hidden="true">☄</span>`;
+      else if (hasDemon) badges += `<span class="wm-badge wm-badge-demon" aria-hidden="true">☄</span>`;
       if (atWar) badges += `<span class="wm-badge wm-badge-war" aria-hidden="true">⚔</span>`;
       if (hasGathering) badges += `<span class="wm-badge wm-badge-gathering" aria-hidden="true">✦</span>`;
+      else if (hasLandmark) badges += `<span class="wm-badge wm-badge-landmark" aria-hidden="true">◈</span>`;
       else if (hasEcho) badges += `<span class="wm-badge wm-badge-echo" aria-hidden="true">◈</span>`;
       node.innerHTML = icon(W.typeOf(loc).icon, { size: nodeIconSize }) + badges;
       const ariaExtra = [
@@ -2806,6 +2975,8 @@ function openLocationCard(id) {
       body.appendChild(card);
     }
     const vein = W.veinInfoOf(loc);
+    const sent = E.regionalSentiment(c, id);
+    const lmSpec = loc.landmark && D.LANDMARK_BY_KEY[loc.landmark.key];
     const ctrlLabel = loc.controlSect === "own"
       ? (c.ownSect ? `${c.ownSect.name} (Your Sect)` : "Your Banner")
       : (loc.controlSect && D.SECT_BY_KEY[loc.controlSect] ? D.SECT_BY_KEY[loc.controlSect][1].split(" (")[0] : "Independent");
@@ -2813,13 +2984,26 @@ function openLocationCard(id) {
       ["Region", `${reg ? reg[1] : ""} · ${DANGER_TIER(danger)} (×${danger})`, "region"],
       ["Spirit Vein 灵脉", `${vein[1]} (${vein[2]}) · ${vein[3] >= 0 ? "+" : ""}${Math.round(vein[3] * 100)}% qi`],
       ["Order & Trade", `Prosperity ${Math.round(loc.prosperity ?? 50)} · Unrest ${Math.round(loc.unrest || 0)}`],
+      ["Regional Sentiment 风评", `${sent.label} (${sent.cn}) · ${sent.score >= 0 ? "+" : ""}${Math.round(sent.score)}`],
       ["Sphere of Influence", ctrlLabel],
-      ["Market", t.market ? "yes — buy & sell here" : "none (the wilds)"],
+      ["Market", W.locMarket(loc) ? (loc.landmark?.key === "spirit_market" ? "yes — Grand Spirit Emporium" : "yes — buy & sell here") : "none (the wilds)"],
     ];
+    if (lmSpec) rows.push(["World Landmark 奇观", `${lmSpec.name} (${lmSpec.cn})${loc.landmark.legacy ? " · Past-Era Relic" : ""}`]);
     if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
     body.appendChild(infoRows(rows));
+    const calLoc = E.calamityAtLoc(c, id);
+    if (calLoc && D.CALAMITY_BY_KEY[calLoc.key]) {
+      const cs = D.CALAMITY_BY_KEY[calLoc.key];
+      const calBox = el("div", "w3-callout danger", `<strong>☄ World Calamity · ${escapeHtml(cs.name)} (${escapeHtml(cs.cn)})</strong><p>${escapeHtml(cs.blurb)}${id === c.location ? "" : " Travel here to quell or exploit it."}</p>`);
+      body.appendChild(calBox);
+      if (id === c.location) {
+        const cg = leafGrid(body);
+        cg.mk(`Quell ${cs.name} 镇压天灾`, `${D.REALMS[cs.minRealm][0]} · ${cs.quellCost ? cs.quellCost + " 💎" : "combat"}${cs.quellHerbs ? ` · ${cs.quellHerbs} 🌿` : ""}${cs.quellArray ? ` · Array ${cs.quellArray}+` : ""}`, () => { logMessages(E.quellCalamity(c, id, state.rng)); renderProfile(); save(); openLocationCard(id); }, { primary: true, splash: "ev_world_calamity" });
+        cg.mk(`Harvest Chaos 趁劫掠夺`, `+${cs.exploitGain} 💎 · cores &amp; qi · ${cs.exploitKarma} Karma`, () => { logMessages(E.exploitCalamity(c, id, state.rng)); renderProfile(); save(); openLocationCard(id); }, { disabled: c.realm < cs.minRealm || calLoc.lastHarvestAge === c.age });
+      }
+    }
     const gLoc = E.gatheringAtLoc(c, id);
     if (gLoc) {
       const gt = D.GATHERING_TYPES[gLoc.type];
@@ -2828,6 +3012,58 @@ function openLocationCard(id) {
     const echoLoc = (c.world?.echoes || []).find(e => e.locId === id && !e.resolved && !e.conquered);
     if (echoLoc) {
       body.appendChild(el("div", "w3-callout", `<strong>◈ Past-Life Echo · Will of ${escapeHtml(echoLoc.name)} (前世遗迹)</strong><p>A sealed inheritance from an earlier life rests amid these ruins.${id === c.location ? " Challenge it from Adventure!" : " Travel here to claim it."}</p>`));
+    }
+    // Wave 5 World-Shaping Actions (改天换地) — right on the Location Card!
+    if (id === c.location && c.awakened) {
+      collapsibleSection(body, "Shape This Land 改天换地", "loc.shape", w => {
+        const wg = leafGrid(w);
+        const grade = W.veinGradeOf(loc);
+        const vSpec = D.specialtiesForBiome(loc.biome).find(sp => sp.key !== "beast_core");
+        const vCost = 60 * grade;
+        wg.mk("Nourish Spirit Vein 滋养灵脉", grade >= 5 ? "already Grade 5 Immortal Vein" : `Array 20+ · ${vCost} 💎 · 1 ${vSpec ? vSpec.name : "specialty"}`, () => { logMessages(E.nourishSpiritVein(c, id, state.rng)); renderProfile(); save(); openLocationCard(id); }, { disabled: grade >= 5 || (c.arraySkill || 0) < 20 || c.spiritStones < vCost || !(vSpec && (c.specialties?.[vSpec.key] || 0) >= 1), splash: "deed_spirit_vein" });
+        wg.mk("Siphon Spirit Vein 抽取灵脉", grade <= 1 ? "no surplus vein qi" : `−1 vein · +Qi & +${35 * grade} 💎 · −18 Karma`, () => { logMessages(E.drainSpiritVein(c, id)); renderProfile(); save(); openLocationCard(id); }, { disabled: grade <= 1 });
+        if (c.realm >= 6 && c.abodeLocation != null && c.abodeLocation !== id) {
+          wg.mk("Relocate Vein → Abode 移脉定鼎", grade <= 1 ? "source vein too thin" : "move 1 grade to your Cave Abode", () => { logMessages(E.relocateSpiritVein(c, id)); renderProfile(); save(); openLocationCard(id); }, { full: true, disabled: grade <= 1 || W.veinGradeOf(W.locById(c, c.abodeLocation)) >= 5, splash: "deed_spirit_vein" });
+        }
+        if (t.settle) {
+          const canLecture = c.realm >= 4 && c.lastDaoLectureAge !== c.age && (c.daos?.length || c.techniques?.some(k => E.techTier(c, k) >= 2) || c.customTechs?.some(x => x.tier >= 2));
+          wg.mk("Hold Dao Lecture 开坛讲道", c.lastDaoLectureAge === c.age ? "already lectured this year" : c.realm < 4 ? "needs Golden Core (Realm 4+)" : "enlighten local NPCs · +Karma, +Insight, −unrest", () => { logMessages(E.holdDaoLecture(c, state.rng)); renderProfile(); save(); openLocationCard(id); }, { primary: !!canLecture, disabled: !canLecture, splash: "ev_dao_lecture" });
+          wg.mk("Sponsor Settlement 兴建坊市", `100 💎 · +10 prosperity · draw wandering NPCs`, () => { logMessages(E.sponsorSettlement(c, id)); renderProfile(); save(); openLocationCard(id); }, { disabled: c.spiritStones < 100 });
+        }
+        if (sent.score <= -45 && c.realm >= 4) {
+          wg.mk("Exact Dread Tribute 索取供奉", c.lastDreadTributeAge === c.age ? "collected this year" : "+stones & herbs · −18 Karma · +unrest", () => { logMessages(E.collectDreadTribute(c, id)); renderProfile(); save(); openLocationCard(id); }, { full: true, disabled: c.lastDreadTributeAge === c.age });
+        }
+        // Open Direct Trade Route (2-3 road hops away)
+        const routeTargets = (c.world?.locations || []).filter(other => {
+          if (other.id === id || (loc.links || []).includes(other.id)) return false;
+          const rp = W.path(c, id, other.id, { roadsOnly: true });
+          return rp && rp.length >= 3 && rp.length <= 4;
+        }).slice(0, 3);
+        if (routeTargets.length) {
+          w.appendChild(el("div", "section-h", "Open Direct Trade Road 商道通衢"));
+          for (const rt of routeTargets) {
+            const hops = W.path(c, id, rt.id, { roadsOnly: true }).length - 1;
+            const rCost = 70 * hops;
+            const rr = el("div", "listrow" + (c.spiritStones >= rCost ? "" : " disabled"));
+            rr.innerHTML = `<div class="lr-ava">${icon("compass", { size: 16 })}</div><div class="lr-main"><div class="lr-title">Link Road → ${escapeHtml(rt.name)} (${rCost} 💎)</div><div class="lr-sub">Cuts ${hops}-hop road to 1 direct stage · +6 prosperity to both hubs</div></div>`;
+            if (c.spiritStones >= rCost) rr.onclick = () => { logMessages(E.openTradeRoute(c, id, rt.id)); renderProfile(); save(); openLocationCard(id); };
+            w.appendChild(rr);
+          }
+        }
+        // Construct World Landmark (奇观筑造)
+        if (!loc.landmark) {
+          w.appendChild(el("div", "section-h", "Construct World Landmark 奇观筑造"));
+          for (const lm of D.WORLD_LANDMARKS) {
+            const spName = D.SPECIALTY_BY_KEY[lm.specialty]?.name || lm.specialty;
+            const can = c.realm >= lm.minRealm && (c.arraySkill || 0) >= lm.minArray && c.spiritStones >= lm.stones && c.herbs >= lm.herbs && (c.specialties?.[lm.specialty] || 0) >= 1;
+            const lr = el("div", "listrow" + (can ? "" : " disabled"));
+            lr.innerHTML = `<div class="lr-ava tint-gold">${icon(lm.key === "teleport_array" ? "dao" : "abode", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(lm.name)} (${escapeHtml(lm.cn)})</div><div class="lr-sub">${D.REALMS[lm.minRealm][0]} · Array ${lm.minArray}+ · ${lm.stones} 💎 · ${lm.herbs} 🌿 · 1 ${escapeHtml(spName)} · ${escapeHtml(lm.blurb)}</div></div>`;
+            applySplashRow(lr, lm.key === "teleport_array" ? "deed_teleport_array" : "deed_world_monument");
+            if (can) lr.onclick = () => { logMessages(E.buildLandmark(c, id, lm.key)); renderProfile(); save(); openLocationCard(id); };
+            w.appendChild(lr);
+          }
+        }
+      }, { count: lmSpec ? lmSpec.cn : `Vein G${W.veinGradeOf(loc)}`, startCollapsed: false });
     }
     const locals = c.relationships.filter(n => n.alive && n.home === id);
     if (locals.length) {

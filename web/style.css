@@ -2361,3 +2361,22 @@ body::after {
   height: 100%;
   object-fit: cover;
 }
+
+/* ==================== Wave 5 Living World Map Badges ==================== */
+.wm-badge-calamity {
+  background: radial-gradient(circle, #ff7d8a 0%, #9e122b 100%);
+  color: #fff3f5;
+  box-shadow: 0 0 10px rgba(255, 86, 112, .85);
+}
+.wm-badge-landmark {
+  background: radial-gradient(circle, #9cf0d6 0%, #247864 100%);
+  color: #061816;
+  box-shadow: 0 0 9px rgba(124, 232, 198, .75);
+}
+.wm-node.has-calamity {
+  border-color: rgba(235, 84, 106, .85) !important;
+  box-shadow: 0 0 10px rgba(235, 84, 106, .5);
+}
+.wm-node.has-landmark {
+  border-color: rgba(112, 224, 186, .85) !important;
+}

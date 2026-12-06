@@ -4424,20 +4424,20 @@ function recordSiteLegacy(c, loc, kind, details, summary) {
 
 export function nourishSpiritVein(c, locId, rng = new RNG()) {
   const loc = World.locById(c, locId);
-  if (!c.alive || !loc || !(c.arraySkill >= 20)) return ["Nourishing a vein requires a site and 20 Array Mastery."];
+  if (!c.alive || !loc || !(c.arraySkill >= 20)) return ["Nourishing a Spirit Vein demands a valid site and at least 20 Array Mastery."];
   const grade = World.veinGradeOf(loc);
-  if (grade >= 5) return ["This spirit vein has reached its highest grade."];
+  if (grade >= 5) return ["This Spirit Vein already gleams as a Grade-5 Immortal Vein."];
   const specialty = D.specialtiesForBiome(loc.biome).find(spec => spec.key !== "beast_core");
   const cost = 60 * grade;
   if (!specialty || !(c.spiritStones >= cost) || !(c.specialties?.[specialty.key] >= 1))
-    return [`The formation requires ${cost} stones and a regional specialty${specialty ? ` (${specialty.name})` : ""}.`];
+    return [`Channeling the ley-lines requires ${cost} spirit stones and 1 ${specialty ? specialty.name : "regional specialty"}.`];
   c.spiritStones -= cost;
   c.specialties[specialty.key]--;
   World.shiftVein(loc, 1);
   World.shiftProsperity(loc, rng.randint(5, 8));
   World.shiftSentiment(loc, 10);
   World.syncLocation(c);
-  const text = `You nourish the spirit vein at ${loc.name} to Grade ${loc.vein}.`;
+  const text = `✦ Jade light surges beneath ${loc.name} — you nourish its Spirit Vein (灵脉) to Grade ${loc.vein}!`;
   Meta.unlock("vein_shaper");
   recordSiteLegacy(c, loc, "vein", { veinGrade: loc.vein }, text);
   return [text];
@@ -4446,7 +4446,7 @@ export function nourishSpiritVein(c, locId, rng = new RNG()) {
 export function drainSpiritVein(c, locId) {
   const loc = World.locById(c, locId);
   const grade = World.veinGradeOf(loc);
-  if (!c.alive || !loc || grade <= 1) return ["There is no surplus spirit qi to drain from that site."];
+  if (!c.alive || !loc || grade <= 1) return ["No surplus dragon-vein qi remains to siphon from this earth."];
   World.shiftVein(loc, -1);
   c.qi += qiToNext(c) * (0.25 + grade * 0.1);
   c.spiritStones += 35 * grade;
@@ -4455,8 +4455,8 @@ export function drainSpiritVein(c, locId) {
   World.shiftProsperity(loc, -8);
   World.shiftSentiment(loc, -20);
   World.syncLocation(c);
-  const text = `You drain the spirit vein at ${loc.name}, drawing out qi and ${35 * grade} stones.`;
-  recordRumor(c, `${c.name} drained the spirit vein at ${loc.name}.`, "vein", locId);
+  const text = `☠ You tear open the earth at ${loc.name} and siphon its Spirit Vein — surging with raw qi and ${35 * grade} spirit stones as the hills turn barren.`;
+  recordRumor(c, `${c.name} ruthlessly drained the Spirit Vein at ${loc.name}.`, "vein", locId);
   return [text];
 }
 
@@ -4464,12 +4464,12 @@ export function relocateSpiritVein(c, fromLocId) {
   const from = World.locById(c, fromLocId);
   const to = World.locById(c, c.abodeLocation);
   if (!c.alive || !(c.realm >= 6) || !from || !to || from === to)
-    return ["Relocating a vein requires Realm 6, an abode, and a separate source site."];
+    return ["Relocating a Spirit Vein demands Spirit Severing (Realm 6+), a Cave Abode, and a distinct source site."];
   if (World.veinGradeOf(from) <= 1 || World.veinGradeOf(to) >= 5)
-    return ["The source needs a spare vein grade and the abode must be below Grade 5."];
+    return ["The source must hold Grade 2+ spirit veins and your Cave Abode must be below Grade 5."];
   World.shiftVein(from, -1);
   World.shiftVein(to, 1);
-  const text = `You channel a grade of spirit vein from ${from.name} to ${to.name}.`;
+  const text = `✦ Dragon-lines roar across the clouds as you draw a vein grade from ${from.name} to anchor beneath ${to.name} (移脉定鼎)!`;
   recordSiteLegacy(c, to, "vein", { veinGrade: to.vein }, text);
   return [text];
 }
@@ -4532,7 +4532,7 @@ export function sponsorSettlement(c, locId) {
     .sort((a, b) => Number(loc.links?.includes(b.home)) - Number(loc.links?.includes(a.home))).slice(0, 2);
   for (const npc of newcomers) moveWanderingNpc(npc, World.locById(c, npc.home), loc);
   World.syncLocation(c);
-  return [`You sponsor ${loc.name} for ${cost} stones. ${newcomers.length} wandering cultivator(s) move in.`];
+  return [`✦ You patronize ${loc.name} with ${cost} spirit stones — lanterns brighten the avenues and ${newcomers.length} wandering cultivator${newcomers.length === 1 ? "" : "s"} settle in.`];
 }
 
 export function ensureMarketDemand(c) {
@@ -4583,7 +4583,7 @@ export function openTradeRoute(c, fromId, toId) {
   World.shiftProsperity(from, 6);
   World.shiftProsperity(to, 6);
   World.syncLocation(c);
-  return [`Caravans open a new trade route between ${from.name} and ${to.name}.`];
+  return [`✦ Guild banners raise along newly cleared mountain passes — a direct trade road (商道通衢) now links ${from.name} and ${to.name}!`];
 }
 
 export function activeCalamities(c) {
@@ -4628,7 +4628,7 @@ export function tickCalamities(c, rng = new RNG()) {
     if (site) {
       const spec = rng.choice(D.WORLD_CALAMITIES);
       active.push({ key: spec.key, locId: site.id, locations: [site.id], startAge: c.age, endAge: c.age + spec.severity + 2 });
-      const line = `${spec.name} has erupted at ${site.name}.`;
+      const line = `☄ A World Calamity — ${spec.name} (${spec.cn}) — has erupted at ${site.name}!`;
       recordRumor(c, line, "calamity", site.id);
       lines.push(line);
     }
@@ -4664,7 +4664,7 @@ export function quellCalamity(c, locId, rng = new RNG()) {
   }
   World.shiftVein(loc, 1);
   World.syncLocation(c);
-  const text = `You quell ${spec.name} at ${loc.name}.`;
+  const text = `✦ You quell the ${spec.name} (${spec.cn}) at ${loc.name} — skies clear across the border and grateful crowds hail your name!`;
   recordRumor(c, text, "calamity", locId);
   recordEraDeed(c, text, "calamity", locId);
   Meta.unlock("calamity_breaker");
@@ -4676,8 +4676,8 @@ export function exploitCalamity(c, locId, rng = new RNG()) {
   const calamity = calamityAtLoc(c, locId);
   const spec = D.CALAMITY_BY_KEY[calamity?.key];
   if (!c.alive || !loc || !spec || !(c.realm >= spec.minRealm))
-    return ["You need an active calamity and sufficient cultivation to harvest its power."];
-  if (calamity.lastHarvestAge === c.age) return ["You have already harvested this calamity this year."];
+    return ["You need an active calamity and sufficient cultivation to harvest its chaotic essence."];
+  if (calamity.lastHarvestAge === c.age) return ["You have already plundered this calamity's chaos this year."];
   calamity.lastHarvestAge = c.age;
   c.spiritStones += spec.exploitGain;
   grantSpecialty(c, "beast_core", rng.randint(1, spec.severity));
@@ -4686,8 +4686,8 @@ export function exploitCalamity(c, locId, rng = new RNG()) {
   World.shiftSentiment(loc, -18);
   World.shiftUnrest(loc, 5);
   World.syncLocation(c);
-  const text = `You plunder ${spec.name} at ${loc.name} for ${spec.exploitGain} stones, beast cores, and qi.`;
-  recordRumor(c, text, "calamity", locId);
+  const text = `☠ Amid smoke and wailing at ${loc.name}, you siphon the ${spec.name}'s chaos for ${spec.exploitGain} spirit stones, beast cores, and surging qi.`;
+  recordRumor(c, `${c.name} plundered the ${spec.name} at ${loc.name} while mortals suffered.`, "calamity", locId);
   return [text];
 }
 
@@ -4724,14 +4724,14 @@ export function holdDaoLecture(c, rng = new RNG()) {
   c.daoInsight += rng.randint(8, 12);
   World.syncLocation(c);
   Meta.unlock("dao_preacher");
-  const text = `You hold a Dao lecture at ${loc.name}, sharing the fruits of your cultivation.`;
-  recordRumor(c, text, "lecture", loc.id);
+  const text = `✦ Golden lotus-light lingers as you hold a Public Dao Lecture (开坛讲道) in ${loc.name} — listeners bow in enlightenment and peace settles over the streets.`;
+  recordRumor(c, `${c.name} held a Public Dao Lecture at ${loc.name}.`, "lecture", loc.id);
   return [text];
 }
 
 export function mediateSectWar(c, sectA, sectB, rng = new RNG()) {
   if (!c.alive || sectA === sectB || !SECT_KEYS.includes(sectA) || !SECT_KEYS.includes(sectB)
-    || !mediateSectTruce(c, sectA, sectB)) return ["Choose two sects at war to mediate a truce."];
+    || !mediateSectTruce(c, sectA, sectB)) return ["Choose two sects currently at war to broker peace."];
   const locations = c.world?.locations || [];
   for (const loc of locations) {
     const opponent = loc.controlSect === sectA ? sectB : loc.controlSect === sectB ? sectA : null;
@@ -4744,36 +4744,36 @@ export function mediateSectWar(c, sectA, sectB, rng = new RNG()) {
   c.karma += 20;
   c.reputation += 15;
   World.syncLocation(c);
-  return [`You broker a truce between the ${sectShort(sectA)} and the ${sectShort(sectB)}.`];
+  return [`✦ Under your mediation (调停宗战), the ${sectShort(sectA)} and ${sectShort(sectB)} sheathe their swords and seal a border truce!`];
 }
 
 export function inciteSectWar(c, sectA, sectB, rng = new RNG()) {
   if (!c.alive || sectA === sectB || !SECT_KEYS.includes(sectA) || !SECT_KEYS.includes(sectB))
-    return ["Choose two different sects."];
+    return ["Choose two distinct sects."];
   const w = ensureSectWorld(c);
   if (w[sectA].broken || w[sectB].broken || ["ally", "war"].includes(sectRelOf(c, sectA, sectB)))
-    return ["Only standing sects that are neither allied nor at war can be incited."];
+    return ["Only standing sects that are neither allied nor already at war may be incited."];
   const cost = 160;
   if (!(c.spiritStones >= cost) || ![sectA, sectB].includes(c.intel?.exposedSect))
-    return [`Inciting war requires ${cost} stones and intelligence on one of the two sects.`];
+    return [`Stoking a proxy war requires ${cost} spirit stones and Pavilion intelligence on one of the two sects.`];
   c.spiritStones -= cost;
   c.intel.exposedSect = null;
   w[sectA].rel[sectB] = w[sectB].rel[sectA] = "war";
   w[sectA].warYears[sectB] = w[sectB].warYears[sectA] = 0;
   c.karma -= rng.randint(16, 22);
-  const text = `War erupts between the ${sectShort(sectA)} and the ${sectShort(sectB)}.`;
+  const text = `⚔ Whispered schemes bear bitter fruit — war erupts between ${sectShort(sectA)} and ${sectShort(sectB)}!`;
   recordRumor(c, text, "sectwar", World.sectSeat(c, sectA)?.id ?? c.location);
   return [text];
 }
 
 export function restoreFallenSect(c, sectKey) {
   if (!c.alive || !SECT_KEYS.includes(sectKey) || sectKey === c.sectKey)
-    return ["Choose an outside sect to restore."];
+    return ["Choose an outside fallen sect to rebuild."];
   const sect = ensureSectWorld(c)[sectKey], seat = World.sectSeat(c, sectKey);
   const cost = 420, prestige = 60;
-  if (!sect.broken || !seat) return ["Only a fallen sect with a known seat can be restored."];
+  if (!sect.broken || !seat) return ["Only a shattered sect with a known mountain seat may be restored."];
   if (!(c.spiritStones >= cost) || !(c.ownSect?.prestige >= prestige))
-    return [`Restoration requires ${cost} stones and ${prestige} prestige from your founded sect.`];
+    return [`Rebuilding ${sectShort(sectKey)} requires ${cost} spirit stones and ${prestige} prestige from your founded sect.`];
   c.spiritStones -= cost;
   c.ownSect.prestige -= prestige;
   sect.broken = 0;
@@ -4784,14 +4784,14 @@ export function restoreFallenSect(c, sectKey) {
   World.shiftProsperity(seat, 15);
   World.shiftSentiment(seat, 12);
   World.syncLocation(c);
-  return [`You restore the ${sectShort(sectKey)} at ${seat.name} and seal an alliance.`];
+  return [`✦ New bells ring atop ${seat.name} — you rebuild the ${sectShort(sectKey)} (重立山门) and bind them in sworn alliance!`];
 }
 
 export function collectDreadTribute(c, locId) {
   const loc = World.locById(c, locId);
   if (!c.alive || !loc || !(c.realm >= 4) || regionalSentiment(c, locId).score > -45)
-    return ["Dread tribute requires Realm 4 and regional sentiment of −45 or lower."];
-  if (c.lastDreadTributeAge === c.age) return ["You have already exacted dread tribute this year."];
+    return ["Exacting Dread Tribute demands Golden Core (Realm 4+) and regional dread (−45 sentiment or lower)."];
+  if (c.lastDreadTributeAge === c.age) return ["You have already exacted Dread Tribute this year."];
   c.lastDreadTributeAge = c.age;
   const stones = 40 + Math.floor((loc.prosperity ?? 50) / 2);
   c.spiritStones += stones;
@@ -4800,19 +4800,19 @@ export function collectDreadTribute(c, locId) {
   World.shiftUnrest(loc, 10);
   World.shiftSentiment(loc, -8);
   World.syncLocation(c);
-  const text = `You extort ${stones} stones and 5 herbs from ${loc.name}.`;
-  recordRumor(c, text, "tribute", locId);
+  const text = `☠ Trembling elders lay ${stones} spirit stones and 5 spirit herbs before your cloak at ${loc.name} (索取供奉).`;
+  recordRumor(c, `${c.name} exacted fearful tribute from ${loc.name}.`, "tribute", locId);
   return [text];
 }
 
 export function performEraRitual(c, ritualKey, rng = new RNG()) {
   const ritual = Object.hasOwn(D.ERA_RITUAL_BY_KEY, ritualKey) && D.ERA_RITUAL_BY_KEY[ritualKey];
-  if (!c.alive || !c.world || !ritual) return ["Choose a known era ritual."];
-  if (c.era === ritual.targetEra) return ["The realm is already in the era this rite invokes."];
+  if (!c.alive || !c.world || !ritual) return ["Choose a known celestial ritual."];
+  if (c.era === ritual.targetEra) return ["Heaven's tide already flows in the era this rite invokes."];
   if (!(c.realm >= ritual.minRealm) || !(c.arraySkill >= ritual.minArray)
     || !(c.spiritStones >= ritual.stones) || !(c.herbs >= ritual.herbs)
     || !(c.karma >= ritual.karmaReq) || (ritual.maxKarma != null && c.karma > ritual.maxKarma))
-    return [`You do not meet the cultivation, material, or karma requirements for ${ritual.name}.`];
+    return [`You do not yet meet the realm, formation, material, or karmic threshold for ${ritual.name}.`];
   c.spiritStones -= ritual.stones;
   c.herbs -= ritual.herbs;
   c.karma += ritual.karmaDelta;
@@ -4820,12 +4820,12 @@ export function performEraRitual(c, ritualKey, rng = new RNG()) {
   const score = (previous?.era === ritual.targetEra ? previous.score : 0) + ritual.momentum;
   if (score < 100) {
     c.world.eraMomentum = { era: ritual.targetEra, score };
-    return [`You perform ${ritual.name}. Era momentum rises to ${score}/100.`];
+    return [`✦ Celestial banners stir above the clouds as you conduct ${ritual.name} (${ritual.cn}) — Era Momentum climbs to ${score}/100.`];
   }
   c.era = ritual.targetEra;
   c.eraYears = rng.randint(25, 54);
   c.world.eraMomentum = { era: null, score: 0 };
-  const text = `${ritual.name} ushers in the ${D.eraAt(c.era)[1]}.`;
+  const text = `✦ The firmament answers ${ritual.name} (${ritual.cn}) — a new era dawns: ${D.eraAt(c.era)[1]}!`;
   recordEraDeed(c, text, "era");
   Meta.unlock("era_turner");
   return [text];
@@ -4834,11 +4834,11 @@ export function performEraRitual(c, ritualKey, rng = new RNG()) {
 export function buildLandmark(c, locId, key) {
   const loc = World.locById(c, locId);
   const spec = Object.hasOwn(D.LANDMARK_BY_KEY, key) && D.LANDMARK_BY_KEY[key];
-  if (!c.alive || !loc || !spec) return ["Choose a site and a known landmark."];
-  if (loc.landmark) return ["This site already has a landmark."];
+  if (!c.alive || !loc || !spec) return ["Choose a valid location and landmark blueprint."];
+  if (loc.landmark) return ["A great monument already crowns this location."];
   if (!(c.realm >= spec.minRealm) || !(c.arraySkill >= spec.minArray)
     || !(c.spiritStones >= spec.stones) || !(c.herbs >= spec.herbs) || !(c.specialties?.[spec.specialty] >= 1))
-    return [`Building ${spec.name} requires Realm ${spec.minRealm}, ${spec.minArray} Array Mastery, ${spec.stones} stones, ${spec.herbs} herbs, and ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
+    return [`Constructing ${spec.name} requires ${D.REALMS[spec.minRealm][0]}, ${spec.minArray} Array Mastery, ${spec.stones} stones, ${spec.herbs} herbs, and 1 ${D.SPECIALTY_BY_KEY[spec.specialty].name}.`];
   c.spiritStones -= spec.stones;
   c.herbs -= spec.herbs;
   c.specialties[spec.specialty]--;
@@ -4847,7 +4847,7 @@ export function buildLandmark(c, locId, key) {
   World.shiftUnrest(loc, -spec.unrestReduce);
   World.shiftSentiment(loc, 10);
   World.syncLocation(c);
-  const text = `You build the ${spec.name} at ${loc.name}.`;
+  const text = `✦ Carved jade and formation stone rise above ${loc.name} — you raise the ${spec.name} (${spec.cn}) for ages to come!`;
   recordEraDeed(c, text, "landmark", locId);
   recordSiteLegacy(c, loc, "landmark", { landmarkKey: key }, text);
   Meta.unlock("realm_architect");
