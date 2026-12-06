@@ -2380,3 +2380,33 @@ body::after {
 .wm-node.has-landmark {
   border-color: rgba(112, 224, 186, .85) !important;
 }
+
+/* ==================== Wave 6 Celestial Destiny & Bloodline Burst ==================== */
+.wm-badge-starfall {
+  background: radial-gradient(circle, #c8d8ff 0%, #3d4da8 100%);
+  color: #f6f8ff;
+  box-shadow: 0 0 11px rgba(132, 162, 255, .9);
+}
+.wm-badge-assembly {
+  background: radial-gradient(circle, #ffe49c 0%, #b56c18 100%);
+  color: #1c1004;
+  box-shadow: 0 0 11px rgba(245, 198, 92, .9);
+}
+.wm-node.has-starfall {
+  border-color: rgba(146, 174, 255, .9) !important;
+  box-shadow: 0 0 11px rgba(132, 162, 255, .55);
+}
+.wm-node.has-assembly {
+  border-color: rgba(246, 200, 96, .92) !important;
+  box-shadow: 0 0 12px rgba(246, 200, 96, .6);
+}
+.gc-burst-btn {
+  border-color: rgba(235, 108, 126, .68) !important;
+  color: #ffd3da !important;
+  background: linear-gradient(135deg, rgba(145, 28, 52, .35), rgba(32, 16, 28, .7)) !important;
+}
+.gc-fx.fx-burst {
+  color: #ffd996;
+  text-shadow: 0 0 10px rgba(238, 92, 118, .95);
+  font-weight: 700;
+}
