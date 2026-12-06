@@ -1119,6 +1119,7 @@ export function playerSkills(c) { return C.playerSkills(c); }
 
 export function canBloodlineBurst(B) {
   return !B.over && B.cur?.side === "player" && B.player?.hp > 1 && !B.bloodlineBurstUsed
+    && (B.c?.bloodline?.rank ?? 0) >= 1
     && Object.hasOwn(D.BLOODLINE_BY_KEY, B.c?.bloodline?.key);
 }
 
@@ -1215,7 +1216,13 @@ export function playerTalisman(B, id, tx, ty) {
     }
     case "shield": grantShield(B, u, u.maxHp * t.value, t.name); break;
     case "heal": restoreHp(B, u, u.maxHp * t.value, t.name); break;
-    case "escape": B.over = true; B.outcome = "flee"; break;
+    case "escape":
+      B.over = true; B.outcome = "flee";
+      if (!B.nonLethal && !B.vowBroken && B.c?.vows?.some(v => (typeof v === "string" ? v : v?.key) === "unbroken_blade")) {
+        B.vowBroken = "unbroken_blade";
+        lines.push("Fleeing the field shatters your Vow of the Unbroken Blade.");
+      }
+      break;
   }
   return completePlayerAction(B, lines);
 }
@@ -1224,7 +1231,7 @@ export function playerWithdraw(B) {
   if (!activePlayer(B) || !B.canFlee) return { fled: false };
   const u = B.player, c = u.ref;
   const lines = [];
-  if (!B.vowBroken && B.c?.vows?.includes("unbroken_blade")) {
+  if (!B.nonLethal && !B.vowBroken && B.c?.vows?.some(v => (typeof v === "string" ? v : v?.key) === "unbroken_blade")) {
     B.vowBroken = "unbroken_blade";
     lines.push("Turning to retreat shatters your Vow of the Unbroken Blade.");
   }
@@ -1261,6 +1268,9 @@ export function finishGridBattle(B) {
       lines.push(`☠ ${puppet.name} was destroyed on the field and needs repair.`);
       c.log?.push([c.age, lines.at(-1)]);
     }
+  }
+  if (!B.nonLethal && (B.vowBroken || B.outcome === "flee") && typeof E.checkVowIntegrity === "function") {
+    lines.push(...E.checkVowIntegrity(c, "flee"));
   }
   if (!B.tribulation && !B.nonLethal && c.realm >= 2 && slain.some(demonFoe)
       && E.armArc(c, "soulpoison", rng, 0.12 + (1 - frac) * 0.10)) {

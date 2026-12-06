@@ -345,7 +345,7 @@ export function playerCombatStats(c) {
   const rank = c.bloodline?.rank ?? 0;
   const constellation = D.CONSTELLATION_BY_KEY[c.world?.constellation];
   const tenet = c.ownSect ? D.LINEAGE_TENET_BY_KEY[c.lineageTenet] : undefined;
-  const vowAtk = c.vows?.reduce((sum, key) => sum + (D.VOW_BY_KEY[key]?.atkBonus ?? 0), 0) ?? 0;
+  const vowAtk = c.vows?.reduce((sum, v) => sum + (D.VOW_BY_KEY[typeof v === "string" ? v : v?.key]?.atkBonus ?? 0), 0) ?? 0;
   const corpseAtk = c.severedCorpses?.reduce((sum, key) => sum + (D.CORPSE_BY_KEY[key]?.atkBonus ?? 0), 0) ?? 0;
   const waveAtk = rank * (bloodline?.atkPerRank ?? 0) + (constellation?.atkBonus ?? 0)
     + (activeOmen(c)?.atkBonus ?? 0) + (tenet?.atkBonus ?? 0) + vowAtk + corpseAtk;

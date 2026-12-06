@@ -4989,7 +4989,10 @@ function migrateCelestialState(c) {
   }
   c.heartDemonHaze = clamp(Number.isFinite(c.heartDemonHaze) ? c.heartDemonHaze : 0, 0, 100);
   c.starCores = Number.isSafeInteger(c.starCores) ? Math.max(0, c.starCores) : 0;
-  c.vows = c.vows.filter(vow => celestialEntry(D.VOW_BY_KEY, vow?.key)).slice(0, 2);
+  c.vows = c.vows
+    .map(v => (typeof v === "string" ? { key: v, age: c.age || 0 } : v))
+    .filter(vow => celestialEntry(D.VOW_BY_KEY, vow?.key))
+    .slice(0, 2);
   c.karmaLinks = c.karmaLinks.slice(-8);
   if (c.bloodline && !celestialEntry(D.BLOODLINE_BY_KEY, c.bloodline.key)) c.bloodline = null;
   if (c.bloodline) {
@@ -5132,20 +5135,23 @@ function vowViolation(c, key, trigger, opts) {
   }
 }
 
+const vowKeyOf = v => (typeof v === "string" ? v : v?.key);
+
 export function swearHeavenlyVow(c, key) {
   const vow = celestialEntry(D.VOW_BY_KEY, key);
   c.vows ||= [];
-  if (!c.alive || !vow || c.vows.length >= 2 || c.vows.some(entry => entry.key === key) ||
-      c.brokenVows?.some(entry => entry.key === key) || vowViolation(c, key, "swear", {}))
+  if (!c.alive || !vow || c.vows.length >= 2 || c.vows.some(entry => vowKeyOf(entry) === key) ||
+      c.brokenVows?.some(entry => vowKeyOf(entry) === key) || vowViolation(c, key, "swear", {}))
     return celestialResult(false, "You cannot swear that Heavenly Vow.");
   c.vows.push({ key, age: c.age });
   return celestialResult(true, `You swear the ${vow.name}.`, { vow });
 }
 
 export function breakVow(c, key, reason) {
-  const index = c.vows?.findIndex(vow => vow.key === key) ?? -1;
+  const index = c.vows?.findIndex(vow => vowKeyOf(vow) === key) ?? -1;
   if (index < 0) return celestialResult(false, "That vow is inactive.");
-  const [sworn] = c.vows.splice(index, 1);
+  const [swornRaw] = c.vows.splice(index, 1);
+  const sworn = typeof swornRaw === "string" ? { key: swornRaw, age: c.age } : swornRaw;
   const vow = D.VOW_BY_KEY[key];
   (c.brokenVows ||= []).push({ ...sworn, brokenAge: c.age, reason });
   shiftHeartDemonHaze(c, vow.backlashHaze, reason);
@@ -5153,8 +5159,11 @@ export function breakVow(c, key, reason) {
 }
 
 export function checkVowIntegrity(c, trigger, opts = {}) {
-  return (c.vows || []).slice().flatMap(({ key }) => vowViolation(c, key, trigger, opts)
-    ? breakVow(c, key, opts.reason || D.VOW_BY_KEY[key].rule).messages : []);
+  return (c.vows || []).slice().flatMap(v => {
+    const key = vowKeyOf(v);
+    return key && vowViolation(c, key, trigger, opts)
+      ? breakVow(c, key, opts.reason || D.VOW_BY_KEY[key].rule).messages : [];
+  });
 }
 
 export function recordKarmaLink(c, npcName, kind, reason) {
@@ -5486,7 +5495,7 @@ export function invokeAscendedAncestor(c, immortalId, rng = new RNG()) {
 function celestialModifier(c, stat) {
   let bonus = (currentConstellation(c)[stat] || 0) + (activeOmen(c)?.[stat] || 0) +
     (lineageTenetOf(c)?.[stat] || 0) + (grottoBonus(c)[stat] || 0);
-  for (const { key } of c.vows || []) bonus += D.VOW_BY_KEY[key]?.[stat] || 0;
+  for (const v of c.vows || []) bonus += D.VOW_BY_KEY[vowKeyOf(v)]?.[stat] || 0;
   for (const key of c.severedCorpses || []) bonus += D.CORPSE_BY_KEY[key]?.[stat] || 0;
   const blood = celestialEntry(D.BLOODLINE_BY_KEY, c.bloodline?.key);
   if (blood && stat === "cultBonus") bonus += blood.cultPerRank * c.bloodline.rank;
@@ -5503,8 +5512,8 @@ export function tickCelestialYear(c, rng) {
   world.constellation = D.CONSTELLATIONS[(index + 1) % D.CONSTELLATIONS.length].key;
   if (c.omenSeal?.age < c.age) c.omenSeal = null;
   const lines = checkVowIntegrity(c, "yearly");
-  for (const { key } of c.vows || [])
-    c.daoHeart = clamp(c.daoHeart + (D.VOW_BY_KEY[key]?.daoHeartYear || 0), 0, DAO_HEART_MAX);
+  for (const v of c.vows || [])
+    c.daoHeart = clamp(c.daoHeart + (D.VOW_BY_KEY[vowKeyOf(v)]?.daoHeartYear || 0), 0, DAO_HEART_MAX);
   const tenet = lineageTenetOf(c);
   if (tenet) {
     c.spiritStones += tenet.yearlyStones;
