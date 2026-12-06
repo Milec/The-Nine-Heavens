@@ -15,6 +15,7 @@ import * as L from "../web/life.js";
 import * as D from "../web/data.js";
 import * as C from "../web/combat.js";
 import * as G from "../web/gridcombat.js";
+import * as MG from "../web/minigames.js";
 import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
 import * as W from "../web/world.js";
@@ -3640,6 +3641,125 @@ function testConsolidationSynergiesAndNavigation() {
   assert(!/\bMeta\./.test(uiSrc), "web/ui.js keeps strictly lowercase meta.*");
 }
 
+function testInteractiveMinigames() {
+  const rng = new E.RNG(99001);
+  const c = L.bornCharacter(rng, "Artisan Shen", "female", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 55; c.realm = 6; c.spiritStones = 8000; c.herbs = 200;
+  c.soul = 85; c.constitution = 80; c.comprehension = 80; c.luck = 80;
+  c.alchemySkill = 60; c.arraySkill = 50; c.talismanSkill = 45;
+  c.specialties = { ...(c.specialties || {}), cloud_jade: 3, starfall_ore: 3 };
+  c.netherEssence = 5;
+  W.ensureWorld(c, rng);
+
+  // 1. Heavenly Tribulation Trial + Grid Opening Shield carry-over
+  const trib = MG.createTribulationTrial(c, new E.RNG(101));
+  assert(trib.waves.length === 3 && !trib.done, "tribulation trial creates 3 sky-bolt waves");
+  while (!trib.done) MG.resolveTribulationWave(trib, trib.waves[trib.waveIdx].best);
+  const tSum = MG.tribulationSummary(trib);
+  assert(tSum.rating === "Heaven-Defying" && tSum.score === 6 && tSum.foePowerMult < 0.85,
+    `perfect tribulation trial weakens avatar (${tSum.rating}, mult=${tSum.foePowerMult})`);
+  const tribBattle = G.createGridBattle(c, { enemies: [C.makeTribulation(c, new E.RNG(102))], tribulation: true, startShieldPct: 0.25 }, new E.RNG(103));
+  assert(tribBattle.player.shield >= tribBattle.player.maxHp * 0.24, "startShieldPct carries Tribulation Aegis onto grid");
+
+  // 2. Artifact Forging & Refinement Anvil
+  const ft = MG.createForgeTrial(c, new E.RNG(104), { mode: "forge" });
+  for (let i = 0; i < 3; i++) MG.strikeForgeAnvil(ft, ft.target, new E.RNG(105 + i));
+  assert(ft.phase === "quench" && ft.quality === 6, "3 bullseye anvil strikes reach quench phase with quality 6");
+  MG.quenchForge(ft, "starlight");
+  const fSum = MG.forgeSummary(ft);
+  assert(ft.done && fSum.grade === "Masterwork" && fSum.bonusRefine === 1 && fSum.bonusElev === 0.35,
+    `Masterwork forge summary grants +1 refinement and +35% elevation (${fSum.grade})`);
+  const prevArts = c.artifacts.length;
+  E.forgeArtifact(c, new E.RNG(109), "cloud_jade", "weapon", "Masterwork Blade", { bonusElev: fSum.bonusElev, bonusRefine: fSum.bonusRefine });
+  const newKey = c.artifacts[prevArts];
+  assert(E.refineLevel(c, newKey) === 1, "Masterwork forged artifact starts pre-refined at +1");
+  const rt = MG.createForgeTrial(c, new E.RNG(110), { mode: "refine" });
+  for (let i = 0; i < 3; i++) MG.strikeForgeAnvil(rt, rt.target, new E.RNG(111 + i));
+  assert(rt.done && MG.forgeSummary(rt).refineChanceBonus === 0.22, "perfect refine anvil trial grants +22% refine chance");
+
+  // 3. Talisman Brushwork Trace (standard + Immortal)
+  const talT = MG.createTalismanTrial(c, D.TALISMANS.thunder, new E.RNG(115), false);
+  assert(talT.pattern.length === 4, "standard talisman has 4-stroke pattern");
+  for (const cell of talT.pattern) MG.tapTalismanNode(talT, cell);
+  const talSum = MG.talismanSummary(talT);
+  assert(talT.done && !talT.failed && talSum.rating === "Divine Script" && talSum.bonusYield === 1 && talSum.bonusChance === 0.25,
+    "clean brushwork yields Divine Script (+25% chance, +1 yield)");
+  const immBefore = c.immortalTalismans?.sword_rain || 0;
+  E.engraveImmortalTalisman(c, "sword_rain", new E.RNG(116), { bonusYield: talSum.bonusYield, bonusSkill: talSum.bonusSkill });
+  assert((c.immortalTalismans.sword_rain - immBefore) === 2, "Divine Script brushwork yields 2x Immortal Talisman Scroll");
+  const failTal = MG.createTalismanTrial(c, D.TALISMANS.thunder, new E.RNG(117), false);
+  const wrongCell = [0,1,2,3,4,5,6,7,8].find(i => i !== failTal.pattern[0]);
+  while (!failTal.done) MG.tapTalismanNode(failTal, wrongCell);
+  assert(failTal.failed && MG.talismanSummary(failTal).rating === "Blotted", "exceeding maxSmudges fails brushwork cleanly");
+
+  // 4. Five-Elements Formation Circuit (including cyclic rotational symmetry + craft discount)
+  assert(MG.isCycleAligned(["Earth", "Metal", "Water", "Wood", "Fire"]), "cyclic rotation of Five Elements counts as aligned");
+  const arrT = MG.createArrayTrial(c, "craft", new E.RNG(120));
+  assert(!MG.isCycleAligned(arrT.nodes), "new formation puzzle starts scrambled");
+  // Solve directly by placing each element into canonical slot
+  const canon = MG.FIVE_ELEMENTS_CYCLE.map(e => e.key);
+  for (let i = 0; i < 5 && !arrT.done; i++) {
+    if (arrT.nodes[i] !== canon[i]) {
+      const j = arrT.nodes.indexOf(canon[i]);
+      MG.swapArrayNodes(arrT, i, j);
+    }
+  }
+  const arrSum = MG.arraySummary(arrT);
+  assert(arrT.solved && arrSum.discount === 0.25, "solving Five-Elements circuit unlocks 25% material discount");
+  const stonesBefore = c.spiritStones;
+  const specArr = D.BATTLE_ARRAYS[0];
+  E.craftBattleArray(c, specArr.key, { discount: arrSum.discount, bonusYield: 1 });
+  assert(stonesBefore - c.spiritStones === Math.round(specArr.stones * 0.75), "craftBattleArray honors 25% resonance discount");
+
+  // 5. Celestial Star-Chart Astrolabe (100% solvability across 50 random seeds + omen choice)
+  for (let s = 1; s <= 50; s++) {
+    const st = MG.createStarChartTrial(c, new E.RNG(200 + s));
+    const solveRing = (idx) => {
+      const v = st.rings[idx];
+      if (v === 0) return;
+      const steps = v <= 3 ? v : 6 - v;
+      const dir = v <= 3 ? -1 : 1;
+      for (let k = 0; k < steps && !st.done; k++) MG.rotateStarRing(st, idx, dir);
+    };
+    solveRing(0); solveRing(1); solveRing(2);
+    assert(st.aligned && st.done, `Star-Chart Astrolabe seed ${s} is solvable within move budget`);
+  }
+  c.lastDivinationAge = -1; const insBefore = c.daoInsight || 0;
+  const divRes = E.divineStarChart(c, new E.RNG(260), "auspice_blade", { bonusClarity: 0.25, bonusInsight: 8 });
+  assert(divRes.ok && E.activeOmen(c)?.key === "auspice_blade" && c.daoInsight >= insBefore + 8,
+    "aligned astrolabe grants chosen omen seal and +8 Dao Insight");
+
+  // 6. Mystery Relic Spirit-Sense Probe
+  E.captureSpiritInsect(c, "void_moths");
+  const appT = MG.createAppraisalTrial(c, "sealed_casket", new E.RNG(300));
+  assert(appT.probesLeft >= 4, "Void-Moths / high Soul grant bonus relic probes");
+  MG.probeRelicCell(appT, appT.coreIdx);
+  assert(appT.found && appT.done && MG.appraisalSummary(appT).bonusScore === 18, "pinpointing Spirit-Core grants +18 appraisal score");
+  const appNear = MG.createAppraisalTrial(c, "cracked_embryo", new E.RNG(301));
+  const cr = Math.floor(appNear.coreIdx / 3), cc = appNear.coreIdx % 3;
+  const adjIdx = (cr > 0 ? (cr - 1) * 3 + cc : (cr + 1) * 3 + cc);
+  MG.probeRelicCell(appNear, adjIdx);
+  assert(appNear.probed[adjIdx].heat === "blazing" && MG.appraisalSummary(appNear).bonusScore === 8,
+    "adjacent probe reports blazing heat and +8 near-resonance bonus");
+
+  // 7. Heavenly Flame Subjugation
+  const flT = MG.createFlameTrial(c, "earth_core", new E.RNG(310));
+  while (!flT.done) MG.actFlameTrial(flT, flT.intent.best, new E.RNG(311 + flT.round));
+  const flSum = MG.flameSummary(flT);
+  assert(flSum.rating === "Lotus Subdued" && flSum.bonusChance === 0.25,
+    `countering flame intents yields Lotus Subdued (+25% chance, got ${flSum.rating})`);
+
+  // 8. UI & Service Worker wiring checks
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  assert(swSrc.includes("./minigames.js"), "sw.js precaches ./minigames.js");
+  for (const fn of ["startTribulationTrial", "startForgeMini", "startTalismanMini", "startArrayMini", "startStarChartMini", "startAppraisalMini", "startFlameMini", "startAncientBrew"]) {
+    assert(uiSrc.includes(`function ${fn}(`), `web/ui.js defines ${fn}`);
+  }
+  assert(uiSrc.includes("state.mgCleanup"), "web/ui.js cleans up mini-game animation loops on overlay close");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js still has zero uppercase Meta.* references");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3700,6 +3820,7 @@ try {
   test("wave 7 narrative & art: 35 Gemini events/dialogues/sagas & 9 bespoke WebP artworks verified", testWave7NarrativeAndArt);
   test("wave 7 review fixes: vault eviction guard, insect rank/XP persistence, consign cap, forbidden targeting, abyss saga, legacy seat, repair cost, connected tribute & Heaven appraisal", testWave7ReviewFixes);
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
+  test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

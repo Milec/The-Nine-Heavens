@@ -176,7 +176,7 @@ export function refineChance(c, key) {
   return clamp(0.92 - lvl * 0.12 + skill, 0.2, 0.95);
 }
 export const canRefine = (c, key) => c.artifacts.includes(key) && refineLevel(c, key) < REFINE_MAX;
-export function refineTreasure(c, key, rng) {
+export function refineTreasure(c, key, rng, opts = {}) {
   if (!artifactMeta(c, key) || !c.artifacts.includes(key)) return ["You do not possess that treasure."];
   if (refineLevel(c, key) >= REFINE_MAX) return ["This treasure is refined to its limit — its spirit can bear no more."];
   const cost = refineCost(c, key);
@@ -184,7 +184,8 @@ export function refineTreasure(c, key, rng) {
   c.spiritStones -= cost;
   if (!c.refinement) c.refinement = {};
   const name = artifactMeta(c, key)[1];
-  if (rng.random() < refineChance(c, key)) {
+  const chance = clamp(refineChance(c, key) + (opts.bonusChance || 0), 0.1, 0.98);
+  if (rng.random() < chance) {
     c.refinement[key] = refineLevel(c, key) + 1;
     note(c, `Refined the ${name} to +${c.refinement[key]} (祭炼).`);
     return [`✦ You feed spirit stones into the ${name}'s spirit-fire. The treasure hums and brightens — refined to +${c.refinement[key]}!`];
@@ -2117,15 +2118,15 @@ export function buyTalisman(c, key, rng) {
   return [`You buy a ${t.name} for ${p} stones.`];
 }
 // Inscribe a talisman yourself (a deed): costs herbs; soul & comprehension ease it.
-export function inscribeTalisman(c, key, rng) {
+export function inscribeTalisman(c, key, rng, opts = {}) {
   const t = D.TALISMANS[key]; if (!t) return ["No such talisman."];
   if (c.herbs < t.herbs) return [`You need ${t.herbs} spirit herbs to inscribe a ${t.name}; you have ${c.herbs}.`];
   if (!c.talismans) c.talismans = {};
   c.herbs -= t.herbs;
-  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004, 0.1, 0.97);
+  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004 + (opts.bonusChance || 0), 0.1, 0.98);
   if (rng.random() <= chance) {
-    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4));
-    const n = 1 + (rng.random() < 0.30 ? 1 : 0);
+    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4) + (opts.bonusSkill || 0));
+    const n = 1 + (rng.random() < 0.30 ? 1 : 0) + (opts.bonusYield || 0);
     c.talismans[key] = (c.talismans[key] || 0) + n;
     return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success · Talisman ${c.talismanSkill}/100)`];
   }
@@ -3379,30 +3380,34 @@ export function tickGeography(c, rng) {
   World.syncLocation(c);
 }
 
-export function trainArray(c, rng) {
+export function trainArray(c, rng, opts = {}) {
   if (!c.alive || c.arraySkill >= 100) return ["Your formation mastery cannot increase further."];
-  const gain = rng.randint(2, 5);
+  const gain = rng.randint(2, 5) + (opts.bonusSkill || 0);
   c.arraySkill = clamp((c.arraySkill || 0) + gain, 0, 100);
   if (c.arraySkill >= 50) Meta.unlock("array_master");
-  return [`You study the flow between formation nodes. (Formation mastery ${c.arraySkill}/100)`];
+  return [`You study the flow between formation nodes (+${gain}). (Formation mastery ${c.arraySkill}/100)`];
 }
 
-function payFormation(c, spec) {
+function payFormation(c, spec, discount = 0) {
   if (!Object.hasOwn(spec || {}, "minSkill")) return "Unknown formation.";
   if ((c.arraySkill || 0) < spec.minSkill) return `Requires formation mastery ${spec.minSkill}.`;
-  if (c.spiritStones < spec.stones || c.herbs < spec.herbs)
-    return `Requires ${spec.stones} stones and ${spec.herbs} herbs.`;
-  c.spiritStones -= spec.stones;
-  c.herbs -= spec.herbs;
+  const mult = clamp(1 - (discount || 0), 0.5, 1);
+  const stones = Math.max(0, Math.round(spec.stones * mult));
+  const herbs = Math.max(0, Math.round(spec.herbs * mult));
+  if (c.spiritStones < stones || c.herbs < herbs)
+    return `Requires ${stones} stones and ${herbs} herbs.`;
+  c.spiritStones -= stones;
+  c.herbs -= herbs;
   return null;
 }
 
-export function craftBattleArray(c, key) {
-  const spec = D.BATTLE_ARRAY_BY_KEY[key], error = payFormation(c, spec);
+export function craftBattleArray(c, key, opts = {}) {
+  const spec = D.BATTLE_ARRAY_BY_KEY[key], error = payFormation(c, spec, opts.discount || 0);
   if (error) return [error];
   const stock = c.battleArrays ||= {};
-  stock[key] = (stock[key] || 0) + 1;
-  return [`You inscribe a ${spec.name} for battle.`];
+  const count = 1 + (opts.bonusYield || 0);
+  stock[key] = (stock[key] || 0) + count;
+  return [`You inscribe ${count > 1 ? `${count}× ` : "a "}${spec.name} for battle${opts.discount ? " (resonance discount!)" : ""}.`];
 }
 
 function installWard(c, field, key) {
@@ -3505,7 +3510,7 @@ export function artifactMeta(c, key) {
   return [key, name, slot, grade, effects, desc, element];
 }
 
-export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
+export function forgeArtifact(c, rng, material, slot = "weapon", name = "", opts = {}) {
   const spec = D.SPECIALTY_BY_KEY[material];
   if (!spec?.forForge || !(c.specialties?.[material] > 0)) return ["Forging requires a specialty material you possess."];
   if (!D.EQUIP_SLOT_KEYS.includes(slot)) return ["Choose a valid equipment slot."];
@@ -3515,10 +3520,13 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   c.spiritStones -= cost;
   c.herbs -= 3;
   c.specialties[material]--;
+  if ((opts.bloodCost || 0) > 0 && Number.isFinite(c.health)) {
+    c.health = Math.max(1, c.health - opts.bloodCost);
+  }
   const flame = activeFlame(c);
   const conKey = currentConstellation(c)?.key;
-  const forgeElev = (flame?.forgeBonus || 0) + (material === "starfall_ore" || conKey === "white_tiger" || conKey === "purple_tenuity" ? 0.20 : 0);
-  if (forgeElev > 0 && tier < 3 && rng.random() < Math.min(0.85, forgeElev)) tier++;
+  const forgeElev = (flame?.forgeBonus || 0) + (material === "starfall_ore" || conKey === "white_tiger" || conKey === "purple_tenuity" ? 0.20 : 0) + (opts.bonusElev || 0);
+  if (forgeElev > 0 && tier < 3 && rng.random() < Math.min(0.92, forgeElev)) tier++;
   const grade = ["Mortal", "Spirit", "Earth", "Heaven"][tier];
   const artifacts = c.customArtifacts ||= [];
   const suffix = rng.randint(0, 0xffffffff);
@@ -3530,7 +3538,11 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
     { [field]: +val.toFixed(3) }, flame ? `Forged from ${spec.name} in the ${flame.name}.` : `Forged from ${spec.name}.`,
     flame?.element || spec.element]));
-  return acquireArtifact(c, key);
+  const msgs = acquireArtifact(c, key);
+  if ((opts.bonusRefine || 0) > 0 && bumpRefinement(c, key, opts.bonusRefine) > 0) {
+    msgs.push(`✦ Masterwork hammer-work tempers the new treasure straight to +${refineLevel(c, key)}!`);
+  }
+  return msgs;
 }
 
 export const isNatalTreasure = (c, key) => !!key && c.natalTreasure === key;
@@ -4001,14 +4013,14 @@ export function awardFlame(c, key) {
   return { flame, existing, bound: true, keptExisting: false };
 }
 
-export function tameFlame(c, key, rng) {
+export function tameFlame(c, key, rng, opts = {}) {
   if (!c.alive || !c.discoveredFlames?.includes(key) || !Object.hasOwn(D.FLAME_BY_KEY, key))
     return ["Uncover a Heavenly Flame's trail before daring to subdue it."];
   const flame = D.FLAME_BY_KEY[key];
   if (c.flame === key) return [`The ${flame.name} already coils obediently within your dantian.`];
   if (c.realm < flame.minRealm) return [`Subduing the ${flame.name} demands at least ${D.REALMS[flame.minRealm][0]}.`];
   const strength = (c.soul + c.constitution) / 2 + c.realm * 5;
-  if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100, 0.08, 0.95)) {
+  if (rng.random() >= clamp(0.5 + (strength - flame.difficulty) / 100 + (opts.bonusChance || 0), 0.08, 0.98)) {
     c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.25));
     if (Number.isFinite(c.health)) c.health = Math.max(1, c.health - 12);
     return [`The ${flame.name} roars loose, searing your meridians before vanishing in a swirl of embers!`,
@@ -5047,15 +5059,15 @@ export function activeOmen(c) {
   return c.omenSeal?.age === c.age ? celestialEntry(D.OMEN_BY_KEY, c.omenSeal.key) : null;
 }
 
-export function divineStarChart(c, rng = new RNG(), chosenKey = null) {
+export function divineStarChart(c, rng = new RNG(), chosenKey = null, opts = {}) {
   if (!c.alive || c.lastDivinationAge === c.age)
     return celestialResult(false, "You may read the Star Chart once each year.");
   const chosen = celestialEntry(D.OMEN_BY_KEY, chosenKey);
   if (chosenKey != null && !chosen) return celestialResult(false, "Unknown omen seal.");
   const loc = World.currentLoc(c);
   const academyBoost = loc?.landmark?.key === "dao_academy" ? 0.15 : 0;
-  const clarity = clamp((c.soul + c.luck) / 240 + academyBoost, 0.15, 1);
-  if (academyBoost > 0) c.daoInsight = (c.daoInsight || 0) + 5;
+  const clarity = clamp((c.soul + c.luck) / 240 + academyBoost + (opts.bonusClarity || 0), 0.15, 1);
+  if (academyBoost > 0 || (opts.bonusInsight || 0) > 0) c.daoInsight = (c.daoInsight || 0) + (academyBoost > 0 ? 5 : 0) + (opts.bonusInsight || 0);
   const omen = chosen ?? rng.choice(D.OMEN_SEALS);
   c.lastDivinationAge = c.age;
   c.omenSeal = { key: omen.key, age: c.age };
@@ -5816,7 +5828,7 @@ function applyAncientPill(c, effect, potency, rng) {
   return [];
 }
 
-export function refineAncientPill(c, formulaKey, rng = new RNG()) {
+export function refineAncientPill(c, formulaKey, rng = new RNG(), opts = {}) {
   const formula = celestialEntry(D.ANCIENT_FORMULA_BY_KEY, formulaKey);
   if (!c.alive || !formula || !c.ancientFormulas?.includes(formulaKey))
     return celestialResult(false, "Learn the ancient formula before refining it.");
@@ -5826,13 +5838,14 @@ export function refineAncientPill(c, formulaKey, rng = new RNG()) {
   if (formula.effect === "longevity" && c.longevityPillsUsed >= 3)
     return celestialResult(false, "You have already taken three Star-Marrow Longevity Pills in this life.");
   const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
-  const chance = alchemyChance(c, 0.15, true);
+  const chance = clamp(alchemyChance(c, 0.15, true) + (opts.bonusChance || 0), 0.05, 0.98);
   c.herbs -= formula.herbs;
   c.spiritStones -= formula.stones;
   if (formula.nether) c.netherEssence -= formula.nether;
   if (rng.random() >= chance)
     return celestialResult(false, `The batch of ${formula.name} fails to condense.`, { formula, chance });
-  const patterned = !!cauldron && rng.random() < cauldron.patternChance;
+  const patternRoll = (cauldron?.patternChance || 0) + (opts.bonusPattern || 0);
+  const patterned = patternRoll > 0 && rng.random() < Math.min(0.9, patternRoll);
   const potency = patterned ? 2 : 1;
   addPillToxicity(c, formula.tox);
   const result = celestialResult(true, `✦ Spirit-fire stills within the cauldron — you condense and consume a ${patterned ? "Heaven-Patterned 丹纹 " : ""}${formula.name} (${formula.cn})!`,
@@ -5868,14 +5881,14 @@ function discoverArcana(c, kind, rng) {
   return null;
 }
 
-export function appraiseMysteryRelic(c, relicKey, rng = new RNG()) {
+export function appraiseMysteryRelic(c, relicKey, rng = new RNG(), opts = {}) {
   const relic = celestialEntry(D.MYSTERY_RELIC_BY_KEY, relicKey);
   if (!c.alive || !relic || c.spiritStones < relic.cost)
     return celestialResult(false, "Choose a mystery relic you can afford.");
   c.spiritStones -= relic.cost;
   const voidMoth = c.spiritInsects?.find(i => i.key === "void_moths");
   const mothBonus = voidMoth ? 6 + (voidMoth.rank || 1) * 2 : 0;
-  const skill = (c.soul + c.luck + (c.arraySkill || 0)) / 15 + mothBonus;
+  const skill = (c.soul + c.luck + (c.arraySkill || 0)) / 15 + mothBonus + (opts.bonusScore || 0);
   const score = rng.randint(1, 100) + skill + (relic.tier - 1) * 8;
   if (score >= 100) {
     c.starCores = (c.starCores || 0) + 1;
@@ -5987,17 +6000,18 @@ export function resolveAbyssFloor(c, depth, won, rng = new RNG()) {
   return result;
 }
 
-export function engraveImmortalTalisman(c, key, rng = new RNG()) {
+export function engraveImmortalTalisman(c, key, rng = new RNG(), opts = {}) {
   const talisman = celestialEntry(D.IMMORTAL_TALISMAN_BY_KEY, key);
   if (!c.alive || !talisman) return celestialResult(false, "Choose a known immortal talisman.");
   if (!(c.talismanSkill >= talisman.minSkill) || c.herbs < talisman.herbs || c.spiritStones < talisman.stones)
     return celestialResult(false, `${talisman.name} requires ${talisman.minSkill} skill, ${talisman.herbs} herbs and ${talisman.stones} stones.`);
   c.herbs -= talisman.herbs;
   c.spiritStones -= talisman.stones;
-  c.talismanSkill = Math.min(100, c.talismanSkill + rng.randint(3, 6));
+  c.talismanSkill = Math.min(100, c.talismanSkill + rng.randint(3, 6) + (opts.bonusSkill || 0));
   const stock = c.immortalTalismans ||= forbiddenArcanaDefaults().immortalTalismans;
-  stock[key]++;
-  return celestialResult(true, `You engrave a ${talisman.name}.`, { talisman, stock: stock[key], skill: c.talismanSkill });
+  const count = 1 + (opts.bonusYield || 0);
+  stock[key] += count;
+  return celestialResult(true, `You engrave ${count > 1 ? `${count}× ` : "a "}${talisman.name}.`, { talisman, stock: stock[key], skill: c.talismanSkill });
 }
 
 function territoryClaimSite(c, locId) {
