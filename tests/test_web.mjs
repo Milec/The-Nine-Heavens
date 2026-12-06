@@ -18,6 +18,7 @@ import * as G from "../web/gridcombat.js";
 import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
 import * as W from "../web/world.js";
+import * as Meta from "../web/meta.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -2692,6 +2693,218 @@ function testWave4ReviewFixes() {
   assert(pupU && pupU.maxHp >= B3.player.maxHp * 0.8, "Battle Puppet scales to combat-grade HP on tactical grid");
 }
 
+function testWave5LivingWorldSystems() {
+  Meta.clearWorldLegacy();
+  const rng = new E.RNG(5050);
+  const c = L.bornCharacter(rng, "World Shaper", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 140; c.spiritStones = 25000; c.herbs = 300;
+  c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 85; c.karma = 100;
+  c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+  c.abode = 4;
+  const locs = c.world.locations;
+  const startLoc = locs[0];
+  c.location = startLoc.id;
+  c.abodeLocation = locs[1].id;
+  W.syncLocation(c);
+
+  // 21. Spirit-Vein Geomancy (nourish, relocate, drain)
+  startLoc.vein = 2; locs[1].vein = 2;
+  const spForBiome = D.specialtiesForBiome(startLoc.biome).find(s => s.key !== "beast_core");
+  E.grantSpecialty(c, spForBiome.key, 3);
+  E.nourishSpiritVein(c, startLoc.id, rng);
+  assert(startLoc.vein === 3 && E.regionalSentiment(c, startLoc.id).score > 0, "nourishSpiritVein upgrades vein and raises regional sentiment");
+  E.relocateSpiritVein(c, startLoc.id);
+  assert(startLoc.vein === 2 && locs[1].vein === 3, "relocateSpiritVein transfers 1 vein grade to Cave Abode");
+  const qiBeforeDrain = c.qi, karmaBeforeDrain = c.karma;
+  E.drainSpiritVein(c, startLoc.id);
+  assert(startLoc.vein === 1 && c.qi > qiBeforeDrain && c.karma < karmaBeforeDrain, "drainSpiritVein siphons qi at karmic and vein cost");
+
+  // 22. Autonomous Roaming NPCs & Sponsor Settlement
+  const settle = locs.find(l => W.typeOf(l).settle);
+  const prospBefore = settle.prosperity ?? 50;
+  const spMsgs = E.sponsorSettlement(c, settle.id);
+  assert((settle.prosperity ?? 0) > prospBefore && spMsgs.length > 0, "sponsorSettlement boosts prosperity and draws wandering NPCs");
+  c.age++;
+  const moved = E.tickRoamingNpcs(c, rng);
+  assert(typeof moved === "number" && moved >= 0, "tickRoamingNpcs runs cleanly per year");
+
+  // 23. Living Market Supply/Demand & Direct Trade Route
+  E.ensureMarketDemand(c);
+  E.shiftMarketDemand(c, "cloud_jade", 0.25);
+  assert(E.marketDemandMult(c, "cloud_jade") > 1.2, "shiftMarketDemand shifts specialty demand multiplier");
+  const farNode = locs.find(l => l.id !== startLoc.id && !(startLoc.links || []).includes(l.id) &&
+    (() => { const p = W.path(c, startLoc.id, l.id, { roadsOnly: true }); return p && p.length >= 3 && p.length <= 4; })());
+  assert(farNode, "found an unconnected node 2-3 road hops away");
+  E.openTradeRoute(c, startLoc.id, farNode.id);
+  assert(startLoc.links.includes(farNode.id) && farNode.links.includes(startLoc.id), "openTradeRoute links two nodes bidirectionally");
+
+  // 24. Regional Calamities (spawn, pagoda protection, quell, exploit)
+  const calNode = locs[2], pagodaNode = locs[3];
+  E.grantSpecialty(c, "abyss_iron", 2);
+  E.buildLandmark(c, pagodaNode.id, "seal_pagoda");
+  assert(W.isProtectedByPagoda(c, pagodaNode.id), "Demon-Sealing Pagoda shields its node and neighbors");
+  c.world.calamities = [{ key: "drought_plague", locId: calNode.id, locations: [calNode.id], startAge: c.age, endAge: c.age + 4 }];
+  assert(E.calamityAtLoc(c, calNode.id)?.key === "drought_plague", "calamityAtLoc detects active calamity");
+  const exLines = E.exploitCalamity(c, calNode.id, rng);
+  assert(exLines.length > 0 && E.calamityAtLoc(c, calNode.id), "exploitCalamity harvests chaos once per year");
+  const qLines = E.quellCalamity(c, calNode.id, rng);
+  assert(qLines.length > 0 && !E.calamityAtLoc(c, calNode.id), "quellCalamity clears active calamity and restores land");
+
+  // 25. Public Dao Lecture
+  c.location = settle.id; W.syncLocation(c);
+  const insightBefore = c.daoInsight;
+  const lecLines = E.holdDaoLecture(c, rng);
+  assert(lecLines.length > 0 && c.daoInsight > insightBefore && c.lastDaoLectureAge === c.age, "holdDaoLecture enlightens locals and grants Dao Insight");
+
+  // 26. Living Sect Politics (incite, mediate, restore fallen)
+  c.ownSect = { name: "Heavenly Axis Sect", founded: 100, prestige: 300, members: 25, alignment: "righteous", threat: null, conquered: [] };
+  const sw = E.ensureSectWorld(c);
+  sw.azure.rel.cloudmist = sw.cloudmist.rel.azure = "neutral";
+  sw.azure.broken = 0; sw.cloudmist.broken = 0;
+  c.intel = { realmOmen: null, breakOmen: false, exposedSect: "azure", trackedNid: null };
+  E.inciteSectWar(c, "azure", "cloudmist", rng);
+  assert(E.sectRelOf(c, "azure", "cloudmist") === "war", "inciteSectWar sparks war using Pavilion intel");
+  E.mediateSectWar(c, "azure", "cloudmist", rng);
+  assert(E.sectRelOf(c, "azure", "cloudmist") !== "war", "mediateSectWar brokers truce and ends active war");
+  sw.frostpalace.broken = 8;
+  E.restoreFallenSect(c, "frostpalace");
+  assert(sw.frostpalace.broken === 0 && c.sectTreaties.frostpalace === "ally", "restoreFallenSect rebuilds shattered sect as sworn ally");
+
+  // 27. Regional Sentiment & Dread Tribute
+  settle.sentiment = -60;
+  const stBeforeTrib = c.spiritStones;
+  E.collectDreadTribute(c, settle.id);
+  assert(c.spiritStones > stBeforeTrib && c.lastDreadTributeAge === c.age, "collectDreadTribute extorts stones/herbs when feared");
+
+  // 28. World Era Steering Ritual
+  c.era = "drought"; c.karma = 120;
+  E.performEraRitual(c, "abundance_rite", rng);
+  E.performEraRitual(c, "abundance_rite", rng);
+  E.performEraRitual(c, "abundance_rite", rng);
+  assert(c.era === "abundance", `performEraRitual accumulates momentum and shifts World Era (era=${c.era})`);
+
+  // 29. World Landmarks (Teleportation Array 1-hop pathing, Grand Spirit Emporium, yearly dividends)
+  const tpA = locs[4], tpB = locs[locs.length - 1];
+  tpA.landmark = null; tpB.landmark = null;
+  E.grantSpecialty(c, "starfall_ore", 3);
+  E.buildLandmark(c, tpA.id, "teleport_array");
+  E.buildLandmark(c, tpB.id, "teleport_array");
+  const tpPath = W.path(c, tpA.id, tpB.id);
+  assert(tpPath && tpPath.length === 2, `Teleportation Arrays connect across the realm in 1 hop (got length ${tpPath?.length})`);
+  const wildNode = locs.find(l => !W.locMarket(l) && !l.landmark);
+  if (wildNode) {
+    E.grantSpecialty(c, "azure_silk", 2);
+    E.buildLandmark(c, wildNode.id, "spirit_market");
+    assert(W.locMarket(wildNode) === true, "Grand Spirit Emporium upgrades non-market node into a live market hub");
+  }
+  c.age++;
+  const lmTick = E.tickLandmarks(c);
+  assert(lmTick.length > 0, "tickLandmarks yields yearly dividends");
+
+  // 30. Generational World Persistence across new life + migrateSave backfill
+  assert(Meta.listWorldLegacy().length > 0, "world-shaping landmarks/veins persist to Meta world legacy");
+  const freshChar = L.bornCharacter(new E.RNG(5999), "Heir of Ages", null, { rootKey: "heavenly" });
+  assert(freshChar.world.locations.some(l => l.landmark?.legacy), "fresh life inherits past-era landmarks via seedWorldLegacy");
+  Meta.clearWorldLegacy();
+  const legacy = { name: "Old", age: 20, maxAge: 80, realm: 1, stage: 0, qi: 0, hp: 50, maxHp: 50, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [] };
+  E.migrateSave(legacy);
+  assert(Array.isArray(legacy.world.calamities) && Array.isArray(legacy.world.rumors) && legacy.world.marketDemand && legacy.world.eraMomentum,
+    "migrateSave backfills Wave 5 living world fields");
+}
+
+function testWave5NarrativeAndArt() {
+  assert(EVENTS.length >= 379, `expected >= 379 total events, got ${EVENTS.length}`);
+  assert(Object.keys(Ev.ARC_META).length >= 26, `expected >= 26 sagas in ARC_META, got ${Object.keys(Ev.ARC_META).length}`);
+
+  const w5Ids = [
+    "w5_dry_spring_petition", "w5_vein_poacher_confrontation", "w5_ancient_dragon_vein_pulse",
+    "w5_migrating_prodigy_caravan", "w5_refugee_camp_crossroads", "w5_specialty_shortage_boom",
+    "w5_mountain_pass_roadbuilders", "w5_merchant_guild_charter", "w5_abyssal_miasma_omen",
+    "w5_plague_apothecary_vigil", "w5_volcanic_ash_sky", "w5_market_square_debate",
+    "w5_young_listener_epiphany", "w5_warring_sect_envoys", "w5_fallen_sect_survivors",
+    "w5_border_skirmish_truce", "w5_tavern_song_of_your_deeds", "w5_terrified_village_tribute",
+    "w5_righteous_inspector_audit", "w5_celestial_omen_altar", "w5_blood_moon_cultists",
+    "w5_teleport_gate_pilgrims", "w5_academy_scholars_discovery", "w5_ancient_monument_inscription",
+    "dlg_w5_geomancer", "dlg_w5_calamity_refugee", "dlg_w5_wandering_chronicler",
+    "world_shaper_start", "world_shaper_trial", "world_shaper_climax",
+    "calamity_tide_start", "calamity_tide_trial", "calamity_tide_climax",
+  ];
+  const makeChar = seed => {
+    const rng = new E.RNG(seed);
+    const c = L.bornCharacter(rng, "Realm Shaper", null, { rootKey: "heavenly" });
+    c.awakened = true; c.realm = 6; c.age = 135; c.spiritStones = 10000; c.herbs = 150;
+    c.soul = 88; c.constitution = 88; c.charm = 85; c.arraySkill = 80; c.alchemySkill = 75;
+    c.abode = 4; c.abodeLocation = c.location; c.karma = 60; c.sectKey = "azure";
+    c.daos = ["sword", "flame"]; c.daoLevels = { sword: 3, flame: 3 };
+    c.world.calamities = [{ key: "abyssal_rift", locId: c.location, locations: [c.location], startAge: 134, endAge: 140 }];
+    c.world.locations[c.location].landmark = { key: "dao_academy", builderName: c.name, builtAge: 130 };
+    c.world.locations[c.location].sentiment = 40;
+    return { c, rng };
+  };
+  const makeAdap = c => ({
+    happy: n => { c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + n)); },
+    heal: n => { c.health = Math.max(0, Math.min(100, (c.health || 85) + n)); },
+    wound: n => { c.health = Math.max(1, Math.min(100, (c.health || 85) - Math.abs(n))); },
+    stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, (c.herbs || 0) + n); },
+    karma: n => { c.karma += n; }, qi: () => {}, note: () => {}, power: () => E.power(c),
+    fight: () => ["You triumph over your opponent!"], giveArtifact: () => ["Relic."], learnTech: () => "Art",
+    meet: (role, opts = {}) => { const n = Object.assign({ name: "Peer", role, affinity: 40, alive: true, power: 100 }, opts); c.relationships.push(n); return n; },
+    kin: () => c.relationships[0] || null, kinAdjust: () => {}, nemesis: () => null,
+    makeNemesis: () => ({ name: "Foe", role: "nemesis", alive: true, power: 100 }),
+    marry: () => ["Wed."], spouses: () => [], lovers: () => [],
+  });
+  const walk = (choices, evId, seedBase) => {
+    for (let i = 0; i < choices.length; i++) {
+      const ch = choices[i];
+      if (ch.next) {
+        walk(ch.next.choices, `${evId}.${i}`, seedBase + i * 17);
+      } else if (ch.result) {
+        const { c, rng } = makeChar(seedBase + i * 13);
+        const out = ch.result(c, rng, makeAdap(c));
+        if (out && !Array.isArray(out) && Array.isArray(out.choices)) {
+          const text = typeof out.text === "function" ? out.text(c) : (out.text || out.body || out.prompt || "");
+          assert(typeof text === "string" && text.length > 0, `${evId} dialogue turn ${i} has non-empty text`);
+          walk(out.choices, `${evId}.${i}`, seedBase + i * 29);
+        } else {
+          assert(Array.isArray(out) && out.length > 0, `${evId} choice ${i} returns non-empty narrative lines`);
+        }
+        assert(c.health >= 0 && c.health <= 100, `${evId} choice ${i} keeps health on 0-100 scale (got ${c.health})`);
+      }
+    }
+  };
+  for (let idx = 0; idx < w5Ids.length; idx++) {
+    const id = w5Ids[idx];
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev, `Wave 5 event ${id} exists in EVENTS`);
+    assert(Assets.EVENT_SPLASH_MAP[id], `Wave 5 event ${id} has explicit splash mapping`);
+    walk(ev.choices, id, 8000 + idx * 101);
+  }
+  for (const arcId of ["world_shaper", "calamity_tide"]) {
+    assert(Ev.ARC_META[arcId], `Wave 5 saga ${arcId} registered in ARC_META`);
+    const { c, rng } = makeChar(8800 + arcId.length * 19);
+    const A = makeAdap(c);
+    const s = EVENTS.find(e => e.id === `${arcId}_start`);
+    const t = EVENTS.find(e => e.id === `${arcId}_trial`);
+    const x = EVENTS.find(e => e.id === `${arcId}_climax`);
+    const pick = ev => ev.choices.find(ch => !ch.cond || ch.cond(c));
+    pick(s).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 1, `${arcId} stage 1`);
+    c.age += 6; assert(t.cond(c), `${arcId} trial eligible`);
+    pick(t).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 2, `${arcId} stage 2`);
+    c.age += 6; assert(x.cond(c), `${arcId} climax eligible`);
+    pick(x).result(c, rng, A); assert(Ev.arcStage(c, arcId) === 99, `${arcId} resolves to 99`);
+  }
+  const swText = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  for (const rel of [
+    "events/ev_world_calamity.webp", "events/ev_dao_lecture.webp",
+    "events/saga_world_shaper.webp", "events/saga_calamity_tide.webp",
+    "deeds/deed_spirit_vein.webp", "deeds/deed_teleport_array.webp", "deeds/deed_world_monument.webp",
+  ]) {
+    assert(existsSync(new URL(`../web/assets/${rel}`, import.meta.url)), `Wave 5 artwork exists: ${rel}`);
+    assert(swText.includes(`./assets/${rel}`), `sw.js precaches ./assets/${rel}`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2742,6 +2955,8 @@ try {
   test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
   test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
   test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
+  test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
+  test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

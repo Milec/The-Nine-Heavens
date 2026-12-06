@@ -533,15 +533,17 @@ export function techIconHtml(skillOrKey, alt = "", cls = "") {
 /* ============================ splash cards ============================ */
 export const EVENT_SPLASH_KEYS = [
   "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
-  "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_dao_debate", "ev_duel",
-  "ev_epiphany", "ev_festival", "ev_formation_array", "ev_heart_demon", "ev_illness",
-  "ev_marriage", "ev_romance", "ev_ruin", "ev_sect_hall", "ev_sect_war",
-  "ev_spirit_spring", "ev_tianji_pavilion", "ev_twilight", "ev_wandering_sage", "ev_wild_beast",
+  "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_dao_debate", "ev_dao_lecture",
+  "ev_duel", "ev_epiphany", "ev_festival", "ev_formation_array", "ev_heart_demon",
+  "ev_illness", "ev_marriage", "ev_romance", "ev_ruin", "ev_sect_hall",
+  "ev_sect_war", "ev_spirit_spring", "ev_tianji_pavilion", "ev_twilight", "ev_wandering_sage",
+  "ev_wild_beast", "ev_world_calamity",
   "saga_alchemy", "saga_ancientclan", "saga_auctionhouse", "saga_beastking", "saga_bloodline",
-  "saga_convergence", "saga_demonpath", "saga_foundling", "saga_heavenly_fire", "saga_heavenlytrial",
-  "saga_immortal_court", "saga_mortalcrown", "saga_pastwill", "saga_plague", "saga_puppet_legacy",
-  "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing", "saga_soulpoison",
-  "saga_swordtomb", "saga_tragedy", "saga_tutelage", "saga_weaponspirit",
+  "saga_calamity_tide", "saga_convergence", "saga_demonpath", "saga_foundling", "saga_heavenly_fire",
+  "saga_heavenlytrial", "saga_immortal_court", "saga_mortalcrown", "saga_pastwill", "saga_plague",
+  "saga_puppet_legacy", "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing",
+  "saga_soulpoison", "saga_swordtomb", "saga_tragedy", "saga_tutelage", "saga_weaponspirit",
+  "saga_world_shaper",
 ];
 
 export const DEED_SPLASH_KEYS = [
@@ -551,9 +553,10 @@ export const DEED_SPLASH_KEYS = [
   "deed_forge_art", "deed_forge_artifact", "deed_hunt_beast", "deed_mingle", "deed_nemesis",
   "deed_odd_jobs", "deed_qi_pill", "deed_rankboard", "deed_refine_presence", "deed_rest",
   "deed_seclusion", "deed_secret_realm", "deed_sect_mission", "deed_sect_recruit", "deed_sect_war",
-  "deed_skirmish", "deed_slay_demon", "deed_social_bond", "deed_spirit_field", "deed_still_heart",
-  "deed_study_scriptures", "deed_take_disciple", "deed_talisman", "deed_teach_art", "deed_temper_body",
-  "deed_temper_soul", "deed_tournament", "deed_train_body", "deed_travel", "deed_wander",
+  "deed_skirmish", "deed_slay_demon", "deed_social_bond", "deed_spirit_field", "deed_spirit_vein",
+  "deed_still_heart", "deed_study_scriptures", "deed_take_disciple", "deed_talisman", "deed_teach_art",
+  "deed_teleport_array", "deed_temper_body", "deed_temper_soul", "deed_tournament", "deed_train_body",
+  "deed_travel", "deed_wander", "deed_world_monument",
 ];
 
 const EVENT_SPLASH_SET = new Set(EVENT_SPLASH_KEYS);
@@ -593,6 +596,8 @@ export const EVENT_SPLASH_MAP = {
   heavenly_fire_start: "saga_heavenly_fire", heavenly_fire_trial: "saga_heavenly_fire", heavenly_fire_climax: "saga_heavenly_fire",
   puppet_legacy_start: "saga_puppet_legacy", puppet_legacy_trial: "saga_puppet_legacy", puppet_legacy_climax: "saga_puppet_legacy",
   immortal_court_start: "saga_immortal_court", immortal_court_trial: "saga_immortal_court", immortal_court_climax: "saga_immortal_court",
+  world_shaper_start: "saga_world_shaper", world_shaper_trial: "saga_world_shaper", world_shaper_climax: "saga_world_shaper",
+  calamity_tide_start: "saga_calamity_tide", calamity_tide_trial: "saga_calamity_tide", calamity_tide_climax: "saga_calamity_tide",
 
   // Wave 3 living-cosmos reactive events & dialogues (29)
   w3_auction_road_ambush: "ev_ambush",
@@ -653,6 +658,35 @@ export const EVENT_SPLASH_MAP = {
   dlg_w4_flame_keeper: "saga_heavenly_fire",
   dlg_w4_puppet_automaton: "saga_puppet_legacy",
   dlg_w4_merit_arbiter: "saga_immortal_court",
+
+  // Wave 5 living-world & world-shaping reactive events & dialogues (27)
+  w5_dry_spring_petition: "ev_spirit_spring",
+  w5_vein_poacher_confrontation: "saga_world_shaper",
+  w5_ancient_dragon_vein_pulse: "saga_world_shaper",
+  w5_migrating_prodigy_caravan: "ev_auction",
+  w5_refugee_camp_crossroads: "ev_world_calamity",
+  w5_specialty_shortage_boom: "ev_auction",
+  w5_mountain_pass_roadbuilders: "saga_world_shaper",
+  w5_merchant_guild_charter: "ev_auction",
+  w5_abyssal_miasma_omen: "ev_world_calamity",
+  w5_plague_apothecary_vigil: "ev_world_calamity",
+  w5_volcanic_ash_sky: "saga_calamity_tide",
+  w5_market_square_debate: "ev_dao_lecture",
+  w5_young_listener_epiphany: "ev_dao_lecture",
+  w5_warring_sect_envoys: "ev_sect_war",
+  w5_fallen_sect_survivors: "ev_sect_hall",
+  w5_border_skirmish_truce: "ev_sect_war",
+  w5_tavern_song_of_your_deeds: "ev_festival",
+  w5_terrified_village_tribute: "ev_heart_demon",
+  w5_righteous_inspector_audit: "ev_tianji_pavilion",
+  w5_celestial_omen_altar: "ev_epiphany",
+  w5_blood_moon_cultists: "saga_calamity_tide",
+  w5_teleport_gate_pilgrims: "ev_formation_array",
+  w5_academy_scholars_discovery: "ev_dao_lecture",
+  w5_ancient_monument_inscription: "saga_world_shaper",
+  dlg_w5_geomancer: "saga_world_shaper",
+  dlg_w5_calamity_refugee: "ev_world_calamity",
+  dlg_w5_wandering_chronicler: "ev_dao_lecture",
 
   // Childhood & family
   child_bully: "ev_childhood", child_scripture: "ev_childhood", child_firstword: "ev_childhood",

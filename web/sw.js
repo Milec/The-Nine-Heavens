@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v78";
+const CACHE = "nineheavens-v79";
 const ASSETS = [
   "./",
   "./index.html",
@@ -118,6 +118,7 @@ const ASSETS = [
   "./assets/events/ev_calamity.webp",
   "./assets/events/ev_childhood.webp",
   "./assets/events/ev_dao_debate.webp",
+  "./assets/events/ev_dao_lecture.webp",
   "./assets/events/ev_duel.webp",
   "./assets/events/ev_epiphany.webp",
   "./assets/events/ev_festival.webp",
@@ -134,11 +135,13 @@ const ASSETS = [
   "./assets/events/ev_twilight.webp",
   "./assets/events/ev_wandering_sage.webp",
   "./assets/events/ev_wild_beast.webp",
+  "./assets/events/ev_world_calamity.webp",
   "./assets/events/saga_alchemy.webp",
   "./assets/events/saga_ancientclan.webp",
   "./assets/events/saga_auctionhouse.webp",
   "./assets/events/saga_beastking.webp",
   "./assets/events/saga_bloodline.webp",
+  "./assets/events/saga_calamity_tide.webp",
   "./assets/events/saga_convergence.webp",
   "./assets/events/saga_demonpath.webp",
   "./assets/events/saga_foundling.webp",
@@ -158,6 +161,7 @@ const ASSETS = [
   "./assets/events/saga_tragedy.webp",
   "./assets/events/saga_tutelage.webp",
   "./assets/events/saga_weaponspirit.webp",
+  "./assets/events/saga_world_shaper.webp",
   "./assets/deeds/deed_alchemy.webp",
   "./assets/deeds/deed_arena.webp",
   "./assets/deeds/deed_array.webp",
@@ -192,17 +196,20 @@ const ASSETS = [
   "./assets/deeds/deed_slay_demon.webp",
   "./assets/deeds/deed_social_bond.webp",
   "./assets/deeds/deed_spirit_field.webp",
+  "./assets/deeds/deed_spirit_vein.webp",
   "./assets/deeds/deed_still_heart.webp",
   "./assets/deeds/deed_study_scriptures.webp",
   "./assets/deeds/deed_take_disciple.webp",
   "./assets/deeds/deed_talisman.webp",
   "./assets/deeds/deed_teach_art.webp",
+  "./assets/deeds/deed_teleport_array.webp",
   "./assets/deeds/deed_temper_body.webp",
   "./assets/deeds/deed_temper_soul.webp",
   "./assets/deeds/deed_tournament.webp",
   "./assets/deeds/deed_train_body.webp",
   "./assets/deeds/deed_travel.webp",
   "./assets/deeds/deed_wander.webp",
+  "./assets/deeds/deed_world_monument.webp",
 ];
 
 self.addEventListener("install", e => {
