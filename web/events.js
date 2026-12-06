@@ -1017,7 +1017,7 @@ const nurtureInsectSafe = (c, preferredKey = null, expGain = 30) => {
   const prevRank = clampN(Math.round(ins.rank || 1), 1, 5);
   ins.rank = prevRank;
   ins.exp = Math.max(0, Math.round((ins.exp || 0) + Math.max(0, expGain)));
-  const thresholds = [0, 45, 100, 175, 270];
+  const thresholds = [0, 20, 50, 100, 180];
   while (ins.rank < 5 && ins.exp >= thresholds[ins.rank]) {
     ins.rank += 1;
   }
@@ -1166,7 +1166,9 @@ const grantImmortalTalismanSafe = (c, key, amt = 1) => {
   bag[key] = Math.max(0, (bag[key] || 0) + amt);
   return { key, meta, count: bag[key] };
 };
-const ownedTerritoryNodesOf = c => (c.world?.locations || []).filter(l => l && l.controlSect === "own");
+const ownedTerritoryNodesOf = c => (typeof World.connectedSectTerritory === "function"
+  ? World.connectedSectTerritory(c)
+  : (c.world?.locations || []).filter(l => l && l.controlSect === "own"));
 const samsaraVaultListSafe = () => {
   try {
     const list = Meta.listSamsaraVault?.();
@@ -10904,7 +10906,7 @@ export const EVENTS = [
       return `High inside a silent cliffside alcove near ${locName(c)}, rainwater fills an ancient brass basin etched with six turning rings — an earthly reflection of the Samsara Mirror (轮回镜)! ${vaultNote}${cand ? ` Your ${cand.label} resonates softly against the bronze rim.` : ""}`;
     },
     choices: [
-      { label: c => { const cand = pickSamsaraCandidateOf(c); return cand ? `Enshrine 「${cand.label}」 into the Samsara Mirror Vault for future lives` : "Enshrine an heirloom into the Samsara Mirror Vault"; }, cond: c => !!pickSamsaraCandidateOf(c), result: (c, rng, A) => {
+      { label: c => { const cand = pickSamsaraCandidateOf(c); return cand ? `Enshrine 「${cand.label}」 into the Samsara Mirror Vault for future lives` : "Enshrine an heirloom into the Samsara Mirror Vault"; }, cond: c => !!pickSamsaraCandidateOf(c) && samsaraVaultListSafe().length < 2, result: (c, rng, A) => {
         const cand = pickSamsaraCandidateOf(c);
         const saved = storeSamsaraSafe(c, cand);
         cap(c, "soul", 2); dh(c, 5); A.karma(12);
@@ -11300,11 +11302,9 @@ export const EVENTS = [
           const fKey = pickNewFormulaFor(c);
           const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
           const tRes = grantImmortalTalismanSafe(c, "thunder_seal", 1);
-          const nextF = nextAbyssFloorSafe(c);
-          const adv = nextF ? advanceAbyssDepthSafe(c, nextF.depth) : { advanced: false };
           A.qi(0.85); bumpDaoInsight(c, 32); c.reputation = (c.reputation || 0) + 22; dh(c, 6);
           A.note(`Overthrew the Abyssal Throne Remnant and returned victorious from the Expedition of Nine Nethers (幽冥远征).`);
-          res.push(`The obsidian guardian crumbles into drifting star-ash! You lift 4 radiant crystals of Nether-Essence (+4 Nether-Essence), an intact 「${tRes.meta.name} · ${tRes.meta.cn}」${fr.learned ? `, and the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」` : ""}${adv.advanced ? ` — inscribing Abyssal Depth ${adv.floor.depth}/9 upon your legend!` : "!"}`);
+          res.push(`The obsidian guardian crumbles into drifting star-ash! You lift 4 radiant crystals of Nether-Essence (+4 Nether-Essence), an intact 「${tRes.meta.name} · ${tRes.meta.cn}」${fr.learned ? `, and the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」` : ""}!`);
         } else if (c.alive) {
           A.heal(-12); addNetherEssenceSafe(c, 2); bumpDaoInsight(c, 20);
           res.push("Abyssal shockwaves hurl you back toward the ascending stairs with aching bones, yet your sleeve still clutches 2 luminous crystals of Nether-Essence (+2 Nether-Essence) wrested from the altar rim.");

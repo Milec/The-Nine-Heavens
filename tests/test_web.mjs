@@ -3389,6 +3389,107 @@ function testWave7NarrativeAndArt() {
   }
 }
 
+function testWave7ReviewFixes() {
+  Meta.clearSamsaraVault();
+  Meta.clearAbyssRecord();
+  const rng = new E.RNG(77099);
+
+  // P1 + P2(5): Full Samsara vault refuses 3rd store without destroying oldest; insect preserves rank & XP
+  const c = L.bornCharacter(rng, "Vault Probe", "male", { rootKey: "heavenly" });
+  c.awakened = true; c.age = 50; c.realm = 6; c.spiritStones = 3000; c.herbs = 80;
+  c.ancientFormulas = ["nine_turn_soul", "dragon_tiger_bone", "clear_sky_lotus"];
+  c.spiritInsects = [{ key: "gold_beetle", rank: 3, exp: 65 }];
+  assert(E.storeInSamsaraVault(c, "formula", "nine_turn_soul").ok, "stored 1st heirloom");
+  assert(E.storeInSamsaraVault(c, "insect", "gold_beetle").ok, "stored 2nd heirloom (rank 3 insect)");
+  const third = E.storeInSamsaraVault(c, "formula", "clear_sky_lotus");
+  assert(!third.ok && c.ancientFormulas.includes("clear_sky_lotus"), "full 2/2 vault refuses 3rd heirloom without removing from owner");
+  assert(Meta.listSamsaraVault().some(v => v.key === "nine_turn_soul"), "oldest vaulted heirloom was NOT silently destroyed");
+  const reborn = L.reincarnateLife(c, rng, "Reborn Probe");
+  reborn.awakened = true; reborn.realm = 3;
+  const insVault = Meta.listSamsaraVault().find(v => v.key === "gold_beetle");
+  assert(E.claimSamsaraHeirloom(reborn, insVault.id).ok, "claimed vaulted insect");
+  assert(reborn.spiritInsects[0].rank === 3 && reborn.spiritInsects[0].exp === 65, "claimed Spirit-Insect preserved exact rank 3 & 65 XP");
+
+  // P2(2): Same-market buy -> consign specialty cannot generate infinite stones & is 1/yr
+  W.ensureWorld(c, rng);
+  const foreignSpec = D.BIOME_SPECIALTIES.find(sp => sp.biome !== W.biomeKeyOf(W.currentLoc(c)));
+  if (foreignSpec) {
+    const buyP = E.specialtyPrice(c, foreignSpec.key, false);
+    c.specialties = { ...(c.specialties || {}), [foreignSpec.key]: 1 };
+    const con1 = E.consignRelic(c, "specialty", foreignSpec.key, new E.RNG(1));
+    assert(con1.ok && con1.stones < buyP, `same-market consignment (${con1.stones}) must stay below local buy (${buyP})`);
+    c.specialties[foreignSpec.key] = 1;
+    assert(!E.consignRelic(c, "specialty", foreignSpec.key, new E.RNG(2)).ok, "consignment limited to once per year");
+  }
+
+  // P2(3): Forbidden drain/nuke target helper & UI target phase
+  c.forbiddenArts = ["soul_devour", "heaven_sever"];
+  const B = G.createGridBattle(c, { enemies: [C.makeAbyssalLordEnemy(c, 1, rng), C.makeAbyssalLordEnemy(c, 1, rng)], map: "lair" }, rng);
+  G.advance(B);
+  const fTargets = G.forbiddenArtTargets(B, "soul_devour");
+  assert(fTargets.length === 2, "forbiddenArtTargets lists both living enemies for targeted selection");
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(uiSrc.includes("B.ui.forbiddenArt = fa.key"), "UI enters target picker before casting drain/nuke Forbidden Arts");
+
+  // P2(4): Abyssal saga climax does not overwrite c.abyssDepth / skip tactical floor 9
+  const abC = L.bornCharacter(rng, "Abyss Saga Probe", "female", { rootKey: "heavenly" });
+  abC.awakened = true; abC.age = 120; abC.realm = 8; abC.abyssDepth = 8; W.ensureWorld(abC, rng);
+  const evAb = EVENTS.find(e => e.id === "abyssal_descent_climax");
+  const adap = {
+    happy: () => {}, heal: () => {}, stones: () => {}, herbs: () => {}, karma: () => {}, qi: () => {}, note: () => {},
+    power: () => E.power(abC), fight: () => ["You triumph over your opponent!"],
+  };
+  evAb.choices[0].result(abC, new E.RNG(4), adap);
+  assert(abC.abyssDepth === 8, "abyssal_descent_climax leaves tactical floor 9 unbeaten until resolved in Abyssal Chasm");
+
+  // P2(6): Legacy map missing a sect seat & control fields restores founder's seat
+  const legC = L.bornCharacter(rng, "Legacy Founder", "male", { rootKey: "heavenly" });
+  legC.awakened = true; legC.age = 90; legC.realm = 6; legC.abode = 3;
+  W.ensureWorld(legC, rng);
+  const nonSect = legC.world.locations.find(l => !l.sectKey && l.id !== legC.world.start);
+  legC.abodeLocation = nonSect.id;
+  legC.ownSect = { name: "Old Gate", prestige: 200, members: 10, alignment: "righteous", founded: 70, library: [] };
+  const dropSect = legC.world.locations.find(l => l.sectKey);
+  delete dropSect.sectKey;
+  for (const l of legC.world.locations) delete l.controlSect;
+  W.ensureWorld(legC, rng);
+  assert(W.locById(legC, legC.abodeLocation).controlSect === "own", "legacy migration restores founded sect seat even when a missing sect is re-seated");
+
+  // P2(7): Event insect rank progression matches canonical [0, 20, 50, 100, 180] curve
+  const insC = L.bornCharacter(rng, "Swarm Curve", "female", { rootKey: "heavenly" });
+  insC.awakened = true; insC.age = 35; insC.realm = 4; insC.spiritInsects = [{ key: "gold_beetle", rank: 1, exp: 10 }];
+  const evEgg = EVENTS.find(e => e.id === "w7_spirit_insect_egg");
+  evEgg.choices[1].result(insC, rng, adap);
+  assert(insC.spiritInsects[0].rank >= 2, `event insect exp ${insC.spiritInsects[0].exp} must reach rank 2+ on canonical curve`);
+
+  // P2(8): Avatar dormancy repair requires stones & Nether-Essence / Star-Core (not free)
+  c.soulAvatar = { key: "sword_shadow", tier: 1, post: "guard", dormantUntil: c.age + 2 };
+  c.spiritStones = 0; c.netherEssence = 0; c.starCores = 0;
+  assert(!E.repairSoulAvatar(c).ok && c.soulAvatar.dormantUntil > c.age, "dormant avatar cannot be repaired for free");
+  c.spiritStones = 200; c.netherEssence = 1;
+  assert(E.repairSoulAvatar(c).ok && c.soulAvatar.dormantUntil === 0 && c.spiritStones === 50 && c.netherEssence === 0, "repairing dormant avatar spends 150 stones & 1 Nether-Essence");
+
+  // P2(9): Tribute festival counts only connected territory nodes
+  const tribC = L.bornCharacter(rng, "Connected Probe", "male", { rootKey: "heavenly" });
+  tribC.awakened = true; tribC.age = 70; tribC.realm = 5; tribC.abode = 3;
+  W.ensureWorld(tribC, rng);
+  tribC.abodeLocation = tribC.world.start;
+  tribC.ownSect = { name: "Connected Hall", prestige: 200, members: 10, alignment: "righteous", founded: 60, library: [] };
+  for (const l of tribC.world.locations) l.controlSect = null;
+  W.locById(tribC, tribC.abodeLocation).controlSect = "own";
+  const farNode = tribC.world.locations.find(l => l.id !== tribC.abodeLocation && !(W.locById(tribC, tribC.abodeLocation).links || []).includes(l.id));
+  if (farNode) farNode.controlSect = "own";
+  const evFest = EVENTS.find(e => e.id === "w7_territory_tribute_festival");
+  assert(evFest.text(tribC).includes("1 connected Spirit-Vein territory node"), "tribute festival counts connected territory nodes only");
+
+  // P3(1): Tier 3 Sunken Star-Iron Stele rolls Heaven-grade artifact in artifact branch
+  const appC = L.bornCharacter(rng, "Appraisal Tier3", "male", { rootKey: "heavenly" });
+  appC.awakened = true; appC.age = 40; appC.realm = 5; appC.spiritStones = 500; appC.soul = 0; appC.luck = 0; appC.arraySkill = 0;
+  const fakeRng = { randint: () => 20, random: () => 0.5, choice: arr => arr[0] };
+  const appRes = E.appraiseMysteryRelic(appC, "sunken_tablet", fakeRng);
+  assert(appRes.ok && appRes.reward === "artifact" && appRes.grade === "Heaven", `Tier 3 relic artifact branch rolls Heaven grade, got ${appRes.grade}`);
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3447,6 +3548,7 @@ try {
   test("wave 6 review fixes: lowercase meta, empty annals, single atk/ward stack, spar vow exemption, codex id, gate/grotto/crater/disciple/omen/bloodline invariants", testWave6ReviewFixes);
   test("wave 7 forbidden arcana & soul avatars: all 10 systems, avatar ally, swarm strike, weapon intent, forbidden arts, abyssal chasm, immortal talismans & samsara vault", testWave7ArcanaSystems);
   test("wave 7 narrative & art: 35 Gemini events/dialogues/sagas & 9 bespoke WebP artworks verified", testWave7NarrativeAndArt);
+  test("wave 7 review fixes: vault eviction guard, insect rank/XP persistence, consign cap, forbidden targeting, abyss saga, legacy seat, repair cost, connected tribute & Heaven appraisal", testWave7ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

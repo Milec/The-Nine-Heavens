@@ -434,6 +434,7 @@ export function ensureWorld(c, rng, fresh = false) {
   // Seat any newly added sects onto an existing legacy map without disturbing
   // location IDs, coordinates, or the player's current location/abode.
   const locs = c.world.locations;
+  const hadControl = locs.some(l => l.controlSect !== undefined);
   const seated = new Set(locs.filter(l => l.sectKey).map(l => l.sectKey));
   for (const s of D.SECTS) {
     const key = s[0];
@@ -452,7 +453,6 @@ export function ensureWorld(c, rng, fresh = false) {
     }
   }
   // Backfill Living Geography fields on legacy worlds
-  const hadControl = locs.some(l => l.controlSect !== undefined);
   for (const l of locs) {
     const band = biomeIndex(l.biome);
     if (l.vein == null) l.vein = initialVeinGrade(l.type, l.trait, band, rng);

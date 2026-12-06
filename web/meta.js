@@ -274,6 +274,7 @@ export function storeSamsaraHeirloom(entry) {
   load();
   M.samsaraVault = Array.isArray(M.samsaraVault) ? M.samsaraVault : [];
   const idx = M.samsaraVault.findIndex(x => x && x.kind === entry.kind && x.key === entry.key);
+  if (idx < 0 && M.samsaraVault.length >= 2) return null;
   const existing = idx >= 0 ? M.samsaraVault[idx] : null;
   const item = {
     id: existing?.id || entry.id || `sam_${Date.now()}_${Math.floor(Math.random() * 1e5)}`,
@@ -282,13 +283,22 @@ export function storeSamsaraHeirloom(entry) {
     label: entry.label || entry.key,
     ownerName: entry.ownerName || "",
     artifactData: entry.artifactData || null,
+    insectData: entry.insectData || null,
     createdAt: existing?.createdAt || Date.now(),
   };
   if (idx >= 0) M.samsaraVault.splice(idx, 1);
   M.samsaraVault.unshift(item);
-  if (M.samsaraVault.length > 2) M.samsaraVault = M.samsaraVault.slice(0, 2);
   save();
   return item;
+}
+export function removeSamsaraHeirloom(id) {
+  load();
+  M.samsaraVault = Array.isArray(M.samsaraVault) ? M.samsaraVault : [];
+  const idx = M.samsaraVault.findIndex(x => x && x.id === id);
+  if (idx < 0) return null;
+  const [removed] = M.samsaraVault.splice(idx, 1);
+  save();
+  return removed;
 }
 export function listSamsaraVault() {
   load();

@@ -1214,6 +1214,14 @@ export function availableForbiddenArts(B) {
     && (art.lifeCost === 0 || maxAge - (c.age || 0) > art.lifeCost));
 }
 
+export function forbiddenArtTargets(B, artKey) {
+  if (!activePlayer(B)) return [];
+  const art = availableForbiddenArts(B).find(entry => entry.key === artKey);
+  if (!art) return [];
+  if (art.kind === "drain" || art.kind === "nuke") return livingEnemies(B).map(u => key(u.x, u.y));
+  return [key(B.player.x, B.player.y)];
+}
+
 function cleanseDebuffs(unit) {
   const debuffs = ["burn", "bleed", "weaken", "sunder", "stun", "arraySlow", "arrayStun"];
   unit.statuses = unit.statuses.filter(status => !debuffs.includes(status.type));

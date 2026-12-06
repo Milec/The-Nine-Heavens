@@ -5640,8 +5640,16 @@ export function setAvatarPost(c, postKey) {
 export function repairSoulAvatar(c) {
   if (!c.alive || !c.soulAvatar || activeSoulAvatar(c))
     return celestialResult(false, "You have no dormant Soul Avatar to repair.");
+  const costStones = 150;
+  const hasNether = (c.netherEssence || 0) >= 1;
+  const hasCore = (c.starCores || 0) >= 1;
+  if (c.spiritStones < costStones || (!hasNether && !hasCore))
+    return celestialResult(false, `Mending a dormant Soul Avatar early requires ${costStones} stones and 1 Nether-Essence or 1 Star-Core.`);
+  c.spiritStones -= costStones;
+  if (hasNether) c.netherEssence--;
+  else c.starCores--;
   c.soulAvatar.dormantUntil = 0;
-  return celestialResult(true, "Your Soul Avatar awakens again.", { avatar: c.soulAvatar });
+  return celestialResult(true, "✦ Pure essence knits the fractured spirit-thread — your Soul Avatar awakens ahead of time.", { avatar: c.soulAvatar });
 }
 
 export function tickSoulAvatar(c, rng = new RNG()) {
@@ -5856,15 +5864,18 @@ export function appraiseMysteryRelic(c, relicKey, rng = new RNG()) {
       { reward: "netherEssence", amount: relic.tier });
   }
   if (score >= 26) {
-    const key = randomArtifact(c, rng, D.ARTIFACT_GRADES[relic.tier - 1]);
-    return { ok: true, messages: acquireArtifact(c, key), reward: "artifact", key };
+    const grade = D.ARTIFACT_GRADES[Math.min(D.ARTIFACT_GRADES.length - 1, relic.tier)] || "Spirit";
+    const key = randomArtifact(c, rng, grade);
+    return { ok: true, messages: acquireArtifact(c, key), reward: "artifact", key, grade };
   }
   return celestialResult(true, "The relic crumbles into worthless slag.", { reward: "slag" });
 }
 
 export function consignRelic(c, kind, key, rng = new RNG()) {
   if (!c.alive) return celestialResult(false, "You cannot consign a relic.");
-  let price, name;
+  if (c.lastConsignAge === c.age)
+    return celestialResult(false, "The Auction House accepts only one consignment each year.");
+  let price, name, maxAllowed = Infinity;
   if (kind === "artifact") {
     ensureEquipment(c);
     const artifact = artifactMeta(c, key);
@@ -5879,11 +5890,15 @@ export function consignRelic(c, kind, key, rng = new RNG()) {
       return celestialResult(false, "Choose a specialty you have in stock.");
     name = specialty.name;
     price = specialtyPrice(c, key, true);
+    // Never let same-market buy -> consign generate free stones; profit requires travel or loot.
+    maxAllowed = Math.max(price, specialtyPrice(c, key, false) - 5);
     c.specialties[key]--;
   } else {
     return celestialResult(false, "Only artifacts and specialties can be consigned.");
   }
-  const stones = Math.max(price + 1, Math.round(price * rng.uniform(1.25, 1.55)));
+  c.lastConsignAge = c.age;
+  const rawBid = Math.max(price + 1, Math.round(price * rng.uniform(1.25, 1.55)));
+  const stones = Math.min(rawBid, maxAllowed);
   c.spiritStones += stones;
   const fame = gainFame(c, 2);
   return celestialResult(true, `Your ${name} fetches ${stones} stones at auction (+${fame} fame).`, { stones, fame });
@@ -5993,7 +6008,11 @@ export function tickTerritoryTribute(c) {
 
 export function storeInSamsaraVault(c, kind, key) {
   if (!c.alive) return celestialResult(false, "You cannot enshrine an heirloom.");
-  let label, artifactData = null;
+  const vault = Meta.listSamsaraVault();
+  const updating = vault.some(entry => entry && entry.kind === kind && entry.key === key);
+  if (!updating && vault.length >= 2)
+    return celestialResult(false, "The Samsara Mirror Vault is full (2/2). Release a vaulted heirloom before enshrining another.");
+  let label, artifactData = null, insectData = null;
   if (kind === "artifact") {
     const artifact = artifactMeta(c, key);
     if (artifact && c.artifacts.includes(key) && !isNatalTreasure(c, key)) {
@@ -6002,12 +6021,16 @@ export function storeInSamsaraVault(c, kind, key) {
     }
   } else if (kind === "formula" && c.ancientFormulas?.includes(key)) {
     label = celestialEntry(D.ANCIENT_FORMULA_BY_KEY, key)?.name;
-  } else if (kind === "insect" && c.spiritInsects?.some(insect => insect.key === key)) {
-    label = celestialEntry(D.INSECT_BY_KEY, key)?.name;
+  } else if (kind === "insect") {
+    const swarm = c.spiritInsects?.find(insect => insect.key === key);
+    if (swarm) {
+      label = celestialEntry(D.INSECT_BY_KEY, key)?.name;
+      insectData = { rank: clamp(Math.trunc(swarm.rank) || 1, 1, 5), exp: Math.max(0, Math.trunc(swarm.exp) || 0) };
+    }
   }
   if (!label) return celestialResult(false, "Choose an artifact, formula or Spirit-Insect you can enshrine.");
-  const item = Meta.storeSamsaraHeirloom({ kind, key, label, ownerName: c.name, artifactData });
-  if (!item) return celestialResult(false, "The Samsara Mirror does not accept this heirloom.");
+  const item = Meta.storeSamsaraHeirloom({ kind, key, label, ownerName: c.name, artifactData, insectData });
+  if (!item) return celestialResult(false, "The Samsara Mirror Vault is full (2/2) or rejected this heirloom.");
   if (kind === "artifact") {
     removeArtifact(c, key);
     c.customArtifacts = c.customArtifacts?.filter(record => customArtifactRecord(record)?.key !== key) || [];
@@ -6027,7 +6050,7 @@ export function claimSamsaraHeirloom(c, itemId) {
     return celestialResult(false, "You may claim one heirloom per life after reaching realm 3.");
   const item = Meta.listSamsaraVault().find(entry => entry?.id === itemId);
   if (!item) return celestialResult(false, "That heirloom is unavailable.");
-  const { kind, key, artifactData } = item;
+  const { kind, key, artifactData, insectData } = item;
   let result;
   if (kind === "artifact" && !c.artifacts.includes(key)) {
     const record = artifactData && customArtifactRecord(artifactData);
@@ -6042,6 +6065,11 @@ export function claimSamsaraHeirloom(c, itemId) {
     result = learnAncientFormula(c, key);
   } else if (kind === "insect") {
     result = captureSpiritInsect(c, key);
+    if (result?.ok && result.insect && insectData) {
+      result.insect.rank = clamp(Math.trunc(insectData.rank) || 1, 1, 5);
+      result.insect.exp = Math.max(0, Math.trunc(insectData.exp) || 0);
+      if (result.insect.rank >= 4) Meta.unlock("insect_lord");
+    }
   }
   if (!result?.ok) return celestialResult(false, "You cannot restore that heirloom to your current collection.");
   c.samsaraClaimed = true;

@@ -871,8 +871,10 @@ function openCultivate(tab = "Cultivate") {
             ["Materials Held", `${c.spiritStones} 💎 · ${c.starCores || 0} Star-Cores · ${c.netherEssence || 0} Nether-Essence`],
           ]));
           if (avDormant) {
-            const rb = el("button", "mbtn full primary");
-            rb.innerHTML = `Awaken Dormant Soul Avatar 唤醒化身<small>restore spirit link immediately</small>`;
+            const canRepair = c.spiritStones >= 150 && ((c.netherEssence || 0) >= 1 || (c.starCores || 0) >= 1);
+            const rb = el("button", "mbtn full" + (canRepair ? " primary" : ""));
+            rb.innerHTML = `Mend Dormant Soul Avatar 唤醒化身<small>150 💎 · 1 Nether-Essence or 1 Star-Core (or wait until Age ${av.dormantUntil})</small>`;
+            rb.disabled = !canRepair;
             rb.onclick = () => { logMessages(E.repairSoulAvatar(c)); renderProfile(); save(); openCultivate("Cultivate"); };
             w.appendChild(rb);
           }
@@ -932,9 +934,13 @@ function openCultivate(tab = "Cultivate") {
         for (const item of vault) {
           const canClaim = c.realm >= 3 && !c.samsaraClaimed;
           const r = el("div", "listrow" + (canClaim ? " bound" : " disabled"));
-          r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)} (${escapeHtml(item.kind)})</div><div class="lr-sub">${canClaim ? `Enshrined by ${escapeHtml(item.ownerName || "Past Self")} · Tap to reclaim (1/life)` : c.samsaraClaimed ? "Already reclaimed an heirloom in this life" : "Requires Foundation Establishment (Realm 3+)"}</div></div>`;
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)} (${escapeHtml(item.kind)})${item.insectData ? ` · Rank ${item.insectData.rank}` : ""}</div><div class="lr-sub">${canClaim ? `Enshrined by ${escapeHtml(item.ownerName || "Past Self")} · Tap to reclaim (1/life)` : c.samsaraClaimed ? "Already reclaimed an heirloom in this life" : "Requires Foundation Establishment (Realm 3+)"}</div></div>`;
           if (canClaim) r.onclick = () => { logMessages(E.claimSamsaraHeirloom(c, item.id)); renderProfile(); save(); openCultivate("Cultivate"); };
           w.appendChild(r);
+          const relBtn = el("button", "mbtn full");
+          relBtn.innerHTML = `Release ${escapeHtml(item.label)} from Vault<small>frees a vault slot without destroying your inventory</small>`;
+          relBtn.onclick = () => { meta.removeSamsaraHeirloom(item.id); logMessages([`You release ${item.label} from the Samsara Mirror Vault, opening a vault slot.`]); renderProfile(); openCultivate("Cultivate"); };
+          w.appendChild(relBtn);
         }
       }
       const spareArts = (c.artifacts || []).filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
@@ -944,11 +950,12 @@ function openCultivate(tab = "Cultivate") {
         ...(c.spiritInsects || []).slice(0, 2).map(i => ({ kind: "insect", key: i.key, label: D.INSECT_BY_KEY[i.key]?.name || i.key })),
       ];
       if (storeOptions.length) {
-        w.appendChild(el("div", "section-h", "Enshrine Heirloom 封存传世"));
+        const vaultFull = vault.length >= 2;
+        w.appendChild(el("div", "section-h", vaultFull ? "Enshrine Heirloom (Vault Full 2/2)" : "Enshrine Heirloom 封存传世"));
         for (const opt of storeOptions) {
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Store ${escapeHtml(opt.label)}</div><div class="lr-sub">Moves ${escapeHtml(opt.kind)} into the cross-life Samsara Mirror Vault</div></div>`;
-          r.onclick = () => { logMessages(E.storeInSamsaraVault(c, opt.kind, opt.key)); renderProfile(); save(); openCultivate("Cultivate"); };
+          const r = el("div", "listrow" + (vaultFull ? " disabled" : ""));
+          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Store ${escapeHtml(opt.label)}</div><div class="lr-sub">${vaultFull ? "Vault full (2/2) — release a vaulted heirloom first" : `Moves ${escapeHtml(opt.kind)} into the cross-life Samsara Mirror Vault`}</div></div>`;
+          if (!vaultFull) r.onclick = () => { logMessages(E.storeInSamsaraVault(c, opt.kind, opt.key)); renderProfile(); save(); openCultivate("Cultivate"); };
           w.appendChild(r);
         }
       }
@@ -5633,8 +5640,8 @@ function renderGridBattle(B, onDone) {
       body.appendChild(cont);
     } else if (B.cur && B.cur.side === "player") {
       if (B.ui.phase === "target") {
-        const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.immortalTalisman ? D.IMMORTAL_TALISMAN_BY_KEY[B.ui.immortalTalisman]?.name : B.ui.array ? D.BATTLE_ARRAY_BY_KEY[B.ui.array]?.name : B.ui.skill.name;
-        const hint = activeArray ? `Choose a highlighted tile to anchor ${name} (3×3 field).` : B.ui.immortalTalisman ? `Choose a highlighted cell to loose ${name}.` : activeSkill ? `Choose a highlighted square for ${name} — hover a tile to preview impact, flank, and knockback.` : `Choose a highlighted square for ${name}.`;
+        const name = B.ui.talisman ? D.TALISMANS[B.ui.talisman].name : B.ui.immortalTalisman ? D.IMMORTAL_TALISMAN_BY_KEY[B.ui.immortalTalisman]?.name : B.ui.forbiddenArt ? D.FORBIDDEN_ART_BY_KEY[B.ui.forbiddenArt]?.name : B.ui.array ? D.BATTLE_ARRAY_BY_KEY[B.ui.array]?.name : B.ui.skill.name;
+        const hint = activeArray ? `Choose a highlighted tile to anchor ${name} (3×3 field).` : B.ui.immortalTalisman ? `Choose a highlighted cell to loose ${name}.` : B.ui.forbiddenArt ? `Choose a highlighted foe for ${name} (cancelling spends no lifespan).` : activeSkill ? `Choose a highlighted square for ${name} — hover a tile to preview impact, flank, and knockback.` : `Choose a highlighted square for ${name}.`;
         body.appendChild(el("p", "note", escapeHtml(hint)));
         const cancel = el("button", "mbtn full"); cancel.innerHTML = "← Cancel"; cancel.onclick = () => { clearGridTarget(B); renderGridBattle(B, onDone); };
         body.appendChild(cancel);
@@ -5752,10 +5759,19 @@ function renderGridBattle(B, onDone) {
           row.appendChild(tb);
         }
         for (const fa of GC.availableForbiddenArts(B)) {
+          const needsTarget = fa.kind === "drain" || fa.kind === "nuke";
+          const fTargets = needsTarget ? GC.forbiddenArtTargets(B, fa.key) : [true];
           const fb = el("button", "mbtn gc-item gc-forbid-btn", `禁忌 · ${escapeHtml(fa.name)}`);
           fb.title = `${fa.cn}: −${fa.lifeCost} yr lifespan, +${fa.hazeCost} Haze — ${fa.blurb}`;
-          fb.disabled = B.cur.acted;
+          fb.disabled = B.cur.acted || !fTargets.length;
           fb.onclick = () => {
+            if (needsTarget) {
+              B.ui.phase = "target";
+              B.ui.forbiddenArt = fa.key;
+              B.ui.skill = null; B.ui.talisman = null; B.ui.immortalTalisman = null; B.ui.array = null;
+              renderGridBattle(B, onDone);
+              return;
+            }
             GC.playerForbiddenArt(B, fa.key);
             if (B.over) { B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : []; renderGridBattle(B, onDone); }
             else afterPlayer(B, onDone);
@@ -5774,6 +5790,7 @@ function selectedGridTargets(B) {
   if (B.over || B.cur?.side !== "player" || B.ui.phase !== "target") return [];
   if (B.ui.talisman) return GC.talismanTargets(B, B.ui.talisman);
   if (B.ui.immortalTalisman) return GC.immortalTalismanTargets(B, B.ui.immortalTalisman);
+  if (B.ui.forbiddenArt) return GC.forbiddenArtTargets(B, B.ui.forbiddenArt);
   if (B.ui.array) return GC.arrayTargets(B, B.ui.array);
   return B.ui.skill ? GC.skillTargets(B, B.ui.skill) : [];
 }
@@ -5782,6 +5799,7 @@ function clearGridTarget(B) {
   B.ui.skill = null;
   B.ui.talisman = null;
   B.ui.immortalTalisman = null;
+  B.ui.forbiddenArt = null;
   B.ui.array = null;
 }
 function onCellTap(B, x, y, onDone) {
@@ -5799,6 +5817,7 @@ function onCellTap(B, x, y, onDone) {
     }
     if (B.ui.talisman) GC.playerTalisman(B, B.ui.talisman, x, y);
     else if (B.ui.immortalTalisman) GC.playerImmortalTalisman(B, B.ui.immortalTalisman, x, y);
+    else if (B.ui.forbiddenArt) GC.playerForbiddenArt(B, B.ui.forbiddenArt, x, y);
     else GC.playerAct(B, B.ui.skill, x, y);
     afterPlayer(B, onDone);
   }

@@ -1396,11 +1396,11 @@ export const AVATAR_POST_BY_KEY = Object.fromEntries(AVATAR_POSTS.map(x => [x.ke
 
 // 42. Spirit-Insect Swarm & Gu-Refining (灵虫宝匣)
 export const SPIRIT_INSECTS = [
-  { key: "gold_beetle",    name: "Gold-Devouring Beetles",    cn: "噬金虫", element: "Metal", role: "shred",   dmgMult: 0.58, shieldShred: 0.75, passiveDesc: "Shreds enemy shields and armor in battle.", blurb: "Legendary metal-eating swarm feared even by ancient elders." },
+  { key: "gold_beetle",    name: "Gold-Devouring Beetles",    cn: "噬金虫", element: "Metal", role: "shred",   dmgMult: 0.58, shieldShred: 0.75, passiveDesc: "Shreds up to 75% of enemy battle shields.", blurb: "Legendary metal-eating swarm feared even by ancient elders." },
   { key: "frost_centipede",name: "Six-Winged Frost Centipede",cn: "六翼霜蜈", element: "Ice",   role: "chill",   dmgMult: 0.52, stunChance: 0.45,  passiveDesc: "Lashes foes with freezing venom (stun chance).", blurb: "Glacial winged centipedes that numb meridians on contact." },
   { key: "jade_bees",      name: "Jade-Cloud Spirit Bees",    cn: "碧云灵蜂", element: "Wood",  role: "honey",   dmgMult: 0.36, yearlyHerbs: 6,    passiveDesc: "Pollinate your Herb Garden and produce Immortal Honey each year.", blurb: "Golden-winged spirit bees prized by immortal alchemists." },
   { key: "blood_silkworm", name: "Blood-Silk Spirit Silkworm",cn: "血丝灵蚕", element: "Earth", role: "ward",    dmgMult: 0.35, mitigBonus: 0.05,  passiveDesc: "Spins spirit-silk armor (+5% mitigation & battle shield).", blurb: "Weaves translucent immortal silk stronger than cold iron." },
-  { key: "void_moths",     name: "Void-Moth Swarm",           cn: "虚空灵蛾", element: "Void",  role: "evade",   dmgMult: 0.46, dodgeBonus: 0.05,  passiveDesc: "Shimmers through space (+5% dodge & extra ruin finds).", blurb: "Silver-dusted moths that drink stray spatial ripples." },
+  { key: "void_moths",     name: "Void-Moth Swarm",           cn: "虚空灵蛾", element: "Void",  role: "evade",   dmgMult: 0.46, dodgeBonus: 0.05,  passiveDesc: "Shimmers through space (+5% battle dodge & agile void strike).", blurb: "Silver-dusted moths that drink stray spatial ripples." },
 ];
 export const INSECT_BY_KEY = Object.fromEntries(SPIRIT_INSECTS.map(x => [x.key, x]));
 export const INSECT_RANKS = ["Larval", "Awakened", "Mature", "Swarm-Lord", "Immortal Gu"];
