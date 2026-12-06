@@ -3272,6 +3272,123 @@ function testWave6ReviewFixes() {
   assert(blC.maxHp >= hpBefore, "maxHp recomputed after bloodline event");
 }
 
+function testWave7ArcanaSystems() {
+  Meta.clearSamsaraVault();
+  Meta.clearAbyssRecord();
+  const rng = new E.RNG(77001);
+  const c = L.bornCharacter(rng, "Nether Yan", "male", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 45; c.realm = 6; c.spiritStones = 8000; c.herbs = 150; c.soul = 95; c.luck = 90;
+  c.alchemySkill = 75; c.arraySkill = 70; c.talismanSkill = 40; c.starCores = 3; c.netherEssence = 8;
+  c.specialties = { ...(c.specialties || {}), beast_core: 4, starfall_ore: 2 };
+  W.ensureWorld(c, rng);
+
+  // F41: Soul Avatar forge, post, upgrade, yearly tick, guard deployment & dormancy
+  assert(E.forgeSoulAvatar(c, "sword_shadow").ok && c.soulAvatar?.key === "sword_shadow", "forged Soul Avatar");
+  assert(E.upgradeSoulAvatar(c).ok && c.soulAvatar.tier === 2, "upgraded Soul Avatar to tier 2");
+  assert(E.setAvatarPost(c, "guard").ok && c.soulAvatar.post === "guard", "set Soul Avatar post to guard");
+  assert(E.tickSoulAvatar(c, rng).ok, "tickSoulAvatar runs cleanly");
+
+  // F42: Spirit-Insect Swarm capture, feed, jade bees tick & active insect
+  assert(E.captureSpiritInsect(c, "gold_beetle").ok && c.activeInsectKey === "gold_beetle", "captured Gold-Devouring Beetles");
+  assert(E.captureSpiritInsect(c, "jade_bees").ok, "captured Jade-Cloud Spirit Bees");
+  assert(E.feedSpiritInsect(c, "gold_beetle", rng).ok && c.spiritInsects[0].exp > 0, "fed Spirit-Insect Swarm");
+  const herbsBefore = c.herbs;
+  assert(E.tickSpiritInsects(c).ok && c.herbs > herbsBefore, "Jade-Cloud Bees yield yearly herbs");
+
+  // F43: Ancient Pill Formulas & Refining Cauldron
+  assert(E.learnAncientFormula(c, "clear_sky_lotus").ok, "learned Clear-Sky Heart-Lotus formula");
+  assert(E.upgradeCauldron(c).ok && c.cauldronTier === 1, "upgraded Cauldron to tier 1");
+  c.heartDemonHaze = 50;
+  const pillRes = E.refineAncientPill(c, "clear_sky_lotus", new E.RNG(12));
+  assert(pillRes.messages.length >= 1, "refineAncientPill resolves cleanly");
+
+  // F44: Weapon Intent scaling
+  const wiBefore = C.playerCombatStats(c).crit;
+  assert(E.gainWeaponIntent(c, 80, "sword").ok && E.weaponIntentInfo(c).tier >= 2, "Weapon Intent advances to Tier 2+");
+  assert(C.playerCombatStats(c).crit > wiBefore && C.playerCombatStats(c).weaponExecBonus > 0, "Weapon Intent boosts combat crit & execute");
+
+  // F45: Mystery Relic Appraisal & Consignment
+  assert(E.appraiseMysteryRelic(c, "sealed_casket", rng).ok, "appraised Mystery Relic");
+  assert(E.consignRelic(c, "specialty", "starfall_ore", rng).ok, "consigned specialty at auction markup");
+
+  // F46: Forbidden Taboo Arts
+  assert(E.learnForbiddenArt(c, "burn_lifespan").ok && c.forbiddenArts.includes("burn_lifespan"), "learned Forbidden Taboo Art");
+
+  // F47: Abyssal Chasm 9-floor progression & enemy builder
+  const abFloor = E.nextAbyssFloor(c);
+  assert(abFloor?.depth === 1 && E.canDelveAbyss(c), "Abyssal Chasm floor 1 accessible");
+  const abEnemy = C.makeAbyssalLordEnemy(c, 1, rng);
+  assert(abEnemy && abEnemy.name && abEnemy.power > 0, "Abyssal Lord enemy builder valid");
+  assert(E.resolveAbyssFloor(c, 1, true, rng).ok && c.abyssDepth === 1 && Meta.bestAbyssDepth().depth === 1, "Abyssal Chasm floor 1 cleared & recorded");
+
+  // F48: Immortal Talisman Engraving
+  assert(E.engraveImmortalTalisman(c, "golden_aegis", rng).ok && c.immortalTalismans.golden_aegis === 1, "engraved Golden-Body Aegis Talisman");
+  assert(E.engraveImmortalTalisman(c, "spatial_blink", rng).ok && c.immortalTalismans.spatial_blink === 1, "engraved Spatial Blink Talisman");
+
+  // Tactical Grid Combat integration: Avatar Ally, Swarm Strike, Forbidden Art, Immortal Talisman
+  const B = G.createGridBattle(c, { enemies: [abEnemy], map: "lair" }, rng);
+  assert(B.units.some(u => u.kind === "avatar" && u.side === "ally"), "Soul Avatar deploys as grid ally on guard post");
+  G.advance(B);
+  assert(G.canSwarmStrike(B), "Spirit-Insect Swarm Strike available");
+  assert(G.playerSwarmStrike(B).lines.length > 0 && !G.canSwarmStrike(B), "Swarm Strike fires once per battle");
+  assert(G.availableForbiddenArts(B).some(a => a.key === "burn_lifespan"), "Forbidden Art available using c.maxAge");
+  const maxAgeBefore = c.maxAge;
+  assert(G.playerForbiddenArt(B, "burn_lifespan").lines.length > 0 && c.maxAge < maxAgeBefore, "Forbidden Art burns lifespan & buffs player");
+  // Next player turn test Immortal Talisman
+  G.endPlayerTurn(B);
+  if (!B.over) {
+    assert(G.availableImmortalTalismans(c).some(t => t.key === "golden_aegis"), "Immortal Talisman available in battle");
+    assert(G.playerImmortalTalisman(B, "golden_aegis").lines.length > 0 && c.immortalTalismans.golden_aegis === 0, "Golden-Body Aegis Talisman consumed & applied");
+  }
+
+  // F49: Spirit-Vein Territory Campaign & Tribute
+  c.abode = 3; c.abodeLocation = c.location;
+  c.ownSect = { name: "Nether Sword Hall", prestige: 200, members: 12, alignment: "neutral", founded: c.age - 1, library: [] };
+  const adjId = W.currentLoc(c).links[0];
+  const adjLoc = W.locById(c, adjId);
+  const guardian = C.makeVeinGuardianEnemy(c, adjLoc, rng);
+  assert(guardian && guardian.power > 0, "Vein Guardian enemy builder valid");
+  adjLoc.controlSect = null;
+  assert(E.claimTerritoryNode(c, adjId).ok && adjLoc.controlSect === "own", "claimed neutral adjacent territory node");
+  assert(E.tickTerritoryTribute(c).ok, "territory tribute runs cleanly");
+
+  // F50: Samsara Mirror Vault store & next-life reclaim
+  assert(E.storeInSamsaraVault(c, "formula", "clear_sky_lotus").ok && Meta.listSamsaraVault().length === 1, "enshrined formula in Samsara Mirror Vault");
+  const rebirth = L.reincarnateLife(c, rng, "Reborn Yan");
+  rebirth.awakened = true; rebirth.realm = 3;
+  const vaulted = Meta.listSamsaraVault()[0];
+  assert(E.claimSamsaraHeirloom(rebirth, vaulted.id).ok && rebirth.ancientFormulas.includes("clear_sky_lotus") && rebirth.samsaraClaimed, "reincarnated soul reclaims vaulted heirloom once per life");
+  assert(!E.claimSamsaraHeirloom(rebirth, vaulted.id).ok, "Samsara heirloom claim limited to once per life");
+}
+
+function testWave7NarrativeAndArt() {
+  const w7Events = EVENTS.filter(e => e.id.startsWith("w7_"));
+  const w7Dlgs = EVENTS.filter(e => e.id.startsWith("dlg_w7_"));
+  assert(w7Events.length >= 26, `expected >= 26 Wave 7 events, got ${w7Events.length}`);
+  assert(w7Dlgs.length >= 3, `expected >= 3 Wave 7 dialogues, got ${w7Dlgs.length}`);
+  for (const arcKey of ["abyssal_descent", "avatar_dao"]) {
+    assert(Ev.ARC_META[arcKey], `missing Wave 7 saga ARC_META: ${arcKey}`);
+    const sp = Assets.eventSplashKey(arcKey);
+    assert(sp === `saga_${arcKey}`, `Wave 7 saga ${arcKey} should map to saga_${arcKey}, got ${sp}`);
+  }
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  const newArts = [
+    "events/ev_soul_avatar.webp",
+    "events/ev_spirit_swarm.webp",
+    "events/ev_abyssal_chasm.webp",
+    "events/ev_relic_appraisal.webp",
+    "events/saga_abyssal_descent.webp",
+    "events/saga_avatar_dao.webp",
+    "deeds/deed_soul_avatar.webp",
+    "deeds/deed_abyss_delve.webp",
+    "items/spirit_insect.webp",
+  ];
+  for (const rel of newArts) {
+    assert(existsSync(new URL(`../web/assets/${rel}`, import.meta.url)), `missing Wave 7 artwork: ${rel}`);
+    assert(swSrc.includes(`./assets/${rel}`), `sw.js missing precache entry for ${rel}`);
+  }
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3328,6 +3445,8 @@ try {
   test("wave 6 celestial destiny & lineages: all 10 systems, bloodline burst, grotto suppression, companion resonance, assembly & ascension gate", testWave6CelestialSystems);
   test("wave 6 narrative & art: 37 Gemini events/dialogues/sagas & 8 bespoke WebP artworks verified", testWave6NarrativeAndArt);
   test("wave 6 review fixes: lowercase meta, empty annals, single atk/ward stack, spar vow exemption, codex id, gate/grotto/crater/disciple/omen/bloodline invariants", testWave6ReviewFixes);
+  test("wave 7 forbidden arcana & soul avatars: all 10 systems, avatar ally, swarm strike, weapon intent, forbidden arts, abyssal chasm, immortal talismans & samsara vault", testWave7ArcanaSystems);
+  test("wave 7 narrative & art: 35 Gemini events/dialogues/sagas & 9 bespoke WebP artworks verified", testWave7NarrativeAndArt);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

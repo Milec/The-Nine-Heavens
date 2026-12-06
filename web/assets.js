@@ -476,6 +476,7 @@ function sundryIcon(key) {
   if (/lantern/i.test(name)) return "soul_lantern";
   if (/wine|tea|brew/i.test(name)) return "spirit_wine";
   if (/star.*core|starfall.*core|meteor/i.test(name)) return "star_core";
+  if (/insect|beetle|centipede|silkworm|moth|bee/i.test(name)) return "spirit_insect";
   if (/beast.*core|neidan|core/i.test(name)) return "beast_core";
   if (/ore|iron|ingot|crystal|essence|specialty/i.test(name)) return "specialty_ore";
   if (/herb/i.test(name)) return "herb_spirit";
@@ -492,7 +493,8 @@ function sundryIcon(key) {
 export function itemIconUrl(kind, key) {
   const icons = {
     talisman: "talisman_charm", herb: "herb_spirit", stone: "stone_spirit", manual: "manual_scroll",
-    array: "array_flag", beast_core: "beast_core", star_core: "star_core", specialty: "specialty_ore", ore: "specialty_ore",
+    array: "array_flag", beast_core: "beast_core", star_core: "star_core", insect: "spirit_insect",
+    specialty: "specialty_ore", ore: "specialty_ore",
     brew: "spirit_wine", wine: "spirit_wine", puppet: "puppet_core", lantern: "soul_lantern",
   };
   const file = kind === "artifact" ? artifactIcon(key)
@@ -534,29 +536,30 @@ export function techIconHtml(skillOrKey, alt = "", cls = "") {
 
 /* ============================ splash cards ============================ */
 export const EVENT_SPLASH_KEYS = [
-  "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
+  "ev_abyssal_chasm", "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
   "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_dao_debate", "ev_dao_lecture",
   "ev_duel", "ev_epiphany", "ev_festival", "ev_formation_array", "ev_grand_assembly",
-  "ev_heart_demon", "ev_illness", "ev_marriage", "ev_romance", "ev_ruin", "ev_sect_hall",
-  "ev_sect_war", "ev_spirit_spring", "ev_starfall_crater", "ev_tianji_pavilion", "ev_twilight",
+  "ev_heart_demon", "ev_illness", "ev_marriage", "ev_relic_appraisal", "ev_romance", "ev_ruin", "ev_sect_hall",
+  "ev_sect_war", "ev_soul_avatar", "ev_spirit_spring", "ev_spirit_swarm", "ev_starfall_crater", "ev_tianji_pavilion", "ev_twilight",
   "ev_wandering_sage", "ev_wild_beast", "ev_world_calamity",
-  "saga_alchemy", "saga_ancientclan", "saga_auctionhouse", "saga_beastking", "saga_bloodline",
-  "saga_calamity_tide", "saga_convergence", "saga_demonpath", "saga_foundling", "saga_heavenly_fire",
-  "saga_heavenlytrial", "saga_immortal_court", "saga_mortalcrown", "saga_nine_heavens_ascension",
-  "saga_pastwill", "saga_plague", "saga_puppet_legacy", "saga_rebornbond", "saga_schism",
-  "saga_sealedwill", "saga_severing", "saga_soulpoison", "saga_starfall_destiny",
-  "saga_swordtomb", "saga_tragedy", "saga_tutelage", "saga_weaponspirit", "saga_world_shaper",
+  "saga_abyssal_descent", "saga_alchemy", "saga_ancientclan", "saga_auctionhouse", "saga_avatar_dao",
+  "saga_beastking", "saga_bloodline", "saga_calamity_tide", "saga_convergence", "saga_demonpath",
+  "saga_foundling", "saga_heavenly_fire", "saga_heavenlytrial", "saga_immortal_court",
+  "saga_mortalcrown", "saga_nine_heavens_ascension", "saga_pastwill", "saga_plague",
+  "saga_puppet_legacy", "saga_rebornbond", "saga_schism", "saga_sealedwill", "saga_severing",
+  "saga_soulpoison", "saga_starfall_destiny", "saga_swordtomb", "saga_tragedy", "saga_tutelage",
+  "saga_weaponspirit", "saga_world_shaper",
 ];
 
 export const DEED_SPLASH_KEYS = [
-  "deed_alchemy", "deed_arena", "deed_array", "deed_bloodline_awaken", "deed_boss_fight",
+  "deed_abyss_delve", "deed_alchemy", "deed_arena", "deed_array", "deed_bloodline_awaken", "deed_boss_fight",
   "deed_call_to_arms", "deed_caravan", "deed_clan", "deed_comprehend_dao", "deed_courtship",
   "deed_cultivate", "deed_defend_sect", "deed_drill_art", "deed_dual_cultivate", "deed_feud_duel",
   "deed_footwork", "deed_forge_art", "deed_forge_artifact", "deed_hunt_beast", "deed_mingle",
   "deed_nemesis", "deed_odd_jobs", "deed_pocket_grotto", "deed_qi_pill", "deed_rankboard",
   "deed_refine_presence", "deed_rest", "deed_seclusion", "deed_secret_realm", "deed_sect_mission",
   "deed_sect_recruit", "deed_sect_war", "deed_skirmish", "deed_slay_demon", "deed_social_bond",
-  "deed_spirit_field", "deed_spirit_vein", "deed_star_divine", "deed_still_heart",
+  "deed_soul_avatar", "deed_spirit_field", "deed_spirit_vein", "deed_star_divine", "deed_still_heart",
   "deed_study_scriptures", "deed_take_disciple", "deed_talisman", "deed_teach_art",
   "deed_teleport_array", "deed_temper_body", "deed_temper_soul", "deed_tournament",
   "deed_train_body", "deed_travel", "deed_wander", "deed_world_monument",
@@ -605,6 +608,10 @@ export const EVENT_SPLASH_MAP = {
   starfall_destiny_start: "saga_starfall_destiny", starfall_destiny_trial: "saga_starfall_destiny", starfall_destiny_climax: "saga_starfall_destiny",
   nine_heavens_ascension: "saga_nine_heavens_ascension",
   nine_heavens_ascension_start: "saga_nine_heavens_ascension", nine_heavens_ascension_trial: "saga_nine_heavens_ascension", nine_heavens_ascension_climax: "saga_nine_heavens_ascension",
+  abyssal_descent: "saga_abyssal_descent",
+  abyssal_descent_start: "saga_abyssal_descent", abyssal_descent_trial: "saga_abyssal_descent", abyssal_descent_climax: "saga_abyssal_descent",
+  avatar_dao: "saga_avatar_dao",
+  avatar_dao_start: "saga_avatar_dao", avatar_dao_trial: "saga_avatar_dao", avatar_dao_climax: "saga_avatar_dao",
 
   // Wave 3 living-cosmos reactive events & dialogues (29)
   w3_auction_road_ambush: "ev_ambush",
@@ -727,6 +734,37 @@ export const EVENT_SPLASH_MAP = {
   dlg_w6_star_diviner: "saga_starfall_destiny",
   dlg_w6_bloodline_sage: "saga_bloodline",
   dlg_w6_celestial_envoy: "saga_nine_heavens_ascension",
+
+  // Wave 7 forbidden arcana, soul avatars & abyssal expeditions reactive events & dialogues (29)
+  w7_avatar_soul_echo: "ev_soul_avatar",
+  w7_avatar_rogue_encounter: "ev_soul_avatar",
+  w7_avatar_resonance_flash: "saga_avatar_dao",
+  w7_spirit_insect_egg: "ev_spirit_swarm",
+  w7_gu_merchant_offer: "ev_spirit_swarm",
+  w7_swarm_honey_harvest: "ev_spirit_swarm",
+  w7_ancient_formula_scroll: "saga_alchemy",
+  w7_pill_tribulation_cloud: "ev_calamity",
+  w7_cauldron_spirit_hum: "ev_artifact_forge",
+  w7_cliff_sword_intent: "saga_swordtomb",
+  w7_weapon_intent_sparring: "ev_duel",
+  w7_broken_blade_shrine: "ev_ruin",
+  w7_blind_stone_gamble: "ev_relic_appraisal",
+  w7_auction_bidding_frenzy: "ev_auction",
+  w7_forgery_appraiser: "ev_relic_appraisal",
+  w7_blood_scripture_cavern: "ev_heart_demon",
+  w7_forbidden_price_whisper: "ev_heart_demon",
+  w7_taboo_elder_warning: "ev_wandering_sage",
+  w7_abyssal_mist_breach: "ev_abyssal_chasm",
+  w7_nether_lantern_trader: "ev_abyssal_chasm",
+  w7_abyss_survivor_map: "saga_abyssal_descent",
+  w7_ancient_talisman_brush: "ev_formation_array",
+  w7_thunder_scroll_ruin: "ev_ruin",
+  w7_border_vein_skirmish: "ev_sect_war",
+  w7_territory_tribute_festival: "ev_festival",
+  w7_samsara_mirror_vision: "saga_pastwill",
+  dlg_w7_gu_master: "ev_spirit_swarm",
+  dlg_w7_abyss_ferryman: "ev_abyssal_chasm",
+  dlg_w7_samsara_keeper: "saga_avatar_dao",
 
   // Childhood & family
   child_bully: "ev_childhood", child_scripture: "ev_childhood", child_firstword: "ev_childhood",
