@@ -921,6 +921,344 @@ const lineageTenetInfo = c => {
   return D.LINEAGE_TENETS?.[0] || { key: "sword_hall", name: "Sword-Sovereign Hall", cn: "剑尊主殿" };
 };
 
+/* ------------- Wave 7 forbidden-arcana, soul-avatar & abyss helpers (safe fallbacks) ------------- */
+const addNetherEssenceSafe = (c, delta = 1) => {
+  c.netherEssence = Math.max(0, (c.netherEssence || 0) + delta);
+  return c.netherEssence;
+};
+const avatarMetaOf = key => (key && D.AVATAR_BY_KEY?.[key]) || D.AVATAR_ARCHETYPES?.[0]
+  || { key: "sword_shadow", name: "Sword-Shadow Avatar", cn: "剑影化身", element: "Metal" };
+const hasValidAvatar = c => !!(c.soulAvatar && typeof c.soulAvatar === "object" && D.AVATAR_BY_KEY?.[c.soulAvatar.key]);
+const pickAvatarKeyFor = c => {
+  if (hasValidAvatar(c)) return c.soulAvatar.key;
+  const daos = Array.isArray(c.daos) ? c.daos : [];
+  if (daos.includes("sword")) return "sword_shadow";
+  if (daos.includes("fire") || (c.alchemySkill || 0) >= 35) return "alchemy_vessel";
+  if (daos.includes("void") || daos.includes("space")) return "void_scout";
+  const list = D.AVATAR_ARCHETYPES || [];
+  const pick = list[(c.age || 0) % Math.max(1, list.length)];
+  return pick ? pick.key : "sword_shadow";
+};
+const avatarLabelOf = c => {
+  if (hasValidAvatar(c)) {
+    const meta = avatarMetaOf(c.soulAvatar.key);
+    const tier = clampN(Math.round(c.soulAvatar.tier || 1), 1, 4);
+    return `${meta.name} (${meta.cn} · Tier ${tier}/4)`;
+  }
+  return "an unformed External Soul Avatar (身外化身)";
+};
+const repairAvatarSafe = c => {
+  if (!hasValidAvatar(c)) return false;
+  if (typeof E.repairSoulAvatar === "function") {
+    try { E.repairSoulAvatar(c); return true; } catch (_) { /* fallback */ }
+  }
+  c.soulAvatar.dormantUntil = 0;
+  return true;
+};
+const grantOrTemperAvatarSafe = (c, preferredKey = null, { allowForge = true, allowUpgrade = false } = {}) => {
+  if ((c.realm || 0) < 4) return { ok: false, reason: "realm", meta: avatarMetaOf(preferredKey || pickAvatarKeyFor(c)) };
+  if (hasValidAvatar(c)) {
+    const av = c.soulAvatar;
+    const prevTier = clampN(Math.round(av.tier || 1), 1, 4);
+    av.tier = prevTier;
+    av.dormantUntil = 0;
+    let upgraded = false;
+    if (allowUpgrade && av.tier < 4) {
+      av.tier = clampN(av.tier + 1, 1, 4);
+      upgraded = true;
+    }
+    unlockAchSafe("soul_avatar");
+    return { ok: true, forged: false, upgraded, maxed: !upgraded && av.tier >= 4, avatar: av, meta: avatarMetaOf(av.key) };
+  }
+  if (!allowForge) return { ok: false, reason: "missing", meta: avatarMetaOf(preferredKey || pickAvatarKeyFor(c)) };
+  const key = (preferredKey && D.AVATAR_BY_KEY?.[preferredKey]) ? preferredKey : pickAvatarKeyFor(c);
+  c.soulAvatar = { key, tier: 1, post: "cultivate", dormantUntil: 0 };
+  unlockAchSafe("soul_avatar");
+  return { ok: true, forged: true, upgraded: false, maxed: false, avatar: c.soulAvatar, meta: avatarMetaOf(key) };
+};
+const ensureInsectsSafe = c => {
+  if (!Array.isArray(c.spiritInsects)) c.spiritInsects = [];
+  return c.spiritInsects;
+};
+const insectMetaOf = key => (key && D.INSECT_BY_KEY?.[key]) || D.SPIRIT_INSECTS?.[0]
+  || { key: "gold_beetle", name: "Gold-Devouring Beetles", cn: "噬金虫", element: "Metal" };
+const insectRankLabel = rank => (D.INSECT_RANKS || ["Larval", "Awakened", "Mature", "Swarm-Lord", "Immortal Gu"])[clampN(Math.round(rank || 1) - 1, 0, 4)] || "Larval";
+const pickNewInsectKeyFor = c => {
+  const list = D.SPIRIT_INSECTS || [];
+  const owned = new Set(ensureInsectsSafe(c).map(x => x && x.key));
+  const avail = list.filter(x => x && !owned.has(x.key));
+  if (!avail.length) return null;
+  return avail[(c.age || 0) % avail.length].key;
+};
+const captureInsectSafe = (c, key, rng) => {
+  const meta = key ? D.INSECT_BY_KEY?.[key] : null;
+  const list = ensureInsectsSafe(c);
+  if (!meta) return { captured: false, invalid: true, meta: insectMetaOf(key) };
+  if (list.some(x => x && x.key === key)) return { captured: false, duplicate: true, meta };
+  if (list.length >= 3) return { captured: false, full: true, meta };
+  if (typeof E.captureSpiritInsect === "function") {
+    try {
+      const res = E.captureSpiritInsect(c, key, rng);
+      if (res?.ok) return { captured: true, insect: ensureInsectsSafe(c).find(x => x && x.key === key) || { key, rank: 1, exp: 0 }, meta };
+    } catch (_) { /* fallback */ }
+  }
+  const entry = { key, rank: 1, exp: 0 };
+  list.push(entry);
+  if (!c.activeInsectKey || !list.some(x => x && x.key === c.activeInsectKey)) c.activeInsectKey = key;
+  return { captured: true, insect: entry, meta };
+};
+const nurtureInsectSafe = (c, preferredKey = null, expGain = 30) => {
+  const list = ensureInsectsSafe(c);
+  const ins = (preferredKey && list.find(x => x && x.key === preferredKey))
+    || (c.activeInsectKey && list.find(x => x && x.key === c.activeInsectKey))
+    || list.find(x => x && D.INSECT_BY_KEY?.[x.key])
+    || null;
+  if (!ins) return { ok: false };
+  const prevRank = clampN(Math.round(ins.rank || 1), 1, 5);
+  ins.rank = prevRank;
+  ins.exp = Math.max(0, Math.round((ins.exp || 0) + Math.max(0, expGain)));
+  const thresholds = [0, 45, 100, 175, 270];
+  while (ins.rank < 5 && ins.exp >= thresholds[ins.rank]) {
+    ins.rank += 1;
+  }
+  ins.rank = clampN(ins.rank, 1, 5);
+  if (ins.rank >= 4) unlockAchSafe("insect_lord");
+  return { ok: true, insect: ins, meta: insectMetaOf(ins.key), rankedUp: ins.rank > prevRank, rankLabel: insectRankLabel(ins.rank) };
+};
+const ensureFormulasSafe = c => {
+  if (!Array.isArray(c.ancientFormulas)) c.ancientFormulas = [];
+  return c.ancientFormulas;
+};
+const pickNewFormulaFor = c => {
+  const known = new Set(ensureFormulasSafe(c));
+  const list = D.ANCIENT_PILL_FORMULAS || [];
+  const avail = list.filter(f => f && !known.has(f.key));
+  if (!avail.length) return null;
+  const near = avail.filter(f => (c.realm || 0) + 1 >= (f.minRealm || 3));
+  const pool = near.length ? near : avail;
+  return pool[(c.age || 0) % pool.length].key;
+};
+const learnFormulaSafe = (c, key) => {
+  const formula = key ? D.ANCIENT_FORMULA_BY_KEY?.[key] : null;
+  if (!formula) return { learned: false, formula: null };
+  const list = ensureFormulasSafe(c);
+  if (list.includes(key)) return { learned: false, already: true, formula };
+  if (typeof E.learnAncientFormula === "function") {
+    try {
+      const res = E.learnAncientFormula(c, key);
+      if (res?.ok) return { learned: true, formula };
+    } catch (_) { /* fallback */ }
+  }
+  list.push(key);
+  return { learned: true, formula };
+};
+const upgradeCauldronSafe = c => {
+  const cur = clampN(Math.round(c.cauldronTier || 0), 0, 3);
+  c.cauldronTier = cur;
+  if (cur >= 3) return { upgraded: false, maxed: true, tier: 3, meta: D.CAULDRON_BY_TIER?.[3] || { tier: 3, name: "Nine-Dragon Immortal Tripod", cn: "九龙仙鼎" } };
+  c.cauldronTier = cur + 1;
+  return { upgraded: true, maxed: false, tier: c.cauldronTier, meta: D.CAULDRON_BY_TIER?.[c.cauldronTier] || { tier: c.cauldronTier, name: "Spirit Tripod", cn: "灵鼎" } };
+};
+const ensureWeaponIntentSafe = c => {
+  if (!c.weaponIntent || typeof c.weaponIntent !== "object") c.weaponIntent = { style: "sword", exp: 0 };
+  if (!["sword", "sabre", "spear", "fist"].includes(c.weaponIntent.style)) c.weaponIntent.style = "sword";
+  c.weaponIntent.exp = Math.max(0, Math.round(c.weaponIntent.exp || 0));
+  return c.weaponIntent;
+};
+const gainWeaponIntentSafe = (c, amount = 18, style = null) => {
+  const wi = ensureWeaponIntentSafe(c);
+  const prevTier = (D.weaponIntentTierOf?.(wi.exp) || { tier: 0 }).tier;
+  const cleanStyle = style && ["sword", "sabre", "spear", "fist"].includes(style) ? style : null;
+  if (typeof E.gainWeaponIntent === "function") {
+    try {
+      E.gainWeaponIntent(c, Math.max(0, amount), cleanStyle);
+    } catch (_) {
+      if (cleanStyle) wi.style = cleanStyle;
+      wi.exp = Math.max(0, (wi.exp || 0) + Math.max(0, amount));
+    }
+  } else {
+    if (cleanStyle) wi.style = cleanStyle;
+    wi.exp = Math.max(0, (wi.exp || 0) + Math.max(0, amount));
+  }
+  const cur = ensureWeaponIntentSafe(c);
+  const tierInfo = D.weaponIntentTierOf?.(cur.exp) || { tier: 0, name: "Initial Edge", cn: "初窥剑意" };
+  return { intent: cur, tierInfo, tieredUp: tierInfo.tier > prevTier };
+};
+const ensureForbiddenArtsSafe = c => {
+  if (!Array.isArray(c.forbiddenArts)) c.forbiddenArts = [];
+  return c.forbiddenArts;
+};
+const eligibleNewForbiddenArtFor = c => {
+  const known = new Set(ensureForbiddenArtsSafe(c));
+  const r = c.realm || 0;
+  const pool = (D.FORBIDDEN_ARTS || []).filter(a => a && !known.has(a.key) && r >= (a.minRealm || 3));
+  if (!pool.length) return null;
+  return pool[(c.age || 0) % pool.length];
+};
+const learnForbiddenArtSafe = (c, key) => {
+  const art = key ? D.FORBIDDEN_ART_BY_KEY?.[key] : null;
+  if (!art) return { learned: false, art: null };
+  if ((c.realm || 0) < (art.minRealm || 3)) return { learned: false, realmTooLow: true, art };
+  const list = ensureForbiddenArtsSafe(c);
+  if (list.includes(key)) return { learned: false, already: true, art };
+  if (typeof E.learnForbiddenArt === "function") {
+    try {
+      const res = E.learnForbiddenArt(c, key);
+      if (res?.ok) return { learned: true, art };
+    } catch (_) { /* fallback */ }
+  }
+  list.push(key);
+  return { learned: true, art };
+};
+const applyForbiddenCostSafe = (c, artKey, reason = "") => {
+  const art = D.FORBIDDEN_ART_BY_KEY?.[artKey];
+  if (!art) return { lifeCost: 0, hazeCost: 0 };
+  if (typeof E.applyForbiddenCost === "function") {
+    try {
+      const res = E.applyForbiddenCost(c, artKey);
+      if (res && res.ok !== false) return { lifeCost: art.lifeCost || 0, hazeCost: art.hazeCost || 0 };
+    } catch (_) { /* fallback */ }
+  }
+  const lc = Math.max(0, art.lifeCost || 0);
+  if (lc > 0) {
+    const curMax = c.maxAge != null ? c.maxAge : (D.REALMS?.[c.realm || 0]?.[3] || 80);
+    const nextMax = Math.max((c.age || 0) + 1, curMax - lc);
+    const lost = Math.max(0, curMax - nextMax);
+    c.longevityBonus = (c.longevityBonus || 0) - lost;
+    c.maxAge = nextMax;
+  }
+  const hc = Math.max(0, art.hazeCost || 0);
+  if (hc > 0) shiftHazeSafe(c, hc, reason || art.name);
+  return { lifeCost: lc, hazeCost: hc };
+};
+const abyssDepthOf = c => clampN(Math.round(c.abyssDepth || 0), 0, 9);
+const nextAbyssFloorSafe = c => {
+  const d = abyssDepthOf(c);
+  if (d >= 9) return null;
+  return D.ABYSSAL_FLOOR_BY_DEPTH?.[d + 1] || null;
+};
+const advanceAbyssDepthSafe = (c, targetDepth) => {
+  const d = clampN(Math.round(targetDepth || 0), 0, 9);
+  const floor = D.ABYSSAL_FLOOR_BY_DEPTH?.[d];
+  if (!floor || d <= abyssDepthOf(c) || (c.realm || 0) < (floor.minRealm || 3)) return { advanced: false, floor: floor || null };
+  c.abyssDepth = d;
+  try { Meta.recordAbyssDepth?.(d, c.name || ""); } catch (_) { /* ignore */ }
+  if (d >= 9) unlockAchSafe("abyss_conqueror");
+  return { advanced: true, floor };
+};
+const ensureTalismansSafe = c => {
+  if (!c.immortalTalismans || typeof c.immortalTalismans !== "object") {
+    c.immortalTalismans = { sword_rain: 0, spatial_blink: 0, thunder_seal: 0, golden_aegis: 0 };
+  }
+  for (const k of ["sword_rain", "spatial_blink", "thunder_seal", "golden_aegis"]) {
+    c.immortalTalismans[k] = Math.max(0, Math.round(c.immortalTalismans[k] || 0));
+  }
+  return c.immortalTalismans;
+};
+const bumpTalismanSkillSafe = (c, delta = 5) => {
+  c.talismanSkill = clampN(Math.round((c.talismanSkill || 0) + delta), 0, 100);
+  return c.talismanSkill;
+};
+const grantImmortalTalismanSafe = (c, key, amt = 1) => {
+  const meta = D.IMMORTAL_TALISMAN_BY_KEY?.[key];
+  if (!meta) return null;
+  const bag = ensureTalismansSafe(c);
+  bag[key] = Math.max(0, (bag[key] || 0) + amt);
+  return { key, meta, count: bag[key] };
+};
+const ownedTerritoryNodesOf = c => (c.world?.locations || []).filter(l => l && l.controlSect === "own");
+const samsaraVaultListSafe = () => {
+  try {
+    const list = Meta.listSamsaraVault?.();
+    return Array.isArray(list) ? list : [];
+  } catch (_) { return []; }
+};
+const pickSamsaraCandidateOf = c => {
+  const forms = ensureFormulasSafe(c);
+  if (forms.length) {
+    const fk = forms[0];
+    const fm = D.ANCIENT_FORMULA_BY_KEY?.[fk];
+    if (fm) return { kind: "formula", key: fk, label: `${fm.name} (${fm.cn})` };
+  }
+  const ins = ensureInsectsSafe(c);
+  if (ins.length) {
+    const ik = ins[0]?.key;
+    const im = D.INSECT_BY_KEY?.[ik];
+    if (im) return { kind: "insect", key: ik, label: `${im.name} (${im.cn})` };
+  }
+  return null;
+};
+const storeSamsaraSafe = (c, candidate) => {
+  if (!candidate || !candidate.kind || !candidate.key) return null;
+  if (typeof E.storeInSamsaraVault === "function") {
+    try {
+      const res = E.storeInSamsaraVault(c, candidate.kind, candidate.key);
+      if (res?.ok) return res.item || candidate;
+    } catch (_) { /* fallback */ }
+  }
+  try {
+    const saved = Meta.storeSamsaraHeirloom?.({
+      kind: candidate.kind,
+      key: candidate.key,
+      label: candidate.label || candidate.key,
+      ownerName: c.name || "Unnamed Cultivator",
+    });
+    if (saved) unlockAchSafe("samsara_keeper");
+    return saved || null;
+  } catch (_) { return null; }
+};
+const appraiseRelicSafe = (c, relicKey, rng, A) => {
+  const relic = D.MYSTERY_RELIC_BY_KEY?.[relicKey] || D.MYSTERY_RELICS?.[0]
+    || { key: "cracked_embryo", name: "Cracked Stone Embryo", cn: "残纹石胎", cost: 85, tier: 1 };
+  if (typeof E.appraiseMysteryRelic === "function") {
+    try {
+      const beforeStones = c.spiritStones || 0;
+      const res = E.appraiseMysteryRelic(c, relic.key, rng);
+      if (res && res.ok) {
+        const lines = Array.isArray(res.messages) && res.messages.length
+          ? res.messages
+          : [`Splitting open the 「${relic.name} · ${relic.cn}」 unveils a hidden marvel inside!`];
+        return { ok: true, lines };
+      }
+      if ((c.spiritStones || 0) < beforeStones) {
+        return { ok: false, lines: Array.isArray(res?.messages) && res.messages.length ? res.messages : [`The 「${relic.name} · ${relic.cn}」 crumbles into dull river-grit.`] };
+      }
+    } catch (_) { /* fallback */ }
+  }
+  const cost = relic.cost || 85;
+  A.stones(-cost);
+  const score = rng.random() + ((c.soul || 20) + (c.luck || 20) + (c.arraySkill || 0)) / 420 + (relic.tier || 1) * 0.08;
+  if (score >= 1.15) {
+    addStarCoresSafe(c, 1); addNetherEssenceSafe(c, 1); bumpDaoInsight(c, 16);
+    return { ok: true, lines: [`Starlight and violet mist erupt across the cutting-bench as the 「${relic.name} · ${relic.cn}」 splits cleanly in two — unveiling a Celestial Star-Core (+1 Star-Core) and a crystal of Nether-Essence (+1 Nether-Essence)!`] };
+  }
+  if (score >= 0.85) {
+    const fKey = pickNewFormulaFor(c);
+    if (fKey) {
+      const fr = learnFormulaSafe(c, fKey);
+      if (fr.learned) {
+        return { ok: true, lines: [`Inside the cracked shell of the 「${relic.name} · ${relic.cn}」 gleams an intact jade slip preserving the lost 「${fr.formula.name} · ${fr.formula.cn}」 ancient pill formula!`] };
+      }
+    }
+    addNetherEssenceSafe(c, 2); cap(c, "soul", 1);
+    return { ok: true, lines: [`Cool blue mist coils out of the 「${relic.name} · ${relic.cn}」 — yielding two translucent crystals of Abyssal Nether-Essence (+2 Nether-Essence) to gasps around the table!`] };
+  }
+  if (score >= 0.58) {
+    const iKey = pickNewInsectKeyFor(c);
+    if (iKey && ensureInsectsSafe(c).length < 3) {
+      const capRes = captureInsectSafe(c, iKey, rng);
+      if (capRes.captured) {
+        return { ok: true, lines: [`Warm vitality pulses inside the 「${relic.name} · ${relic.cn}」 — a dormant Spirit-Insect egg hatches straight onto your sleeve, bonding 「${capRes.meta.name} · ${capRes.meta.cn}」 into your Spirit-Insect Casket!`] };
+      }
+    }
+    const winStones = Math.round(cost * 1.45);
+    A.stones(winStones);
+    return { ok: true, lines: [`Pure emerald spirit-jade gleams inside the 「${relic.name} · ${relic.cn}」! Excited brokers snap it up immediately for ${winStones} spirit stones.`] };
+  }
+  bumpDaoInsight(c, 10); cap(c, "luck", 1);
+  return { ok: true, lines: [`The jade-saw slices straight through the 「${relic.name} · ${relic.cn}」 — revealing only hollow gray slag within. Costly tuition, yet reading the false spirit-veins sharpens your eye for real relics.`] };
+};
+
 // The stele spirit's three riddles: each answer opens the next node, carrying
 // the running score; after the third, the reward scales with what you got right.
 const STELE_RIDDLES = [
@@ -9797,6 +10135,1309 @@ export const EVENTS = [
       } },
     ],
   },
+
+  /* =========================================================================
+   * WAVE 7: FORBIDDEN ARCANA, SOUL AVATARS & ABYSSAL EXPEDITIONS (F41-F50)
+   * 26 reactive events (w7_*) · 3 multi-turn dialogues · 2 three-stage sagas
+   * ========================================================================= */
+
+  // --- F41 External Soul Avatar (身外化身) ---
+  {
+    id: "w7_avatar_soul_echo", weight: 7, minRealm: 4, awakened: true, cooldown: 16,
+    speaker: () => "Mirror-Lake Reflection Out of Step",
+    text: c => {
+      const avState = hasValidAvatar(c)
+        ? `Across the obsidian surface, ${avatarLabelOf(c)} raises a palm half a heartbeat before you do — its twin qi vibrating in rare resonance.`
+        : "Across the glassy surface, your own reflection turns its head half a heartbeat before you move — exposing a crisp soul-seam capable of birthing an External Soul Avatar (身外化身).";
+      return `Under a silver crescent moon beside a mountain mirror-lake outside ${locName(c)}, the night mist stills to glass. ${avState}`;
+    },
+    choices: [
+      { label: c => hasValidAvatar(c) ? "Feed 1 Nether-Essence into the mirror-seam to temper your Soul Avatar (1 Nether-Essence)" : "Condense 1 Nether-Essence into the mirror-seam to forge a Soul Avatar (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1 && (c.realm || 0) >= 4, result: (c, rng, A) => {
+        addNetherEssenceSafe(c, -1);
+        const res = grantOrTemperAvatarSafe(c, pickAvatarKeyFor(c), { allowForge: true, allowUpgrade: true });
+        cap(c, "soul", 2); bumpDaoInsight(c, 18); A.qi(0.28);
+        if (res.forged) {
+          return [`Pale violet mist coils off the lake and wraps cleanly around your split reflection! Stepping smoothly onto the bank stands your newborn 「${res.meta.name} · ${res.meta.cn}」 (Tier 1/4) — one soul breathing cleanly across two bodies!`];
+        }
+        if (res.upgraded) {
+          return [`Nether-Essence threads like liquid moonlight through your twin vessel — elevating 「${res.meta.name} · ${res.meta.cn}」 to Tier ${res.avatar.tier}/4 while clearing every trace of fatigue from its frame!`];
+        }
+        cap(c, "soul", 1); bumpDaoInsight(c, 12);
+        return [`Your peak Tier 4 「${res.meta.name} · ${res.meta.cn}」 absorbs the Nether-Essence cleanly, returning a serene wave of refined qi and sharpened spiritual sense straight into your main dantian.`];
+      } },
+      { label: "Meditate along the dark bank until primary soul and echo breathe in single rhythm", result: (c, rng, A) => {
+        const repaired = repairAvatarSafe(c);
+        A.qi(0.32); cap(c, "soul", 2); bumpDaoInsight(c, 18); shiftHazeSafe(c, -10, "mirror-lake stillness");
+        return [`Until mist lifts at cockcrow, you harmonize the subtle cadence between body and shadow${repaired ? " — soothing every dormant crack in your Soul Avatar" : ""} while washing away lingering Heart-Demon Haze.`];
+      } },
+      { label: "Sweep one sleeve across the lake and shatter the uncanny reflection", result: (c, rng, A) => {
+        dh(c, 6); shiftHazeSafe(c, -14, "undivided mirror-heart"); cap(c, "comprehension", 2);
+        return ["Silver ripples burst across the black water as you dismiss the wandering echo without flinching. One clean mind, unsplit by spectral tricks, walks back up the pine path."];
+      } },
+    ],
+  },
+  {
+    id: "w7_avatar_rogue_encounter", weight: 6, minRealm: 4, awakened: true, cooldown: 16,
+    speaker: () => "Rumors of a Walking Double on the Bridge",
+    text: c => `On the cedar arch-bridge outside ${locName(c)}, an astonished tea-peddler drops his bamboo pole at the sight of you: "Senior! Didn't you just pass the western market-gate three nights ago in a cloud of cold sword-mist?" Somewhere down the valley walks a rogue Soul-Avatar remnant (游荡残身) bearing an eerie echo of your own silhouette!`,
+    choices: [
+      { label: "Hunt the rogue Soul-Avatar remnant down the river-gorge and test its steel", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Rogue Soul-Avatar Remnant", A.power() * rng.uniform(0.84, 1.18), (c.realm + 1) * 13, "rogue"]) : ["Twin arcs of silver qi clash beneath the hanging river willows."];
+        if (fightWon(c, res)) {
+          const s = rng.randint(95, 175);
+          addNetherEssenceSafe(c, 1); A.stones(s); c.reputation = (c.reputation || 0) + 12; bumpDaoInsight(c, 18);
+          res.push(`Your decisive stroke unravels the stray shadow-puppet into curling frost — leaving 1 crystal of condensed Nether-Essence (+1 Nether-Essence) and ${s} spirit stones from its fallen belt-pouch.`);
+        } else if (c.alive) {
+          A.heal(-9); bumpDaoInsight(c, 14);
+          res.push("The uncanny double mirrors your own guard well enough to bruise your ribs before melting into the gorge mist — a sharp reminder never to underestimate a forged shadow.");
+        }
+        return ["\"Let us see whether a stray reflection can match real flesh and Dao!\""].concat(res);
+      } },
+      { label: "Buy the peddler's traced spirit-bearing talisman to study the double's soul-trail (65 stones)", cond: c => (c.spiritStones || 0) >= 65, result: (c, rng, A) => {
+        A.stones(-65);
+        addNetherEssenceSafe(c, 1); repairAvatarSafe(c); cap(c, "soul", 2); bumpDaoInsight(c, 16);
+        return ["Tracing the faint blue thread across the valley boulders teaches you two subtle knots of soul-projection while yielding a lingering bead of Nether-Essence (+1 Nether-Essence) left behind where the shadow faded."];
+      } },
+      { label: "Laugh off the mistaken twin and treat the startled peddler to hot noodles", result: (c, rng, A) => {
+        cap(c, "charm", 2); c.reputation = (c.reputation || 0) + 8; A.happy(8); A.karma(8);
+        return ["By dusk the whole market laughs fondly at tales of the unhurried cultivator who walks two provinces at once — leaving your name warmer in every tea-stall."];
+      } },
+    ],
+  },
+  {
+    id: "w7_avatar_resonance_flash", weight: 6, minRealm: 4, awakened: true, cooldown: 17,
+    speaker: () => "Golden Chord of Twin-Body Resonance",
+    text: c => {
+      const note = hasValidAvatar(c)
+        ? `Suddenly your ${avatarLabelOf(c)} chimes across ten leagues like a struck jade bell, sending a bright torrent of shared insight pouring back into your sea of consciousness!`
+        : "In deep midnight stillness, your spirit briefly splits into twin lotus-seats facing one another — a rare Twin-Body Resonance Flash (双身共鸣) glimpsed by masters of the Avatar Dao!";
+      return `Incense ash curls unbroken beside your meditation mat in ${locName(c)}. ${note}`;
+    },
+    choices: [
+      { label: "Ride the twin-body resonance straight into deep cultivation and spirit-mending", result: (c, rng, A) => {
+        repairAvatarSafe(c);
+        A.qi(0.42); bumpDaoInsight(c, 22); cap(c, "soul", 2); dh(c, 4);
+        return ["Two currents of breath lock into effortless harmonic phase! Your cultivation climbs smoothly while every lingering tremor in your soul-meridians settles clear as autumn water."];
+      } },
+      { label: c => hasValidAvatar(c) ? "Press a Celestial Star-Core into the resonance to refine your Soul Avatar (1 Star-Core)" : "Press a Celestial Star-Core into the resonance to anchor an External Soul Avatar (1 Star-Core)", cond: c => (c.starCores || 0) >= 1 && (c.realm || 0) >= 4, result: (c, rng, A) => {
+        addStarCoresSafe(c, -1);
+        const res = grantOrTemperAvatarSafe(c, pickAvatarKeyFor(c), { allowForge: true, allowUpgrade: true });
+        A.qi(0.36); cap(c, "soul", 3); dh(c, 4);
+        if (res.forged) {
+          return [`Molten starlight binds your twin lotus-projection into solid immortal clay! Standing silently before your incense burner is your newly forged 「${res.meta.name} · ${res.meta.cn}」 (Tier 1/4).`];
+        }
+        if (res.upgraded) {
+          return [`Your Star-Core melts cleanly into 「${res.meta.name} · ${res.meta.cn}」, raising its vessel to Tier ${res.avatar.tier}/4 and filling your chamber with serene golden pressure!`];
+        }
+        bumpDaoInsight(c, 24);
+        return [`Already crowned at Tier 4, your 「${res.meta.name} · ${res.meta.cn}」 reflects the Star-Core's radiance straight back into your own dantian — surging your Soul and Dao Insight alike!`];
+      } },
+      { label: "Vent the excess resonance into bone-tempering and crystal condensation", result: (c, rng, A) => {
+        const s = rng.randint(80, 145);
+        addBodyTemperSafe(c, 110); A.stones(s); dh(c, 3);
+        return [`Rather than stretching your spirit thin, you drive the golden wave straight down through bone and sinew — hardening your frame and condensing ${s} clear spirit stones around your mat.`];
+      } },
+    ],
+  },
+
+  // --- F42 Spirit-Insect Swarm & Gu-Refining (灵虫宝匣) ---
+  {
+    id: "w7_spirit_insect_egg", weight: 7, minRealm: 2, awakened: true, cooldown: 16,
+    speaker: () => "Warm Jade Spirit-Insect Egg",
+    text: c => {
+      const nextKey = pickNewInsectKeyFor(c);
+      const nextMeta = nextKey ? insectMetaOf(nextKey) : insectMetaOf("gold_beetle");
+      return `Inside the lightning-split heart of an ancient camphor tree outside ${locName(c)} gleams a thumb-sized jade egg webbed in gold veins! Soft rhythmic clicks answer your spiritual sense — a rare dormant Spirit-Insect Egg (灵虫卵) carrying the faint aura of 「${nextMeta.name} · ${nextMeta.cn}」.`;
+    },
+    choices: [
+      { label: "Drip one drop of blood-essence onto the jade shell to hatch and bond the swarm", cond: c => ensureInsectsSafe(c).length < 3 && !!pickNewInsectKeyFor(c), result: (c, rng, A) => {
+        const key = pickNewInsectKeyFor(c);
+        A.heal(-5);
+        const capRes = captureInsectSafe(c, key, rng);
+        cap(c, "soul", 1); bumpDaoInsight(c, 12);
+        return [capRes.captured
+          ? `Cracks spiderweb across the warm jade shell! Tiny luminous wings unfurl and circle your wrist before settling neatly into your Spirit-Insect Casket — 「${capRes.meta.name} · ${capRes.meta.cn}」 (Larval) now answers your call!`
+          : "The warm egg dissolves into drifting amber mist that brushes softly across your spiritual sense without taking root."];
+      } },
+      { label: "Feed the egg's pure primal essence to strengthen an existing Spirit-Insect Swarm", cond: c => ensureInsectsSafe(c).length > 0, result: (c, rng, A) => {
+        const nRes = nurtureInsectSafe(c, c.activeInsectKey, 38);
+        const h = rng.randint(3, 6);
+        A.herbs(h);
+        return [nRes.ok
+          ? `Your 「${nRes.meta.name} · ${nRes.meta.cn}」 drinks the golden egg-essence in joyful buzzes — surging to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5)${nRes.rankedUp ? " in a dazzling molt!" : "!"} Along the tree-hollow you also gather ${h} fresh spirit herbs.`
+          : `You salvage ${h} rare spirit herbs from the mossy hollow beside the cooling shell.`];
+      } },
+      { label: "Seal the intact egg in spirit-wax and sell it to a Southern Gu-curio collector", result: (c, rng, A) => {
+        const s = rng.randint(110, 190);
+        A.stones(s); c.reputation = (c.reputation || 0) + 6; A.karma(4);
+        return [`Carefully packed in cool camphor moss, the unhatched Spirit-Insect Egg fetches ${s} crisp spirit stones from a delighted collector in ${locName(c)}'s evening market.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_gu_merchant_offer", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
+    speaker: () => "Silver-Ringed Southern Gu Merchant",
+    text: c => `Beneath a black-oil umbrella at the quiet end of ${locName(c)}'s lantern market squats a silver-ringed Southern Gu Merchant (南疆蛊商). Stacked beside his charcoal brazier sit lacquered bamboo caskets humming softly with chitinous wings, frost-smoke, and translucent spirit-silk.`,
+    choices: [
+      { label: "Purchase a sealed Spirit-Insect Swarm casket from his inner shelf (95 stones)", cond: c => (c.spiritStones || 0) >= 95 && ensureInsectsSafe(c).length < 3 && !!pickNewInsectKeyFor(c), result: (c, rng, A) => {
+        const key = pickNewInsectKeyFor(c);
+        A.stones(-95);
+        const capRes = captureInsectSafe(c, key, rng);
+        cap(c, "soul", 1); bumpMerchantFavorSafe(c, 1);
+        return [capRes.captured
+          ? `Silver rings jingle as the merchant unlatches the cedar box! 「${capRes.meta.name} · ${capRes.meta.cn}」 rises in a shimmering cloud and bonds cleanly into your Spirit-Insect Casket.`
+          : "The box opens to a swirl of fragrant spice-smoke and a modest pouch of curious Southern beetles."];
+      } },
+      { label: "Buy a jade vial of Hundred-Venom Spirit Nectar to nourish your swarm (60 stones)", cond: c => (c.spiritStones || 0) >= 60 && ensureInsectsSafe(c).length > 0, result: (c, rng, A) => {
+        A.stones(-60);
+        const nRes = nurtureInsectSafe(c, c.activeInsectKey, 45);
+        c.alchemySkill = (c.alchemySkill || 0) + 3;
+        return [nRes.ok
+          ? `One warm drop of emerald nectar sends your 「${nRes.meta.name} · ${nRes.meta.cn}」 humming in fierce vitality — advancing to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5)${nRes.rankedUp ? " with newly hardened iridescent shells!" : "!"} (+3 Alchemy skill)`
+          : "Studying the fragrant emerald nectar sharpens your apothecary eye (+3 Alchemy skill)."];
+      } },
+      { label: "Share bitter plum wine and ask how Gu-masters neutralize swarm toxins", result: (c, rng, A) => {
+        c.alchemySkill = (c.alchemySkill || 0) + 4; cap(c, "comprehension", 2); purgeToxSafe(c, 14); bumpDaoInsight(c, 14);
+        return ["Delighted to meet a cultivator who asks about antidote-craft rather than shortcuts, the old merchant shares three crisp Southern toxin-purging formulas (+4 Alchemy skill, −14 Pill Toxicity)."];
+      } },
+    ],
+  },
+  {
+    id: "w7_swarm_honey_harvest", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
+    speaker: () => "Golden Comb of the Jade-Cloud Spirit Bees",
+    text: c => `At sunrise, golden wings shimmer like drifting pollen beneath the eaves of your dwelling near ${locName(c)}! A serene colony of Jade-Cloud Spirit Bees (碧云灵蜂) has woven a luminous jade honeycomb brimming with fragrant Immortal Honey (仙灵蜜) across your garden rafters.`,
+    choices: [
+      { label: "Harvest the glowing Immortal Honey and gather newly pollinated spirit herbs", result: (c, rng, A) => {
+        const h = rng.randint(8, 14);
+        const nudged = accelerateGardenSafe(c, 2);
+        A.herbs(h); purgeToxSafe(c, 16); A.heal(8);
+        const fed = ensureInsectsSafe(c).length > 0 ? nurtureInsectSafe(c, c.activeInsectKey, 20) : null;
+        return [`Golden nectar flows smooth as warm sunlight! You harvest ${h} lush spirit herbs${nudged > 0 ? ` while hastening ${nudged} garden plot${nudged > 1 ? "s" : ""} by two seasons` : ""}, wash stubborn toxins from your blood${fed?.ok ? `, and treat your ${fed.meta.name} to a sweet feast` : ""}.`];
+      } },
+      { label: "Offer 5 fresh spirit herbs to invite the Jade-Cloud Bees into your Insect Casket (5 herbs)", cond: c => (c.herbs || 0) >= 5 && ensureInsectsSafe(c).length < 3 && !ensureInsectsSafe(c).some(x => x && x.key === "jade_bees"), result: (c, rng, A) => {
+        A.herbs(-5);
+        const capRes = captureInsectSafe(c, "jade_bees", rng);
+        A.karma(8); A.happy(8);
+        return [capRes.captured
+          ? `Drawn by your gentle offering, the golden-winged queen circles your palm thrice before leading her whole colony smoothly into your Spirit-Insect Casket — 「${capRes.meta.name} · ${capRes.meta.cn}」 now tends your fields!`
+          : "The golden bees drink warmly from your palm and scatter luminous pollen across your sleeves."];
+      } },
+      { label: "Bottle the sweet comb and share half with the mortal apothecaries in town", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const s = rng.randint(90, 155);
+        A.stones(s); A.karma(14); shiftSentimentSafe(c, 12, loc); c.reputation = (c.reputation || 0) + 8;
+        return [`Half the golden comb clears stubborn winter fevers across ${locName(c)} while the remaining jars bring ${s} clean spirit stones — sweet harvest for body and reputation alike.`];
+      } },
+    ],
+  },
+
+  // --- F43 Ancient Pill Formulas & Refining Cauldrons (上古丹方·丹鼎) ---
+  {
+    id: "w7_ancient_formula_scroll", weight: 7, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Cinnabar-Sealed Bronze Formula Cylinder",
+    text: c => {
+      const fKey = pickNewFormulaFor(c);
+      const fm = fKey ? D.ANCIENT_FORMULA_BY_KEY?.[fKey] : null;
+      const hint = fm
+        ? `Unrolling its scorched silk reveals the complete fire-cadence of 「${fm.name} · ${fm.cn}」!`
+        : "Its faded marginalia annotate the six classic Ancient Pill Formulas with forgotten flame-control notations.";
+      return `Hidden behind a collapsed brick flue inside a derelict pill-pavilion near ${locName(c)} rests an unbroken bronze scroll-tube sealed in imperial cinnabar wax (上古丹方). ${hint}`;
+    },
+    choices: [
+      { label: "Commit every fire-step and herb ratio of the Ancient Pill Formula to memory", result: (c, rng, A) => {
+        const fKey = pickNewFormulaFor(c);
+        const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+        c.alchemySkill = (c.alchemySkill || 0) + (fr.learned ? 5 : 7);
+        bumpDaoInsight(c, fr.learned ? 18 : 24); cap(c, "comprehension", 2);
+        return [fr.learned
+          ? `Cinnabar diagrams lock cleanly into your mind! You have mastered the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」 (+5 Alchemy skill, +18 Dao Insight).`
+          : "Having already mastered every ancient formula named on the silk, its hidden heat-taming commentary still lifts your pill-craft to grandmaster clarity (+7 Alchemy skill, +24 Dao Insight)."];
+      } },
+      { label: "Test-brew a gentle clarifying broth from the scroll's margin notes (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+        A.herbs(-6);
+        const fKey = pickNewFormulaFor(c);
+        const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+        purgeToxSafe(c, 22); A.qi(0.36); c.alchemySkill = (c.alchemySkill || 0) + 5;
+        return [`Fragrant emerald steam fills your chamber as the ancient recipe comes alive beneath your palms — washing out pill toxicity, surging your qi${fr.learned ? `, and inscribing 「${fr.formula.name} · ${fr.formula.cn}」 into your formula ledger` : ""}!`];
+      } },
+      { label: "Copy the safe introductory notes for the town Alchemy Hall and accept their gratitude", result: (c, rng, A) => {
+        const s = rng.randint(100, 170);
+        A.stones(s); A.karma(12); c.reputation = (c.reputation || 0) + 10; c.alchemySkill = (c.alchemySkill || 0) + 3;
+        return [`Grey-bearded pill masters bow in astonishment over your clear transcription, pressing ${s} spirit stones into your palm while praising your open-handed scholarship.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_pill_tribulation_cloud", weight: 6, minRealm: 4, awakened: true, cooldown: 17,
+    speaker: () => "Silver Pill-Tribulation Cloud Over the Furnace",
+    text: c => `Without a breath of rain, violet-gold thunderheads gather tight above the pill-furnace roofs of ${locName(c)} — a genuine Pill Tribulation Cloud (丹雷劫云) summoned when a Heaven-Patterned Ancient Pill nears birth inside a roaring bronze tripod!`,
+    choices: [
+      { label: "Step into the courtyard and ground the silver Pill-Lightning with your own body!", result: (c, rng, A) => {
+        A.heal(-7);
+        addBodyTemperSafe(c, 95); c.alchemySkill = (c.alchemySkill || 0) + 6;
+        const hitPattern = rng.random() < 0.35 + (c.alchemySkill || 0) / 180 + (c.cauldronTier || 0) * 0.12;
+        if (hitPattern && ensureFormulasSafe(c).length > 0) {
+          A.qi(0.48); shiftHazeSafe(c, -16, "Heaven-Patterned pill dew"); bumpDaoInsight(c, 22);
+          unlockAchSafe("ancient_alchemist");
+          return ["You catch the falling silver bolt across crossed palms and channel its tempered spark cleanly into the crucible! Nine luminous cloud-veins spiral across the newborn elixir — a rare Heaven-Patterned Pill echo that floods your meridians with spotless qi!"];
+        }
+        A.qi(0.32); bumpDaoInsight(c, 16);
+        return ["Silver sparks dance across your knuckles as you bleed the pill-lightning harmlessly into the flagstones! Singed yet grinning, you absorb the crisp medicinal mist rising from the saved furnace (+6 Alchemy skill)."];
+      } },
+      { label: "Toss 10 spirit herbs and 60 stones into the outer stabilizing array to steady the tripod (10 herbs, 60 stones)", cond: c => (c.herbs || 0) >= 10 && (c.spiritStones || 0) >= 60, result: (c, rng, A) => {
+        A.herbs(-10); A.stones(-60);
+        const fKey = pickNewFormulaFor(c);
+        const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+        c.alchemySkill = (c.alchemySkill || 0) + 7; purgeToxSafe(c, 20); A.qi(0.4);
+        return [`Your timely herbs and spirit stones seal the trembling cauldron rim! The grateful furnace-keeper shares luminous medicinal vapors${fr.learned ? ` and gifts you the ancient slip of 「${fr.formula.name} · ${fr.formula.cn}」` : ""} (+7 Alchemy skill, −20 Pill Toxicity).`];
+      } },
+      { label: "Watch the lightning-patterns from the tiled roof to decipher ancient cauldron geometry", result: (c, rng, A) => {
+        bumpArray(c, 5); bumpDaoInsight(c, 20); cap(c, "comprehension", 2);
+        return ["Every fork of silver pill-lightning illuminates invisible heat-venting arrays around the chimney — granting crisp insight into both Formation craft (+5 Formation Mastery) and the Dao."];
+      } },
+    ],
+  },
+  {
+    id: "w7_cauldron_spirit_hum", weight: 6, minRealm: 3, awakened: true, cooldown: 17,
+    speaker: () => "Humming Earth-Fire Alchemy Tripod",
+    text: c => {
+      const tier = clampN(Math.round(c.cauldronTier || 0), 0, 3);
+      const next = D.CAULDRON_BY_TIER?.[tier + 1];
+      const line = next
+        ? `Its ancient bronze walls resonate with the exact frequency needed to temper your furnace into a 「${next.name} · ${next.cn}」 (Tier ${next.tier}/3)!`
+        : "Even beside your perfected Nine-Dragon Immortal Tripod (Tier 3/3), the monastery's earth-fire vein sings in deep medicinal harmony.";
+      return `Inside a soot-darkened mountain foundry outside ${locName(c)}, a three-legged cauldron rings with a pure bell-like hum the moment you cross the sill (丹鼎鸣响). ${line}`;
+    },
+    choices: [
+      { label: "Temper your Refining Cauldron over the monastery's earth-fire vein (120 stones)", cond: c => (c.spiritStones || 0) >= 120 && (c.cauldronTier || 0) < 3, result: (c, rng, A) => {
+        A.stones(-120);
+        const uRes = upgradeCauldronSafe(c);
+        c.alchemySkill = (c.alchemySkill || 0) + 5; bumpDaoInsight(c, 16);
+        return [uRes.upgraded
+          ? `White earth-fire roars cleanly up the flue! When the embers cool, your vessel gleams reborn as 「${uRes.meta.name} · ${uRes.meta.cn}」 (Cauldron Tier ${uRes.tier}/3) — ready to tame ancient pill flames and cut toxicity (+5 Alchemy skill)!`
+          : "The fierce earth-fire polishes your perfected cauldron spotless and sharpens your alchemy hand (+5 Alchemy skill)."];
+      } },
+      { label: "Meditate beside the warm earth-fire vents to sweat out stubborn pill toxins", result: (c, rng, A) => {
+        purgeToxSafe(c, 24); A.qi(0.3); c.alchemySkill = (c.alchemySkill || 0) + 4; dh(c, 3);
+        return ["Steady dry heat coaxes dark medicinal dregs cleanly out through your pores (−24 Pill Toxicity), leaving your qi supple and your pill-sense sharper (+4 Alchemy skill)."];
+      } },
+      { label: "Trade bellows-and-flame pointers with the grey-bearded monastery smith", result: (c, rng, A) => {
+        const s = rng.randint(80, 145);
+        const h = rng.randint(4, 8);
+        A.stones(s); A.herbs(h); c.reputation = (c.reputation || 0) + 7; A.karma(6);
+        return [`By sundown the beaming smith presses ${s} spirit stones and ${h} dried earth-fire herbs into your sleeve in gratitude for showing him how to silence a rattling flue.`];
+      } },
+    ],
+  },
+
+  // --- F44 Weapon Intent & Dao Weapon Resonance (剑意通神) ---
+  {
+    id: "w7_cliff_sword_intent", weight: 7, minRealm: 2, awakened: true, cooldown: 15,
+    speaker: () => "Ten-Thousand-Year Sword-Cleft Cliff",
+    text: c => `High above the drifting cloud-belt of ${locName(c)}, a single razor-straight cleft slices thirty feet deep through solid granite — left by an unnamed Sword-Immortal eras ago! Even ordinary breeze passing through the stone groove rings with sharp, living Weapon Intent (断崖剑意).`,
+    choices: [
+      { label: "Stand motionless before the cleft until your own Weapon Intent answers its hum", result: (c, rng, A) => {
+        const res = gainWeaponIntentSafe(c, 22);
+        bumpDaoInsight(c, 20); cap(c, "comprehension", 2); dh(c, 4);
+        return [`Standing unblinking while frost collects on your shoulders, you hear the silent rhythm behind the ancient cut — awakening your Weapon Intent to 「${res.tierInfo.name} · ${res.tierInfo.cn}」 (Exp ${res.intent.exp})${res.tieredUp ? " in a crisp breakthrough!" : "!"}`];
+      } },
+      { label: "Draw your weapon and clash three full strokes directly against the lingering phantom edge!", result: (c, rng, A) => {
+        A.heal(-7);
+        const res = gainWeaponIntentSafe(c, 32);
+        addBodyTemperSafe(c, 85); A.qi(0.28);
+        return [`Sparks burst out of empty air as invisible ancient sword-wind bites back across your wrists! Bruised yet grinning, you carve that fierce edge straight into your marrow — surging Weapon Intent to 「${res.tierInfo.name} · ${res.tierInfo.cn}」 (Exp ${res.intent.exp})!`];
+      } },
+      { label: "Take a jade-slip rubbing of the sword-scar's spatial geometry for study", result: (c, rng, A) => {
+        const s = rng.randint(75, 130);
+        bumpArray(c, 5); gainWeaponIntentSafe(c, 12); A.stones(s);
+        return [`Tracing the exact angle where sword-intent parted mountain rock teaches you five formation-cutting lines (+5 Formation Mastery), and collectors in town eagerly pay ${s} stones for a neat rubbing.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_weapon_intent_sparring", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "One-Armed Martial Wanderer at the Tea-Stall",
+    text: c => `At a rain-sheltered bamboo tea-stall outside ${locName(c)}, a scarred one-armed wanderer taps an unpainted pinewood blade across the table and smiles at your stance: "Spiritual qi makes loud thunder, young friend — yet Weapon Intent (以意驭器) decides whose stroke lands first. Care to cross ten stances with plain wood?"`,
+    choices: [
+      { label: "Pick up a pinewood practice weapon and meet the wanderer's pure Weapon Intent!", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["One-Armed Intent Wanderer", A.power() * rng.uniform(0.84, 1.18), (c.realm + 1) * 12, "rogue"]) : ["Dry wooden edges clack like hailstones under the bamboo eaves."];
+        if (fightWon(c, res)) {
+          const wi = gainWeaponIntentSafe(c, 35);
+          c.reputation = (c.reputation || 0) + 12; dh(c, 5);
+          res.push(`Your final unadorned thrust stops half an inch from their collar! Laughing aloud, the wanderer bows in respect as your Weapon Intent leaps to 「${wi.tierInfo.name} · ${wi.tierInfo.cn}」 (Exp ${wi.intent.exp})!`);
+        } else if (c.alive) {
+          A.heal(-8);
+          const wi = gainWeaponIntentSafe(c, 20);
+          bumpDaoInsight(c, 14);
+          res.push(`Their plain wooden tip taps your ribs three times before you can turn — yet every sting opens your eyes wider (Weapon Intent: ${wi.tierInfo.name}, Exp ${wi.intent.exp}).`);
+        }
+        return ["\"No qi, no talismans — let pure intent judge ten breaths!\""].concat(res);
+      } },
+      { label: "Ask them to drill you in a fresh Weapon Style (Sword / Sabre / Spear / Fist)", result: (c, rng, A) => {
+        const styles = ["sword", "sabre", "spear", "fist"];
+        const curStyle = ensureWeaponIntentSafe(c).style;
+        const nextStyle = styles[(styles.indexOf(curStyle) + 1) % styles.length];
+        const wi = gainWeaponIntentSafe(c, 24, nextStyle);
+        cap(c, "comprehension", 2); A.happy(6);
+        return [`Switching cleanly from ${curStyle} cadence into ${nextStyle} intention strips away stale habits! By dusk your Weapon Intent hums crisp and fluid (${nextStyle} · ${wi.tierInfo.name}, Exp ${wi.intent.exp}).`];
+      } },
+      { label: "Buy the wanderer a warm earthen jug of millet wine and hear tales of old blade-saints (35 stones)", cond: c => (c.spiritStones || 0) >= 35, result: (c, rng, A) => {
+        A.stones(-35);
+        const wi = gainWeaponIntentSafe(c, 18);
+        bumpDaoInsight(c, 18); A.karma(8); A.happy(6);
+        return [`Over steaming cups beneath the dripping eaves, the veteran describes how forgotten masters split mountains with a twig — deepening your Weapon Intent (${wi.tierInfo.name}) and Dao Insight alike.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_broken_blade_shrine", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Moss-Covered Broken-Blade Shrine",
+    text: c => `Beneath wild white plum trees bordering an ancient battlefield near ${locName(c)} stands a silent Broken-Blade Shrine (残锋祠). Hundreds of snapped swords, notched halberds, and chipped spearheads thrust upward from mossy mounds — whispering a solemn chorus of unbroken martial will.`,
+    choices: [
+      { label: "Light three sticks of pine incense and harmonize your spirit with the fallen blades", result: (c, rng, A) => {
+        const wi = gainWeaponIntentSafe(c, 26);
+        cap(c, "soul", 2); dh(c, 5); A.karma(10);
+        return [`A faint metallic chime ripples across every rusted hilt in the grove! Bowing before those nameless warriors sharpens your own Weapon Intent to 「${wi.tierInfo.name} · ${wi.tierInfo.cn}」 (Exp ${wi.intent.exp}).`];
+      } },
+      { label: "Spend 60 spirit stones to mend the shrine's mossy roof and cracked bronze burner (60 stones)", cond: c => (c.spiritStones || 0) >= 60, result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.stones(-60);
+        const wi = gainWeaponIntentSafe(c, 30);
+        A.karma(18); shiftSentimentSafe(c, 14, loc); shiftHazeSafe(c, -12, "honored fallen blades");
+        return [`Warm reverence settles over the quiet grove as fresh cedar tiles seal out the rain! A crisp sword-breeze brushes your brow, lifting your Weapon Intent to 「${wi.tierInfo.name} · ${wi.tierInfo.cn}」 while clearing clinging haze.`];
+      } },
+      { label: "Pull a strangely unrusted black-iron fragment from the shrine floor to study its cold edge", result: (c, rng, A) => {
+        const s = rng.randint(70, 130);
+        gainWeaponIntentSafe(c, 16); addNetherEssenceSafe(c, 1); A.stones(s); A.karma(-5);
+        return [`The unrusted shard turns out to be quenched in ancient abyssal steel — yielding 1 bead of Nether-Essence (+1 Nether-Essence), ${s} stones of dark metal scrap, and a chilly surge of Weapon Intent.`];
+      } },
+    ],
+  },
+
+  // --- F45 Relic Appraisal & Consignment Auction (奇珍鉴宝·寄拍行) ---
+  {
+    id: "w7_blind_stone_gamble", weight: 7, minRealm: 2, awakened: true, cooldown: 15,
+    speaker: () => "Jade-Cutting Pavilion of Mystery Relics",
+    text: c => `Crimson lanterns blaze above the bustling Jade-Cutting Pavilion (赌石鉴宝坊) in ${locName(c)}! Upon velvet trays sit two sealed Mystery Relics humming with faint hidden qi: a heavy Cracked Stone Embryo (残纹石胎 · 85 stones) and a ward-wrapped Sealed Jade Casket (封灵古匣 · 185 stones).`,
+    choices: [
+      { label: "Stake 85 spirit stones to split open the Cracked Stone Embryo (85 stones)", cond: c => (c.spiritStones || 0) >= 85, result: (c, rng, A) => {
+        const out = appraiseRelicSafe(c, "cracked_embryo", rng, A);
+        return out.lines;
+      } },
+      { label: "Stake 185 spirit stones to unseal the Sealed Jade Casket (185 stones)", cond: c => (c.spiritStones || 0) >= 185, result: (c, rng, A) => {
+        const out = appraiseRelicSafe(c, "sealed_casket", rng, A);
+        return out.lines;
+      } },
+      { label: "Keep your purse closed and study the appraisal masters' sealing strokes from the rail", result: (c, rng, A) => {
+        bumpArray(c, 4); bumpDaoInsight(c, 14); cap(c, "soul", 1);
+        return ["Watching three hasty gamblers pay dear tuition for hollow rock teaches you how real spirit-veins hum beneath rough river-stone (+4 Formation Mastery, +14 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "w7_auction_bidding_frenzy", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Gilded Consignment Auction Pavilion",
+    text: c => `Ivory bidding paddles flash like white cranes inside the Consignment Auction Pavilion (奇珍寄拍行) of ${locName(c)}! Wealthy clan elders and cloaked rogue masters bid breathlessly over rare abyssal relics and regional curios as the auctioneer's bronze gavel rings.`,
+    choices: [
+      { label: "Raise your paddle and seize a sealed abyssal curio lot for 140 stones (140 stones)", cond: c => (c.spiritStones || 0) >= 140, result: (c, rng, A) => {
+        A.stones(-140);
+        addNetherEssenceSafe(c, 2); addStarCoresSafe(c, 1); c.reputation = (c.reputation || 0) + 10;
+        return ["Your decisive bid silences two hesitating clan elders! Unwrapping the black-silk lot backstage reveals 2 pure crystals of Nether-Essence (+2 Nether-Essence) nestled beside a gleaming Celestial Star-Core (+1 Star-Core)."];
+      } },
+      { label: "Consign a regional specialty from your pouch straight into the fevered bidding", cond: c => !!ownedSpecialtyKey(c), result: (c, rng, A) => {
+        const specKey = ownedSpecialtyKey(c);
+        const meta = D.SPECIALTY_BY_KEY?.[specKey];
+        const beforeQty = c.specialties?.[specKey] || 0;
+        if (typeof E.consignRelic === "function") {
+          try {
+            const res = E.consignRelic(c, "specialty", specKey, rng);
+            if (res?.ok) {
+              bumpMerchantFavorSafe(c, 2);
+              return Array.isArray(res.messages) && res.messages.length
+                ? res.messages
+                : [`Your consigned ${meta?.name || "curio"} triggers a bidding storm at the pavilion!`];
+            }
+            if ((c.specialties?.[specKey] || 0) < beforeQty) {
+              return Array.isArray(res?.messages) && res.messages.length
+                ? res.messages
+                : [`The auctioneer records your ${meta?.name || "specialty"} on the pavilion ledger.`];
+            }
+          } catch (_) { /* fallback */ }
+        }
+        c.specialties[specKey] = Math.max(0, (c.specialties[specKey] || 1) - 1);
+        if (c.specialties[specKey] === 0) delete c.specialties[specKey];
+        const gain = Math.max(140, Math.round((meta?.basePrice || 60) * rng.uniform(2.1, 2.9)));
+        A.stones(gain); c.reputation = (c.reputation || 0) + 12; bumpMerchantFavorSafe(c, 2);
+        return [`Two rival elders drive each other's pride skyward over your ${meta?.name || "specialty"}! The gavel crashes down at ${gain} spirit stones — lining your pouch and boosting your standing with the auction house.`];
+      } },
+      { label: "Sip orchid tea in the upper gallery and map the hidden rivalries between bidding clans", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); cap(c, "charm", 1); bumpDaoInsight(c, 16); A.happy(6);
+        return ["Watching who flinches at five hundred stones reveals far more about the realm's true balance of wealth than any public edict."];
+      } },
+    ],
+  },
+  {
+    id: "w7_forgery_appraiser", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
+    speaker: () => "Curio Alley of Fake Seals and Sleeper Relics",
+    text: c => `Down a narrow curio lane in ${locName(c)}, a silver-tongued peddler thrusts a shining "Immortal Pill Tripod Seal" under an earnest young cultivator's nose — yet your spiritual sense catches fresh wax-glaze hiding dull scrap-iron underneath, while a soot-caked cracked tablet sits ignored in his junk basket!`,
+    choices: [
+      { label: "Calmly expose the wax-glazed forgery with your spiritual sense and save the youth", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const s = rng.randint(45, 85);
+        A.karma(14); c.reputation = (c.reputation || 0) + 12; shiftSentimentSafe(c, 10, loc);
+        cap(c, "soul", 2); bumpArray(c, 3); A.stones(s);
+        return [`One tap of your finger cracks the fresh wax-glaze cleanly off the fake seal! As the flustered peddler packs up in haste, the relieved young cultivator bows thrice and insists you accept ${s} spirit stones of honest gratitude.`];
+      } },
+      { label: "Quietly buy the soot-caked sleeper tablet from his junk basket for 75 stones (75 stones)", cond: c => (c.spiritStones || 0) >= 75, result: (c, rng, A) => {
+        A.stones(-75);
+        addNetherEssenceSafe(c, 1); bumpDaoInsight(c, 14); cap(c, "luck", 1);
+        const fKey = pickNewFormulaFor(c);
+        const fr = (fKey && rng.random() < 0.55) ? learnFormulaSafe(c, fKey) : { learned: false };
+        return [`Washing the river-soot off back at your inn unveils a genuine abyssal jade core (+1 Nether-Essence)${fr.learned ? ` etched along its reverse with the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」` : ""} — a sleeper find worth ten times your coin!`];
+      } },
+      { label: "Walk quietly on — every cultivator in the Nine Heavens pays their own market tuition", result: (c, rng, A) => {
+        const s = rng.randint(40, 75);
+        dh(c, 3); cap(c, "comprehension", 1); A.stones(s);
+        return [`Leaving noisy stalls behind, you spot a genuinely mislabeled spirit-root at a quiet herb-cart two lanes away and turn a crisp ${s}-stone profit without uttering a word.`];
+      } },
+    ],
+  },
+
+  // --- F46 Forbidden Taboo Arts (禁忌秘术) ---
+  {
+    id: "w7_blood_scripture_cavern", weight: 7, minRealm: 3, awakened: true, cooldown: 17,
+    speaker: () => "Crimson-Carved Taboo Scripture Cavern",
+    text: c => {
+      const art = eligibleNewForbiddenArtFor(c);
+      const hint = art
+        ? `Its central obsidian tablet pulses with 「${art.name} · ${art.cn}」 — a lethal Taboo Art demanding ${art.lifeCost} years of lifespan and +${art.hazeCost} Heart-Demon Haze whenever unleashed.`
+        : "Its obsidian walls preserve ancient warnings etched by masters who paid decades of mortal lifespan for split-second supremacy.";
+      return `Behind a rust-colored mountain waterfall outside ${locName(c)} yawns a bone-cold cavern lined with glowing crimson calligraphy — a forgotten Forbidden Taboo Scripture (禁忌血经). ${hint}`;
+    },
+    choices: [
+      { label: c => { const a = eligibleNewForbiddenArtFor(c); return a ? `Memorize the Forbidden Taboo Art 「${a.name} · ${a.cn}」 despite its chilling price` : "Memorize the Forbidden Taboo Art"; }, cond: c => !!eligibleNewForbiddenArtFor(c), result: (c, rng, A) => {
+        const target = eligibleNewForbiddenArtFor(c);
+        const res = target ? learnForbiddenArtSafe(c, target.key) : { learned: false };
+        shiftHazeSafe(c, 12, "Blood Scripture study"); bumpDaoInsight(c, 20); cap(c, "soul", 2);
+        return [res.learned
+          ? `Crimson strokes sear themselves cleanly across your sea of consciousness! You now command 「${res.art.name} · ${res.art.cn}」 — a desperate trump card waiting in shadow (+12 Heart-Demon Haze).`
+          : "Cold crimson smoke recoils from your meridians, leaving sharp battle-sense and a sober warning (+12 Heart-Demon Haze)."];
+      } },
+      { label: "Seal the cavern mouth with a purifying formation so reckless youths never tread inside", result: (c, rng, A) => {
+        bumpArray(c, 5); A.karma(16); dh(c, 5); shiftHazeSafe(c, -12, "sealed taboo cavern"); c.reputation = (c.reputation || 0) + 10;
+        return ["Driving seven white-jade stakes around the waterfall ledge collapses the crimson doorway behind a clear barrier — calming your mind (−12 Heart-Demon Haze) and sharpening your array hand (+5 Formation Mastery)."];
+      } },
+      { label: "Study only the counter-strokes of the taboo runes without binding them to your qi", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); bumpDaoInsight(c, 18); dh(c, 3);
+        return ["Standing well back from the glowing stone, you learn exactly how forbidden arts bend meridians — gaining crisp defensive clarity without paying a single year of life."];
+      } },
+    ],
+  },
+  {
+    id: "w7_forbidden_price_whisper", weight: 6, minRealm: 4, awakened: true, cooldown: 17,
+    speaker: () => "Crimson Whisper of Burning Lifespan",
+    text: c => `In the cold hour before dawn in ${locName(c)}, a seductive crimson ripple rises from deep within your dantian — whispering how effortlessly burning just two years of mortal lifespan (燃寿秘法) could shatter a bottleneck and flood your edge with abyssal sharpness.`,
+    choices: [
+      { label: "Burn two years of lifespan to seize a fierce surge of forbidden qi and Weapon Intent (−2 yrs lifespan)", cond: c => ((c.maxAge || 80) - (c.age || 0)) >= 8, result: (c, rng, A) => {
+        applyForbiddenCostSafe(c, "blood_escape", "Crimson whisper lifespan burn");
+        A.qi(0.58); gainWeaponIntentSafe(c, 22); addNetherEssenceSafe(c, 1); cap(c, "soul", 2);
+        return ["Silver frost touches two strands of hair at your temples as intoxicating crimson fire roars through every meridian! Your cultivation, Weapon Intent, and Nether-Essence surge fiercely — leaving a chill shadow along your Dao Heart (+10 Heart-Demon Haze)."];
+      } },
+      { label: "Extinguish the crimson whisper with unhurried clear-heart breath", result: (c, rng, A) => {
+        shiftHazeSafe(c, -16, "extinguished forbidden whisper"); dh(c, 6); cap(c, "soul", 2);
+        return ["You fold your hands steadily until the feverish voice dissolves into quiet winter air (−16 Heart-Demon Haze). Longevity traded lightly is never lightly won back."];
+      } },
+      { label: "Steep 6 cooling spirit herbs to wash the restless yin-fire out of your pulse (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+        A.herbs(-6); purgeToxSafe(c, 16); shiftHazeSafe(c, -12, "cooling herb draft"); A.heal(8);
+        return ["Six fragrant herbs brew into pale emerald tea that cools every restless vein — washing out both pill toxins and lurking Heart-Demon Haze."];
+      } },
+    ],
+  },
+  {
+    id: "w7_taboo_elder_warning", weight: 6, minRealm: 4, awakened: true, cooldown: 17,
+    speaker: () => "One-Sleeved Elder of the Ash Ledger",
+    text: c => `Beside a crumbling roadside lantern outside ${locName(c)}, a white-haired elder whose left sleeve hangs empty fixes pale golden eyes upon you: "In my youth I burned fifty years of lifespan casting Taboo Arts to win three foolish duels — and watched every rival outlive me in quiet gardens. How do you weigh forbidden power, young friend?"`,
+    choices: [
+      { label: "Bow sincerely and ask how he purged Heart-Demon Haze from his scarred spirit", result: (c, rng, A) => {
+        shiftHazeSafe(c, -20, "Taboo Elder's warning"); dh(c, 6); purgeToxSafe(c, 14); bumpDaoInsight(c, 18);
+        return ["Touched by your sober question, the old master speaks gently until moonrise — showing you three breathing locks that dissolve stubborn Heart-Demon Haze (−20 Haze) and settle the Dao Heart."];
+      } },
+      { label: c => { const a = eligibleNewForbiddenArtFor(c); return a ? `Ask him to pass down 「${a.name} · ${a.cn}」 — swearing to wield it only in mortal peril` : "Ask for a forbidden art"; }, cond: c => !!eligibleNewForbiddenArtFor(c), result: (c, rng, A) => {
+        const target = eligibleNewForbiddenArtFor(c);
+        const res = target ? learnForbiddenArtSafe(c, target.key) : { learned: false };
+        shiftHazeSafe(c, 10, "inherited taboo art"); c.reputation = (c.reputation || 0) + 6; bumpDaoInsight(c, 14);
+        return [res.learned
+          ? `After studying your eyes in long silence, the elder traces 「${res.art.name} · ${res.art.cn}」 onto dry dust with his single hand before kicking it smooth: "Remember its price before you ever draw breath to cast it."`
+          : "The elder shakes his head softly, sharing crisp martial warnings instead."];
+      } },
+      { label: "Leave 50 spirit stones beside his lantern for warm winter medicine and part in respect (50 stones)", cond: c => (c.spiritStones || 0) >= 50, result: (c, rng, A) => {
+        A.stones(-50);
+        addNetherEssenceSafe(c, 1); A.karma(18); dh(c, 5);
+        return ["The scarred elder blinks in quiet surprise, then tosses a cold blue nether-ward crystal cleanly into your sleeve (+1 Nether-Essence): \"Kind hands last longer than sharp ones, child.\""];
+      } },
+    ],
+  },
+
+  // --- F47 Abyssal Chasm Nine-Nether Expeditions (幽冥深渊) ---
+  {
+    id: "w7_abyssal_mist_breach", weight: 7, minRealm: 3, awakened: true, cooldown: 15,
+    speaker: () => "Violet Frost-Breach of the Abyssal Chasm",
+    text: c => `Black-violet mist boils upward from a sudden fissure splitting the rocky gulch outside ${locName(c)}! Chilling Nether-Essence coats the pines in blue rime as a clattering vanguard of Bone-Lantern Wardens climbs out of the Abyssal Chasm (幽冥深渊) toward the valley road.`,
+    choices: [
+      { label: "Charge into the violet fog and shatter the Bone-Lantern Warden vanguard!", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Abyssal Rift Bone-Warden", A.power() * rng.uniform(0.84, 1.18), (c.realm + 1) * 12, "rogue"]) : ["Cold lantern-fire clashes with sharp qi across the frosted stones."];
+        if (fightWon(c, res)) {
+          const loc = curLoc(c);
+          const s = rng.randint(90, 160);
+          addNetherEssenceSafe(c, 2); A.stones(s); A.karma(12); shiftSentimentSafe(c, 10, loc);
+          res.push(`Shattered bone-lanterns tumble back into the closing cleft! Gathering the cold shards yields 2 crystals of Nether-Essence (+2 Nether-Essence) and ${s} spirit stones left by past delvers.`);
+        } else if (c.alive) {
+          A.heal(-9); addNetherEssenceSafe(c, 1);
+          res.push("Abyssal chill bites deep into your shoulders before the rift narrows, yet you still claw free 1 crystal of Nether-Essence (+1 Nether-Essence) as you fall back.");
+        }
+        return ["\"Crawl back into the Nine Nethers — this road belongs to the living!\""].concat(res);
+      } },
+      { label: "Ring the fissure with a quick Sealing Array and condense the leaking Nether-Essence", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        bumpArray(c, 5); addNetherEssenceSafe(c, 1); bumpDaoInsight(c, 16); shiftUnrestSafe(loc, -8);
+        return ["Seven humming spirit-stakes pin the violet seam shut like iron stitches — calming the valley road and distilling 1 clean crystal of Nether-Essence (+1 Nether-Essence, +5 Formation Mastery)."];
+      } },
+      { label: "Escort frightened roadside villagers clear of the freezing mist and ward their doors", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.karma(16); shiftSentimentSafe(c, 14, loc); c.reputation = (c.reputation || 0) + 10; dh(c, 4);
+        return [`By morning the breach closes naturally beneath the sun, and not a single family along ${locName(c)}'s road suffered frostbite thanks to your steady ward-lanterns.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_nether_lantern_trader", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Masked Nether-Lantern Trader",
+    text: c => {
+      const nextF = nextAbyssFloorSafe(c);
+      const depthNote = nextF
+        ? `He murmurs knowingly of your Abyssal record (Depth ${abyssDepthOf(c)}/9), gesturing toward Floor ${nextF.depth} — 「${nextF.name} · ${nextF.cn}」.`
+        : "He bows low before a sovereign who has already walked all nine floors of the Abyssal Chasm!";
+      return `Beneath a willow hung with pale blue paper lanterns outside ${locName(c)} waits a silent masked peddler beside a frost-rimmed handcart (冥灯行商). ${depthNote}`;
+    },
+    choices: [
+      { label: "Buy two pure crystals of Abyssal Nether-Essence for 110 spirit stones (110 stones)", cond: c => (c.spiritStones || 0) >= 110, result: (c, rng, A) => {
+        A.stones(-110);
+        addNetherEssenceSafe(c, 2); cap(c, "soul", 1); bumpMerchantFavorSafe(c, 1);
+        return ["Two cold indigo crystals click smoothly into your sleeve (+2 Nether-Essence) — pulsing with clean Yin-essence suitable for ancient pills, avatars, or abyssal seals."];
+      } },
+      { label: "Barter 1 crystal of Nether-Essence for rare abyssal herbs and heavy spirit stones (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1, result: (c, rng, A) => {
+        addNetherEssenceSafe(c, -1);
+        const s = rng.randint(125, 205);
+        const h = rng.randint(6, 10);
+        A.stones(s); A.herbs(h); bumpMerchantFavorSafe(c, 1);
+        return [`Eyes gleaming behind his lacquer mask, the trader weighs your Nether-Essence once and counts out ${s} spirit stones plus ${h} frost-preserved spirit herbs without a word of haggling.`];
+      } },
+      { label: "Ask the masked trader to chart the dangers lurking on deeper Abyssal Chasm floors", result: (c, rng, A) => {
+        const nextF = nextAbyssFloorSafe(c);
+        bumpDaoInsight(c, 18); cap(c, "comprehension", 2); shiftHazeSafe(c, -6, "abyssal lore");
+        return [nextF
+          ? `Over cold green lantern-light he sketches the patrol cadence of ${nextF.boss} inside 「${nextF.name} · ${nextF.cn}」 — sharp preparation that clears hesitation from your mind.`
+          : "Sharing rare lore from the lowest obsidian vaults of the Nine Nethers deepens your Dao Insight and steadies your sea of consciousness."];
+      } },
+    ],
+  },
+  {
+    id: "w7_abyss_survivor_map", weight: 6, minRealm: 4, awakened: true, cooldown: 17,
+    speaker: () => "Frost-Bitten Abyssal Delve Survivor",
+    text: c => `Snow-dust shakes from a ragged cloak as a frost-bitten delve-veteran stumbles across the threshold of a quiet inn in ${locName(c)}, clutching a charred leather map of the Abyssal Chasm (幽冥深渊残图) marked with safe ledges and hidden nether-pockets.`,
+    choices: [
+      { label: "Treat their nether-frost wounds with 6 spirit herbs and receive their hand-drawn map (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+        A.herbs(-6);
+        addNetherEssenceSafe(c, 2); A.karma(16); bumpDaoInsight(c, 20); cap(c, "soul", 2);
+        return ["Warm herbal steam drives the blue rime cleanly out of their shoulders! In heartfelt gratitude, the veteran hands over their marked Abyssal map along with 2 crystals of Nether-Essence (+2 Nether-Essence) pried from the third catacomb."];
+      } },
+      { label: "Pour warm qi-broth and copy only their safe chasm-footings without taking their pack", result: (c, rng, A) => {
+        addNetherEssenceSafe(c, 1); A.karma(10); bumpArray(c, 4); bumpDaoInsight(c, 14);
+        return ["Respecting a fellow delver's hard-won spoils earns an honest grin and a small nether-shard gift (+1 Nether-Essence) beside clear notes on avoiding bone-ward traps (+4 Formation Mastery)."];
+      } },
+      { label: "Follow the survivor's hasty bearing immediately to loot an abandoned rim supply-cache", result: (c, rng, A) => {
+        const s = rng.randint(100, 175);
+        A.heal(-6); A.stones(s); addNetherEssenceSafe(c, 1); cap(c, "luck", 1);
+        return [`Fighting through biting wind along the upper chasm ledge nets ${s} spirit stones and 1 gleaming shard of Nether-Essence (+1 Nether-Essence) from a half-buried iron pack before night falls.`];
+      } },
+    ],
+  },
+
+  // --- F48 Immortal Talisman Engraving (神符刻录) ---
+  {
+    id: "w7_ancient_talisman_brush", weight: 7, minRealm: 2, awakened: true, cooldown: 16,
+    speaker: () => "Cinnabar-Jade Wolf-Hair Talisman Brush",
+    text: c => `Inside a cedar brush-box salvaged from a riverside scholar-immortal's pavilion in ${locName(c)} rests an intact wolf-hair Talisman Brush (仙毫符笔) tipped with glowing cinnabar jade. The moment your fingers close around its shaft, faint golden ink-memory hums through your wrist!`,
+    choices: [
+      { label: "Practice a hundred unbroken talisman strokes by lamplight until the brush obeys effortlessly", result: (c, rng, A) => {
+        const sk = bumpTalismanSkillSafe(c, 9);
+        bumpDaoInsight(c, 16); cap(c, "comprehension", 2); cap(c, "soul", 1);
+        return [`Stroke after stroke glides across blank yellow paper without a single tremor! By dawn your Talisman Engraving mastery climbs to ${sk}/100 (+9 Talisman Skill, +16 Dao Insight).`];
+      } },
+      { label: "Grind 6 spirit herbs into luminous ink and engrave a Golden-Body Aegis Talisman (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+        A.herbs(-6);
+        const sk = bumpTalismanSkillSafe(c, 6);
+        const tRes = grantImmortalTalismanSafe(c, "golden_aegis", 1);
+        dh(c, 3);
+        return [`Golden light locks into the final hook-stroke without snapping! You fold a fresh 「${tRes.meta.name} · ${tRes.meta.cn}」 cleanly into your sleeve (now holding ${tRes.count}; Talisman Skill ${sk}/100).`];
+      } },
+      { label: "Draw protective flood-ward charms for the riverside cottages of town", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const s = rng.randint(55, 95);
+        const sk = bumpTalismanSkillSafe(c, 5);
+        A.karma(14); shiftSentimentSafe(c, 12, loc); A.stones(s);
+        return [`Dozens of warm cinnabar slips dry along the river-pilings before sunset — sharpening your hand (Talisman Skill ${sk}/100) while grateful villagers press ${s} spirit stones into your basket.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_thunder_scroll_ruin", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Sparking Scroll-Rack of the Thunder Ruin",
+    text: c => `Beneath the cracked drum-tower of an ancient Thunder-Dao shrine outside ${locName(c)}, arcs of violet static dance across a bronze scroll-rack holding half-sealed Immortal Talisman Scrolls (上古神符残卷) — humming loud enough to lift the hair along your sleeves.`,
+    choices: [
+      { label: "Spend 70 spirit stones of stabilizing cinnabar to finish sealing a Nine-Heavens Thunder Seal (70 stones)", cond: c => (c.spiritStones || 0) >= 70, result: (c, rng, A) => {
+        A.stones(-70);
+        const tRes = grantImmortalTalismanSafe(c, "thunder_seal", 1);
+        const sk = bumpTalismanSkillSafe(c, 7);
+        bumpDaoInsight(c, 14);
+        return [`Cinnabar powder swallows the wild violet sparks cleanly! You roll up an intact 「${tRes.meta.name} · ${tRes.meta.cn}」 (now holding ${tRes.count}; Talisman Skill ${sk}/100) — lethal celestial thunder folded into one slip of jade paper.`];
+      } },
+      { label: "Snatch a crackling Sword-Rain or Spatial Blink scroll straight off the live rack", result: (c, rng, A) => {
+        A.heal(-6);
+        const key = rng.random() < 0.5 ? "sword_rain" : "spatial_blink";
+        const tRes = grantImmortalTalismanSafe(c, key, 1);
+        const sk = bumpTalismanSkillSafe(c, 5);
+        return [`Violet sparks numb your fingertips as you peel an intact 「${tRes.meta.name} · ${tRes.meta.cn}」 free of the rack (now holding ${tRes.count}; Talisman Skill ${sk}/100)!`];
+      } },
+      { label: "Study the ancient lightning-calligraphy carved into the stone pillars instead", result: (c, rng, A) => {
+        const sk = bumpTalismanSkillSafe(c, 8);
+        bumpDaoInsight(c, 20); bumpArray(c, 4);
+        return [`Leaving the volatile rack untouched, you memorize how ancient masters chained thunder-strokes onto flat stone — lifting your Talisman Skill to ${sk}/100 and Formation Mastery (+4).`];
+      } },
+    ],
+  },
+
+  // --- F49 Vein Territory War & Tribute (灵脉疆域争夺) ---
+  {
+    id: "w7_border_vein_skirmish", weight: 7, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Rival Boundary Stakes Along the Spirit Vein",
+    text: c => {
+      const owned = ownedTerritoryNodesOf(c).length;
+      const hook = c.ownSect
+        ? `Bearing rival sect banners, armed scouts are hammering iron claim-stakes into a rich hillside Spirit Vein bordering ${sectName(c)}'s territory (${owned} node${owned === 1 ? "" : "s"} under your banner)!`
+        : `Bearing rival sect banners, armed scouts are hammering iron claim-stakes into a rich hillside Spirit Vein outside ${locName(c)} — squeezing local miners and wandering cultivators off the ridge!`;
+      return `War-drums rumble faintly across the misty valley pass (灵脉疆域争夺). ${hook}`;
+    },
+    choices: [
+      { label: "Ride straight up the ridge-line and drive the rival vein-scouts off the boundary!", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const res = A.fight ? A.fight(["Rival Vein-Seizer Captain", A.power() * rng.uniform(0.84, 1.18), (c.realm + 1) * 12, "rogue"]) : ["Banner-poles snap cleanly beneath colliding waves of sword-qi."];
+        if (fightWon(c, res)) {
+          const s = rng.randint(100, 180);
+          A.stones(s); c.reputation = (c.reputation || 0) + 14; sectMerit(c, 12); shiftSentimentSafe(c, 10, loc);
+          res.push(`The beaten scouts uproot their iron stakes and retreat down the far slope — leaving ${s} spirit stones of war-supplies and firmer control over ${locName(c)}'s ridge!`);
+        } else if (c.alive) {
+          A.heal(-9); bumpDaoInsight(c, 12);
+          res.push("Their spear-formation forces you to fall back across the gully with bruised ribs, though your fierce charge slows their encroachment for the whole season.");
+        }
+        return ["\"Pull those iron stakes out of this mountain before I break them over your shields!\""].concat(res);
+      } },
+      { label: "Anchor a quiet Defensive Vein-Boundary Array along the mountain pass (65 stones)", cond: c => (c.spiritStones || 0) >= 65, result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.stones(-65);
+        bumpArray(c, 6); shiftUnrestSafe(loc, -12); sectMerit(c, 10); shiftSentimentSafe(c, 12, loc);
+        return ["Sixty-five spirit stones melt into hidden boundary-runes beneath the pine roots! Discovering every stake deflected by your humming ward, the rival scouts withdraw without spilling a drop of blood (+6 Formation Mastery)."];
+      } },
+      { label: "Parley across the ridge and broker a shared seasonal harvest truce along the vein", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const s = rng.randint(65, 115);
+        cap(c, "charm", 2); A.karma(12); shiftUnrestSafe(loc, -8); A.stones(s);
+        return [`Setting blades aside over bitter mountain tea, both sides sign a clean seasonal harvest border — keeping the road peaceful while netting ${s} spirit stones of honest mining royalties.`];
+      } },
+    ],
+  },
+  {
+    id: "w7_territory_tribute_festival", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
+    speaker: () => "Lantern Causeway of the Spirit-Vein Tribute Festival",
+    text: c => {
+      const owned = ownedTerritoryNodesOf(c).length;
+      const scope = owned > 0
+        ? `Delegations from ${owned} connected Spirit-Vein territory node${owned > 1 ? "s" : ""} under ${sectName(c)}'s banner`
+        : `Spirit-vein miners, herb-pickers, and elders from across ${locName(c)}`;
+      return `Red silk lanterns sway down the stone steps for the autumn Spirit-Vein Tribute Festival (灵脉岁贡大典)! ${scope} arrive bearing lacquer trays of fresh jade-ore, wild mountain herbs, and polite petitions for your stewardship.`;
+    },
+    choices: [
+      { label: "Accept the seasonal Spirit-Vein tribute with dignified ceremony", result: (c, rng, A) => {
+        const bonus = Math.min(45, ownedTerritoryNodesOf(c).length * 15);
+        const s = rng.randint(95, 170) + bonus;
+        const h = rng.randint(5, 10);
+        A.stones(s); A.herbs(h); sectMerit(c, 10); c.reputation = (c.reputation || 0) + 8;
+        return [`Gongs echo down the lantern-lit square as you receive ${s} spirit stones and ${h} bundles of crisp mountain herbs — affirming orderly stewardship over the realm's spirit veins.`];
+      } },
+      { label: "Remit half the tribute straight back to repair valley roads and nourish the Spirit Vein", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        const s = rng.randint(45, 80);
+        A.stones(s); shiftProsperitySafe(loc, 10); shiftSentimentSafe(c, 18, loc); shiftUnrestSafe(loc, -10);
+        A.karma(18); dh(c, 5);
+        return [`Cheers roll down the causeway as you return half the ore-chests to strengthen ${locName(c)}'s markets and roads — keeping a modest ${s} spirit stones while earning warm loyalty across every hearth.`];
+      } },
+      { label: "Sponsor an open Weapon-Intent and Talisman showcase beneath the festival lanterns (55 stones)", cond: c => (c.spiritStones || 0) >= 55, result: (c, rng, A) => {
+        const loc = curLoc(c);
+        A.stones(-55);
+        gainWeaponIntentSafe(c, 16); bumpTalismanSkillSafe(c, 5); c.reputation = (c.reputation || 0) + 16;
+        A.happy(10); shiftSentimentSafe(c, 12, loc);
+        return ["Golden talisman sparks and crisp blade-forms light up the autumn sky until midnight! Young cultivators watch in breathless awe while your own Weapon Intent and Talisman craft grow sharper in demonstration."];
+      } },
+    ],
+  },
+
+  // --- F50 Samsara Mirror Vault (轮回镜宝库) ---
+  {
+    id: "w7_samsara_mirror_vision", weight: 7, minRealm: 3, awakened: true, cooldown: 18,
+    speaker: () => "Six-Ringed Brass Basin of the Samsara Mirror",
+    text: c => {
+      const vaulted = samsaraVaultListSafe().length;
+      const cand = pickSamsaraCandidateOf(c);
+      const vaultNote = vaulted > 0
+        ? `Deep within its bronze depths shimmer ${vaulted}/2 generational heirloom${vaulted > 1 ? "s" : ""} already preserved for future lives.`
+        : "Its pale surface waits unclouded — ready to carry a treasured legacy across the river of reincarnation.";
+      return `High inside a silent cliffside alcove near ${locName(c)}, rainwater fills an ancient brass basin etched with six turning rings — an earthly reflection of the Samsara Mirror (轮回镜)! ${vaultNote}${cand ? ` Your ${cand.label} resonates softly against the bronze rim.` : ""}`;
+    },
+    choices: [
+      { label: c => { const cand = pickSamsaraCandidateOf(c); return cand ? `Enshrine 「${cand.label}」 into the Samsara Mirror Vault for future lives` : "Enshrine an heirloom into the Samsara Mirror Vault"; }, cond: c => !!pickSamsaraCandidateOf(c), result: (c, rng, A) => {
+        const cand = pickSamsaraCandidateOf(c);
+        const saved = storeSamsaraSafe(c, cand);
+        cap(c, "soul", 2); dh(c, 5); A.karma(12);
+        return [saved
+          ? `Silver ripples fold smoothly around the image of 「${cand.label}」, sealing its imprint permanently inside the Samsara Mirror Vault (轮回镜宝库)! Across lives yet unborn, a future self may reclaim this heirloom once they step onto the middle realms.`
+          : "Pale rings shimmer across the brass basin, answering your generous wish with steady Dao Heart and karmic warmth."];
+      } },
+      { label: "Gaze serenely into the six turning rings to draw Dao clarity from past and future echoes", result: (c, rng, A) => {
+        bumpDaoInsight(c, 24); cap(c, "soul", 3); shiftHazeSafe(c, -14, "Samsara Mirror clarity"); dh(c, 5); cap(c, "comprehension", 2);
+        return ["Shadows of lives already turned to dust and lives not yet begun wheel softly beneath your gaze — leaving you unafraid of time, lighter of Heart-Demon Haze (−14), and radiant with Dao Insight."];
+      } },
+      { label: "Offer 1 crystal of Nether-Essence to the brass rim to brighten your karmic fortune (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1, result: (c, rng, A) => {
+        addNetherEssenceSafe(c, -1);
+        A.qi(0.44); cap(c, "luck", 2); A.karma(14); cap(c, "soul", 2);
+        return ["The cold abyssal crystal dissolves into six rings of warm pale gold! Refined qi rolls smoothly into your dantian as fortune brightens quietly over your road ahead."];
+      } },
+    ],
+  },
+
+  /* =========================================================================
+   * WAVE 7: THREE MULTI-TURN BRANCHING DIALOGUES
+   * ========================================================================= */
+
+  // 1. Eccentric Southern Gu-Refiner sharing Spirit-Insect secrets (南疆蛊师)
+  {
+    id: "dlg_w7_gu_master", weight: 6, minRealm: 2, awakened: true, cooldown: 20,
+    speaker: () => "Old Lady Miao — Eccentric Southern Gu-Refiner",
+    text: c => {
+      const owned = ensureInsectsSafe(c).length;
+      const swarmNote = owned > 0
+        ? `Her eyes twinkle at the faint hum beneath your sleeve: "Aha! You already keep ${owned}/3 Spirit-Insect swarm${owned > 1 ? "s" : ""} in your casket!"`
+        : "She taps a carved bamboo tube against her knee: \"Not a single Spirit Insect humming in your sleeve yet? What a lonely way to walk the Nine Heavens!\"";
+      return `Perched cross-legged atop an upturned wine-jar beside a banyan tree in ${locName(c)}, a silver-bangled grandmother lets three iridescent golden beetles waltz unhurriedly across her knuckles. ${swarmNote} "Care to trade a few words with an eccentric Southern Gu-Refiner?"`;
+    },
+    choices: [
+      { label: "\"Teach me the true art of taming and raising Spirit-Insect Swarms, Senior Miao.\"", result: () => ({
+        speaker: "Old Lady Miao — Eccentric Southern Gu-Refiner",
+        text: "Old Lady Miao cackles merrily and pops the stopper off three whistling bamboo tubes! Silver moths, frosty winged centipedes, and metallic beetles circle softly in the dusk. \"Listen closely! Spirit Insects aren't dumb beasts — starve them and they sulk; spoil them carelessly and they chew through your pouch! Will you try bonding a lively swarm right now, buy a gourd of my Hundred-Gu Nectar, or copy down my dry herbal feeding charts?\"",
+        choices: [
+          { label: "\"Open the bamboo tube — let me attempt to bond or awaken a swarm by hand!\"", result: () => ({
+            speaker: "Old Lady Miao — Eccentric Southern Gu-Refiner",
+            text: "A shimmering cluster hovers an inch above your palm, testing the warmth of your breath! Old Lady Miao watches through narrowed, delighted eyes: \"Two ways to seal the pact, youngster — coax them patiently with calm herbal qi, or press one bold drop of heart-blood straight into the swarm-bell so they acknowledge a fierce master!\"",
+            choices: [
+              { label: "\"Coax them gently with calm breath and warm wood-qi.\"", result: (c, rng, A) => {
+                const key = pickNewInsectKeyFor(c);
+                if (key && ensureInsectsSafe(c).length < 3) {
+                  const res = captureInsectSafe(c, key, rng);
+                  cap(c, "soul", 2); A.karma(6);
+                  return [res.captured
+                    ? `Soft buzzing settles into contented harmony! 「${res.meta.name} · ${res.meta.cn}」 folds neatly into your Spirit-Insect Casket while Old Lady Miao claps her silver bracelets in delight.`
+                    : "The gentle swarm brushes your fingers with cool spirit-dust before settling back into her bamboo tube (+2 Soul)."];
+                }
+                const nRes = nurtureInsectSafe(c, c.activeInsectKey, 40);
+                A.herbs(rng.randint(5, 9));
+                return [nRes.ok
+                  ? `Already carrying a full casket, your 「${nRes.meta.name} · ${nRes.meta.cn}」 drinks in Old Lady Miao's subtle calming whistle — surging to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5)!`
+                  : "Old Lady Miao laughs and fills your sleeve with rare Southern spirit herbs for your patience."];
+              } },
+              { label: "\"Press one bold drop of heart-blood onto the swarm-bell — let them know a fierce master!\"", result: (c, rng, A) => {
+                A.heal(-5);
+                const key = pickNewInsectKeyFor(c);
+                if (key && ensureInsectsSafe(c).length < 3) {
+                  const res = captureInsectSafe(c, key, rng);
+                  if (res.captured) nurtureInsectSafe(c, key, 22);
+                  dh(c, 4);
+                  return [res.captured
+                    ? `A sharp metallic chime rings out as 「${res.meta.name} · ${res.meta.cn}」 drinks your blood-drop and snaps crisply into formation around your wrist — fierce, loyal, and keen for battle!`
+                    : "The bold pulse sharpens your Dao Heart even as the wild swarm darts back beneath the banyan leaves."];
+                }
+                const nRes = nurtureInsectSafe(c, c.activeInsectKey, 50);
+                dh(c, 4);
+                return [nRes.ok
+                  ? `Fierce blood-qi sends a thrill through your 「${nRes.meta.name} · ${nRes.meta.cn}」 — forging it onward to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5)${nRes.rankedUp ? " in a dazzling burst of iridescent dust!" : "!"}`
+                  : "Old Lady Miao nods at your fearless nerve, leaving your Dao Heart brighter and steadier."];
+              } },
+            ],
+          }) },
+          { label: "\"I will buy a gourd of your Hundred-Gu Feeding Nectar for seventy stones.\" (70 stones)", cond: c => (c.spiritStones || 0) >= 70, result: (c, rng, A) => {
+            A.stones(-70);
+            c.alchemySkill = (c.alchemySkill || 0) + 5;
+            if (ensureInsectsSafe(c).length > 0) {
+              const nRes = nurtureInsectSafe(c, c.activeInsectKey, 48);
+              return [`Sweet-spicy emerald nectar brings your 「${nRes.meta.name} · ${nRes.meta.cn}」 humming to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5) while teaching you five subtle Southern apothecary blends (+5 Alchemy skill).`];
+            }
+            const key = pickNewInsectKeyFor(c);
+            const capRes = key ? captureInsectSafe(c, key, rng) : { captured: false };
+            return [capRes.captured
+              ? `Amused that you bought nectar before owning a swarm, Old Lady Miao tosses a starter 「${capRes.meta.name} · ${capRes.meta.cn}」 into the bargain (+5 Alchemy skill)!`
+              : "Studying the fragrant Hundred-Gu Nectar sharpens your alchemy hand cleanly (+5 Alchemy skill)."];
+          } },
+          { label: "\"Just let me copy your herbal feeding and antidote charts — knowledge outlasts every jar.\"", result: (c, rng, A) => {
+            const h = rng.randint(6, 11);
+            A.herbs(h); c.alchemySkill = (c.alchemySkill || 0) + 5; bumpDaoInsight(c, 16);
+            return [`Old Lady Miao grins and tosses you a grease-stained reed scroll plus ${h} pungent Southern herbs — lifting your Alchemy skill (+5) and Dao Insight cleanly.`];
+          } },
+        ],
+      }) },
+      { label: "\"Can Spirit Insects truly assist an alchemist and tend immortal herb gardens?\"", result: () => ({
+        speaker: "Old Lady Miao — Eccentric Southern Gu-Refiner",
+        text: "She lifts a translucent jade comb dripping with fragrant golden honey! \"Half the pompous pill-elders in the Azure Heartlands turn their noses up at Gu-craft — right until they beg for Jade-Cloud Spirit Bee honey to cut pill toxicity! Want to trade six fresh spirit herbs for an ancient pill-note tucked behind my honeycomb, or simply learn how bees double a herb terrace's bloom?\"",
+        choices: [
+          { label: "\"Trade six fresh spirit herbs for the ancient pill-note behind your comb.\" (6 herbs)", cond: c => (c.herbs || 0) >= 6, result: (c, rng, A) => {
+            A.herbs(-6);
+            const fKey = pickNewFormulaFor(c);
+            const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+            purgeToxSafe(c, 16); c.alchemySkill = (c.alchemySkill || 0) + 5;
+            return [fr.learned
+              ? `Wrapped in beeswax sits an authentic lost slip of 「${fr.formula.name} · ${fr.formula.cn}」! Tasting one drop of her honey also clears stubborn toxins (−16 Pill Toxicity, +5 Alchemy skill).`
+              : "Though you already know every formula in her wax-scroll, her Southern flame-tempering secrets and golden honey cleanse your meridians (−16 Pill Toxicity, +5 Alchemy skill)."];
+          } },
+          { label: "\"Show me how Jade-Cloud Bees accelerate spirit gardens and wash out toxins.\"", result: (c, rng, A) => {
+            const h = rng.randint(6, 10);
+            const nudged = accelerateGardenSafe(c, 2);
+            A.herbs(h); c.alchemySkill = (c.alchemySkill || 0) + 4; A.happy(6);
+            return [`Listening to her bright, practical tips yields ${h} crisp herbs${nudged > 0 ? ` and hastens ${nudged} maturing garden plot${nudged > 1 ? "s" : ""} by two seasons` : ""} (+4 Alchemy skill).`];
+          } },
+        ],
+      }) },
+      { label: "\"Insects and Gu are crooked Southern tricks — my own weapon needs no buzzing swarm.\"", result: () => ({
+        speaker: "Old Lady Miao — Eccentric Southern Gu-Refiner",
+        text: "Old Lady Miao snaps her bamboo lid shut with a ringing slap and beams like a delighted grandmother! \"Ha! Stiff-backed orthodoxy! Let's see whether your proud edge holds steady if I loose one frost-centipede chill toward your wrist — or whether you'd rather pour an old woman a polite cup of mountain tea.\"",
+        choices: [
+          { label: "\"Loose your chill — let pure Weapon Intent answer Southern Gu!\"", result: (c, rng, A) => {
+            A.heal(-5);
+            const wi = gainWeaponIntentSafe(c, 22);
+            dh(c, 5); cap(c, "soul", 2);
+            return [`Frost flashes past your sleeve like a silver dart — and your bare fingers part its biting wind cleanly! Old Lady Miao laughs till tears run down her cheeks as your Weapon Intent sharpens to 「${wi.tierInfo.name} · ${wi.tierInfo.cn}」.`];
+          } },
+          { label: "\"Forgive my blunt tongue, Senior — let me pour you a warm cup of mountain tea.\"", result: (c, rng, A) => {
+            A.karma(8); cap(c, "charm", 2); purgeToxSafe(c, 14); dh(c, 3);
+            return ["Mollified by your courteous bow, Old Lady Miao flicks a pinch of sweet herbal powder into your cup that quietly flushes stubborn toxins out of your veins (−14 Pill Toxicity)."];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  // 2. Cloaked Yin-River Ferryman at the mouth of the Abyssal Chasm (幽冥摆渡人)
+  {
+    id: "dlg_w7_abyss_ferryman", weight: 6, minRealm: 3, awakened: true, cooldown: 20,
+    speaker: () => "The Cloaked Yin-River Ferryman",
+    text: c => {
+      const d = abyssDepthOf(c);
+      const nextF = nextAbyssFloorSafe(c);
+      const depthLine = nextF
+        ? `Your footsteps have reached Abyssal Depth ${d}/9 — ahead waits 「${nextF.name} · ${nextF.cn}」.`
+        : "Your footsteps have already conquered all nine floors of the Abyssal Chasm!";
+      return `At twilight beside a misty gorge outside ${locName(c)} where black vapor curls like river-water, a gaunt figure in a dripping reed cloak rests upon a bone-white punt pole beside a pale green lantern. ${depthLine} "Every delver pays a fare to cross the Nine Nethers (幽冥深渊)," his dry voice echoes. "What brings warm breath to my landing tonight?"`;
+    },
+    choices: [
+      { label: "\"Ferry me along the chasm rim — I seek pure Nether-Essence and sunken spoils.\"", result: () => ({
+        speaker: "The Cloaked Yin-River Ferryman",
+        text: "The ferryman lifts his pale green lantern until violet current gleams across the dark mist. \"Three crossings leave from this bank: step onto my narrow skiff to dredge the freezing Yin-River yourself, drop eighty-five spirit stones into my wooden bowl for safe passage along the shallow shoals, or stay dry on the gravel and take only my rough charcoal map.\"",
+        choices: [
+          { label: "\"Step aboard your narrow skiff — I will face the Yin-River current myself.\"", result: () => ({
+            speaker: "The Cloaked Yin-River Ferryman",
+            text: "Mist closes around the bow as blue lights drift just beneath the freezing black surface! The ferryman holds the skiff motionless with one twist of his pole: \"Choose quickly before the bone-lanterns wake — plunge a bare arm into the icy tide for dense Nether-Essence, or cast a calm talisman-line from the bow to lift drifting spirit-treasures cleanly?\"",
+            choices: [
+              { label: "\"Plunge bare-handed into the freezing current and seize concentrated Nether-Essence!\"", result: (c, rng, A) => {
+                A.heal(-8);
+                addNetherEssenceSafe(c, 2); shiftHazeSafe(c, 8, "Yin-River plunge"); cap(c, "soul", 2); bumpDaoInsight(c, 18);
+                return ["Bone-deep cold bites straight up to your elbow, yet your fingers close firmly around 2 dense indigo crystals (+2 Nether-Essence)! Stepping back onto the gravel bank leaves your spiritual sense razor-sharp despite the chill (+8 Heart-Demon Haze)."];
+              } },
+              { label: "\"Cast a steady talisman-line from the bow to lift drifting treasures untouched.\"", result: (c, rng, A) => {
+                const s = rng.randint(75, 135);
+                addNetherEssenceSafe(c, 1); bumpTalismanSkillSafe(c, 6); A.stones(s); dh(c, 3);
+                return [`A glowing yellow hook-charm glides neatly across the black mist — reeling in 1 gleaming crystal of Nether-Essence (+1 Nether-Essence) and ${s} sunken spirit stones without letting a single drop of yin-frost touch your skin (+6 Talisman Skill).`];
+              } },
+            ],
+          }) },
+          { label: "\"Drop eighty-five spirit stones into your bowl — ferry me to the clean crystal shoals.\" (85 stones)", cond: c => (c.spiritStones || 0) >= 85, result: (c, rng, A) => {
+            A.stones(-85);
+            addNetherEssenceSafe(c, 2); bumpDaoInsight(c, 20); cap(c, "soul", 2);
+            return ["Without another syllable, the silent boatman poles straight to a quiet obsidian shelf glittering with 2 clean crystals of Nether-Essence (+2 Nether-Essence) — returning you unscathed before the first star rises."];
+          } },
+          { label: "\"Keep the river — hand me your dry charcoal map of safe chasm ledges.\"", result: (c, rng, A) => {
+            addNetherEssenceSafe(c, 1); bumpArray(c, 4); bumpDaoInsight(c, 14);
+            return ["A dry chuckle slips under his reed hat as he tosses a soot-smudged hide map and 1 stray crystal (+1 Nether-Essence) onto the gravel — outlining safe array-anchor points along the upper chasm (+4 Formation Mastery)."];
+          } },
+        ],
+      }) },
+      { label: "\"What forgotten Forbidden Taboos sleep beneath the Nine Nethers?\"", result: () => ({
+        speaker: "The Cloaked Yin-River Ferryman",
+        text: "Green lantern-light trembles over dark water as the ferryman lowers his voice to a rasp. \"Down in the Ossuary and Void-Maw lie blood-burning seals that turn a cornered mortal into a god for three breaths — and shave years straight off their lifespan! Tell me honestly: do you dare learn one of those Forbidden Arts if your realm can bear it, or merely study their history from safe ground?\"",
+        choices: [
+          { label: c => { const a = eligibleNewForbiddenArtFor(c); return a ? `\"Whisper the seal of 「${a.name} · ${a.cn}」 — I will shoulder its price.\"` : "\"Whisper a Forbidden Art to me.\""; }, cond: c => !!eligibleNewForbiddenArtFor(c), result: (c, rng, A) => {
+            const target = eligibleNewForbiddenArtFor(c);
+            const res = target ? learnForbiddenArtSafe(c, target.key) : { learned: false };
+            shiftHazeSafe(c, 12, "Ferryman taboo whisper"); bumpDaoInsight(c, 18);
+            return [res.learned
+              ? `Three chill syllables drift across the black mist and carve 「${res.art.name} · ${res.art.cn}」 cleanly into your sea of consciousness (+12 Heart-Demon Haze). "May you never need to spend the years it asks," the boatman murmurs.`
+              : "Only cold river-wind answers your call, leaving crisp tactical awareness behind (+12 Heart-Demon Haze)."];
+          } },
+          { label: "\"Speak only of their history — I prefer knowing an enemy's blade without swallowing its curse.\"", result: (c, rng, A) => {
+            cap(c, "comprehension", 2); bumpDaoInsight(c, 20); dh(c, 4); shiftHazeSafe(c, -8, "sober witness");
+            return ["\"Rare sense in an ambitious age,\" the ferryman whispers approvingly. By moonrise you know every telltale sign of forbidden lifespan-burning arts without clouding your own spirit (−8 Heart-Demon Haze)."];
+          } },
+        ],
+      }) },
+      { label: "\"Every dark river still has a shore — I walk my own road without boarding a ghost-skiff.\"", result: () => ({
+        speaker: "The Cloaked Yin-River Ferryman",
+        text: "The bone-white punt pole taps softly against the gravel bank as the boatman inclines his dripping reed hat in quiet respect. \"Proud feet seldom stumble into my river before their hour. Before the fog swallows my lantern, will you take a golden ward-talisman left behind by an ancient delver, or depart empty-handed with your spirit untouched?\"",
+        choices: [
+          { label: "\"I will take the golden ward-talisman — fair salvage owes no ghost-debt.\"", result: (c, rng, A) => {
+            const tRes = grantImmortalTalismanSafe(c, "golden_aegis", 1);
+            dh(c, 4); A.karma(6);
+            return [`A crisp golden paper slip drifts onto your palm — an intact 「${tRes.meta.name} · ${tRes.meta.cn}」 (now holding ${tRes.count}) humming warmly against the evening chill.`];
+          } },
+          { label: "\"Leave nothing in my palm — a clear Dao Heart is ward enough.\"", result: (c, rng, A) => {
+            shiftHazeSafe(c, -14, "refused ghost-skiff"); dh(c, 6); cap(c, "soul", 2);
+            return ["The green lantern shrinks softly into the gorge mist behind your quiet heels — leaving your spirit cool, clear, and unclouded (−14 Heart-Demon Haze)."];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  // 3. Blind Keeper of the Samsara Mirror reflecting past and future lives (轮回镜守者)
+  {
+    id: "dlg_w7_samsara_keeper", weight: 6, minRealm: 3, awakened: true, cooldown: 20,
+    speaker: () => "Blind Keeper of the Samsara Mirror",
+    text: c => {
+      const vaulted = samsaraVaultListSafe().length;
+      const note = vaulted > 0
+        ? `Already ${vaulted}/2 generational heirloom${vaulted > 1 ? "s" : ""} glow gently within its bronze vault.`
+        : "Its ancient bronze vault currently stands clear and waiting.";
+      return `Inside a windless stone courtyard outside ${locName(c)} where six white peach trees bloom and shed petals in a single breath sits a blind, silver-robed keeper behind the bronze Samsara Mirror (轮回镜). ${note} "All mortals race against a single candle," the keeper murmurs softly. "What do you wish to ask the mirror of six lifetimes?"`;
+    },
+    choices: [
+      { label: "\"Let me gaze into the Samsara Mirror — show me what endures across lifetimes.\"", result: () => ({
+        speaker: "Blind Keeper of the Samsara Mirror",
+        text: "Pale ripples expand across the polished bronze as six concentric rings begin to turn without a sound. \"Look closely, traveler! You may step right up to the mirror's rim to anchor a treasure or question your own reflection, offer one crystal of Nether-Essence to brighten the bronze, or bow respectfully from three paces back.\"",
+        choices: [
+          { label: "\"Step right to the bronze rim and touch the six turning rings.\"", result: () => ({
+            speaker: "Blind Keeper of the Samsara Mirror",
+            text: "Cool silver light bathes your face, showing fleeting shadows of forgotten lives and future heirs! The blind keeper folds withered hands: \"The mirror grants one clean seal today — enshrine a prized Formula or Spirit Insect inside the Samsara Vault, draw pure Dao clarity from your reflection, or ask the mirror to echo a lost Ancient Pill Formula from an earlier age.\"",
+            choices: [
+              { label: c => { const cand = pickSamsaraCandidateOf(c); return cand ? `\"Enshrine 「${cand.label}」 into the Samsara Mirror Vault for future lives.\"` : "\"Enshrine an heirloom into the Samsara Mirror Vault.\""; }, cond: c => !!pickSamsaraCandidateOf(c), result: (c, rng, A) => {
+                const cand = pickSamsaraCandidateOf(c);
+                const saved = storeSamsaraSafe(c, cand);
+                cap(c, "soul", 3); dh(c, 6); A.karma(14);
+                return [saved
+                  ? `A clear chime rings across the six peach trees as 「${cand.label}」 locks permanently into the Samsara Mirror Vault (轮回镜宝库)! Even across reincarnation, this spark will await your future self.`
+                  : "Warm light settles around your shoulders, brightening your Soul and Dao Heart."];
+              } },
+              { label: "\"Show me only the truth of my own Dao Heart — strip away every illusion.\"", result: (c, rng, A) => {
+                bumpDaoInsight(c, 26); shiftHazeSafe(c, -16, "Samsara Mirror truth"); cap(c, "soul", 3); dh(c, 6);
+                return ["Every half-spoken regret dissolves like morning dew across the bronze glass! Stepping back from the rim, your sea of consciousness gleams spotless (−16 Heart-Demon Haze, +26 Dao Insight)."];
+              } },
+              { label: "\"Let the mirror echo a lost Ancient Pill Formula from an older life.\"", result: (c, rng, A) => {
+                const fKey = pickNewFormulaFor(c);
+                const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+                cap(c, "comprehension", 2); c.alchemySkill = (c.alchemySkill || 0) + 5;
+                return [fr.learned
+                  ? `Golden characters surface briefly across the rippling bronze before sinking into your memory — unveiling the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」 (+5 Alchemy skill)!`
+                  : "Though every ancient pill script already lives in your ledger, the mirror's timeless echoes sharpen your alchemy (+5) and comprehension cleanly."];
+              } },
+            ],
+          }) },
+          { label: "\"Offer one crystal of Nether-Essence to polish the faded bronze rim.\" (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1, result: (c, rng, A) => {
+            addNetherEssenceSafe(c, -1);
+            A.qi(0.46); cap(c, "luck", 2); cap(c, "soul", 2); A.karma(12);
+            return ["Cold abyssal mist turns luminous pale gold along the six rings — pouring serene qi and quiet fortune straight back into your palms."];
+          } },
+          { label: "\"Bow respectfully from three paces back without touching the glass.\"", result: (c, rng, A) => {
+            dh(c, 6); shiftHazeSafe(c, -12, "humble mirror bow"); cap(c, "comprehension", 2);
+            return ["\"Wise restraint,\" the blind keeper murmurs softly. Even seen from afar, the turning bronze rings calm every restless ripple inside your mind (−12 Heart-Demon Haze)."];
+          } },
+        ],
+      }) },
+      { label: "\"Speak of karmic threads and the heirs who will walk after I turn to dust.\"", result: () => ({
+        speaker: "Blind Keeper of the Samsara Mirror",
+        text: "White peach petals drift across the stone flagstones as the keeper smiles gently. \"Wealth scatters within three generations, yet clean karma and sheltered heirlooms echo through ten thousand years! Will you feed sixty spirit stones into our shrine's karmic lamp for future lineages, or simply sit and listen to my counsel on karmic balance?\"",
+        choices: [
+          { label: "\"Feed sixty spirit stones into the shrine's karmic lamp for every heir to come.\" (60 stones)", cond: c => (c.spiritStones || 0) >= 60, result: (c, rng, A) => {
+            const loc = curLoc(c);
+            A.stones(-60);
+            A.karma(24); cap(c, "luck", 2); dh(c, 5); shiftSentimentSafe(c, 12, loc);
+            return ["Six warm lanterns flare pale amber beneath the peach boughs — blessing your karmic ledger and brightening fortune along the road ahead."];
+          } },
+          { label: "\"Sit beneath the peach blossoms and listen quietly to your counsel.\"", result: (c, rng, A) => {
+            A.karma(12); bumpDaoInsight(c, 20); shiftHazeSafe(c, -10, "karmic balance counsel"); dh(c, 4);
+            return ["Listening to the keeper trace how every kindness and debt circles home across lifetimes leaves your Dao Heart luminous and unhurried (−10 Heart-Demon Haze)."];
+          } },
+        ],
+      }) },
+      { label: "\"One clean life is enough — I seek neither past ghosts nor borrowed heirlooms.\"", result: () => ({
+        speaker: "Blind Keeper of the Samsara Mirror",
+        text: "The sightless keeper bows deeply with unmistakable reverence. \"Not one seeker in ten thousand stands before the Samsara Mirror and asks for nothing at all! Take either a fresh six-season peach sprig to mend your mortal frame, or part beneath the silent blossoms with nothing carried in your sleeves.\"",
+        choices: [
+          { label: "\"Accept a fragrant six-season peach sprig with warm gratitude.\"", result: (c, rng, A) => {
+            A.heal(10); purgeToxSafe(c, 18); A.qi(0.3); A.happy(8);
+            return ["Sweet peach-scent sweeps straight through your meridians, flushing out lingering pill toxins, easing old wounds, and brightening your spirit."];
+          } },
+          { label: "\"Part in serene silence beneath the falling white petals.\"", result: (c, rng, A) => {
+            dh(c, 8); cap(c, "soul", 3); shiftHazeSafe(c, -16, "present-life stillness");
+            return ["Leaving the six-ringed mirror behind without looking over your shoulder settles your spirit into rock-steady clarity (−16 Heart-Demon Haze, +8 Dao Heart)."];
+          } },
+        ],
+      }) },
+    ],
+  },
+
+  /* =========================================================================
+   * WAVE 7: TWO THREE-STAGE SAGAS (幽冥远征 · 身外化身)
+   * ========================================================================= */
+
+  // — Saga 1: Expedition of Nine Nethers (幽冥远征) — descending the Abyssal
+  //   Chasm past the Shattered-Soul Bridge to claim the Nine-Nether Altar.
+  {
+    id: "abyssal_descent_start", arc: true, weight: 8, minRealm: 4, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "abyssal_descent") === 0,
+    speaker: () => "Gate of the Nine-Nether Chasm",
+    text: c => `Black lightning splits a basalt canyon outside ${locName(c)} without a sound! Stone steps carved with forgotten yin-seals grind upward out of the earth as nine pale blue lantern-beacons ignite down a fathomless staircase — unveiling the legendary 「幽冥远征 · Expedition of Nine Nethers」!`,
+    choices: [
+      { label: "Kindle a protective Immortal Talisman lantern and descend into the upper bone-corridors", result: (c, rng, A) => {
+        addNetherEssenceSafe(c, 1); bumpTalismanSkillSafe(c, 6); bumpDaoInsight(c, 18);
+        arcSet(c, "abyssal_descent", 1, { path: "talisman", startLoc: curLoc(c)?.id ?? 0 });
+        return ["Warm cinnabar flame parts the freezing mist around your heels, uncovering 1 pure crystal of Nether-Essence (+1 Nether-Essence) at the first threshold! (Expedition of Nine Nethers begins: descend toward the Shattered-Soul Bridge.)"];
+      } },
+      { label: "Outfit a full abyssal delve-pack with eighty spirit stones of fire-ward seals (80 stones)", cond: c => (c.spiritStones || 0) >= 80, result: (c, rng, A) => {
+        A.stones(-80);
+        addNetherEssenceSafe(c, 2); bumpArray(c, 5); c.reputation = (c.reputation || 0) + 10;
+        arcSet(c, "abyssal_descent", 1, { path: "expedition", startLoc: curLoc(c)?.id ?? 0 });
+        return ["Equipped with frost-jade fire-charms and anchoring stakes, you sweep clean through the Misty Bone-Threshold — claiming 2 crystals of Nether-Essence (+2 Nether-Essence) ahead of slower rivals! (Expedition of Nine Nethers begins: press deeper into the chasm.)"];
+      } },
+      { label: "Step straight down the obsidian stairs guided only by razor-sharp Weapon Intent", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 22); addNetherEssenceSafe(c, 1); dh(c, 4);
+        arcSet(c, "abyssal_descent", 1, { path: "blade", startLoc: curLoc(c)?.id ?? 0 });
+        return ["Every cold whisper in the stone stairway parts cleanly before your quiet martial intent — sharpening your edge and netting 1 humming crystal of Nether-Essence! (Expedition of Nine Nethers begins: carve a road into the Nine Nethers.)"];
+      } },
+      { label: "Seal the canyon stair behind you — the Nine Nethers swallow more heroes than they crown", result: (c, rng, A) => {
+        arcSet(c, "abyssal_descent", 99); dh(c, 5); shiftHazeSafe(c, -10, "declined abyssal expedition"); A.karma(10);
+        return ["You turn calmly back toward sunlit pine ridges as black fog folds over the canyon cleft. Some abysses are wisest left undisturbed."];
+      } },
+    ],
+  },
+  {
+    id: "abyssal_descent_trial", arc: true, weight: 24, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "abyssal_descent") === 1 && arcYears(c, "abyssal_descent") >= 2,
+    speaker: () => "Blockade at the Shattered-Soul Bridge",
+    text: c => {
+      const p = arcOf(c, "abyssal_descent")?.path;
+      const edgeNote = p === "talisman"
+        ? " Your glowing talisman-lantern exposes hidden bone-glyphs beneath the bridge tiles before your foot falls."
+        : "";
+      return `Two seasons of charting frozen yin-caverns bring you to the narrow stone span of the Shattered-Soul Bridge (碎魂断桥) deep beneath ${locName(c)}. Howling violet mist boils below, and barring the far archway towers the Ashen Corpse General flanked by a silent phalanx of abyssal wardens!${edgeNote}`;
+    },
+    choices: [
+      { label: "Charge across the narrow span and shatter the Ashen Corpse General in open combat!", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Ashen Corpse General", A.power() * rng.uniform(0.86, 1.2), (c.realm + 1) * 13, "rogue"]) : ["Cold bronze halberds shatter against surging mortal qi above the howling gulf."];
+        if (fightWon(c, res)) {
+          const s = rng.randint(110, 190);
+          addNetherEssenceSafe(c, 2); A.stones(s); c.reputation = (c.reputation || 0) + 14;
+          arcSet(c, "abyssal_descent", 2, { edge: "valor" });
+          res.push(`Your decisive strike splits the Ashen General's iron helm cleanly in two! Claiming 2 crystals of Nether-Essence (+2 Nether-Essence) and ${s} ancient spirit stones, you cross unopposed toward the inner altar.`);
+        } else if (c.alive) {
+          A.heal(-10); addNetherEssenceSafe(c, 1);
+          arcSet(c, "abyssal_descent", 2, { edge: "scarred" });
+          res.push("A freezing halberd sweep cracks your guard and bruises your ribs before a bridge pillar collapses onto the pursuing wardens — letting you stagger across with 1 snatched Nether-Essence.");
+        }
+        return ["\"Stand aside, dust of bygone ages — I am crossing the Nine Nethers!\""].concat(res);
+      } },
+      { label: "Unfurl a Counter-Yin Formation Array and Talisman-Seal to lock the phalanx in place", result: (c, rng, A) => {
+        if (rng.random() < 0.44 + ((c.arraySkill || 0) + (c.talismanSkill || 0)) / 210 + (c.comprehension || 0) / 280) {
+          bumpArray(c, 6); bumpTalismanSkillSafe(c, 6); addNetherEssenceSafe(c, 2); bumpDaoInsight(c, 18);
+          arcSet(c, "abyssal_descent", 2, { edge: "seal" });
+          return ["Golden talisman-threads lock neatly onto seven jade array-stakes! The entire bone-legion freezes rigid in mid-stride as you stride calmly across the bridge gathering 2 gleaming crystals of Nether-Essence (+2 Nether-Essence)."];
+        }
+        A.heal(-8); bumpArray(c, 3); addNetherEssenceSafe(c, 1);
+        arcSet(c, "abyssal_descent", 2, { edge: "scarred" });
+        return ["A jagged backlash of yin-frost grazes your shoulder before the seal snaps tight — ragged, yet sturdy enough to clear the bridge with 1 crystal of Nether-Essence."];
+      } },
+      { label: "Pay the ancient Yin-River silent bridge-toll to slip past the sleeping legion (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1, result: (c, rng, A) => {
+        addNetherEssenceSafe(c, -1);
+        bumpDaoInsight(c, 22); cap(c, "soul", 2); shiftHazeSafe(c, -8, "silent abyss crossing");
+        arcSet(c, "abyssal_descent", 2, { edge: "stealth" });
+        return ["Setting one glowing crystal upon the lantern-bowl lulls the armored dead into silent bows! You glide cleanly across the Shattered-Soul Bridge without drawing steel or spilling blood."];
+      } },
+    ],
+  },
+  {
+    id: "abyssal_descent_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "abyssal_descent") === 2 && arcYears(c, "abyssal_descent") >= 2,
+    speaker: () => "Obsidian Altar of the Nine Nethers",
+    text: c => `At the hushed obsidian heart of the abyssal vault beneath ${locName(c)} hovers a blazing halo of cold indigo fire — the ancient Altar of the Nine Nethers (幽冥远征)! Guarding its cache of dense Nether-Essence, lost Ancient Pill Formulas, and crackling thunder scrolls stands the towering Abyssal Throne Remnant. How will you end your expedition?`,
+    choices: [
+      { label: "Overthrow the Abyssal Throne Remnant in fierce battle and claim the Nine-Nether hoard!", result: (c, rng, A) => {
+        arcSet(c, "abyssal_descent", 99);
+        const res = A.fight ? A.fight(["Abyssal Throne Remnant", A.power() * rng.uniform(0.88, 1.22), (c.realm + 1) * 14, "rogue"]) : ["Indigo lightning and golden Dao-light tear across the obsidian vault."];
+        if (fightWon(c, res)) {
+          addNetherEssenceSafe(c, 4);
+          const fKey = pickNewFormulaFor(c);
+          const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+          const tRes = grantImmortalTalismanSafe(c, "thunder_seal", 1);
+          const nextF = nextAbyssFloorSafe(c);
+          const adv = nextF ? advanceAbyssDepthSafe(c, nextF.depth) : { advanced: false };
+          A.qi(0.85); bumpDaoInsight(c, 32); c.reputation = (c.reputation || 0) + 22; dh(c, 6);
+          A.note(`Overthrew the Abyssal Throne Remnant and returned victorious from the Expedition of Nine Nethers (幽冥远征).`);
+          res.push(`The obsidian guardian crumbles into drifting star-ash! You lift 4 radiant crystals of Nether-Essence (+4 Nether-Essence), an intact 「${tRes.meta.name} · ${tRes.meta.cn}」${fr.learned ? `, and the lost ancient formula 「${fr.formula.name} · ${fr.formula.cn}」` : ""}${adv.advanced ? ` — inscribing Abyssal Depth ${adv.floor.depth}/9 upon your legend!` : "!"}`);
+        } else if (c.alive) {
+          A.heal(-12); addNetherEssenceSafe(c, 2); bumpDaoInsight(c, 20);
+          res.push("Abyssal shockwaves hurl you back toward the ascending stairs with aching bones, yet your sleeve still clutches 2 luminous crystals of Nether-Essence (+2 Nether-Essence) wrested from the altar rim.");
+        }
+        return ["\"Let the Nine Nethers remember who stood unbroken before its throne!\""].concat(res, maybeEpithetSafe(c, rng, { base: 0.45 }));
+      } },
+      { label: "Purify the obsidian altar with serene Dao-will and claim its calmed ancient scrolls", result: (c, rng, A) => {
+        arcSet(c, "abyssal_descent", 99);
+        addNetherEssenceSafe(c, 3);
+        const fKey = pickNewFormulaFor(c);
+        const fr = fKey ? learnFormulaSafe(c, fKey) : { learned: false };
+        shiftHazeSafe(c, -22, "purified Nine-Nether altar");
+        A.karma(22); dh(c, 7); bumpDaoInsight(c, 30); cap(c, "soul", 3); c.reputation = (c.reputation || 0) + 18;
+        A.note(`Purified the Nine-Nether Obsidian Altar and brought calm back from the Abyssal Chasm (幽冥远征).`);
+        return [`Clear golden breath washes over the frozen dais until the restless remnant bows silently and fades into peace! Beneath the cooling flames wait 3 pure crystals of Nether-Essence (+3 Nether-Essence)${fr.learned ? ` and the intact jade slip of 「${fr.formula.name} · ${fr.formula.cn}」` : ""} (−22 Heart-Demon Haze).`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+      } },
+      { label: "Strike a dark pact with the Yin-Sovereign remnant for Forbidden power and abyssal edge", result: (c, rng, A) => {
+        arcSet(c, "abyssal_descent", 99);
+        addNetherEssenceSafe(c, 3);
+        const targetArt = eligibleNewForbiddenArtFor(c);
+        const artRes = targetArt ? learnForbiddenArtSafe(c, targetArt.key) : { learned: false };
+        shiftHazeSafe(c, 16, "Nine-Nether Sovereign pact");
+        A.qi(0.9); gainWeaponIntentSafe(c, 28); c.reputation = (c.reputation || 0) + 18; A.karma(-14);
+        A.note(`Walked out of the Nine Nethers bearing cold abyssal spoils and forbidden insight (幽冥远征).`);
+        return [`Cold blue fire seals across your shadow as you accept 3 dense crystals of Nether-Essence (+3 Nether-Essence), fierce Weapon Intent, and sweeping qi${artRes.learned ? ` — along with the chilling Forbidden Art 「${artRes.art.name} · ${artRes.art.cn}」` : ""} (+16 Heart-Demon Haze)!`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+      } },
+    ],
+  },
+
+  // — Saga 2: Dao of Two Bodies (身外化身) — splitting spirit cleanly,
+  //   weathering the Soul-Split Tribulation, and crowning a living Soul Avatar.
+  {
+    id: "avatar_dao_start", arc: true, weight: 8, minRealm: 4, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "avatar_dao") === 0,
+    speaker: () => "Shadow Bowing Under Twin Autumn Moons",
+    text: c => `Under twin autumn reflections shimmering across a lotus courtyard in ${locName(c)}, your own shadow detaches smoothly from the flagstone, folds its sleeves, and bows back toward you with your exact eyes! A sublime realization flashes across your sea of consciousness: the secret threshold of 「身外化身 · Dao of Two Bodies」 has opened before you!`,
+    choices: [
+      { label: "Acquire rare spirit-jade vessels for one hundred stones to house a second sovereign body (100 stones)", cond: c => (c.spiritStones || 0) >= 100, result: (c, rng, A) => {
+        A.stones(-100);
+        cap(c, "soul", 3); bumpDaoInsight(c, 20); addNetherEssenceSafe(c, 1);
+        arcSet(c, "avatar_dao", 1, { path: "vessel" });
+        return ["Carving luminous spirit-jade into a serene humanoid vessel gives your detached shadow a warm, clean hearth (+1 Nether-Essence, +3 Soul). (Dao of Two Bodies begins: temper the twin vessel.)"];
+      } },
+      { label: "Split a filament of your own primordial spirit by sheer willpower alone", result: (c, rng, A) => {
+        A.heal(-7);
+        cap(c, "soul", 3); dh(c, 5); A.qi(0.34);
+        arcSet(c, "avatar_dao", 1, { path: "will" });
+        return ["Sharp pain flashes between your brows as a glowing thread of pure spirit divides cleanly without shattering — proving your soul's density! (Dao of Two Bodies begins: master the divided soul.)"];
+      } },
+      { label: "Weave a Star-Array blueprint around the courtyard to stabilize the twin-soul resonance", result: (c, rng, A) => {
+        bumpArray(c, 6); cap(c, "comprehension", 2); bumpDaoInsight(c, 18);
+        arcSet(c, "avatar_dao", 1, { path: "array" });
+        return ["Concentric jade lines hold your detached reflection steady like a compass needle (+6 Formation Mastery, +18 Dao Insight). (Dao of Two Bodies begins: harmonize the dual array.)"];
+      } },
+      { label: "Draw your shadow smoothly back beneath your boots — one undivided spirit is enough", result: (c, rng, A) => {
+        arcSet(c, "avatar_dao", 99); dh(c, 6); shiftHazeSafe(c, -12, "undivided spirit"); cap(c, "soul", 2);
+        return ["With a quiet exhale you fold the eerie reflection back into plain moonlight. Walking one clean body from cradle to heaven holds its own peerless majesty."];
+      } },
+    ],
+  },
+  {
+    id: "avatar_dao_trial", arc: true, weight: 24, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "avatar_dao") === 1 && arcYears(c, "avatar_dao") >= 2,
+    speaker: () => "Tribulation of the Rebellious Twin-Soul",
+    text: c => `Two years after sowing the seed of your second body, silver lightning flickers across your quiet chamber in ${locName(c)}! Your nascent External Avatar opens crisp, defiant eyes inside your sea of consciousness — the dreaded Soul-Split Tribulation (分魂之劫) — demanding to know which half is the master and which half is the shadow!`,
+    choices: [
+      { label: "Meet your defiant Soul-Reflection blade-to-blade inside your sea of consciousness!", result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Rebellious Soul-Avatar Reflection", A.power() * rng.uniform(0.86, 1.2), (c.realm + 1) * 13, "rogue"]) : ["Twin silver arcs collide inside a silent sea of starlight."];
+        if (fightWon(c, res)) {
+          cap(c, "soul", 3); dh(c, 6); gainWeaponIntentSafe(c, 24);
+          arcSet(c, "avatar_dao", 2, { edge: "dominion" });
+          res.push("Your calm decisive stroke pins your reflection's wrist cleanly against the spirit-floor! Bowing with wry respect, the twin soul accepts its rightful place beside your Dao.");
+        } else if (c.alive) {
+          A.heal(-10); shiftHazeSafe(c, 8, "soul-split strain");
+          arcSet(c, "avatar_dao", 2, { edge: "scarred" });
+          res.push("A jarring soul-recoil leaves blood at the corner of your mouth before shared instinct pulls both halves back into wary truce — bruised, yet ready for final binding.");
+        }
+        return ["\"Remember whose road birthed you — kneel before the true Dao!\""].concat(res);
+      } },
+      { label: "Lower your weapon and greet your reflection as an equal partner sharing one unbroken Dao", result: (c, rng, A) => {
+        dh(c, 7); shiftHazeSafe(c, -14, "twin-body harmony"); bumpDaoInsight(c, 24); cap(c, "soul", 3);
+        arcSet(c, "avatar_dao", 2, { edge: "harmony" });
+        return ["Startled by your open palm, the defiant shadow drops its guard and breaks into your own quiet laugh! Two breaths merge cleanly into harmonic peace (−14 Heart-Demon Haze, +24 Dao Insight)."];
+      } },
+      { label: "Feed 1 crystal of Nether-Essence into the soul-tether to cool its rebellious heat (1 Nether-Essence)", cond: c => (c.netherEssence || 0) >= 1, result: (c, rng, A) => {
+        addNetherEssenceSafe(c, -1);
+        cap(c, "soul", 3); bumpArray(c, 5); A.qi(0.36);
+        arcSet(c, "avatar_dao", 2, { edge: "tether" });
+        return ["Cool indigo mist winds around the glowing tether like silk thread — quenching every spark of rebellion and locking both vessels into smooth mutual circulation."];
+      } },
+    ],
+  },
+  {
+    id: "avatar_dao_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "avatar_dao") === 2 && arcYears(c, "avatar_dao") >= 2,
+    speaker: () => "Consummation of the Dao of Two Bodies",
+    text: c => `White-gold cloud-lightning crowns the mountain terrace above ${locName(c)} as the final veil parts between flesh and spirit! Standing across the incense cauldron gleams your perfected twin vessel — ready to seal the supreme consummation of 「身外化身 · Dao of Two Bodies」!`,
+    choices: [
+      { label: "Crown your External Soul Avatar in full majesty — one sovereign spirit walking two bodies!", result: (c, rng, A) => {
+        arcSet(c, "avatar_dao", 99);
+        const res = grantOrTemperAvatarSafe(c, pickAvatarKeyFor(c), { allowForge: true, allowUpgrade: true });
+        A.qi(0.85); cap(c, "soul", 4); bumpDaoInsight(c, 34); c.reputation = (c.reputation || 0) + 22; dh(c, 7);
+        A.note(`Perfected the Dao of Two Bodies and crowned 「${res.meta.name} · ${res.meta.cn}」 (身外化身).`);
+        const detail = !res.ok
+          ? "The luminous avatar-seed seals neatly inside your dantian, awaiting your Golden Core breakthrough to step forth as a living second body!"
+          : res.forged
+            ? `Your newly forged 「${res.meta.name} · ${res.meta.cn}」 (Tier 1/4) opens luminous eyes and salutes in flawless synchrony!`
+            : res.upgraded
+              ? `Golden thunder elevates your 「${res.meta.name} · ${res.meta.cn}」 cleanly to Tier ${res.avatar.tier}/4!`
+              : `Your peak Tier 4 「${res.meta.name} · ${res.meta.cn}」 resonates with heaven and earth, flooding your main dantian with boundless clarity!`;
+        return [`Twin lotus-seals flare bright as sunrise above the terrace! ${detail}`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+      } },
+      { label: "Bind the twin vessel to Sword-Shadow Weapon Intent and Immortal Talisman resonance", result: (c, rng, A) => {
+        arcSet(c, "avatar_dao", 99);
+        const res = grantOrTemperAvatarSafe(c, "sword_shadow", { allowForge: true, allowUpgrade: true });
+        const wi = gainWeaponIntentSafe(c, 32);
+        const tRes = grantImmortalTalismanSafe(c, "sword_rain", 1);
+        bumpTalismanSkillSafe(c, 8); A.qi(0.75); c.reputation = (c.reputation || 0) + 20;
+        A.note(`Forged a martial Twin-Body Sword-Shadow Avatar and mastered Grand Sword-Rain harmony (身外化身).`);
+        const avatarLine = res.ok
+          ? `Blazing blade-light leaps between both bodies as 「${res.meta.name} · ${res.meta.cn}」 (Tier ${res.avatar.tier}/4) locks into martial harmony!`
+          : "Blazing blade-light seals a luminous Sword-Shadow seed inside your dantian, ready to unfold at Golden Core!";
+        return [`${avatarLine} Your Weapon Intent climbs to 「${wi.tierInfo.name} · ${wi.tierInfo.cn}」 while a freshly condensed 「${tRes.meta.name} · ${tRes.meta.cn}」 folds neatly into your sleeve!`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+      } },
+      { label: "Fold the perfected twin soul back into your own dantian to forge a Singular Sovereign Spirit", result: (c, rng, A) => {
+        arcSet(c, "avatar_dao", 99);
+        A.qi(1.1); cap(c, "soul", 5); dh(c, 10); shiftHazeSafe(c, -28, "Singular Sovereign Spirit");
+        bumpDaoInsight(c, 38); cap(c, "comprehension", 3); c.reputation = (c.reputation || 0) + 20;
+        A.note(`Re-unified the perfected twin vessel into a Singular Sovereign Spirit (身外化身·归元).`);
+        return ["Rather than dividing your road across two silhouettes, you draw the perfected luminous vessel smoothly back into your own heart! Cloud-lightning parts over a single unshakable figure — Soul surging, Heart-Demon Haze swept clean (−28), and Dao Insight blazing like noon sun!", ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */
@@ -10052,6 +11693,8 @@ export const ARC_META = {
   calamity_tide: { name: "The Falling Sky Calamity", cn: "末法天灾", stages: { 1: "A crimson sky-rift widens over the borderlands; great sects hesitate while mortal valleys burn.", 2: "The Falling Sky Rift roars overhead — unite rival banners, sacrifice treasure to mend the sky, or harvest its ruin." } },
   starfall_destiny: { name: "Starfall of Destiny", cn: "星陨天命", stages: { 1: "A primordial nine-tailed Fallen Star has crossed the firmament; you are tracking its blazing wake across the realm.", 2: "Past the Star-Hunter ambush, the intact Heart of the Fallen Star awaits your hand inside the glowing crater." } },
   nine_heavens_ascension: { name: "Gate of the Nine Heavens", cn: "九天飞升", stages: { 1: "The Southern Heavenly Gate has chimed above the clouds; your Ascension Sense is awake and drawing toward the Star-River Bridge.", 2: "Having weathered the Heart-Demon Crucible on the Star-River, the Golden-Armored Arbiter awaits you before the Upper Heavenly Gate." } },
+  abyssal_descent: { name: "Expedition of Nine Nethers", cn: "幽冥远征", stages: { 1: "The stone archway of the Nine-Nether Chasm has opened; lantern-beacons guide your descent into the frozen abyss.", 2: "Past the Shattered-Soul Bridge, the obsidian Nine-Nether Altar and its Abyssal Remnant await your final stroke." } },
+  avatar_dao: { name: "Dao of Two Bodies", cn: "身外化身", stages: { 1: "Under twin autumn moons your shadow split awake; you are forging the vessel of a second sovereign body.", 2: "Having weathered the Soul-Split Tribulation, your twin vessel stands poised to crown a living External Soul Avatar." } },
 };
 // Active sagas (started, not yet resolved), newest first, with a status line.
 export function activeSagas(c) {
