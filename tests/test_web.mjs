@@ -3883,18 +3883,57 @@ function testAncestralClanSystem() {
   const defRes = E.resolveClanCrisis(royal, "personal", true, new E.RNG(108043));
   assert(defRes.ok && !rClan.crisis, "resolveClanCrisis clears active crisis");
 
-  // 6. Multi-Generational Heir Succession carries over clan standing, wealth, hallTier, vault, manuals, tablets & kinsmen
+  // 6. Multi-Generational Heir & Grandheir Succession (Vault custom record + equipped custom record + manuals + tablets)
+  E.forgeArtifact(royal, new E.RNG(108048), "cloud_jade", "weapon", "Equipped Heir Blade");
+  const eqForgedKey = royal.artifacts[royal.artifacts.length - 1];
+  if (!E.isEquipped(royal, eqForgedKey)) E.equipArtifact(royal, eqForgedKey);
   const child = { nid: 99501, name: "Long Chen", kin: "Son", role: "family", alive: true, born: royal.age - 18, geno: { rootKey: "heavenly", physiqueKey: "swordheart" } };
   royal.relationships.push(child);
   const heir = L.succeedAsHeir(royal, child, new E.RNG(108050));
   assert(heir.clan && heir.clan.name === rClan.name && heir.clan.hallTier === 3, "heir inherits clan name and Hall Tier 3");
   assert(heir.clan.standing === Math.round(rClan.standing * 0.85), "heir inherits 85% of clan standing");
-  assert(heir.clan.vault.length === 1 && heir.clan.vault[0].key === forgedKey && heir.clan.vault[0].refinement === 2,
-    "heir inherits Clan Heirloom Vault with +2 refinement intact");
+  assert(heir.clan.vault.length === 1 && heir.clan.vault[0].key === forgedKey && heir.clan.vault[0].refinement === 2 && heir.clan.vault[0].customRecord,
+    "heir inherits Clan Heirloom Vault with +2 refinement & customRecord intact");
+  assert(E.artifactMeta(heir, eqForgedKey) && E.isEquipped(heir, eqForgedKey),
+    "heir inherits equipped forged custom artifact with full metadata");
   assert(heir.techniques.includes("azure_cloud"), "heir automatically learns enshrined clan manual on succession");
   assert(heir.clan.ancestralTablets.some(t => t.name === royal.name), "previous patriarch/matriarch enshrined on Ancestral Tablets");
+  // Grandheir (gen 3) claims the vaulted forged artifact cleanly with full metadata & +2 refinement!
+  const gChild = { nid: 99502, name: "Long Yu", kin: "Daughter", role: "family", alive: true, born: heir.age - 18, geno: { rootKey: "heavenly", physiqueKey: "swordheart" } };
+  heir.relationships.push(gChild);
+  const grandHeir = L.succeedAsHeir(heir, gChild, new E.RNG(108051));
+  const ghClaim = E.claimClanHeirloom(grandHeir, grandHeir.clan.vault[0].id);
+  assert(ghClaim.ok && grandHeir.artifacts.includes(forgedKey) && E.artifactMeta(grandHeir, forgedKey) && E.refineLevel(grandHeir, forgedKey) === 2,
+    "grandheir claims stored forged Vault heirloom with full metadata and +2 refinement");
+  assert(E.artifactMeta(grandHeir, eqForgedKey) && E.isEquipped(grandHeir, eqForgedKey),
+    "grandheir retains equipped custom forged artifact across 2 generations");
 
-  // 7. Save migration backfill + 6 reactive w8_clan_* events + UI navigation invariants
+  // 7. Codex Clan review regressions: distinct same-year recruit nids, duplicate vault guard, duel 1/yr guard, patrol preserves crisis, envoy house match
+  const cRec = structuredClone(royal);
+  cRec.relationships = [];
+  cRec.clan.kinsmen.push(
+    { id: "kp_a", name: "Long A", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "kp_b", name: "Long B", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+    { id: "kp_c", name: "Long C", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
+  );
+  const ra = E.recruitClanProdigy(cRec, "kp_a"), rb = E.recruitClanProdigy(cRec, "kp_b"), rc = E.recruitClanProdigy(cRec, "kp_c");
+  assert(ra.ok && rb.ok && rc.ok && new Set([ra.disciple.nid, rb.disciple.nid, rc.disciple.nid]).size === 3,
+    "same-year clan prodigy recruits receive strictly distinct NPC IDs");
+  assert(!E.resolveClanDuel(royal, house.key, true).ok, "resolveClanDuel rejects duplicate same-year settlement");
+  const cPat = structuredClone(royal);
+  cPat.clan.lastAided = -99;
+  cPat.clan.crisis = { key: "bandit_raid", spawnedAge: cPat.age };
+  E.clanAction(cPat, "defend");
+  assert(cPat.clan.crisis && cPat.clan.crisis.key === "bandit_raid", "Patrol Ancestral Borders does not silently erase an active Clan Crisis");
+  const envoyEv = EVENTS.find(e => e.id === "w8_clan_marriage_envoy");
+  const cEnv = structuredClone(royal); cEnv.age = 41; cEnv.spiritStones = 200;
+  const expectedHouse = D.RIVAL_CLANS[41 % D.RIVAL_CLANS.length];
+  assert(envoyEv.text(cEnv).includes(expectedHouse.name), "w8_clan_marriage_envoy announces deterministic house");
+  const relBeforeEnv = cEnv.clan.rivalClans[expectedHouse.key].rel;
+  envoyEv.choices[0].result(cEnv, new E.RNG(108059), { stones: n => { cEnv.spiritStones += n; } });
+  assert(cEnv.clan.rivalClans[expectedHouse.key].rel > relBeforeEnv, "w8_clan_marriage_envoy rewards the exact announced house");
+
+  // 8. Save migration backfill + 6 reactive w8_clan_* events + UI navigation invariants
   const oldSave = { name: "Old Clan", age: 25, maxAge: 80, realm: 2, stage: 0, qi: 0, hp: 60, maxHp: 60, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [], clan: { name: "Old Clan", seatLoc: 0, standing: 55, wealth: 100, lastAided: null } };
   E.migrateSave(oldSave);
   assert(oldSave.clan.standing === 55 && Array.isArray(oldSave.clan.vault) && Array.isArray(oldSave.clan.kinsmen) && oldSave.clan.kinsmen.length === 3 && oldSave.clan.rivalClans.house_bai,

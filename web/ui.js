@@ -329,6 +329,7 @@ function openOverlay(title, build, closable = true) {
 }
 function closeOverlay() {
   if (state.mgCleanup) { state.mgCleanup(); state.mgCleanup = null; }
+  state.clanMini = null;
   $("overlay").classList.add("hidden"); state.overlayBack = null;
 }
 /* Keep one history entry armed while the game runs, so the system back button
@@ -5907,7 +5908,10 @@ function openClanHall(tab = "Overview") {
         db.onclick = () => {
           closeOverlay();
           const champ = C.makeRivalHouseChampion(c, h.key, state.rng);
+          let settled = false;
           startBattle(champ, { title: `Clan Duel · ${h.name}`, nonLethal: true, noSpoils: true }, outcome => {
+            if (settled) return;
+            settled = true;
             const res = E.resolveClanDuel(c, h.key, outcome === "win");
             logMessages(res); toast(res); renderProfile(); save();
           });
@@ -5978,9 +5982,9 @@ function startClanRitualMini(mode = "worship") {
   state.clanMini = MG.createClanRitualTrial(c, state.rng, mode);
   renderClanRitualMini();
 }
-function finishClanRitualMini(useSummary = true) {
+function finishClanRitualMini(expectedTrial, useSummary = true) {
   const T = state.clanMini, c = state.c;
-  if (!T) return;
+  if (!T || T !== expectedTrial) return;
   const mode = T.mode;
   const sum = useSummary ? MG.clanRitualSummary(T) : {};
   state.clanMini = null;
@@ -6024,7 +6028,7 @@ function renderClanRitualMini() {
       body.appendChild(g);
       const quick = el("button", "mbtn full");
       quick.innerHTML = "Quick Ceremony<small>complete immediately at standard blessing</small>";
-      quick.onclick = () => finishClanRitualMini(false);
+      quick.onclick = () => finishClanRitualMini(T, false);
       body.appendChild(quick);
       if (T.step === 0) sheetBack(() => { state.clanMini = null; openClanHall("Overview"); });
     } else {
@@ -6032,7 +6036,7 @@ function renderClanRitualMini() {
       fin.innerHTML = T.mode === "awakening"
         ? `Test the Clan Youths 开灵启赋<small>${escapeHtml(sum.rating)} · +${12 + sum.bonusStanding} standing · +${Math.round(sum.prodigyBonus * 100)}% prodigy discovery</small>`
         : `Receive Ancestral Blessing 承接祖荫<small>${escapeHtml(sum.rating)} · +${sum.bonusStanding} standing · +${sum.bonusHeart} Dao Heart${sum.bonusPurity ? ` · +${sum.bonusPurity}% bloodline` : ""}</small>`;
-      fin.onclick = () => finishClanRitualMini(true);
+      fin.onclick = () => finishClanRitualMini(T, true);
       body.appendChild(fin);
     }
   }, T.step === 0);

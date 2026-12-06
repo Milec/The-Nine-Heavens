@@ -3893,7 +3893,6 @@ export function clanAction(c, action, manual = null) {
       clan.standing += 22;
       c.karma += 5;
       World.shiftUnrest(World.locById(c, clan.seatLoc), -10);
-      if (clan.crisis && !clan.crisis.resolved) clan.crisis = null;
       break;
     default: return ["Choose a clan action."];
   }
@@ -3934,13 +3933,16 @@ export function storeClanHeirloom(c, artKey) {
   if (!c.alive) return celestialResult(false, "Cannot store an heirloom.");
   if (clan.vault.length >= hall.vaultCap)
     return celestialResult(false, `Clan Heirloom Vault is full (${clan.vault.length}/${hall.vaultCap}). Upgrade your Clan Hall or claim an heirloom first.`);
+  if (clan.vault.some(v => v.key === artKey))
+    return celestialResult(false, "The Clan Heirloom Vault already holds a copy of that treasure.");
   ensureEquipment(c);
   const art = artifactMeta(c, artKey);
   if (!art || !c.artifacts.includes(artKey) || isEquipped(c, artKey) || isNatalTreasure(c, artKey))
     return celestialResult(false, "Choose a spare, unequipped, non-Natal treasure to enshrine in the Clan Vault.");
-  const customRecord = c.customArtifacts?.find(a => a[0] === artKey);
+  const customRecord = c.customArtifacts?.find(a => (a?.key ?? a?.[0]) === artKey);
+  clan.vaultSeq = (clan.vaultSeq || 0) + 1;
   const item = {
-    id: `cv_${c.age}_${clan.vault.length}_${artKey}`,
+    id: `cv_${clan.vaultSeq}_${artKey}`,
     key: artKey,
     label: art[1],
     grade: art[3],
@@ -3961,11 +3963,13 @@ export function claimClanHeirloom(c, itemId) {
   if (idx < 0) return celestialResult(false, "Heirloom not found in the Clan Vault.");
   const item = clan.vault[idx];
   if (c.artifacts.includes(item.key)) return celestialResult(false, `You already carry ${item.label}.`);
-  clan.vault.splice(idx, 1);
-  if (item.customRecord && !c.customArtifacts?.some(a => a[0] === item.key)) {
-    (c.customArtifacts ||= []).push(structuredClone(item.customRecord));
+  if (item.customRecord && !c.customArtifacts?.some(a => (a?.key ?? a?.[0]) === item.key)) {
+    (c.customArtifacts ||= []).push(customArtifactRecord(structuredClone(item.customRecord)));
   }
+  if (!artifactMeta(c, item.key)) return celestialResult(false, `Cannot restore metadata for ${item.label}.`);
   acquireArtifact(c, item.key);
+  if (!c.artifacts.includes(item.key)) return celestialResult(false, `Failed to withdraw ${item.label} from the Clan Vault.`);
+  clan.vault.splice(idx, 1);
   if (item.refinement > 0) bumpRefinement(c, item.key, item.refinement);
   return celestialResult(true, `You withdraw ${item.label}${item.refinement ? ` +${item.refinement}` : ""} from the ${clan.name} Heirloom Vault.`, { item });
 }
@@ -4004,8 +4008,14 @@ export function recruitClanProdigy(c, kinsmanId) {
   const curDisciples = (c.relationships || []).filter(n => n.alive && n.role === "disciple").length;
   if (curDisciples >= 3) return celestialResult(false, "You already mentor 3 direct disciples (maximum cap).");
   k.recruited = true;
+  const usedNids = new Set([
+    ...(c.relationships || []).map(n => n.nid).filter(n => n != null),
+    ...(c.world?.npcs || []).map(n => n.nid).filter(n => n != null),
+  ]);
+  let nid = 880000 + Math.floor(Math.abs(c.age * 97 + clan.kinsmen.length * 13));
+  while (usedNids.has(nid)) nid++;
   const npc = {
-    nid: 880000 + Math.floor(Math.abs(c.age * 97 + clan.kinsmen.length * 13)),
+    nid,
     name: k.name,
     role: "disciple",
     alive: true,
@@ -4109,6 +4119,7 @@ export function resolveClanDuel(c, houseKey, won) {
   const clan = ensureClan(c);
   const house = D.RIVAL_CLAN_BY_KEY[houseKey];
   if (!house) return celestialResult(false, "Unknown noble house.");
+  if (clan.lastDuelAge === c.age) return celestialResult(false, "Your clan already dueled a noble house champion this year.");
   const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
   clan.lastDuelAge = c.age;
   if (won) {

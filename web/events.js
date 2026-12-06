@@ -11471,12 +11471,12 @@ export const EVENTS = [
   {
     id: "w8_clan_marriage_envoy", weight: 6, minAge: 20, minRealm: 2, awakened: true, cooldown: 16,
     cond: c => (c.clan?.standing || 0) >= 40,
-    text: c => `Crimson-lacquered carriages bearing the crest of ${D.RIVAL_CLANS[0].name} halt before ${ensureClanSafe(c).name}'s gate. Their elders propose a formal covenant of trade and marriage ties.`,
+    text: c => `Crimson-lacquered carriages bearing the crest of ${D.RIVAL_CLANS[(c.age || 0) % D.RIVAL_CLANS.length].name} halt before ${ensureClanSafe(c).name}'s gate. Their elders propose a formal covenant of trade and marriage ties.`,
     choices: [
       { label: "Host a lavish banquet (80 💎) and warm diplomatic ties", cond: c => c.spiritStones >= 80, result: (c, rng, A) => {
         A.stones(-80);
         const clan = ensureClanSafe(c);
-        const h = D.RIVAL_CLANS[rng.randint(0, D.RIVAL_CLANS.length - 1)];
+        const h = D.RIVAL_CLANS[(c.age || 0) % D.RIVAL_CLANS.length];
         const st = (clan.rivalClans ||= {})[h.key] ||= { rel: 0, status: "neutral" };
         st.rel = Math.min(100, st.rel + 28);
         clan.standing += 15;

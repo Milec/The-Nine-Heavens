@@ -368,11 +368,17 @@ export function succeedAsHeir(old, child, rng) {
   c.spiritStones += Math.floor((old.spiritStones || 0) * 0.6);
   c.herbs += Math.floor((old.herbs || 0) * 0.5);
   c.pills += old.pills || 0;
-  // The heir inherits the parent's equipped loadout, refinement and all.
+  // The heir inherits the parent's equipped loadout, refinement and custom artifact definitions intact.
   E.ensureEquipment(old); E.ensureEquipment(c);
   for (const key of E.equippedKeys(old)) {
+    const customRec = (old.customArtifacts || []).find(a => (a?.key ?? a?.[0]) === key);
+    if (customRec && !(c.customArtifacts || []).some(a => (a?.key ?? a?.[0]) === key)) {
+      (c.customArtifacts ||= []).push(structuredClone(customRec));
+    }
     if (!c.artifacts.includes(key)) c.artifacts.push(key);
-    c.equipment[D.artifactSlot(key)] = key;
+    const meta = E.artifactMeta(c, key);
+    const slot = meta ? meta[2] : D.artifactSlot(key);
+    if (slot) c.equipment[slot] = key;
     if (old.refinement && old.refinement[key]) c.refinement[key] = old.refinement[key];
   }
   E.ensureEquipment(c);
