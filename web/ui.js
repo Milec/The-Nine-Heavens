@@ -855,43 +855,6 @@ function openRankboard() {
     });
 
     const summaryEl = el("div", "ui-filter-meta");
-    // Wave 5 World Sect Diplomacy & Proxy Schemes (宗门博弈)
-    const brokenSects = D.SECTS.map(s => s[0]).filter(k => k !== c.sectKey && E.sectStanding(c, k).broken);
-    const exposedKey = c.intel?.exposedSect;
-    if (wars.length || brokenSects.length || exposedKey) {
-      collapsibleSection(body, "World Sect Politics 宗门博弈", "sects.politics", w => {
-        if (wars.length) {
-          for (const wr of wars) {
-            const aName = D.SECT_BY_KEY[wr.a]?.[1].split(" (")[0] || wr.a;
-            const bName = D.SECT_BY_KEY[wr.b]?.[1].split(" (")[0] || wr.b;
-            const mb = el("button", "mbtn full primary");
-            mb.innerHTML = `Mediate Truce: ${escapeHtml(aName)} ↔ ${escapeHtml(bName)} 调停宗战<small>free · end war · −10 border unrest · +20 Karma &amp; favors</small>`;
-            mb.onclick = () => { logMessages(E.mediateSectWar(c, wr.a, wr.b, state.rng)); renderProfile(); save(); openSectsRealm(); };
-            w.appendChild(mb);
-          }
-        }
-        if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
-          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
-          if (rival) {
-            const ib = el("button", "mbtn full danger");
-            ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
-            ib.disabled = c.spiritStones < 160;
-            ib.onclick = () => { logMessages(E.inciteSectWar(c, exposedKey, rival, state.rng)); renderProfile(); save(); openSectsRealm(); };
-            w.appendChild(ib);
-          }
-        }
-        for (const bk of brokenSects) {
-          const bName = D.SECT_BY_KEY[bk]?.[1].split(" (")[0] || bk;
-          const can = c.spiritStones >= 420 && (c.ownSect?.prestige || 0) >= 60;
-          const rb = el("button", "mbtn full");
-          rb.innerHTML = `Rebuild Fallen ${escapeHtml(bName)} 重立山门<small>420 💎 + 60 own-sect prestige · restores sect as sworn Ally</small>`;
-          rb.disabled = !can;
-          rb.onclick = () => { logMessages(E.restoreFallenSect(c, bk)); renderProfile(); save(); openSectsRealm(); };
-          w.appendChild(rb);
-        }
-      }, { count: wars.length + brokenSects.length + (exposedKey ? 1 : 0), startCollapsed: false });
-    }
-
     const listWrap = el("div", "ui-list-wrap");
     body.append(summaryEl, listWrap);
 
@@ -1461,43 +1424,6 @@ function openSagas() {
     }
 
     let filter = "all";
-    // Wave 5 World Sect Diplomacy & Proxy Schemes (宗门博弈)
-    const brokenSects = D.SECTS.map(s => s[0]).filter(k => k !== c.sectKey && E.sectStanding(c, k).broken);
-    const exposedKey = c.intel?.exposedSect;
-    if (wars.length || brokenSects.length || exposedKey) {
-      collapsibleSection(body, "World Sect Politics 宗门博弈", "sects.politics", w => {
-        if (wars.length) {
-          for (const wr of wars) {
-            const aName = D.SECT_BY_KEY[wr.a]?.[1].split(" (")[0] || wr.a;
-            const bName = D.SECT_BY_KEY[wr.b]?.[1].split(" (")[0] || wr.b;
-            const mb = el("button", "mbtn full primary");
-            mb.innerHTML = `Mediate Truce: ${escapeHtml(aName)} ↔ ${escapeHtml(bName)} 调停宗战<small>free · end war · −10 border unrest · +20 Karma &amp; favors</small>`;
-            mb.onclick = () => { logMessages(E.mediateSectWar(c, wr.a, wr.b, state.rng)); renderProfile(); save(); openSectsRealm(); };
-            w.appendChild(mb);
-          }
-        }
-        if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
-          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
-          if (rival) {
-            const ib = el("button", "mbtn full danger");
-            ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
-            ib.disabled = c.spiritStones < 160;
-            ib.onclick = () => { logMessages(E.inciteSectWar(c, exposedKey, rival, state.rng)); renderProfile(); save(); openSectsRealm(); };
-            w.appendChild(ib);
-          }
-        }
-        for (const bk of brokenSects) {
-          const bName = D.SECT_BY_KEY[bk]?.[1].split(" (")[0] || bk;
-          const can = c.spiritStones >= 420 && (c.ownSect?.prestige || 0) >= 60;
-          const rb = el("button", "mbtn full");
-          rb.innerHTML = `Rebuild Fallen ${escapeHtml(bName)} 重立山门<small>420 💎 + 60 own-sect prestige · restores sect as sworn Ally</small>`;
-          rb.disabled = !can;
-          rb.onclick = () => { logMessages(E.restoreFallenSect(c, bk)); renderProfile(); save(); openSectsRealm(); };
-          w.appendChild(rb);
-        }
-      }, { count: wars.length + brokenSects.length + (exposedKey ? 1 : 0), startCollapsed: false });
-    }
-
     const listWrap = el("div", "ui-list-wrap");
     const renderSagas = () => {
       listWrap.innerHTML = "";
@@ -1956,7 +1882,7 @@ function openAnnals() {
         }
         for (const rm of rumors) {
           const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rm.text)}</div><div class="lr-sub">Year ${rm.age ?? c.age} · circulating through realm teahouses</div></div>`;
+          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rm.text)}</div><div class="lr-sub">Year ${rm.y ?? rm.age ?? c.age} · circulating through realm teahouses</div></div>`;
           if (rm.locId != null) r.onclick = () => openLocationCard(rm.locId);
           w.appendChild(r);
         }
@@ -1980,7 +1906,7 @@ function openAnnals() {
       }
       if (eraHist.length) {
         w.appendChild(el("div", "section-h", "Historic Turning Points 纪年铭刻"));
-        for (const h of eraHist) w.appendChild(el("p", "note", `· Year ${h.age}: ${escapeHtml(h.text)}`));
+        for (const h of eraHist) w.appendChild(el("p", "note", `· Year ${h.y ?? h.age ?? c.age}: ${escapeHtml(h.text)}`));
       }
     }, { count: D.eraAt(c.era)[2], startCollapsed: c.realm < 6 && !em.score });
     // Wave 3 Realm Calendar (active/upcoming Grand Gatherings) & Past-Life Echoes
@@ -2331,7 +2257,11 @@ function openMarket(tab = "Market") {
     }
     const secondHand = E.ensureSecondHandStall(c, state.rng).filter(l => !l.sold && !c.artifacts.includes(l.key));
     const barters = E.barterOffers(c);
-    if (!c.caravan && (!M.caravans || !M.caravans.length)) M.caravans = E.caravanOffers(c, state.rng);
+    const topoSig = (c.world?.locations || []).map(l => `${(l.links || []).length}:${l.landmark?.key || ""}`).join("|");
+    if (!c.caravan && (!M.caravans || !M.caravans.length || M.caravanTopo !== topoSig)) {
+      M.caravans = E.caravanOffers(c, state.rng);
+      M.caravanTopo = topoSig;
+    }
     const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.specialties", "market.caravans", "market.secondhand", "market.herbs"];
     if (barters.length) stallKeys.push("market.barter");
     const spare = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
@@ -2860,7 +2790,7 @@ function openWorldMap() {
 
     // ---- filter pills + search above Places of the Realm ----
     const ordered = locs.slice().sort((a, b) => (a.id === c.location ? -1 : b.id === c.location ? 1 : loc2(here, a) - loc2(here, b)));
-    const isThreatLoc = loc => demonLocs.has(loc.id) || (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id) || (loc.unrest || 0) > 0;
+    const isThreatLoc = loc => demonLocs.has(loc.id) || calamityLocs.has(loc.id) || (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id) || (loc.unrest || 0) > 0;
     const matchesCategory = (loc, f) => {
       if (f === "all") return true;
       const t = W.typeOf(loc);
@@ -3158,7 +3088,7 @@ function openLocationCard(id) {
       // The place is a hub: jump straight into what stands here.
       const acts = el("div", "menu-grid");
       const act = (label, sub, fn) => { const b = el("button", "mbtn"); b.innerHTML = `${escapeHtml(label)}<small>${escapeHtml(sub)}</small>`; b.onclick = fn; acts.appendChild(b); };
-      if (t.market) act("Visit the Market", "buy & sell here", openMarket);
+      if (W.locMarket(loc)) act("Visit the Market", "buy & sell here", openMarket);
       if (loc.sectKey && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);

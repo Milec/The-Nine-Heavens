@@ -132,8 +132,17 @@ export function recordWorldLegacy(entry) {
     summary: entry.summary || "",
     createdAt: Date.now(),
   };
+  // Upsert durable site state by (kind, biome, locName) so repeated deeds at one
+  // location never evict unrelated landmarks or veins from generational history.
+  const idx = M.worldLegacy.findIndex(x => x && x.kind === item.kind && x.biome === item.biome && x.locName === item.locName);
+  if (idx >= 0) {
+    if (item.kind === "vein" && Number.isFinite(M.worldLegacy[idx].veinGrade) && Number.isFinite(item.veinGrade)) {
+      item.veinGrade = Math.max(M.worldLegacy[idx].veinGrade, item.veinGrade);
+    }
+    M.worldLegacy.splice(idx, 1);
+  }
   M.worldLegacy.unshift(item);
-  if (M.worldLegacy.length > 8) M.worldLegacy = M.worldLegacy.slice(0, 8);
+  if (M.worldLegacy.length > 12) M.worldLegacy = M.worldLegacy.slice(0, 12);
   save();
   return item;
 }

@@ -444,51 +444,53 @@ const sentimentTierSafe = (c, loc = curLoc(c)) => {
   const sc = locSentimentOf(c, loc);
   return D.sentimentTierOf?.(sc) || [-15, "Wary", "心存戒备", 0];
 };
-const activeCalamitiesOf = c => (Array.isArray(c.world?.calamities) ? c.world.calamities : [])
-  .filter(x => x && !x.resolved && !x.quelled);
+const activeCalamitiesOf = c => {
+  if (typeof E.activeCalamities === "function") {
+    try { return E.activeCalamities(c); } catch (_) { /* fallback */ }
+  }
+  return (Array.isArray(c.world?.calamities) ? c.world.calamities : [])
+    .filter(x => x && !x.resolved && !x.quelled && (x.endAge == null || (c.age || 0) < x.endAge));
+};
 const calamityMetaOf = key => (key && D.CALAMITY_BY_KEY?.[key]) || D.WORLD_CALAMITIES?.[0]
   || { key: "abyssal_rift", name: "Abyssal Demon Rift", cn: "幽冥裂隙", severity: 3 };
 const calamityAtLoc = (c, loc = curLoc(c)) => {
-  const list = activeCalamitiesOf(c);
-  if (!list.length) return null;
-  if (loc && loc.id != null) {
-    const here = list.find(x => x.locId === loc.id || x.location === loc.id);
-    if (here) return here;
+  const lid = loc && loc.id != null ? loc.id : (c.location || 0);
+  if (typeof E.calamityAtLoc === "function") {
+    try { return E.calamityAtLoc(c, lid); } catch (_) { /* fallback */ }
   }
-  return list[0];
+  const list = activeCalamitiesOf(c);
+  return list.find(x => (Array.isArray(x.locations) && x.locations.includes(lid)) || x.locId === lid) || null;
 };
 const quellCalamitySafe = (c, cal, rng, loc = curLoc(c)) => {
-  const target = cal || calamityAtLoc(c, loc);
+  const lid = (loc && loc.id != null) ? loc.id : (cal?.locId ?? (c.location || 0));
+  const target = cal || calamityAtLoc(c, World.locById?.(c, lid) || loc);
   if (target && typeof E.quellCalamity === "function") {
     try {
-      const out = E.quellCalamity(c, target.id ?? target.locId ?? target, rng);
-      unlockAchSafe("calamity_breaker");
-      if (Array.isArray(out)) return out;
-      if (typeof out === "string" && out) return [out];
+      const out = E.quellCalamity(c, lid, rng, { free: true, skipRewards: true });
+      if (Array.isArray(out) && out.length) return out;
     } catch (_) { /* fallback */ }
   }
-  if (target) {
-    target.resolved = true;
-    target.quelled = true;
-    const tLoc = (target.locId != null ? World.locById?.(c, target.locId) : null) || loc;
+  if (target && c.world && Array.isArray(c.world.calamities)) {
+    c.world.calamities = c.world.calamities.filter(x => x !== target);
+    const tLoc = World.locById?.(c, lid) || loc;
     shiftUnrestSafe(tLoc, -14);
     shiftProsperitySafe(tLoc, 6);
+    unlockAchSafe("calamity_breaker");
   } else {
     shiftUnrestSafe(loc, -10);
   }
-  unlockAchSafe("calamity_breaker");
   return [];
 };
 const spawnCalamitySafe = (c, key, loc = curLoc(c)) => {
   const meta = calamityMetaOf(key);
+  const lid = loc?.id ?? (c.location || 0);
   if (typeof E.spawnCalamity === "function") {
-    try { E.spawnCalamity(c, meta.key, loc?.id); return meta; } catch (_) { /* fallback */ }
+    try { E.spawnCalamity(c, meta.key, lid); return meta; } catch (_) { /* fallback */ }
   }
   if (c.world) {
     const list = c.world.calamities ||= [];
-    const lid = loc?.id ?? (c.location || 0);
-    if (!list.some(x => x && !x.resolved && !x.quelled && (x.locId === lid || x.location === lid))) {
-      list.push({ id: `cal_${meta.key}_${c.age || 0}`, key: meta.key, locId: lid, startedAge: c.age || 0, severity: meta.severity || 2, resolved: false });
+    if (!list.some(x => x && (x.endAge == null || (c.age || 0) < x.endAge) && (x.locations?.includes(lid) || x.locId === lid))) {
+      list.push({ id: `cal_${meta.key}_${lid}_${c.age || 0}`, key: meta.key, locId: lid, locations: [lid], startAge: c.age || 0, endAge: (c.age || 0) + (meta.severity || 2) + 2 });
     }
   }
   shiftUnrestSafe(loc, 8);
@@ -572,49 +574,61 @@ const reshapeVeinSafe = (c, loc = curLoc(c), delta = 1) => {
 };
 const grantLandmarkSafe = (c, key, loc = curLoc(c)) => {
   const meta = landmarkMetaOf(key);
-  if (typeof E.grantLandmark === "function") {
-    try { E.grantLandmark(c, meta.key, loc?.id); } catch (_) { /* fallback below */ }
+  const targetLoc = loc && !loc.landmark
+    ? loc
+    : (c.world?.locations || []).find(l => l && !l.landmark && l.biome === loc?.biome)
+      || (c.world?.locations || []).find(l => l && !l.landmark)
+      || null;
+  if (targetLoc && typeof E.grantLandmark === "function") {
+    try {
+      const res = E.grantLandmark(c, targetLoc.id, meta.key);
+      if (res?.installed) return { meta, loc: targetLoc, installed: true, relocated: targetLoc !== loc };
+    } catch (_) { /* fallback */ }
   }
-  if (loc) {
-    const lms = Array.isArray(loc.landmarks) ? loc.landmarks : (loc.landmarks = []);
-    if (!lms.includes(meta.key)) lms.push(meta.key);
-    if (!loc.landmark) loc.landmark = meta.key;
-    shiftProsperitySafe(loc, meta.prospBonus || 6);
-    shiftUnrestSafe(loc, -(meta.unrestReduce || 4));
+  if (targetLoc && !targetLoc.landmark) {
+    targetLoc.landmark = { key: meta.key, builderName: c.name || "Unknown", builtAge: c.age || 0 };
+    shiftProsperitySafe(targetLoc, meta.prospBonus || 6);
+    shiftUnrestSafe(targetLoc, -(meta.unrestReduce || 4));
+    unlockAchSafe("realm_architect");
+    recordWorldLegacySafe(c, {
+      kind: "landmark",
+      landmarkKey: meta.key,
+      locName: targetLoc.name || locName(c),
+      summary: `Raised the ${meta.name} (${meta.cn}) at ${targetLoc.name || locName(c)}.`,
+    });
+    return { meta, loc: targetLoc, installed: true, relocated: targetLoc !== loc };
   }
-  unlockAchSafe("realm_architect");
-  recordWorldLegacySafe(c, {
-    kind: "landmark",
-    landmarkKey: meta.key,
-    locName: loc?.name || locName(c),
-    summary: `Raised the ${meta.name} (${meta.cn}) at ${loc?.name || locName(c)}.`,
-  });
-  return meta;
+  return { meta, loc, installed: false, relocated: false };
 };
-const nudgeEraSafe = (c, targetEra, momentum = 28) => {
-  if (typeof E.steerEra === "function") {
-    try { E.steerEra(c, targetEra, momentum); return D.eraAt?.(targetEra) || [targetEra, targetEra, ""]; } catch (_) { /* fallback */ }
-  }
+const nudgeEraSafe = (c, targetEra, momentum = 28, rng = null) => {
   if (typeof E.nudgeEraMomentum === "function") {
-    try { E.nudgeEraMomentum(c, targetEra, momentum); return D.eraAt?.(targetEra) || [targetEra, targetEra, ""]; } catch (_) { /* fallback */ }
+    try {
+      E.nudgeEraMomentum(c, targetEra, momentum, rng || undefined);
+      return D.eraAt?.(targetEra) || [targetEra, targetEra, ""];
+    } catch (_) { /* fallback */ }
   }
-  const bias = c.eraBias && c.eraBias.era === targetEra ? c.eraBias : { era: targetEra, momentum: 0 };
-  bias.momentum = clampN((bias.momentum || 0) + momentum, 0, 100);
-  c.eraBias = bias;
-  if (bias.momentum >= 100 && D.ERA_BY_KEY?.[targetEra]) {
-    c.era = targetEra;
-    c.eraYears = 30;
-    bias.momentum = 0;
-    unlockAchSafe("era_turner");
+  if (c.world && D.ERA_BY_KEY?.[targetEra] && c.era !== targetEra) {
+    const prev = c.world.eraMomentum;
+    const score = (prev?.era === targetEra ? prev.score : 0) + momentum;
+    if (score >= 100) {
+      c.era = targetEra;
+      c.eraYears = 30;
+      c.world.eraMomentum = { era: null, score: 0 };
+      unlockAchSafe("era_turner");
+    } else {
+      c.world.eraMomentum = { era: targetEra, score };
+    }
   }
   return D.eraAt?.(targetEra) || [targetEra, targetEra, ""];
 };
-const recordLectureSafe = (c, listeners = 24) => {
+const recordLectureSafe = (c, listeners = 24, rng = null) => {
   if (typeof E.recordDaoLecture === "function") {
-    try { E.recordDaoLecture(c, listeners); } catch (_) { /* fallback */ }
+    try { E.recordDaoLecture(c, rng || undefined); } catch (_) { /* fallback */ }
+  } else {
+    c.lastDaoLectureAge = c.age;
+    unlockAchSafe("dao_preacher");
   }
   c.lecturesHeld = (c.lecturesHeld || 0) + 1;
-  unlockAchSafe("dao_preacher");
   return c.lecturesHeld;
 };
 const shiftRouteSafetySafe = (c, loc = curLoc(c), delta = 8) => {
@@ -623,7 +637,7 @@ const shiftRouteSafetySafe = (c, loc = curLoc(c), delta = 8) => {
 };
 const roamingDenizen = c => {
   const all = denizens(c);
-  const local = all.find(n => n.location === c.location);
+  const local = all.find(n => n.home === c.location);
   return local || rivalGenius(c) || all[0] || null;
 };
 const twoRivalSects = c => {
@@ -7201,7 +7215,9 @@ export const EVENTS = [
       { label: "Broker a cool-headed non-aggression truce between both rival banners", result: (c, rng, A) => {
         const loc = curLoc(c);
         const [kA, kB] = twoRivalSects(c);
-        setTreatySafe(c, kA, "truce"); setTreatySafe(c, kB, "truce");
+        const mediated = typeof E.mediateSectWar === "function" && E.sectRelOf?.(c, kA, kB) === "war"
+          ? E.mediateSectWar(c, kA, kB, rng) : null;
+        if (!mediated) { setTreatySafe(c, kA, "truce"); setTreatySafe(c, kB, "truce"); }
         shiftUnrestSafe(loc, -10); shiftSentimentSafe(c, 12, loc);
         c.reputation = (c.reputation || 0) + 12; A.karma(10);
         return [`Pouring three cups of clear mountain tea without favoring either seat, you lay out the ruin both sects face if ${locName(c)} turns to ash. Grudgingly, both envoys press their seals to a provisional truce — raising your standing across every hall in the prefecture.`];
@@ -7210,7 +7226,7 @@ export const EVENTS = [
         const loc = curLoc(c);
         const [kA] = twoRivalSects(c);
         const s = rng.randint(110, 195);
-        setTreatySafe(c, kA, "alliance"); A.stones(s); sectMerit(c, 8);
+        setTreatySafe(c, kA, "ally"); A.stones(s); sectMerit(c, 8);
         shiftUnrestSafe(loc, 5); c.reputation = (c.reputation || 0) + 7;
         return [`You accept the ${sectShortName(kA)}'s jade seal and heavy pouch of ${s} spirit stones. The rival envoy rises with a frost-bitten smile and storms out into the street — alliances in the cultivation world always come with sharpened edges.`];
       } },
@@ -7224,15 +7240,16 @@ export const EVENTS = [
   },
   {
     id: "w5_fallen_sect_survivors", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
+    cond: c => (D.SECTS || []).some(s => s[0] !== c.sectKey && E.sectStanding?.(c, s[0])?.broken),
     speaker: () => "Surviving Disciples of a Battered Mountain Gate",
     text: c => {
       const bk = brokenSectKey(c);
       return `Rain drums hard on the leaky roof of a roadside temple outside ${locName(c)}. Huddled around a fire of damp reeds sit seven bruised outer disciples of the battered ${sectShortName(bk)}, cradling their cracked wooden ancestral plaque like an infant. The brutal tides of 合纵连横 and sect warfare have left their halls smoking and their elders scattered across the peaks.`;
     },
     choices: [
-      { label: "Bind their wounds with your herbs and escort their ancestral plaque to safety", result: (c, rng, A) => {
+      { label: "Bind their wounds with your herbs and escort their ancestral plaque to safety (4 herbs)", cond: c => (c.herbs || 0) >= 4, result: (c, rng, A) => {
         const loc = curLoc(c);
-        if ((c.herbs || 0) >= 4) A.herbs(-4);
+        A.herbs(-4);
         A.karma(15); shiftSentimentSafe(c, 12, loc); c.reputation = (c.reputation || 0) + 10;
         dh(c, 3); bumpDaoInsight(c, 16);
         return ["You share dry bandages, warm spirit-broth, and an armed escort past the northern watch-posts. Before parting ways, their senior brother presses a worn jade commentary on meditation into your hand — swearing their house will remember this debt across generations."];
@@ -7463,10 +7480,13 @@ export const EVENTS = [
     id: "w5_teleport_gate_pilgrims", weight: 6, minRealm: 3, awakened: true, cooldown: 16,
     speaker: () => "Pilgrims of the Starlight Gate",
     text: c => {
-      const hasGate = landmarksListOf(c).some(l => l.key === "teleport_array");
-      const gateDesc = hasGate
-        ? `Beneath the humming bronze arches of the Realm Teleportation Array (跨界传送阵) near ${locName(c)}`
-        : `Around a half-buried ring of ancient starlight flagstones outside ${locName(c)} — the weathered plinth of an old Realm Teleportation Array (跨界传送阵)`;
+      const localGate = curLoc(c)?.landmark?.key === "teleport_array";
+      const remoteGate = !localGate ? landmarksListOf(c).find(l => l.key === "teleport_array") : null;
+      const gateDesc = localGate
+        ? `Beneath the humming bronze arches of the Realm Teleportation Array (跨界传送阵) at ${locName(c)}`
+        : remoteGate
+          ? `Along a pilgrim road outside ${locName(c)} bound for the distant Realm Teleportation Array (跨界传送阵) at ${remoteGate.locName}`
+          : `Around a half-buried ring of ancient starlight flagstones outside ${locName(c)} — the weathered plinth of an old Realm Teleportation Array (跨界传送阵)`;
       return `${gateDesc}, silver-blue spatial mist curls waist-high while traveling pilgrims, far-biome spice merchants, and wide-eyed young disciples gather with incense and fragments of star-iron, hoping a master of formations can steady the spatial pulse.`;
     },
     choices: [
@@ -7493,10 +7513,13 @@ export const EVENTS = [
     id: "w5_academy_scholars_discovery", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
     speaker: () => "Dean Shen of the Cedar Archive",
     text: c => {
-      const hasAcad = landmarksListOf(c).some(l => l.key === "dao_academy");
-      const hallDesc = hasAcad
+      const localAcad = curLoc(c)?.landmark?.key === "dao_academy";
+      const remoteAcad = !localAcad ? landmarksListOf(c).find(l => l.key === "dao_academy") : null;
+      const hallDesc = localAcad
         ? `Inside the cedar-scented archive of the Immortal Dao Academy (问道书院) at ${locName(c)}`
-        : `Inside an ink-scented mountain lecture-hall in ${locName(c)} modeled on the legendary Immortal Dao Academies (问道书院)`;
+        : remoteAcad
+          ? `At a visiting lecture pavilion in ${locName(c)} sent out by the Immortal Dao Academy (问道书院) of ${remoteAcad.locName}`
+          : `Inside an ink-scented mountain lecture-hall in ${locName(c)} modeled on the legendary Immortal Dao Academies (问道书院)`;
       return `${hallDesc}, Dean Shen beckons you eagerly over a lamp-lit oak table. Unrolled between jade paperweights lies a freshly excavated foundation diagram showing how ancient architects linked Demon-Sealing Pagodas (镇魔宝塔) directly into regional Spirit Veins (灵脉) to quiet calamities for centuries.`;
     },
     choices: [
@@ -7923,23 +7946,32 @@ export const EVENTS = [
         const loc = curLoc(c);
         arcSet(c, "world_shaper", 99);
         reshapeVeinSafe(c, loc, 2);
-        grantLandmarkSafe(c, "teleport_array", loc);
+        const built = grantLandmarkSafe(c, "teleport_array", loc);
+        const where = built.loc?.name || locName(c);
         unlockAchSafe("vein_shaper"); unlockAchSafe("realm_architect");
         shiftProsperitySafe(loc, 14); shiftUnrestSafe(loc, -12); shiftSentimentSafe(c, 22, loc);
         A.karma(24); bumpArray(c, 8); bumpDaoInsight(c, 32); c.reputation = (c.reputation || 0) + 18; dh(c, 6);
-        A.note(`Bound three fractured Spirit Veins and raised a Realm Teleportation Array (跨界传送阵) at ${locName(c)} (改天换地).`);
-        return [`Silver starlight ignites along every carved ring as the converging Dragon Vein lifts the newly minted Realm Teleportation Array (跨界传送阵) into singing life! Across ${locName(c)}, barren hills flush green and pilgrims kneel beneath the humming portal arch — a monument built to outlast empires across 沧海桑田.`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+        A.note(`Bound three fractured Spirit Veins and raised a Realm Teleportation Array (跨界传送阵) at ${where} (改天换地).`);
+        const siteNote = built.installed
+          ? (built.relocated ? ` Because ${locName(c)} already bears a monument, the converging vein channels its portal plinth smoothly into neighboring ${where}.` : "")
+          : " Every mountain terrace in this realm already bears a monument, so the converging vein pours pure starlight directly into your Dao insight (+20 insight).";
+        if (!built.installed) bumpDaoInsight(c, 20);
+        return [`Silver starlight ignites along every carved ring as the converging Dragon Vein lifts the newly minted Realm Teleportation Array (跨界传送阵) into singing life! Across ${where}, barren hills flush green and pilgrims kneel beneath the humming portal arch — a monument built to outlast empires across 沧海桑田.${siteNote}`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
       } },
       { label: "Anchor the ley-line beneath an Immortal Dao Academy (问道书院) to enlighten future ages", result: (c, rng, A) => {
         const loc = curLoc(c);
         arcSet(c, "world_shaper", 99);
         reshapeVeinSafe(c, loc, 1);
-        grantLandmarkSafe(c, "dao_academy", loc);
+        const built = grantLandmarkSafe(c, "dao_academy", loc);
+        const where = built.loc?.name || locName(c);
         unlockAchSafe("vein_shaper"); unlockAchSafe("realm_architect"); unlockAchSafe("dao_preacher");
         shiftProsperitySafe(loc, 12); shiftUnrestSafe(loc, -10); shiftSentimentSafe(c, 20, loc);
         A.karma(22); bumpDaoInsight(c, 40); cap(c, "comprehension", 3); c.reputation = (c.reputation || 0) + 16; dh(c, 6);
-        A.note(`Anchored a nourished Dragon Vein beneath a newly founded Immortal Dao Academy (问道书院) at ${locName(c)} (改天换地).`);
-        return [`Golden mist curls through newly raised cedar lecture-halls as the Dragon Vein settles gently beneath the courtyard lotus-pool of your Immortal Dao Academy (问道书院)! Before the year turns, bright young seekers from five biomes climb the steps to study the Dao beneath your monument.`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+        A.note(`Anchored a nourished Dragon Vein beneath a newly founded Immortal Dao Academy (问道书院) at ${where} (改天换地).`);
+        const siteNote = built.installed
+          ? (built.relocated ? ` With ${locName(c)}'s crest already crowned, the academy's cedar halls rise upon the sister ridge of ${where}.` : "")
+          : " Every peak already hosts a grand monument, so scholars gather around your open-air stone terrace instead.";
+        return [`Golden mist curls through newly raised cedar lecture-halls as the Dragon Vein settles gently beneath the courtyard lotus-pool of your Immortal Dao Academy (问道书院) at ${where}! Before the year turns, bright young seekers from five biomes climb the steps to study the Dao beneath your monument.${siteNote}`, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
       } },
       { label: "Invert the grand altar and drain the entire Dragon Vein directly into your dantian", result: (c, rng, A) => {
         const loc = curLoc(c);
@@ -7971,18 +8003,23 @@ export const EVENTS = [
     choices: [
       { label: "Ride out with war-banners to summon rival sects into a joint defense (合纵连横)", result: (c, rng, A) => {
         const loc = curLoc(c);
+        spawnCalamitySafe(c, "abyssal_rift", loc);
         c.reputation = (c.reputation || 0) + 10; A.karma(12); shiftSentimentSafe(c, 12, loc);
-        arcSet(c, "calamity_tide", 1, { path: "coalition", calLoc: loc?.id ?? 0 });
+        arcSet(c, "calamity_tide", 1, { path: "coalition", calLoc: loc?.id ?? 0, calKey: "abyssal_rift" });
         return ["You dispatch swift jade tallies to every banner within a thousand li, warning that a falling sky spares neither orthodox palace nor hidden grotto. (The Falling Sky Calamity begins: rally the fractured realm.)"];
       } },
       { label: "Survey the ash-fall and draft an emergency Demon-Sealing Pagoda (镇魔宝塔) array", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        spawnCalamitySafe(c, "abyssal_rift", loc);
         bumpArray(c, 5); bumpDaoInsight(c, 16);
-        arcSet(c, "calamity_tide", 1, { path: "array", calLoc: curLoc(c)?.id ?? 0 });
+        arcSet(c, "calamity_tide", 1, { path: "array", calLoc: loc?.id ?? 0, calKey: "abyssal_rift" });
         return ["Ignoring the panic in the square, you catch falling red cinders in a bronze basin and map the exact harmonic crack tearing open the upper firmament. (The Falling Sky Calamity begins: design the sky-sealing array.)"];
       } },
       { label: "Track where the dying sky drops star-iron and unguarded sect vaults — chaos crowns the bold", result: (c, rng, A) => {
+        const loc = curLoc(c);
+        spawnCalamitySafe(c, "abyssal_rift", loc);
         A.karma(-10); grantSpecSafe(c, "abyss_iron", 1);
-        arcSet(c, "calamity_tide", 1, { path: "exploit", calLoc: curLoc(c)?.id ?? 0 });
+        arcSet(c, "calamity_tide", 1, { path: "exploit", calLoc: loc?.id ?? 0, calKey: "abyssal_rift" });
         return ["While timid elders barricade their storerooms, you pocket a smoking lump of sky-dropped blood-iron and chart every weakening ward across the frontier. (The Falling Sky Calamity begins: profit from the storm.)"];
       } },
       { label: "Seal your own cave-abode behind thick shutters and wait out the dark years alone", result: (c, rng, A) => {
@@ -8041,33 +8078,40 @@ export const EVENTS = [
     id: "calamity_tide_climax", arc: true, weight: 32, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "calamity_tide") === 2 && arcYears(c, "calamity_tide") >= 2,
     speaker: () => "Beneath the Torn Firmament",
-    text: c => `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Bloodied sect masters stand breathless on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`,
+    text: c => {
+      const anchor = World.locById?.(c, arcOf(c, "calamity_tide")?.calLoc) || curLoc(c);
+      return `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${anchor?.name || locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Bloodied sect masters stand breathless on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`;
+    },
     choices: [
       { label: "Unite the rival sects (合纵连横) and raise a Demon-Sealing Pagoda (镇魔宝塔) to seal the rift", result: (c, rng, A) => {
-        const loc = curLoc(c);
+        const arcData = arcOf(c, "calamity_tide") || {};
+        const loc = World.locById?.(c, arcData.calLoc) || curLoc(c);
+        const siteName = loc?.name || locName(c);
         arcSet(c, "calamity_tide", 99);
         const qLines = quellCalamitySafe(c, calamityAtLoc(c, loc), rng, loc);
-        grantLandmarkSafe(c, "seal_pagoda", loc);
+        const built = grantLandmarkSafe(c, "seal_pagoda", loc);
         unlockAchSafe("calamity_breaker"); unlockAchSafe("realm_architect");
-        nudgeEraSafe(c, "abundance", 38);
+        nudgeEraSafe(c, "abundance", 38, rng);
         shiftUnrestSafe(loc, -20); shiftProsperitySafe(loc, 12); shiftSentimentSafe(c, 26, loc);
         A.karma(32); c.reputation = (c.reputation || 0) + 22; dh(c, 6); bumpDaoInsight(c, 34);
-        A.note(`United rival sects and raised a Demon-Sealing Pagoda (镇魔宝塔) to end the Falling Sky Calamity at ${locName(c)} (末法天灾).`);
-        return [`On your clear command, rival sect masters pour sword-qi and array-light simultaneously into your central plinth! Tier by gleaming tier, a towering Demon-Sealing Pagoda (镇魔宝塔) locks its golden spire straight into the bleeding cloud-rift — snapping the firmament whole with a clap of clear sunrise bells across the cheering valleys!`, ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+        A.note(`United rival sects and raised a Demon-Sealing Pagoda (镇魔宝塔) to end the Falling Sky Calamity at ${built.loc?.name || siteName} (末法天灾).`);
+        return [`On your clear command, rival sect masters pour sword-qi and array-light simultaneously into your central plinth at ${siteName}! Tier by gleaming tier, a towering Demon-Sealing Pagoda (镇魔宝塔) locks its golden spire straight into the bleeding cloud-rift — snapping the firmament whole with a clap of clear sunrise bells across the cheering valleys!`, ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
       } },
       { label: "Sacrifice treasure, stones, and blood-qi to weave a Sky-Mending Patch (150 stones)", cond: c => (c.spiritStones || 0) >= 150, result: (c, rng, A) => {
-        const loc = curLoc(c);
+        const arcData = arcOf(c, "calamity_tide") || {};
+        const loc = World.locById?.(c, arcData.calLoc) || curLoc(c);
+        const siteName = loc?.name || locName(c);
         arcSet(c, "calamity_tide", 99);
         A.stones(-150); A.heal(-10);
         const qLines = quellCalamitySafe(c, calamityAtLoc(c, loc), rng, loc);
         unlockAchSafe("calamity_breaker");
-        nudgeEraSafe(c, "dawn", 42);
+        nudgeEraSafe(c, "dawn", 42, rng);
         shiftUnrestSafe(loc, -18); shiftProsperitySafe(loc, 14); shiftSentimentSafe(c, 28, loc);
         A.karma(38); dh(c, 8); bumpDaoInsight(c, 38); c.reputation = (c.reputation || 0) + 20;
         const w = satisfyWallSafe(c, "karmic_closure");
         recordWorldLegacySafe(c, {
           kind: "calamity",
-          locName: locName(c),
+          locName: siteName,
           summary: `Sacrificed immense treasure and blood-qi above ${locName(c)} to mend the Falling Sky Calamity (末法天灾).`,
         });
         A.note(`Sacrificed treasure and qi to mend the Falling Sky Calamity above ${locName(c)} (末法天灾).`);

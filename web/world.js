@@ -416,7 +416,13 @@ export function ensureWorld(c, rng, fresh = false) {
     if (l.vein == null) l.vein = initialVeinGrade(l.type, l.trait, band, rng);
     if (l.prosperity == null) l.prosperity = initialProsperity(l.type, band, rng);
     if (l.unrest == null) l.unrest = initialUnrest(l.type, band, rng);
-    l.landmark ??= null;
+    if (typeof l.landmark === "string") {
+      l.landmark = Object.hasOwn(D.LANDMARK_BY_KEY, l.landmark)
+        ? { key: l.landmark, builderName: c.name || "Unknown", builtAge: c.age || 0 }
+        : null;
+    } else {
+      l.landmark ??= null;
+    }
     l.sentiment ??= 0;
     l.invested ??= 0;
     if (l.controlSect === undefined) l.controlSect = l.sectKey || null;

@@ -4077,7 +4077,7 @@ export function caravanOffers(c, rng) {
   if (c.caravan || !World.hasMarket(c)) return [];
   const from = World.currentLoc(c);
   const nearby = c.world.locations.filter(loc => loc.id !== from.id && World.locMarket(loc))
-    .map(loc => ({ loc, hops: World.path(c, from.id, loc.id)?.length - 1 }))
+    .map(loc => ({ loc, hops: World.path(c, from.id, loc.id, { roadsOnly: true })?.length - 1 }))
     .filter(({ hops }) => hops > 0)
     .sort((a, b) => a.hops - b.hops);
   return nearby.slice(0, 3).map(({ loc, hops }) => ({
@@ -4090,12 +4090,15 @@ export function caravanOffers(c, rng) {
 export function acceptCaravan(c, offer) {
   if (c.caravan) return ["You are already sworn to escort a merchant caravan."];
   const dest = World.locById(c, offer?.toId);
-  const route = dest && World.path(c, c.location, dest.id);
+  const route = dest && World.path(c, c.location, dest.id, { roadsOnly: true });
   if (!offer || offer.fromId !== c.location || !World.hasMarket(c) || !route || route.length < 2 ||
       !World.locMarket(dest) || !Number.isSafeInteger(offer.reward) || offer.reward <= 0 || typeof offer.goods !== "string")
     return ["That escort contract is no longer posted at this market."];
-  c.caravan = { fromId: offer.fromId, toId: dest.id, reward: offer.reward, goods: offer.goods,
-    hopsLeft: route.length - 1, ambushed: false };
+  const hops = route.length - 1;
+  const maxValidReward = 45 + hops * 12;
+  const reward = Math.min(offer.reward, maxValidReward);
+  c.caravan = { fromId: offer.fromId, toId: dest.id, reward, goods: offer.goods,
+    hopsLeft: hops, ambushed: false };
   return [`You accept the escort banner (押镖) for a convoy of ${offer.goods} bound for ${dest.name}.`];
 }
 
@@ -4103,14 +4106,17 @@ export function tickCaravanTravel(c, rng) {
   const contract = c.caravan;
   if (!contract || !c.alive) return [];
   const dest = World.locById(c, contract.toId);
-  const route = dest && World.path(c, c.location, dest.id);
+  const route = dest && World.path(c, c.location, dest.id, { roadsOnly: true });
   if (!route) return [];
   const remaining = route.length - 1;
   if (remaining === contract.hopsLeft && remaining > 0) return [];
+  const prevHops = contract.hopsLeft;
   contract.hopsLeft = remaining;
   const lines = [];
   const loc = World.currentLoc(c);
-  if (!contract.ambushed && rng.random() < 0.08 + (loc.unrest || 0) / 250) {
+  // Teleportation Array jumps skip overland ridge ambushes; overland roads roll ambush risk.
+  const viaPortal = remaining === 0 && prevHops > 1 && World.hasTeleportArray(loc) && World.hasTeleportArray(World.locById(c, contract.fromId));
+  if (!viaPortal && !contract.ambushed && rng.random() < 0.08 + (loc.unrest || 0) / 250) {
     contract.ambushed = true;
     c.hp = Math.max(1, c.hp - Math.round(c.maxHp * 0.15));
     lines.push("Rogue cultivators descend from the ridge! You scatter the ambushers, taking minor wounds to keep the cargo intact.");
@@ -4474,8 +4480,10 @@ export function relocateSpiritVein(c, fromLocId) {
   return [text];
 }
 
+const STATIONED_ROLES = new Set(["sectmaster", "elder", "master"]);
 function wanderingNpcs(c) {
-  return (c.world?.npcs || []).filter(n => n?.alive && !n.resides && !n.gatheringVisit);
+  return (c.world?.npcs || []).filter(n => n?.alive && !n.resides && !n.gatheringVisit
+    && !STATIONED_ROLES.has(n.role) && !/Sect Master|Grand Elder/i.test(n.title || ""));
 }
 
 export function tickRoamingNpcs(c, rng = new RNG()) {
@@ -4637,32 +4645,68 @@ export function tickCalamities(c, rng = new RNG()) {
   return lines;
 }
 
-export function quellCalamity(c, locId, rng = new RNG()) {
+export function spawnCalamity(c, key, locId = c.location) {
+  const spec = Object.hasOwn(D.CALAMITY_BY_KEY, key) && D.CALAMITY_BY_KEY[key];
+  const loc = World.locById(c, locId);
+  if (!c.world || !spec || !loc) return null;
+  const list = c.world.calamities = activeCalamities(c);
+  const existing = list.find(cal => cal.locations.includes(loc.id));
+  if (existing) return existing;
+  const entry = {
+    id: `cal_${spec.key}_${loc.id}_${c.age}`,
+    key: spec.key,
+    locId: loc.id,
+    locations: [loc.id],
+    startAge: c.age,
+    endAge: c.age + spec.severity + 2,
+  };
+  list.push(entry);
+  if (!World.isProtectedByPagoda(c, loc.id)) {
+    World.shiftUnrest(loc, Math.round(spec.unrestDelta * 0.6));
+  }
+  recordRumor(c, `☄ A World Calamity — ${spec.name} (${spec.cn}) — has erupted at ${loc.name}!`, "calamity", loc.id);
+  World.syncLocation(c);
+  return entry;
+}
+
+export function quellCalamity(c, locId, rng = new RNG(), opts = {}) {
   const loc = World.locById(c, locId);
   const calamity = calamityAtLoc(c, locId);
   const spec = D.CALAMITY_BY_KEY[calamity?.key];
   if (!c.alive || !loc || !spec) return ["There is no active calamity to quell there."];
-  const herbs = spec.quellHerbs || 0;
-  if (!(c.realm >= spec.minRealm) || !(c.spiritStones >= spec.quellCost)
-    || (herbs > 0 && !(c.herbs >= herbs))
-    || (spec.quellKind === "array" && !(c.arraySkill >= spec.quellArray)))
-    return [`Quelling ${spec.name} requires Realm ${spec.minRealm}, ${spec.quellCost} stones, ${herbs} herbs${spec.quellArray ? `, and ${spec.quellArray} Array Mastery` : ""}.`];
-  if (spec.quellKind === "combat" && c.realm === spec.minRealm && rng.random() < 0.25) {
-    c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.15));
-    return [`You are wounded while trying to defeat ${spec.name}.`];
+  const free = !!opts.free;
+  const herbs = free ? 0 : (spec.quellHerbs || 0);
+  const cost = free ? 0 : (spec.quellCost || 0);
+  if (!free) {
+    if (!(c.realm >= spec.minRealm) || !(c.spiritStones >= cost)
+      || (herbs > 0 && !(c.herbs >= herbs))
+      || (spec.quellKind === "array" && !(c.arraySkill >= spec.quellArray)))
+      return [`Quelling ${spec.name} requires Realm ${spec.minRealm}, ${cost} stones, ${herbs} herbs${spec.quellArray ? `, and ${spec.quellArray} Array Mastery` : ""}.`];
+    if (spec.quellKind === "combat" && c.realm === spec.minRealm && rng.random() < 0.25) {
+      c.hp = Math.max(1, c.hp - Math.ceil(c.maxHp * 0.15));
+      return [`You are wounded while trying to defeat ${spec.name}.`];
+    }
+    c.spiritStones -= cost;
+    if (herbs) c.herbs -= herbs;
   }
-  c.spiritStones -= spec.quellCost;
-  if (herbs) c.herbs -= herbs;
   c.world.calamities = c.world.calamities.filter(event => event !== calamity);
-  c.karma += spec.karmaGain;
-  c.reputation += spec.repGain;
+  if (!opts.skipRewards) {
+    c.karma += spec.karmaGain;
+    c.reputation += spec.repGain;
+  }
   for (const id of calamity.locations) {
     const site = World.locById(c, id);
-    World.shiftUnrest(site, -spec.unrestDelta);
-    World.shiftProsperity(site, -spec.prospDelta);
-    World.shiftSentiment(site, 12);
+    if (!site) continue;
+    if (!World.isProtectedByPagoda(c, id)) {
+      World.shiftUnrest(site, -spec.unrestDelta);
+      World.shiftProsperity(site, -spec.prospDelta);
+      World.shiftSentiment(site, 12);
+    } else {
+      // Pagoda-shielded sites suffered no calamity erosion; grant gratitude only.
+      World.shiftSentiment(site, 6);
+    }
   }
-  World.shiftVein(loc, 1);
+  if (!World.isProtectedByPagoda(c, locId)) World.shiftVein(loc, 1);
   World.syncLocation(c);
   const text = `✦ You quell the ${spec.name} (${spec.cn}) at ${loc.name} — skies clear across the border and grateful crowds hail your name!`;
   recordRumor(c, text, "calamity", locId);
@@ -4700,16 +4744,12 @@ function teachWorldNpc(npc, teacherRealm, rng) {
   npc.power = Math.max(npc.power || 0, npcPower(npc)) + rng.randint(2, 5);
 }
 
-export function holdDaoLecture(c, rng = new RNG()) {
+export function recordDaoLecture(c, rng = new RNG()) {
   const loc = World.currentLoc(c);
-  if (!c.alive || !(c.realm >= 4) || !loc || !World.typeOf(loc).settle)
-    return ["A Dao lecture requires Realm 4 and a settlement."];
-  if (c.lastDaoLectureAge === c.age) return ["You have already delivered a Dao lecture this year."];
-  if (!c.daos?.length && !c.techniques?.some(key => techTier(c, key) >= 2)
-    && !c.customTechs?.some(tech => tech.tier >= 2)) return ["You must know a Dao or a Tier 2 technique to teach."];
+  if (!c.alive || !loc) return [];
   c.lastDaoLectureAge = c.age;
   syncUnifiedNpcs(c);
-  const locals = new Set([...(c.world.npcs || []), ...(c.relationships || [])]);
+  const locals = new Set([...(c.world?.npcs || []), ...(c.relationships || [])]);
   for (const npc of locals) {
     if (!npc?.alive || (npc.home !== loc.id && !(npc.resides && c.abodeLocation === loc.id))) continue;
     teachWorldNpc(npc, c.realm, rng);
@@ -4719,14 +4759,23 @@ export function holdDaoLecture(c, rng = new RNG()) {
   World.shiftUnrest(loc, -12);
   World.shiftProsperity(loc, 8);
   World.shiftSentiment(loc, 15);
+  World.syncLocation(c);
+  Meta.unlock("dao_preacher");
+  recordRumor(c, `${c.name} held a Public Dao Lecture at ${loc.name}.`, "lecture", loc.id);
+  return [`✦ Golden lotus-light lingers as you hold a Public Dao Lecture (开坛讲道) in ${loc.name} — listeners bow in enlightenment and peace settles over the streets.`];
+}
+
+export function holdDaoLecture(c, rng = new RNG()) {
+  const loc = World.currentLoc(c);
+  if (!c.alive || !(c.realm >= 4) || !loc || !World.typeOf(loc).settle)
+    return ["A Dao lecture requires Realm 4 and a settlement."];
+  if (c.lastDaoLectureAge === c.age) return ["You have already delivered a Dao lecture this year."];
+  if (!c.daos?.length && !c.techniques?.some(key => techTier(c, key) >= 2)
+    && !c.customTechs?.some(tech => tech.tier >= 2)) return ["You must know a Dao or a Tier 2 technique to teach."];
   c.reputation += 10;
   c.karma += 12;
   c.daoInsight += rng.randint(8, 12);
-  World.syncLocation(c);
-  Meta.unlock("dao_preacher");
-  const text = `✦ Golden lotus-light lingers as you hold a Public Dao Lecture (开坛讲道) in ${loc.name} — listeners bow in enlightenment and peace settles over the streets.`;
-  recordRumor(c, `${c.name} held a Public Dao Lecture at ${loc.name}.`, "lecture", loc.id);
-  return [text];
+  return recordDaoLecture(c, rng);
 }
 
 export function mediateSectWar(c, sectA, sectB, rng = new RNG()) {
@@ -4805,6 +4854,24 @@ export function collectDreadTribute(c, locId) {
   return [text];
 }
 
+export function nudgeEraMomentum(c, targetEra, delta = 25, rng = new RNG()) {
+  if (!c.world || !D.ERA_BY_KEY?.[targetEra] || !Number.isFinite(delta) || delta <= 0) return null;
+  if (c.era === targetEra) return { shifted: false, era: targetEra, score: 0 };
+  const previous = c.world.eraMomentum;
+  const score = (previous?.era === targetEra ? previous.score : 0) + delta;
+  if (score < 100) {
+    c.world.eraMomentum = { era: targetEra, score };
+    return { shifted: false, era: targetEra, score };
+  }
+  c.era = targetEra;
+  c.eraYears = rng.randint(25, 54);
+  c.world.eraMomentum = { era: null, score: 0 };
+  const text = `✦ Heaven's tide turns — a new era dawns: ${D.eraAt(c.era)[1]}!`;
+  recordEraDeed(c, text, "era");
+  Meta.unlock("era_turner");
+  return { shifted: true, era: targetEra, score: 100, text };
+}
+
 export function performEraRitual(c, ritualKey, rng = new RNG()) {
   const ritual = Object.hasOwn(D.ERA_RITUAL_BY_KEY, ritualKey) && D.ERA_RITUAL_BY_KEY[ritualKey];
   if (!c.alive || !c.world || !ritual) return ["Choose a known celestial ritual."];
@@ -4816,19 +4883,28 @@ export function performEraRitual(c, ritualKey, rng = new RNG()) {
   c.spiritStones -= ritual.stones;
   c.herbs -= ritual.herbs;
   c.karma += ritual.karmaDelta;
-  const previous = c.world.eraMomentum;
-  const score = (previous?.era === ritual.targetEra ? previous.score : 0) + ritual.momentum;
-  if (score < 100) {
-    c.world.eraMomentum = { era: ritual.targetEra, score };
-    return [`✦ Celestial banners stir above the clouds as you conduct ${ritual.name} (${ritual.cn}) — Era Momentum climbs to ${score}/100.`];
+  const res = nudgeEraMomentum(c, ritual.targetEra, ritual.momentum, rng);
+  if (!res?.shifted) {
+    return [`✦ Celestial banners stir above the clouds as you conduct ${ritual.name} (${ritual.cn}) — Era Momentum climbs to ${res?.score || 0}/100.`];
   }
-  c.era = ritual.targetEra;
-  c.eraYears = rng.randint(25, 54);
-  c.world.eraMomentum = { era: null, score: 0 };
-  const text = `✦ The firmament answers ${ritual.name} (${ritual.cn}) — a new era dawns: ${D.eraAt(c.era)[1]}!`;
-  recordEraDeed(c, text, "era");
-  Meta.unlock("era_turner");
-  return [text];
+  return [`✦ The firmament answers ${ritual.name} (${ritual.cn}) — a new era dawns: ${D.eraAt(c.era)[1]}!`];
+}
+
+export function grantLandmark(c, locId, key) {
+  const loc = World.locById(c, locId);
+  const spec = Object.hasOwn(D.LANDMARK_BY_KEY, key) && D.LANDMARK_BY_KEY[key];
+  if (!loc || !spec) return { installed: false, existing: null, loc, spec };
+  if (loc.landmark) return { installed: false, existing: loc.landmark, loc, spec };
+  loc.landmark = { key, builderName: c.name, builtAge: c.age };
+  World.shiftProsperity(loc, spec.prospBonus);
+  World.shiftUnrest(loc, -spec.unrestReduce);
+  World.shiftSentiment(loc, 10);
+  World.syncLocation(c);
+  const text = `✦ Carved jade and formation stone rise above ${loc.name} — you raise the ${spec.name} (${spec.cn}) for ages to come!`;
+  recordEraDeed(c, text, "landmark", loc.id);
+  recordSiteLegacy(c, loc, "landmark", { landmarkKey: key }, text);
+  Meta.unlock("realm_architect");
+  return { installed: true, existing: null, loc, spec, text };
 }
 
 export function buildLandmark(c, locId, key) {
@@ -4842,16 +4918,8 @@ export function buildLandmark(c, locId, key) {
   c.spiritStones -= spec.stones;
   c.herbs -= spec.herbs;
   c.specialties[spec.specialty]--;
-  loc.landmark = { key, builderName: c.name, builtAge: c.age };
-  World.shiftProsperity(loc, spec.prospBonus);
-  World.shiftUnrest(loc, -spec.unrestReduce);
-  World.shiftSentiment(loc, 10);
-  World.syncLocation(c);
-  const text = `✦ Carved jade and formation stone rise above ${loc.name} — you raise the ${spec.name} (${spec.cn}) for ages to come!`;
-  recordEraDeed(c, text, "landmark", locId);
-  recordSiteLegacy(c, loc, "landmark", { landmarkKey: key }, text);
-  Meta.unlock("realm_architect");
-  return [text];
+  const res = grantLandmark(c, locId, key);
+  return [res.text || `You build the ${spec.name} at ${loc.name}.`];
 }
 
 export function tickLandmarks(c) {

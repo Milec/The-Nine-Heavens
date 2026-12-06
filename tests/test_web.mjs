@@ -2905,6 +2905,115 @@ function testWave5NarrativeAndArt() {
   }
 }
 
+function testWave5ReviewFixes() {
+  Meta.clearWorldLegacy();
+  const rng = new E.RNG(9090);
+  const c = L.bornCharacter(rng, "Audit Sage", null, { rootKey: "heavenly" });
+  c.awakened = true; c.realm = 6; c.age = 120; c.spiritStones = 15000; c.herbs = 50;
+  c.soul = 88; c.constitution = 88; c.charm = 88; c.arraySkill = 80; c.karma = 80;
+  const locs = c.world.locations;
+  const A = {
+    happy:()=>{}, heal:()=>{}, wound:()=>{}, stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
+    herbs: n => { c.herbs = Math.max(0, c.herbs + n); }, karma: n => { c.karma += n; },
+    qi:()=>{}, note:()=>{}, power: () => E.power(c), fight: () => ["You triumph!"],
+    giveArtifact:()=>[], learnTech:()=>"", meet:()=>({ name: "X", alive: true }),
+    kin:()=>null, kinAdjust:()=>{}, nemesis:()=>null, makeNemesis:()=>null, marry:()=>[], spouses:()=>[], lovers:()=>[],
+  };
+
+  // 1. P1: UI has only ONE World Sect Politics block (no undeclared `wars` in Rankboard/Sagas), plus Annals `y` & locMarket
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert((uiSrc.match(/World Sect Politics 宗门博弈/g) || []).length === 1, "World Sect Politics appears strictly once (in openSectsRealm)");
+  assert(uiSrc.includes("W.locMarket(loc)") && uiSrc.includes("calamityLocs.has(loc.id)") && uiSrc.includes("rm.y ?? rm.age"),
+    "UI fixes applied for locMarket shortcut, calamity Threats filter, and Annals recorded year");
+
+  // 2. P1: Saga landmarks install canonical { key } object enabling 1-hop teleportation + string landmark migration
+  const farPair = locs.find(l => l.id !== 0 && W.path(c, 0, l.id, { roadsOnly: true })?.length >= 3);
+  locs[0].landmark = null; farPair.landmark = { key: "teleport_array", builderName: "Prior", builtAge: 10 };
+  c.location = 0; W.syncLocation(c);
+  Ev.arcSet(c, "world_shaper", 2); c.age += 3;
+  EVENTS.find(e => e.id === "world_shaper_climax").choices[0].result(c, rng, A);
+  assert(locs[0].landmark && typeof locs[0].landmark === "object" && locs[0].landmark.key === "teleport_array",
+    "world_shaper_climax awards canonical { key: 'teleport_array' } landmark object");
+  assert(W.path(c, 0, farPair.id).length === 2, "saga-awarded teleport_array enables 1-hop travel immediately");
+  locs[2].landmark = "dao_academy";
+  W.ensureWorld(c, rng);
+  assert(locs[2].landmark && typeof locs[2].landmark === "object" && locs[2].landmark.key === "dao_academy",
+    "ensureWorld migrates legacy string landmarks to canonical objects");
+
+  // 3. P2: Calamity omen spawns real active calamity; plague vigil charges exactly 10 herbs & ignores remote plagues
+  c.location = 4; W.syncLocation(c); c.world.calamities = [];
+  EVENTS.find(e => e.id === "w5_abyssal_miasma_omen").choices[2].result(c, rng, A);
+  assert(E.calamityAtLoc(c, 4)?.key === "abyssal_rift", "w5_abyssal_miasma_omen spawns canonical active calamity");
+  c.world.calamities = [{ id: "remote_plague", key: "drought_plague", locId: 5, locations: [5], startAge: c.age, endAge: c.age + 5 }];
+  c.location = 4; c.herbs = 10; c.spiritStones = 0;
+  EVENTS.find(e => e.id === "w5_plague_apothecary_vigil").choices[0].result(c, rng, A);
+  assert(c.herbs === 0 && E.calamityAtLoc(c, 5)?.key === "drought_plague",
+    "plague vigil spends exact 10 herbs without double-charge and does not clear remote calamity");
+  c.world.calamities = [{ id: "local_plague", key: "drought_plague", locId: 4, locations: [4], startAge: c.age, endAge: c.age + 5 }];
+  c.herbs = 10; c.spiritStones = 0;
+  EVENTS.find(e => e.id === "w5_plague_apothecary_vigil").choices[0].result(c, rng, A);
+  assert(c.herbs === 0 && !E.calamityAtLoc(c, 4), "plague vigil quells local plague for exact advertised 10 herbs");
+
+  // 4. P2: calamity_tide spawns active calamity and anchors finale pagoda to start site even after traveling
+  c.world.calamities = []; locs[6].landmark = null; locs[7].landmark = null;
+  c.location = 6; W.syncLocation(c);
+  Ev.arcSet(c, "calamity_tide", 0);
+  EVENTS.find(e => e.id === "calamity_tide_start").choices[0].result(c, rng, A);
+  assert(E.calamityAtLoc(c, 6)?.key === "abyssal_rift", "calamity_tide_start spawns active calamity at anchor site");
+  c.location = 7; W.syncLocation(c);
+  Ev.arcSet(c, "calamity_tide", 2); c.age += 3;
+  EVENTS.find(e => e.id === "calamity_tide_climax").choices[0].result(c, rng, A);
+  assert(locs[6].landmark?.key === "seal_pagoda" && !E.calamityAtLoc(c, 6),
+    "calamity_tide_climax quells and crowns original anchor site rather than drifting to current location");
+
+  // 5. P2: Narrative era steering and Dao lectures write into canonical world.eraMomentum & lastDaoLectureAge
+  c.era = "drought"; c.world.eraMomentum = { era: null, score: 0 };
+  EVENTS.find(e => e.id === "w5_celestial_omen_altar").choices[0].result(c, rng, A);
+  assert(c.world.eraMomentum.score > 0 || c.era !== "drought", "w5_celestial_omen_altar feeds canonical c.world.eraMomentum");
+  c.lastDaoLectureAge = -1;
+  EVENTS.find(e => e.id === "w5_market_square_debate").choices[0].result(c, rng, A);
+  assert(c.lastDaoLectureAge === c.age, "w5_market_square_debate records lecture via canonical engine helper");
+
+  // 6. P2: Warring sect envoy ends war & grants valid 'ally'; fallen sect survivors requires a fallen sect & 4 herbs
+  const sw = E.ensureSectWorld(c);
+  sw.azure.rel.cloudmist = sw.cloudmist.rel.azure = "war";
+  sw.azure.broken = 0; sw.cloudmist.broken = 0;
+  EVENTS.find(e => e.id === "w5_warring_sect_envoys").choices[0].result(c, rng, A);
+  assert(E.sectRelOf(c, "azure", "cloudmist") !== "war", "w5_warring_sect_envoys truce ends active war");
+  EVENTS.find(e => e.id === "w5_warring_sect_envoys").choices[1].result(c, rng, A);
+  assert(Object.values(c.sectTreaties || {}).includes("ally"), "w5_warring_sect_envoys backing uses valid 'ally' treaty key");
+  for (const s of D.SECTS) sw[s[0]].broken = 0;
+  const fallenEv = EVENTS.find(e => e.id === "w5_fallen_sect_survivors");
+  assert(!fallenEv.cond(c), "w5_fallen_sect_survivors does not fire when all sects stand unbroken");
+  sw.frostpalace.broken = 5; c.herbs = 0;
+  assert(fallenEv.cond(c) && !fallenEv.choices[0].cond(c), "fallen sect herb choice requires 4 herbs");
+
+  // 7. P2: Sponsor settlement never relocates Sect Masters; caravan quotes use roadsOnly; legacy upserts without evicting landmarks
+  const sectMaster = (c.world.npcs || []).find(n => n.alive && n.role === "sectmaster");
+  const smHome = sectMaster?.home;
+  const otherSettle = locs.find(l => l.id !== smHome && W.typeOf(l).settle);
+  c.spiritStones = 5000;
+  if (otherSettle) E.sponsorSettlement(c, otherSettle.id);
+  assert(!sectMaster || sectMaster.home === smHome, "sponsorSettlement never relocates a seated Sect Master");
+
+  // Protected pagoda site does not gain phantom prosperity when quelling
+  const pagLoc = locs[8]; pagLoc.landmark = { key: "seal_pagoda", builderName: c.name, builtAge: c.age };
+  pagLoc.prosperity = 60;
+  c.world.calamities = [{ id: "pag_cal", key: "drought_plague", locId: pagLoc.id, locations: [pagLoc.id], startAge: c.age, endAge: c.age + 4 }];
+  E.quellCalamity(c, pagLoc.id, rng, { free: true });
+  assert(pagLoc.prosperity === 60, `Pagoda-protected site gains no phantom prosperity on quell (got ${pagLoc.prosperity})`);
+
+  // Meta.recordWorldLegacy upserts repeated vein deeds at one site without evicting a Teleportation Array
+  Meta.clearWorldLegacy();
+  Meta.recordWorldLegacy({ kind: "landmark", landmarkKey: "teleport_array", biome: "azuredomain", locName: "Star Gate", builderName: "A" });
+  for (let i = 0; i < 10; i++) {
+    Meta.recordWorldLegacy({ kind: "vein", veinGrade: 4, biome: "azuredomain", locName: "Repeated Peak", builderName: "A" });
+  }
+  assert(Meta.listWorldLegacy().some(x => x.landmarkKey === "teleport_array"),
+    "repeated vein deeds at one site never evict an unrelated Teleportation Array from worldLegacy");
+  Meta.clearWorldLegacy();
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -2957,6 +3066,7 @@ try {
   test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
+  test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
