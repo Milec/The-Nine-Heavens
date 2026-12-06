@@ -70,7 +70,9 @@ function makeNemesis(c, rng, grudge) {
 }
 
 export function bornCharacter(rng, name, sex, opts) {
-  return augment(E.generateCharacter(rng, name, opts || {}), rng, sex);
+  const c = augment(E.generateCharacter(rng, name, opts || {}), rng, sex);
+  World.seedWorldLegacy(c, rng);
+  return c;
 }
 
 export function reincarnateLife(old, rng, name) {
@@ -589,6 +591,10 @@ export function ageUp(c, rng) {
       c.alive = false; c.causeOfDeath = "old age, lifespan exhausted"; note(c, "Died of old age.");
     }
   }
+  worldEvent("landmark", E.tickLandmarks(c));
+  worldEvent("calamity", E.tickCalamities(c, rng));
+  E.tickMarketDemand(c, rng);
+  E.tickRoamingNpcs(c, rng);
   clampVitals(c);
   return { events };
 }
