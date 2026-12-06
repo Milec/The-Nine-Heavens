@@ -187,9 +187,10 @@ export function makeBoss(c, rng, opts = {}) {
 
 export function makeTribulation(c, rng) {
   // A survival race: endure the heavenly lightning while dispersing the cloud.
-  const stance = D.TRIBULATION_STANCE_BY_KEY[c.tribulationStance];
-  const karmic = c.karma <= -70;
-  const karmaMult = karmic ? 1.12 : c.karma >= 90 ? 0.90 : 1;
+  const stance = E.tribulationStanceEffect ? E.tribulationStanceEffect(c) : D.TRIBULATION_STANCE_BY_KEY[c.tribulationStance];
+  const tier = E.meritTier ? E.meritTier(c) : (c.karma <= -70 ? "karma_fire" : c.karma >= 90 ? "halo" : "balanced");
+  const karmic = tier === "karma_fire";
+  const karmaMult = karmic ? 1.12 : tier === "halo" ? 0.90 : 1;
   const name = karmic ? "Karmic Blood-Lightning Tribulation" : "Heavenly Tribulation";
   const power = E.power(c) * (0.70 + c.realm * 0.04) * (stance?.tribPowerMult ?? 1) * karmaMult
     * (1 - (activeEpithetBoon(c)?.tribSoften || 0));
@@ -272,7 +273,7 @@ export function playerCombatStats(c) {
       if (stat === "atk") extraAtk += add;
     }
   }
-  const P = E.power(c) + E.basePower(c) * extraAtk;
+  const P = E.power(c, false) + E.basePower(c, false) * extraAtk;
 
   // Your spiritual root's element(s) (plus any from a special physique) attune you:
   // bonus damage with matching-element arts, and resistance to that element.
@@ -532,13 +533,14 @@ function resolveSkill(B, att, def, skill, lines) {
   const spirit = natalSpiritProc(owner, att, def, "attack", rng, lines);
   for (let h = 0; h < hits; h++) {
     if (def.hp <= 0) break;
-    const skEl = skill.element || att.element;
-    const attuned = skEl && att.rootElements && att.rootElements.includes(skEl);   // your art rides your root's element
+    const skEls = Array.isArray(skill.elements) && skill.elements.length ? skill.elements : (skill.element || att.element ? [skill.element || att.element] : []);
+    const skEl = skEls[0] || null;
+    const attuned = skEls.length > 0 && att.rootElements && skEls.some(e => att.rootElements.includes(e));
     let base = att.atk * skill.dmg * statusAtkMult(att) * mm * demonBonus * (1 + resonance) * (attuned ? 1 + att.attune : 1);
     // Execute: a reaping art falls catastrophically on a foe near death.
     const exec = skill.execute && def.hp <= def.maxHp * 0.30;
     if (exec) base *= skill.execute;
-    const mult = elementMult(skEl, def.element);
+    const mult = skEls.length ? skEls.reduce((s, e) => s + elementMult(e, def.element), 0) / skEls.length : 1;
     base *= spirit?.multiplier || 1;
     const crit = rng.random() < Math.min(1, att.crit + (spirit?.crit || 0));
     const fanned = att.daoMods?.vsBurn && hasStatus(def, "burn");
@@ -553,7 +555,7 @@ function resolveSkill(B, att, def, skill, lines) {
     const effMitig = Math.max(0, def.mitig - sunderAmt(def));
     let dmg = base * (1 - effMitig * (1 - clampN((skill.pierce || 0) + (att.daoPierce || 0), 0, 0.9)));
     // The defender's own root element resonates against an attack of that element.
-    if (skEl && def.rootElements && def.rootElements.includes(skEl)) dmg *= (1 - (def.attune || 0) * 0.5);
+    if (skEls.length && def.rootElements && skEls.some(e => def.rootElements.includes(e))) dmg *= (1 - (def.attune || 0) * 0.5);
     if (def.shield > 0) { const a = Math.min(def.shield, dmg); def.shield -= a; dmg -= a; }
     dmg = Math.max(0, Math.round(dmg));
     def.hp -= dmg;
@@ -749,6 +751,7 @@ export function resolveTribulationOutcome(c, outcome, frac, rng, karmic = c.karm
       lines.push("The Blood-Red Karma Lightning settles into your meridians. Your demonic arts gain +15% attack resonance.");
     }
   } else {
+    lines.push(...(E.consumeTribulationStance?.(c, false, rng) || []));
     if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
   }

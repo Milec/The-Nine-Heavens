@@ -454,13 +454,24 @@ function dealHit(B, att, def, skill, lines, spirit) {
   if (!ally && domain === "ice") domainAtk = 0.90;
   const resonance = skill.karma < 0 ? (att.ref?.karmicAttackResonance || 0) : 0;
   const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1;
-  const skEl = skill.element || att.element;
-  const attuned = skEl && att.rootElements && att.rootElements.includes(skEl);
+  const skEls = Array.isArray(skill.elements) && skill.elements.length ? skill.elements : (skill.element || att.element ? [skill.element || att.element] : []);
+  const skEl = skEls[0] || null;
+  const attuned = skEls.length > 0 && att.rootElements && skEls.some(e => att.rootElements.includes(e));
   const demonBonus = (att.vsDemon && att.side !== "enemy" && demonFoe(def)) ? (1 + att.vsDemon) : 1;
   let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * domainAtk * (1 + resonance) * (attuned ? 1 + att.attune : 1);
   const executes = skill.execute && def.hp <= def.maxHp * 0.30;
   if (executes) base *= skill.execute;
-  const { matchup, mult, label } = elementalEffect(B, att, def, skEl);
+  const effRes = skEls.length > 1
+    ? (() => {
+        const res = skEls.map(e => elementalEffect(B, att, def, e));
+        return {
+          matchup: res.reduce((s, r) => s + r.matchup, 0) / res.length,
+          mult: res.reduce((s, r) => s + r.mult, 0) / res.length,
+          label: res.find(r => r.label)?.label || "",
+        };
+      })()
+    : elementalEffect(B, att, def, skEl);
+  const { matchup, mult, label } = effRes;
   const flank = isFlanked(B, att, def);
   base *= spirit?.multiplier || 1;
   const critBonus = ally && domain === "slaughter" ? 0.18 : 0;
@@ -475,7 +486,7 @@ function dealHit(B, att, def, skill, lines, spirit) {
   }
   const effMitig = Math.max(0, (def.mitig || 0) - sunderAmt(def));
   let dmg = base * (1 - effMitig * (1 - clampN((skill.pierce || 0) + (att.daoPierce || 0), 0, 0.9)));
-  if (skEl && def.rootElements && def.rootElements.includes(skEl)) dmg *= (1 - (def.attune || 0) * 0.5);
+  if (skEls.length && def.rootElements && skEls.some(e => def.rootElements.includes(e))) dmg *= (1 - (def.attune || 0) * 0.5);
   if (ally && domain === "void" && def.shield > 0) {
     const shred = Math.min(def.shield, Math.round(dmg * 0.35));
     def.shield -= shred;
