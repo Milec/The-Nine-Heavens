@@ -757,7 +757,8 @@ function aiTurn(B, u, lines) {
 // spec: { enemies:[enemyDef...], danger, title, nonLethal, tribulation }
 export function createGridBattle(c, spec, rng) {
   const cells = genMap(rng, spec);
-  const B = { cells, rng, units: [], arrays: [], domain: null, domainUsed: false, round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, def: spec,
+  const B = { cells, rng, units: [], arrays: [], domain: null, domainUsed: false, round: 1, over: false, outcome: null, feed: [], lastEvents: [], opts: spec, ref: c, c, def: spec,
+    bloodlineBurstUsed: false, bloodlineBurstTurns: 0,
     tribulation: !!spec.tribulation, nonLethal: !!spec.nonLethal, noSpoils: !!spec.noSpoils,
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
@@ -773,7 +774,34 @@ export function createGridBattle(c, spec, rng) {
     }
     const comp = buildCompanionUnit(c, spec); if (comp) B.units.push(comp);
   }
-  for (const def of spec.enemies) B.units.push(buildEnemyUnit(def, stats.daoMods, B.tribulation));
+  const grotto = D.GROTTO_BY_TIER[c.grotto?.tier];
+  for (const def of spec.enemies) {
+    const enemy = buildEnemyUnit(def, stats.daoMods, B.tribulation);
+    if (grotto) enemy.atk *= Math.max(0.65, 1 - grotto.suppressPct);
+    B.units.push(enemy);
+  }
+  if (grotto) {
+    B.grottoSuppressed = grotto.suppressPct;
+    B.feed.push(`The weight of your ${grotto.name} suppresses enemy attack by ${Math.round(grotto.suppressPct * 100)}%.`);
+  }
+  let companion, resonance = 0;
+  for (const npc of c.relationships ?? []) {
+    if (!npc.alive || !(npc.married || npc.role === "companion")) continue;
+    const record = c.dualCultResonance?.[npc.nid ?? npc.id ?? npc.name];
+    const level = typeof record === "number" ? record : (record?.rank ?? record?.level ?? 0);
+    if (level >= 3 && level > resonance) {
+      companion = npc;
+      resonance = level;
+    }
+  }
+  if (companion) {
+    const shield = Math.round(player.maxHp * clampN(0.08 + (resonance - 3) * 0.035, 0.08, 0.15));
+    player.shield += shield;
+    // The player starts at full Qi, so the resonance also expands the battle pool.
+    player.maxQi += 15;
+    player.qi += 15;
+    B.feed.push(`Your Dao Companion Resonance with ${companion.name} grants ${shield} shield and 15 Qi.`);
+  }
   // Place allies along the bottom edge, foes along the top, on open ground.
   const placeRow = (list, ys) => {
     let i = 0;
@@ -814,6 +842,13 @@ export function advance(B) {
     B.idx++;
     if (B.idx >= B.order.length) {
       B.arrays = (B.arrays || []).filter(array => --array.turns > 0);
+      if (B.bloodlineBurstTurns > 0 && --B.bloodlineBurstTurns === 0) {
+        const burst = B.player.statuses.find(status => status.bloodlineBurst);
+        if (burst) {
+          B.player.move -= burst.speed;
+          B.player.statuses = B.player.statuses.filter(status => status !== burst);
+        }
+      }
       B.idx = -1; B.round++;
       if (B.domain) {
         if (B.domain.skipNextRoundPulse) {
@@ -1082,6 +1117,26 @@ export function playerMove(B, x, y) {
 }
 export function playerSkills(c) { return C.playerSkills(c); }
 
+export function canBloodlineBurst(B) {
+  return !B.over && B.cur?.side === "player" && B.player?.hp > 1 && !B.bloodlineBurstUsed
+    && Object.hasOwn(D.BLOODLINE_BY_KEY, B.c?.bloodline?.key);
+}
+
+export function playerBloodlineBurst(B) {
+  if (!canBloodlineBurst(B)) return { lines: [] };
+  const u = B.player, bl = D.BLOODLINE_BY_KEY[B.c?.bloodline?.key];
+  B.bloodlineBurstUsed = true;
+  B.bloodlineBurstTurns = 2;
+  u.hp -= Math.min(u.hp - 1, Math.max(1, Math.round(u.maxHp * bl.burstHpCost)));
+  u.shield += Math.round(u.maxHp * bl.burstShield);
+  u.move += bl.burstSpeed;
+  u.statuses.push({ type: "empower", turns: 3, value: bl.burstAtk, bloodlineBurst: true, speed: bl.burstSpeed });
+  const lines = [`Your ancestral blood sings through your meridians — ${bl.burstName}!`];
+  B.feed.push(...lines);
+  B.lastEvents = [{ kind: "bloodline_burst", x: u.x, y: u.y, element: bl.element, label: bl.burstName }];
+  return { lines };
+}
+
 function completePlayerAction(B, lines) {
   B.player.acted = true;
   markFallen(B, lines);
@@ -1168,14 +1223,19 @@ export function playerWithdraw(B) {
   B.lastEvents = [];
   if (!activePlayer(B) || !B.canFlee) return { fled: false };
   const u = B.player, c = u.ref;
+  const lines = [];
+  if (!B.vowBroken && B.c?.vows?.includes("unbroken_blade")) {
+    B.vowBroken = "unbroken_blade";
+    lines.push("Turning to retreat shatters your Vow of the Unbroken Blade.");
+  }
   const edge = u.x === 0 || u.x === GW - 1 || u.y === GH - 1;
   const chance = clampN(0.35 + (c.luck || 0) / 250 + (edge ? 0.25 : 0), 0.1, 0.9);
   if (B.rng.random() < chance) {
     B.over = true; B.outcome = "flee";
-    completePlayerAction(B, ["🏃 You break from the line and escape the field."]);
+    completePlayerAction(B, [...lines, "🏃 You break from the line and escape the field."]);
     return { fled: true };
   }
-  completePlayerAction(B, ["🏃 You fail to slip away — the foe presses in!"]);
+  completePlayerAction(B, [...lines, "🏃 You fail to slip away — the foe presses in!"]);
   return { fled: false };
 }
 // End the player's turn and run the queue until the next player turn or the end.
