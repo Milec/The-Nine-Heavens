@@ -43,9 +43,9 @@ const GLOSSARY = {
   abode: ["Cave Abode 洞府", "A home on a spirit vein that yields herbs and stones, boosts cultivation, and unlocks seclusion. Manage it in Pursuits → Cave Abode."],
   body: ["Body Cultivation 炼体", "A path parallel to qi: temper your flesh into something monstrous. It needs no spiritual root — the salvation of the rootless — and stacks atop qi cultivation. Driven by Constitution and physique, it grants raw power, stamina, damage-reduction and long life. Temper it from the Cultivate tab."],
   clan: ["Ancestral Clan 世家", "Your generational noble house. Upgrade your Ancestral Hall, store heirlooms in the Clan Vault, mentor Clan Prodigies, forge Marriage Alliances, and pass your dynasty down to your heirs."],
-  bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened at Nascent Soul+ and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
+  bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened in Cultivate → Ascend & Legacy and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
   grotto: ["Pocket Grotto 洞天", "A folded inner cave-heaven inside your Cave Abode that dilates time for seclusion, accelerates spirit gardens, nurtures beasts, and suppresses foes in battle."],
-  avatar: ["Soul Avatar 身外化身", "An external incarnation split from your spirit at Realm 5+. Post it to Co-Cultivate, Tend Furnace & Fields, Scout for Nether-Essence, or Fight at Your Side in tactical combat."],
+  avatar: ["Soul Avatar 身外化身", "An external incarnation forged from Golden Core (Realm 4+) with spirit stones and a Star-Core or Nether-Essence. Post it to Co-Cultivate, Tend Furnace & Fields, Scout, or Fight at Your Side."],
   weaponIntent: ["Weapon Intent 剑意", "Pure martial edge honed through technique drills, sparring, and combat victories — adds armor pierce, critical rate, and execution power."],
   insects: ["Spirit-Insect Swarm 灵虫", "Rare cultivated Gu swarms kept in your Abode. Jade-Cloud Bees enrich alchemy & gardens, Void-Moths aid relic appraisal, and your active swarm unleashes a once-per-battle Swarm Strike."],
   haze: ["Heart-Demon Haze 心魔", "Spiritual corruption from broken Heavenly Vows or Forbidden Taboo Arts. Purge it through Still the Heart, Ancient Pills, or the Heart-Demon Crucible."],
@@ -4592,7 +4592,12 @@ function infoRows(rows) {
     const r = el("div", "kv" + (tip ? " tappable" : ""));
     r.appendChild(el("span", "k", escapeHtml(String(k)) + (tip ? ' <span class="info-i">ⓘ</span>' : "")));
     r.appendChild(el("span", "v", escapeHtml(String(v))));
-    if (tip) r.onclick = () => showTip(tip);
+    if (tip) {
+      r.tabIndex = 0;
+      r.setAttribute("role", "button");
+      r.onclick = () => showTip(tip);
+      r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTip(tip); } };
+    }
     wrap.appendChild(r);
   }
   return wrap;
@@ -6911,18 +6916,20 @@ $("overlay").addEventListener("click", e => { if (e.target === $("overlay") && s
   card.addEventListener("touchend", endDrag);
   card.addEventListener("touchcancel", endDrag);
 }
-// Keyboard polish: Escape closes/steps back on closable sheets; Space/Enter strikes the active Forge Anvil.
+// Keyboard polish: Escape closes/steps back on closable sheets; Space/Enter strikes the active Forge Anvil when not activating another button.
 window.addEventListener("keydown", e => {
-  if (e.repeat) return;
   const tag = e.target?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   const ov = $("overlay");
   if (!ov || ov.classList.contains("hidden")) return;
   if (e.key === "Escape") {
+    if (e.repeat) return;
     if (state.overlayBack) { e.preventDefault(); state.overlayBack(); }
     else if (state.overlayClosable) { e.preventDefault(); closeOverlay(); }
-  } else if ((e.key === " " || e.key === "Enter") && state.forgeMini?.trial?.phase === "strike") {
+  } else if ((e.key === " " || e.key === "Enter") && state.forgeMini?.trial?.phase === "strike" && document.getElementById("mg-forge-needle")) {
+    if (tag === "BUTTON" || tag === "A" || e.target?.closest?.("button, a, [role='button']")) return;
     e.preventDefault();
+    if (e.repeat) return;
     const T = state.forgeMini.trial;
     if (state.mgCleanup) { state.mgCleanup(); state.mgCleanup = null; }
     MG.strikeForgeAnvil(T, T.cursor, state.rng);

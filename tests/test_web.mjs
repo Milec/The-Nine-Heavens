@@ -3991,12 +3991,15 @@ function testPolishInvariants() {
   // 4. Live HUD alert chips, keyboard Escape/Anvil handler, full closeOverlay cleanup, and mobile/a11y CSS
   assert(uiSrc.includes("⚠ Clan Crisis") && uiSrc.includes("🏮 Assembly") && uiSrc.includes("🌠 Starfall") && uiSrc.includes("☄ Calamity"),
     "HUD chips surface live Clan Crisis, Assembly, Starfall, and Calamity alerts");
-  assert(uiSrc.includes('e.key === "Escape"') && uiSrc.includes('state.forgeMini?.trial?.phase === "strike"'),
-    "keyboard listener handles Escape back/close and Space/Enter Forge Anvil strike");
+  assert(uiSrc.includes('e.key === "Escape"') && uiSrc.includes('document.getElementById("mg-forge-needle")') && uiSrc.includes('tag === "BUTTON"'),
+    "keyboard listener handles Escape back/close and safe non-button Space/Enter Forge Anvil strike");
+  assert(uiSrc.includes('r.tabIndex = 0;') && uiSrc.includes('r.setAttribute("role", "button")'),
+    "tappable Character Sheet infoRows are keyboard-accessible");
+  assert(uiSrc.includes("Golden Core (Realm 4+)"), "Soul Avatar Glossary accurately cites Golden Core (Realm 4+)");
   assert(uiSrc.includes("state.forgeMini = null;") && uiSrc.includes("state.talMini = null;") && uiSrc.includes("state.clanMini = null;"),
     "closeOverlay sweeps all transient mini-game states");
-  assert(cssSrc.includes(":focus-visible") && cssSrc.includes("prefers-reduced-motion") && cssSrc.includes("flex-wrap: wrap"),
-    "style.css includes focus-visible, reduced-motion, and mobile 4-tab wrap polish");
+  assert(cssSrc.includes(".kv.tappable:focus-visible") && cssSrc.includes("prefers-reduced-motion") && cssSrc.includes("grid-template-columns: repeat(2, 1fr)"),
+    "style.css includes focus-visible, reduced-motion, and mobile 2-column .game-seg wrap polish");
 }
 
 /* ------------------------------- runner ---------------------------------- */

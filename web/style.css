@@ -2531,7 +2531,8 @@ body::after {
 
 /* ==================== Accessibility, Mobile & Tactile Polish ==================== */
 .mbtn:focus-visible, .seg button:focus-visible, .pill-btn:focus-visible, .tab:focus-visible,
-.mg-tal-cell:focus-visible, .mg-bagua-node:focus-visible, .mg-relic-cell:focus-visible, .chip:focus-visible {
+.mg-tal-cell:focus-visible, .mg-bagua-node:focus-visible, .mg-relic-cell:focus-visible, .chip:focus-visible,
+.kv.tappable:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
@@ -2541,6 +2542,8 @@ body::after {
 @media (max-width: 420px) {
   .seg { gap: 5px; }
   .seg button { flex: 1 1 44%; padding: 8px 6px; font-size: .74rem; }
+  .game-seg { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .game-seg button { min-height: 36px; padding: 6px 5px; font-size: .74rem; line-height: 1.15; }
   .mg-bagua-ring { width: 204px; height: 204px; }
   .mg-bagua-node { width: 46px; height: 46px; }
 }
