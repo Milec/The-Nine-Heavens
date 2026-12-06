@@ -1957,9 +1957,15 @@ export function advanceBeast(c, rng) {
 export function alchemySuccess(c, recipe) {
   return alchemyChance(c, recipe[3]);
 }
-function alchemyChance(c, baseChance) {
+function alchemyChance(c, baseChance, includeCauldronFull = false) {
+  const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
+  const cauldronBonus = cauldron ? cauldron.alchBonus * (includeCauldronFull ? 1 : 0.5) : 0;
+  const beeBonus = c.spiritInsects?.some(i => i.key === "jade_bees") ? 0.04 : 0;
+  const av = activeSoulAvatar(c);
+  const avatarAlchBonus = av?.key === "alchemy_vessel" ? 0.03 * av.tier : 0;
   return clamp(baseChance + (c.soul + c.comprehension) / 600.0 + c.alchemySkill * 0.006 + abodeAlchemyBonus(c)
-    + (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0) + celestialModifier(c, "alchemyBonus"), 0.05, 0.97);
+    + (activeFlame(c)?.alchemyBonus || 0) + (activeEpithetBoon(c).alchemy || 0) + celestialModifier(c, "alchemyBonus")
+    + cauldronBonus + beeBonus + avatarAlchBonus, 0.05, 0.97);
 }
 export function refine(c, rng, recipeKey) {
   const recipe = D.PILL_BY_KEY[recipeKey]; if (!recipe) return ["No such recipe."];
@@ -2025,7 +2031,10 @@ const marketMult = c => {
   const loc = World.currentLoc(c);
   const treaty = c.sectTreaties?.[loc?.controlSect || loc?.sectKey];
   const favor = c.merchantFavor?.[c.location] || 0;
-  const discount = Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0) + (activeEpithetBoon(c).marketDisc || 0) + (activeOmen(c)?.tradeDisc || 0);
+  const sent = regionalSentiment(c).score;
+  const sentAdj = sent >= 50 ? 0.06 : sent <= -45 ? -0.08 : 0;
+  const discount = clamp(Math.min(0.20, favor * 0.03) + (treaty === "ally" ? 0.08 : 0)
+    + (activeEpithetBoon(c).marketDisc || 0) + (activeOmen(c)?.tradeDisc || 0) + sentAdj, -0.15, 0.45);
   return (D.eraAt(c.era)[7] || 1) * (c.priceMult || 1) * (1 - discount);
 };
 const TREASURE_BASE = { Mortal: 25, Spirit: 130, Earth: 600, Heaven: 3000, Immortal: 16000 };
@@ -2109,13 +2118,14 @@ export function inscribeTalisman(c, key, rng) {
   if (c.herbs < t.herbs) return [`You need ${t.herbs} spirit herbs to inscribe a ${t.name}; you have ${c.herbs}.`];
   if (!c.talismans) c.talismans = {};
   c.herbs -= t.herbs;
-  c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + 1);
-  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004, 0.1, 0.97);
+  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004, 0.1, 0.97);
   if (rng.random() <= chance) {
+    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4));
     const n = 1 + (rng.random() < 0.30 ? 1 : 0);
     c.talismans[key] = (c.talismans[key] || 0) + n;
-    return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success)`];
+    return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success · Talisman ${c.talismanSkill}/100)`];
   }
+  c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + 1);
   return [`The spirit-script smears and the paper blackens — the inscription fails. (${Math.floor(chance * 100)}% success)`];
 }
 
@@ -3168,6 +3178,8 @@ export function sparReward(c, rng, outcome, opts = {}) {
     msgs.push(`  Crossing blows hones ${name}. (+${gain} mastery)`);
     if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
   }
+  const wiRes = gainWeaponIntent(c, win ? rng.randint(4, 7) : rng.randint(2, 4));
+  if (wiRes.messages?.length) msgs.push(...wiRes.messages.map(m => `  ✦ ${m}`));
   // A hard exchange clarifies the dao: a little qi toward your next stage.
   if (c.awakened && c.root && c.root.key !== "none") {
     const frac = (win ? rng.uniform(0.06, 0.12) : rng.uniform(0.02, 0.05)) * scale;
@@ -3415,8 +3427,9 @@ export function disarmRuinHazard(c, rng, difficulty = 30) {
 export function addPillToxicity(c, quality = "normal") {
   if (typeof quality === "number" && !Number.isFinite(quality)) return c.pillToxicity || 0;
   const amount = typeof quality === "number" ? quality : ({ crude: 8, normal: 4, fine: 0, flawless: -10 })[quality.toLowerCase()] ?? 4;
+  const cauldronTox = D.CAULDRON_BY_TIER[c.cauldronTier]?.toxReduce || 0;
   const adjusted = amount > 0
-    ? Math.max(0, amount - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1)
+    ? Math.max(0, amount - (activeFlame(c)?.toxReduce || 0)) * (activeEpithetBoon(c).toxMult ?? 1) * (1 - cauldronTox)
     : amount;
   c.pillToxicity = clamp((c.pillToxicity || 0) + adjusted, 0, 100);
   checkVowIntegrity(c, "pillToxicity");
@@ -3497,7 +3510,9 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "") {
   c.herbs -= 3;
   c.specialties[material]--;
   const flame = activeFlame(c);
-  if (flame && tier < 3 && rng.random() < flame.forgeBonus) tier++;
+  const conKey = currentConstellation(c)?.key;
+  const forgeElev = (flame?.forgeBonus || 0) + (material === "starfall_ore" || conKey === "white_tiger" || conKey === "purple_tenuity" ? 0.20 : 0);
+  if (forgeElev > 0 && tier < 3 && rng.random() < Math.min(0.85, forgeElev)) tier++;
   const grade = ["Mortal", "Spirit", "Earth", "Heaven"][tier];
   const artifacts = c.customArtifacts ||= [];
   const suffix = rng.randint(0, 0xffffffff);
@@ -4016,7 +4031,9 @@ export function tickGarden(c) {
   const lines = [];
   const loc = World.locById(c, c.abodeLocation);
   const fast = World.veinGradeOf(loc) >= 4 || c.abodeWard === "spirit_gather";
-  const extraGrowth = Number(fast) + grottoBonus(c).gardenBonus;
+  const av = activeSoulAvatar(c);
+  const avatarGarden = av && (av.post === "forage" || av.key === "alchemy_vessel") ? 1 : 0;
+  const extraGrowth = Number(fast) + grottoBonus(c).gardenBonus + avatarGarden;
   for (const plot of c.gardenPlots || []) {
     if (plot.ready || plot.plantedAge >= c.age) continue;
     if (extraGrowth) plot.matureAge = Math.max(c.age, plot.matureAge - extraGrowth);
@@ -4024,6 +4041,10 @@ export function tickGarden(c) {
     plot.ready = true;
     const seed = D.SEED_BY_KEY[plot.seedKey];
     if (seed) lines.push(`✦ Fragrance drifts from your Spirit Field — ${seed.name} is ripe for harvest!`);
+  }
+  if ((c.grotto?.tier || 0) >= 1 && c.beast?.alive) {
+    c.beast.bond = clamp((c.beast.bond || 0) + Math.round(1.5 * c.grotto.tier), 0, 100);
+    c.beast.power = Math.round((c.beast.power || 10) * (1 + 0.015 * c.grotto.tier));
   }
   return lines;
 }
@@ -5029,7 +5050,10 @@ export function divineStarChart(c, rng = new RNG(), chosenKey = null) {
     return celestialResult(false, "You may read the Star Chart once each year.");
   const chosen = celestialEntry(D.OMEN_BY_KEY, chosenKey);
   if (chosenKey != null && !chosen) return celestialResult(false, "Unknown omen seal.");
-  const clarity = clamp((c.soul + c.luck) / 240, 0.15, 1);
+  const loc = World.currentLoc(c);
+  const academyBoost = loc?.landmark?.key === "dao_academy" ? 0.15 : 0;
+  const clarity = clamp((c.soul + c.luck) / 240 + academyBoost, 0.15, 1);
+  if (academyBoost > 0) c.daoInsight = (c.daoInsight || 0) + 5;
   const omen = chosen ?? rng.choice(D.OMEN_SEALS);
   c.lastDivinationAge = c.age;
   c.omenSeal = { key: omen.key, age: c.age };
@@ -5800,7 +5824,7 @@ export function refineAncientPill(c, formulaKey, rng = new RNG()) {
   if (formula.effect === "longevity" && c.longevityPillsUsed >= 3)
     return celestialResult(false, "You have already taken three Star-Marrow Longevity Pills in this life.");
   const cauldron = D.CAULDRON_BY_TIER[c.cauldronTier];
-  const chance = alchemyChance(c, 0.15 + (cauldron?.alchBonus || 0));
+  const chance = alchemyChance(c, 0.15, true);
   c.herbs -= formula.herbs;
   c.spiritStones -= formula.stones;
   if (formula.nether) c.netherEssence -= formula.nether;
@@ -5808,7 +5832,7 @@ export function refineAncientPill(c, formulaKey, rng = new RNG()) {
     return celestialResult(false, `The batch of ${formula.name} fails to condense.`, { formula, chance });
   const patterned = !!cauldron && rng.random() < cauldron.patternChance;
   const potency = patterned ? 2 : 1;
-  addPillToxicity(c, formula.tox * (1 - (cauldron?.toxReduce || 0)));
+  addPillToxicity(c, formula.tox);
   const result = celestialResult(true, `✦ Spirit-fire stills within the cauldron — you condense and consume a ${patterned ? "Heaven-Patterned 丹纹 " : ""}${formula.name} (${formula.cn})!`,
     { formula, chance, patterned, potency });
   result.messages.push(...applyAncientPill(c, formula.effect, potency, rng));
@@ -5847,7 +5871,9 @@ export function appraiseMysteryRelic(c, relicKey, rng = new RNG()) {
   if (!c.alive || !relic || c.spiritStones < relic.cost)
     return celestialResult(false, "Choose a mystery relic you can afford.");
   c.spiritStones -= relic.cost;
-  const skill = (c.soul + c.luck + (c.arraySkill || 0)) / 15;
+  const voidMoth = c.spiritInsects?.find(i => i.key === "void_moths");
+  const mothBonus = voidMoth ? 6 + (voidMoth.rank || 1) * 2 : 0;
+  const skill = (c.soul + c.luck + (c.arraySkill || 0)) / 15 + mothBonus;
   const score = rng.randint(1, 100) + skill + (relic.tier - 1) * 8;
   if (score >= 100) {
     c.starCores = (c.starCores || 0) + 1;

@@ -1471,6 +1471,10 @@ export function finishGridBattle(B) {
       ? `🏆 Victory — ${slain[0].name} is defeated! +${reward} spirit stones.`
       : `🏆 The field is yours — ${slain.length} foes felled! +${reward} spirit stones.`);
     if (slain.some(demonFoe)) c.karma += 2;
+    if (typeof E.gainWeaponIntent === "function") {
+      const wi = E.gainWeaponIntent(c, boss ? 12 : rng.randint(5, 9));
+      if (wi.messages?.length) lines.push(...wi.messages.map(m => `✦ ${m}`));
+    }
     if (boss) {
       lines.push(...E.acquireArtifact(c, E.randomArtifact(c, rng, rng.random() < 0.4 ? "Heaven" : null, { element: boss.element || null })));
       c.pills += rng.randint(1, 3); c.herbs += rng.randint(3, 8);

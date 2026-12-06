@@ -3160,7 +3160,7 @@ function testWave6ReviewFixes() {
   const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   assert(!/\bMeta\./.test(uiSrc), "web/ui.js must use lowercase meta.* (no undefined Meta.*)");
   assert(!/map:\s*["']peaks["']/.test(uiSrc), "web/ui.js must not pass unsupported map: 'peaks'");
-  const annalsIdx = uiSrc.indexOf("function openAnnals()");
+  const annalsIdx = uiSrc.indexOf("function openAnnals(");
   const starIdx = uiSrc.indexOf("E.currentConstellation(c)", annalsIdx);
   const earlyRet = uiSrc.indexOf("sheetBack(actWorld); return;", annalsIdx);
   assert(starIdx > annalsIdx && (earlyRet < 0 || starIdx < earlyRet), "openAnnals renders Star-Chart even when chronicle is empty");
@@ -3490,6 +3490,143 @@ function testWave7ReviewFixes() {
   assert(appRes.ok && appRes.reward === "artifact" && appRes.grade === "Heaven", `Tier 3 relic artifact branch rolls Heaven grade, got ${appRes.grade}`);
 }
 
+function testConsolidationSynergiesAndNavigation() {
+  const rng = new E.RNG(88001);
+  const c = L.bornCharacter(rng, "Nexus Lin", "male", { rootKey: "heavenly", physiqueKey: "swordheart" });
+  c.awakened = true; c.age = 42; c.realm = 6; c.spiritStones = 6000; c.herbs = 120;
+  c.soul = 70; c.comprehension = 70; c.luck = 60; c.alchemySkill = 30; c.arraySkill = 40;
+  c.abode = 3; c.abodeLocation = c.location;
+  W.ensureWorld(c, rng);
+
+  // 1. Cauldron Tier, Jade-Cloud Bees & Alchemy-Vessel Avatar boost standard alchemyChance without double-stacking ancient tox
+  const cAlch = structuredClone(c);
+  cAlch.soul = 30; cAlch.comprehension = 30; cAlch.alchemySkill = 5; cAlch.abode = 0; cAlch.cauldronTier = 0; cAlch.spiritInsects = []; cAlch.soulAvatar = null;
+  const recipe = D.PILL_RECIPES.find(r => r[3] <= 0.45) || D.PILL_RECIPES[D.PILL_RECIPES.length - 1];
+  const baseAlch = E.alchemySuccess(cAlch, recipe);
+  cAlch.cauldronTier = 2;
+  const caulAlch = E.alchemySuccess(cAlch, recipe);
+  assert(caulAlch > baseAlch + 0.07 && caulAlch < baseAlch + 0.09, `Tier 2 cauldron adds half bonus (+0.08) to standard alchemy (delta ${(caulAlch - baseAlch).toFixed(4)})`);
+  E.captureSpiritInsect(cAlch, "jade_bees");
+  const beeAlch = E.alchemySuccess(cAlch, recipe);
+  assert(beeAlch > caulAlch + 0.035, `Jade-Cloud Spirit Bees add +0.04 to standard alchemy (delta ${(beeAlch - caulAlch).toFixed(4)})`);
+  cAlch.soulAvatar = { key: "alchemy_vessel", tier: 2, post: "forage", dormantUntil: 0 };
+  const avAlch = E.alchemySuccess(cAlch, recipe);
+  assert(avAlch > beeAlch + 0.055, `Active Alchemy-Vessel Avatar adds +0.06 to alchemy (delta ${(avAlch - beeAlch).toFixed(4)})`);
+
+  // Cauldron reduces pillToxicity ONCE (both standard & ancient)
+  c.pillToxicity = 0; c.cauldronTier = 2; // toxReduce = 0.25
+  E.addPillToxicity(c, 8);
+  assert(Math.abs(c.pillToxicity - 6) < 1e-6, `Tier 2 cauldron reduces 8 tox by 25% once to 6, got ${c.pillToxicity}`);
+  // Soul Avatar cultivation bonus applies ONCE (only via celestialModifier on cultivate post, no double-stack)
+  c.soulAvatar = { key: "sword_shadow", tier: 2, post: "guard", dormantUntil: 0 };
+  const speedGuard = E.cultivationSpeed(c);
+  c.soulAvatar.post = "cultivate";
+  const speedCult = E.cultivationSpeed(c);
+  const avCultRatio = speedCult / speedGuard;
+  const expectedAv = 1 + D.AVATAR_BY_KEY.sword_shadow.cultBonus * 2;
+  assert(Math.abs(avCultRatio - expectedAv) < 0.03, `Cultivate-post avatar applies once (ratio ${avCultRatio.toFixed(4)} vs ~${expectedAv.toFixed(4)})`);
+
+  // 2. Active forage/alchemy_vessel avatar accelerates tickGarden & Pocket Grotto nurtures living Spirit Beast
+  c.gardenPlots = [{ seedKey: D.SPIRIT_SEEDS[0].key, plantedAge: c.age - 1, matureAge: c.age + 4, ready: false }];
+  c.grotto = { tier: 2, name: "Jade Grotto", essence: 40 };
+  c.beast = { name: "Cloudpaw", species: "Spirit Fox", alive: true, bond: 40, power: 100 };
+  c.soulAvatar = { key: "alchemy_vessel", tier: 1, post: "forage", dormantUntil: 0 };
+  E.tickGarden(c);
+  assert(c.gardenPlots[0].matureAge < c.age + 3, `Avatar + Grotto accelerate herb garden (matureAge=${c.gardenPlots[0].matureAge})`);
+  assert(c.beast.bond === 43 && c.beast.power === 103, `Tier 2 Grotto nurtures living beast (+3 bond, +3% power; got bond=${c.beast.bond}, power=${c.beast.power})`);
+
+  // 3. Regional Sentiment discounts/marks up market prices via marketMult
+  const loc = W.currentLoc(c);
+  loc.sentiment = 0;
+  const basePrice = E.pricePill(c, recipe[0]);
+  loc.sentiment = 60;
+  const lovedPrice = E.pricePill(c, recipe[0]);
+  loc.sentiment = -60;
+  const hatedPrice = E.pricePill(c, recipe[0]);
+  assert(lovedPrice < basePrice && hatedPrice > basePrice, `Regional sentiment shifts pill price (loved=${lovedPrice} < base=${basePrice} < hated=${hatedPrice})`);
+  loc.sentiment = 0;
+
+  // 4. Talisman Mastery feeds into and grows from standard inscribeTalisman
+  c.talismanSkill = 0; c.herbs = 50;
+  E.inscribeTalisman(c, D.TALISMAN_ORDER[0], new E.RNG(1));
+  assert(c.talismanSkill >= 1, `Standard talisman inscription raises talismanSkill (got ${c.talismanSkill})`);
+
+  // 5. Weapon Intent organically grows from trainTechnique, sparReward, and finishGridBattle win
+  c.weaponIntent = { style: null, exp: 0 };
+  L.trainTechnique(c, new E.RNG(2), c.techniques[0]);
+  const expAfterTrain = c.weaponIntent.exp;
+  assert(expAfterTrain >= 4 && c.weaponIntent.style, `trainTechnique grows Weapon Intent (exp=${expAfterTrain}, style=${c.weaponIntent.style})`);
+  E.sparReward(c, new E.RNG(3), "win");
+  assert(c.weaponIntent.exp > expAfterTrain, `sparReward grows Weapon Intent (${expAfterTrain} -> ${c.weaponIntent.exp})`);
+  const expBeforeGrid = c.weaponIntent.exp;
+  const B = G.createGridBattle(c, { enemies: [{ name: "Bandit", power: 10, hp: 10, maxHp: 10, atk: 5, def: 1, realm: 1 }], map: "ring" }, new E.RNG(4));
+  const foe = B.units.find(u => u.side === "enemy");
+  B.over = true; B.outcome = "win"; foe.alive = false; foe.hp = 0;
+  G.finishGridBattle(B);
+  assert(c.weaponIntent.exp >= expBeforeGrid + 5, `finishGridBattle win grows Weapon Intent (${expBeforeGrid} -> ${c.weaponIntent.exp})`);
+
+  // 6. Pocket Grotto boosts secludeInAbode intensity
+  const cNoGrotto = structuredClone(c); cNoGrotto.grotto = { tier: 0, name: null, essence: 0 }; cNoGrotto.qi = 0;
+  const cWithGrotto = structuredClone(c); cWithGrotto.grotto = { tier: 3, name: "Starlight Cave-Heaven", essence: 60 }; cWithGrotto.qi = 0;
+  L.secludeInAbode(cNoGrotto, new E.RNG(5));
+  L.secludeInAbode(cWithGrotto, new E.RNG(5));
+  assert(cWithGrotto.qi > cNoGrotto.qi * 1.15, `Pocket Grotto boosts secludeInAbode Qi (${cWithGrotto.qi.toFixed(1)} vs ${cNoGrotto.qi.toFixed(1)})`);
+
+  // 7. Regional Sentiment + Dao Academy + Lineage Tenet boost holdRecruitment
+  const cRecA = structuredClone(c);
+  cRecA.ownSect = { name: "Test Sect", prestige: 100, members: 5, alignment: "righteous", founded: 30, library: [] };
+  cRecA.lineageTenet = null;
+  W.locById(cRecA, cRecA.abodeLocation).sentiment = 0;
+  W.locById(cRecA, cRecA.abodeLocation).landmark = null;
+  const cRecB = structuredClone(cRecA);
+  cRecB.lineageTenet = "sword_hall";
+  W.locById(cRecB, cRecB.abodeLocation).sentiment = 30;
+  W.locById(cRecB, cRecB.abodeLocation).landmark = { key: "dao_academy", builderName: "Lin", builtAge: 35 };
+  L.holdRecruitment(cRecA, new E.RNG(7));
+  L.holdRecruitment(cRecB, new E.RNG(7));
+  assert(cRecB.ownSect.members > cRecA.ownSect.members, `Sentiment + Dao Academy + Tenet boost recruitment (${cRecB.ownSect.members} vs ${cRecA.ownSect.members})`);
+
+  // 8. Dao Academy landmark boosts divineStarChart Dao Insight
+  c.lastDivinationAge = -1; c.daoInsight = 0;
+  W.currentLoc(c).landmark = { key: "dao_academy", builderName: "Lin", builtAge: 35 };
+  E.divineStarChart(c, new E.RNG(8), "auspice_blade");
+  assert(c.daoInsight >= 5, `Dao Academy grants +5 Dao Insight on Star-Chart divination (got ${c.daoInsight})`);
+
+  // 9. Void-Moth Swarm boosts appraiseMysteryRelic score
+  let mothBetter = false;
+  for (let s = 1; s <= 40; s++) {
+    const a = structuredClone(c); a.spiritInsects = []; a.spiritStones = 1000;
+    const b = structuredClone(c); b.spiritInsects = [{ key: "void_moths", rank: 4, exp: 120 }]; b.spiritStones = 1000;
+    const ra = E.appraiseMysteryRelic(a, "cracked_embryo", new E.RNG(s));
+    const rb = E.appraiseMysteryRelic(b, "cracked_embryo", new E.RNG(s));
+    if (rb.reward !== ra.reward && (rb.reward === "star_core" || rb.reward === "formula" || rb.reward === "insect")) { mothBetter = true; break; }
+  }
+  assert(mothBetter, "Void-Moth Swarm elevates mystery relic appraisal tier outcomes");
+
+  // 10. Starfall Ore / White Tiger constellation elevates forgeArtifact grade
+  let elevated = false;
+  for (let s = 1; s <= 30; s++) {
+    const fa = structuredClone(c); fa.realm = 4; fa.activeFlame = null; fa.world.constellation = "black_tortoise"; fa.specialties = { ...(fa.specialties || {}), cloud_jade: 1 };
+    const fb = structuredClone(c); fb.realm = 4; fb.activeFlame = null; fb.world.constellation = "white_tiger"; fb.specialties = { ...(fb.specialties || {}), starfall_ore: 1 };
+    E.forgeArtifact(fa, new E.RNG(s), "cloud_jade", "weapon", "Plain");
+    E.forgeArtifact(fb, new E.RNG(s), "starfall_ore", "weapon", "Star");
+    const ga = fa.customArtifacts.at(-1).grade;
+    const gb = fb.customArtifacts.at(-1).grade;
+    if (ga !== gb && ["Mortal", "Spirit", "Earth", "Heaven"].indexOf(gb) > ["Mortal", "Spirit", "Earth", "Heaven"].indexOf(ga)) { elevated = true; break; }
+  }
+  assert(elevated, "White Tiger constellation / Starfall Ore elevates forged artifact grade");
+
+  // 11. UI navigation consolidation invariants
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const idxHtml = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+  assert((idxHtml.match(/data-tab="/g) || []).length === 5, "strictly 5 bottom tabs preserved");
+  assert(uiSrc.includes('["Cultivate", "Arts & Forge", "Daos", "Ascend & Legacy"]'), "openCultivate consolidated into 4 clean tabs");
+  assert(uiSrc.includes('["Chronicle", "Heavens & Era", "Threats & Rumors"]'), "openAnnals consolidated into 3 clean tabs");
+  assert(uiSrc.includes('["Market", "Trade & Relics", "Secrets & Bounties"]'), "openMarket consolidated into 3 clean tabs");
+  assert(uiSrc.includes("gc-arcane-row") && uiSrc.includes("Arcane Powers 秘法"), "grid combat groups arcane powers into dedicated row");
+  assert(!/\bMeta\./.test(uiSrc), "web/ui.js keeps strictly lowercase meta.*");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -3549,6 +3686,7 @@ try {
   test("wave 7 forbidden arcana & soul avatars: all 10 systems, avatar ally, swarm strike, weapon intent, forbidden arts, abyssal chasm, immortal talismans & samsara vault", testWave7ArcanaSystems);
   test("wave 7 narrative & art: 35 Gemini events/dialogues/sagas & 9 bespoke WebP artworks verified", testWave7NarrativeAndArt);
   test("wave 7 review fixes: vault eviction guard, insect rank/XP persistence, consign cap, forbidden targeting, abyss saga, legacy seat, repair cost, connected tribute & Heaven appraisal", testWave7ReviewFixes);
+  test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

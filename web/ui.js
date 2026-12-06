@@ -552,6 +552,7 @@ function menuSection(parent, title) {
 }
 
 function openCultivate(tab = "Cultivate") {
+  if (typeof tab !== "string") tab = "Cultivate";
   const c = state.c;
   openOverlay("Cultivate", body => {
     if (!c.awakened) { body.appendChild(el("p", "note", `Your spiritual root has not yet awakened. The Awakening Ceremony comes at age ${D.AWAKENING_AGE} — keep aging up.`)); return; }
@@ -598,9 +599,73 @@ function openCultivate(tab = "Cultivate") {
         body.appendChild(el("div", "w3-callout warn", `<strong>心境瓶颈 · ${escapeHtml(wall.name)} (${escapeHtml(wall.cn)})</strong><p>${escapeHtml(wall.hint)}</p>`));
       }
     }
-    segments(body, "Cultivation", ["Cultivate", "Arts & Forge", "Daos"], tab, openCultivate);
+    segments(body, "Cultivation", ["Cultivate", "Arts & Forge", "Daos", "Ascend & Legacy"], tab, openCultivate);
     if (tab === "Daos") {
       renderDaos(body);
+      // ---- Wave 6: Heavenly Vows, Karma Web, Three Corpses & Heart-Demon Crucible ----
+      const haze = Math.round(c.heartDemonHaze || 0);
+      const activeVows = c.vows || [];
+      const brokenVows = c.brokenVows || [];
+      const karmaOpen = (c.karmaLinks || []).filter(k => !k.settled);
+      collapsibleSection(body, "Heavenly Vows & Heart-Demon Crucible 誓言·心魔", "cult.vows", w => {
+        progress(w, `Heart-Demon Haze 心魔浊气${haze >= 60 ? " (focus clouded)" : ""}`, haze, 100, "hp", `${haze}/100`);
+        const canCrucible = haze >= 25 || brokenVows.length > 0;
+        const cbtn = el("button", "mbtn full" + (canCrucible ? " primary" : ""));
+        cbtn.innerHTML = `Enter Heart-Demon Crucible 斩心魔<small>${canCrucible ? "tactical duel vs Inner-Demon Shadow · purges all haze &amp; broken vows" : "requires 25+ Heart-Demon Haze or a broken vow"}</small>`;
+        applySplashBtn(cbtn, "ev_heart_demon");
+        cbtn.disabled = !canCrucible;
+        cbtn.onclick = () => {
+          const prep = E.prepareInnerDemonCrucible(c, state.rng);
+          logMessages(prep);
+          if (!prep.ok) return;
+          const foe = C.makeInnerDemonEnemy(c, state.rng);
+          startBattle(foe, { title: "Heart-Demon Crucible · 斩心魔", map: "ring", solo: true, nonLethal: true, noSpoils: true }, outcome => {
+            if (c.alive && outcome === "win") logMessages(E.resolveInnerDemonVictory(c, state.rng));
+            else if (c.alive) { c.innerDemonCrucible = null; logMessages(["Your Inner Demon laughs and recedes into the mist — your haze remains unbroken."]); }
+            renderProfile(); save(); if (!c.alive) checkDeath(); else openCultivate("Daos");
+          });
+        };
+        w.appendChild(cbtn);
+        if (c.realm >= 6) {
+          w.appendChild(el("div", "section-h", "Severing the Three Corpses 斩三尸"));
+          for (const cp of D.CORPSE_SEALS) {
+            const done = (c.severedCorpses || []).includes(cp.key);
+            const can = !done && c.realm >= cp.minRealm;
+            const r = el("div", "listrow" + (done ? " bound" : can ? "" : " disabled"));
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(cp.name)} (${escapeHtml(cp.cn)})${done ? " · SEVERED" : ""}</div><div class="lr-sub">${D.REALMS[cp.minRealm][0]}+ · ${escapeHtml(cp.blurb)}</div></div>`;
+            if (can) r.onclick = () => { logMessages(E.severCorpse(c, cp.key, state.rng)); renderProfile(); save(); openCultivate("Daos"); };
+            w.appendChild(r);
+          }
+        }
+        w.appendChild(el("div", "section-h", `Heavenly Dao Vows 天道誓言 (${activeVows.length}/2)`));
+        for (const v of activeVows) {
+          const key = typeof v === "string" ? v : v.key;
+          const spec = D.VOW_BY_KEY[key];
+          if (!spec) continue;
+          const r = el("div", "listrow bound");
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">✦ ${escapeHtml(spec.name)} (${escapeHtml(spec.cn)})</div><div class="lr-sub">${escapeHtml(spec.blurb)} · Rule: ${escapeHtml(spec.rule)}</div></div>`;
+          w.appendChild(r);
+        }
+        if (activeVows.length < 2) {
+          const taken = new Set([...activeVows, ...brokenVows].map(v => typeof v === "string" ? v : v.key));
+          for (const spec of D.HEAVENLY_VOWS) {
+            if (taken.has(spec.key)) continue;
+            const r = el("div", "listrow");
+            r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Swear: ${escapeHtml(spec.name)} (${escapeHtml(spec.cn)})</div><div class="lr-sub">${escapeHtml(spec.blurb)}</div></div>`;
+            r.onclick = () => { logMessages(E.swearHeavenlyVow(c, spec.key)); renderProfile(); save(); openCultivate("Daos"); };
+            w.appendChild(r);
+          }
+        }
+        if (karmaOpen.length) {
+          w.appendChild(el("div", "section-h", `Karmic Web 因果线 (${karmaOpen.length})`));
+          for (const kl of karmaOpen) {
+            const r = el("div", "listrow");
+            r.innerHTML = `<div class="lr-ava tint-jade">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${kl.kind === "debt" ? "Repay Debt" : "Claim Boon"} · ${escapeHtml(kl.npcName)}</div><div class="lr-sub">${escapeHtml(kl.reason)} · ${kl.kind === "debt" ? "25 💎" : "+25 💎"} &amp; +Karma</div></div>`;
+            r.onclick = () => { logMessages(E.settleKarmaLink(c, kl.id, state.rng)); renderProfile(); save(); openCultivate("Daos"); };
+            w.appendChild(r);
+          }
+        }
+      }, { count: haze >= 25 ? `Haze ${haze}` : `${activeVows.length}/2 vows`, startCollapsed: false });
       return;
     }
     if (tab === "Arts & Forge") {
@@ -612,6 +677,185 @@ function openCultivate(tab = "Cultivate") {
       addBtn(sg, "Fuse Scriptures 功法融合", canFuse ? "blend two arts into a composite Dao" : c.realm < 4 ? "needs Golden Core (Realm 4+)" : learnedCount < 2 ? "learn 2+ arts first" : "self-forged art cap reached", openFuseTech, { disabled: !canFuse });
       body.appendChild(sg);
       renderTechniques(body, () => openCultivate("Arts & Forge"));
+      // ---- Wave 7: Weapon Intent & Forbidden Taboo Arts (剑意·禁忌秘术) ----
+      const wi = E.weaponIntentInfo(c);
+      const knownForb = c.forbiddenArts || [];
+      collapsibleSection(body, "Weapon Intent & Forbidden Arts 剑意·禁忌", "cult.arcana", w => {
+        w.appendChild(infoRows([
+          ["Weapon Intent 器意", `${wi.name} (${wi.cn}) · Tier ${wi.tier}/4 (${c.weaponIntent?.exp || 0} exp)`],
+          ["Combat Edge", `+${Math.round(wi.pierce * 100)}% armor pierce · +${Math.round(wi.crit * 100)}% crit · +${Math.round(wi.execBonus * 100)}% execute (<35% HP)`],
+        ]));
+        w.appendChild(el("div", "section-h", `Forbidden Taboo Arts 禁忌秘术 (${knownForb.length}/${D.FORBIDDEN_ARTS.length})`));
+        for (const art of D.FORBIDDEN_ARTS) {
+          const has = knownForb.includes(art.key);
+          const can = !has && c.realm >= art.minRealm;
+          const r = el("div", "listrow" + (has ? " bound" : can ? "" : " disabled"));
+          r.innerHTML = `<div class="lr-ava tint-jade">${icon("flame", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(art.name)} (${escapeHtml(art.cn)})${has ? " · LEARNED" : ""}</div><div class="lr-sub">${D.REALMS[art.minRealm][0]}+ · −${art.lifeCost} yr life · +${art.hazeCost} Haze · ${escapeHtml(art.blurb)}</div></div>`;
+          if (can) r.onclick = () => { logMessages(E.learnForbiddenArt(c, art.key)); renderProfile(); save(); openCultivate("Arts & Forge"); };
+          w.appendChild(r);
+        }
+      }, { count: wi.tier > 0 ? wi.cn : `${knownForb.length} forbidden`, startCollapsed: false });
+      return;
+    }
+    if (tab === "Ascend & Legacy") {
+      // ---- Wave 6: Bloodline Awakening & Ancestral Physique (血脉觉醒) ----
+      const bl = c.bloodline && D.BLOODLINE_BY_KEY[c.bloodline.key];
+      collapsibleSection(body, "Ancestral Bloodline 血脉觉醒", "cult.bloodline", w => {
+        if (bl) {
+          const rankName = D.BLOODLINE_RANKS[(c.bloodline.rank || 1) - 1] || "Dormant";
+          w.appendChild(infoRows([
+            ["Bloodline", `${bl.name} (${bl.cn})`],
+            ["Rank & Purity", `${rankName} (Rank ${c.bloodline.rank}/4) · ${Math.round(c.bloodline.purity || 0)}%`],
+            ["Passive Resonance", `+${Math.round(bl.cultPerRank * c.bloodline.rank * 100)}% cult · +${Math.round(bl.atkPerRank * c.bloodline.rank * 100)}% atk · +${Math.round(bl.hpPerRank * c.bloodline.rank * 100)}% HP`],
+            ["Battle Burst", `${bl.burstName} (${bl.burstCn}) · once per tactical battle`],
+          ]));
+          progress(w, "Bloodline Purity 血脉纯度", c.bloodline.purity || 0, 100, "qi", `${Math.round(c.bloodline.purity || 0)}%`);
+          const stones = 75 * (c.bloodline.rank || 1);
+          const hasCore = (c.starCores || 0) > 0 || (c.specialties?.beast_core || 0) > 0;
+          const canTemper = (c.bloodline.purity || 0) < 100 && c.spiritStones >= stones && hasCore;
+          const tb = el("button", "mbtn full" + (canTemper ? " primary" : ""));
+          tb.innerHTML = `Temper Ancestral Bloodline 淬炼血脉<small>${(c.bloodline.purity || 0) >= 100 ? "sovereign purity attained" : `${stones} 💎 · 1 Star-Core (${c.starCores || 0}) or Beast Core (${c.specialties?.beast_core || 0})`}</small>`;
+          applySplashBtn(tb, "deed_bloodline_awaken");
+          tb.disabled = !canTemper;
+          tb.onclick = () => { const r = E.temperBloodline(c, state.rng); logMessages(r); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+          w.appendChild(tb);
+        } else {
+          w.appendChild(el("p", "note", `Your primordial bloodline slumbers unseen. Awaken it to unlock passive cultivation bonuses, a once-per-battle Bloodline Burst, and hereditary legacy for your heirs. Star-Cores held: <b>${c.starCores || 0}</b>.`));
+          const ab = el("button", "mbtn full primary");
+          ab.innerHTML = `Awaken Primordial Bloodline 觉醒先天血脉<small>free · stir your latent ancestral physique</small>`;
+          applySplashBtn(ab, "deed_bloodline_awaken");
+          ab.onclick = () => { const r = E.awakenBloodline(c, state.rng); logMessages(r); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+          w.appendChild(ab);
+        }
+      }, { count: bl ? `${D.BLOODLINE_RANKS[(c.bloodline.rank || 1) - 1]}` : "Latent", startCollapsed: false });
+
+      // ---- Wave 7: External Soul Avatar (身外化身) ----
+      const av = c.soulAvatar;
+      const avSpec = av && D.AVATAR_BY_KEY[av.key];
+      const avDormant = av && (av.dormantUntil || 0) > (c.age || 0);
+      collapsibleSection(body, "External Soul Avatar 身外化身", "cult.avatar", w => {
+        if (av && avSpec) {
+          w.appendChild(infoRows([
+            ["Incarnation", `${avSpec.name} (${avSpec.cn}) · Tier ${av.tier}/4`],
+            ["Status", avDormant ? `Dormant until Age ${av.dormantUntil} (soul-mending)` : `Active · Post: ${D.AVATAR_POST_BY_KEY[av.post]?.name || av.post}`],
+            ["Materials Held", `${c.spiritStones} 💎 · ${c.starCores || 0} Star-Cores · ${c.netherEssence || 0} Nether-Essence`],
+          ]));
+          if (avDormant) {
+            const canRepair = c.spiritStones >= 150 && ((c.netherEssence || 0) >= 1 || (c.starCores || 0) >= 1);
+            const rb = el("button", "mbtn full" + (canRepair ? " primary" : ""));
+            rb.innerHTML = `Mend Dormant Soul Avatar 唤醒化身<small>150 💎 · 1 Nether-Essence or 1 Star-Core (or wait until Age ${av.dormantUntil})</small>`;
+            rb.disabled = !canRepair;
+            rb.onclick = () => { logMessages(E.repairSoulAvatar(c)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(rb);
+          }
+          w.appendChild(el("div", "section-h", "Assign Avatar Post 化身职司"));
+          const pg = leafGrid(w);
+          for (const p of D.AVATAR_POSTS) {
+            pg.mk(p.name, p.blurb, () => { logMessages(E.setAvatarPost(c, p.key)); renderProfile(); save(); openCultivate("Ascend & Legacy"); }, { primary: av.post === p.key, disabled: av.post === p.key });
+          }
+          if (av.tier < 4) {
+            const upStones = 300 * av.tier, upNether = av.tier;
+            const canUp = c.spiritStones >= upStones && (c.netherEssence || 0) >= upNether;
+            const ub = el("button", "mbtn full" + (canUp ? " primary" : ""));
+            ub.innerHTML = `Refine Avatar → Tier ${av.tier + 1}<small>${upStones} 💎 · ${upNether} Nether-Essence</small>`;
+            applySplashBtn(ub, "deed_soul_avatar");
+            ub.disabled = !canUp;
+            ub.onclick = () => { logMessages(E.upgradeSoulAvatar(c)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(ub);
+          }
+        } else {
+          w.appendChild(el("p", "note", `Split a wisp of your spirit to forge a second body (Realm 4+, 300 💎, and 1 Star-Core or 2 Nether-Essence). Held: <b>${c.starCores || 0}</b> Star-Cores · <b>${c.netherEssence || 0}</b> Nether-Essence.`));
+          const canForge = c.realm >= 4 && c.spiritStones >= 300 && ((c.starCores || 0) >= 1 || (c.netherEssence || 0) >= 2);
+          for (const arch of D.AVATAR_ARCHETYPES) {
+            const r = el("div", "listrow" + (canForge ? "" : " disabled"));
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(arch.name)} (${escapeHtml(arch.cn)}) · ${arch.element}</div><div class="lr-sub">${escapeHtml(arch.blurb)}</div></div>`;
+            if (canForge) r.onclick = () => { logMessages(E.forgeSoulAvatar(c, arch.key)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(r);
+          }
+        }
+      }, { count: avSpec ? `T${av.tier} · ${avDormant ? "Dormant" : av.post}` : c.realm >= 4 ? "Ready" : "Realm 4+", startCollapsed: c.realm < 4 && !av });
+
+      // ---- Wave 6: Upper Nine Heavens Gate & Ascended Ancestors (九天仙门) ----
+      const immortals = meta.listAscendedImmortals();
+      const ascInfo = E.ascensionReadiness(c);
+      collapsibleSection(body, "Upper Nine Heavens 九天仙门", "cult.upper", w => {
+        if (c.ascensionProgress?.ascendedUpper) {
+          w.appendChild(el("p", "note", "✦ You have passed all three layers of the Upper Heavenly Gate and inscribed your name in the Immortal Hall of the Nine Heavens."));
+        } else if (c.realm >= 8) {
+          w.appendChild(el("p", "note", ascInfo.ready
+            ? (ascInfo.sensed ? `The <b>${escapeHtml(ascInfo.layer.name)} (${escapeHtml(ascInfo.layer.cn)})</b> stands open before you (Layer ${ascInfo.layer.layer}/3). ${escapeHtml(ascInfo.layer.blurb)}` : "Your Dao Heart and Mahayana foundation resonate with the Upper Firmament. Sense the Heavenly Gate to begin the 3-layer Ascension Gauntlet.")
+            : `Requirements for the Upper Gate: ${escapeHtml(ascInfo.requirements.join(" "))}`));
+          if (!ascInfo.sensed) {
+            const sb = el("button", "mbtn full" + (ascInfo.ready ? " primary" : ""));
+            sb.innerHTML = `Sense the Upper Nine Heavens 感应上界<small>${ascInfo.ready ? "open the 3-layer Ascension Gate" : "complete Mahayana requirements first"}</small>`;
+            applySplashBtn(sb, "saga_nine_heavens_ascension");
+            sb.disabled = !ascInfo.ready;
+            sb.onclick = () => { logMessages(E.senseUpperHeavens(c)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(sb);
+          } else if (ascInfo.layer) {
+            const lay = ascInfo.layer;
+            const cb = el("button", "mbtn full primary");
+            cb.innerHTML = `Challenge Layer ${lay.layer}: ${escapeHtml(lay.name)} (${escapeHtml(lay.cn)})<small>tactical boss trial · ${lay.layer}/3</small>`;
+            applySplashBtn(cb, "saga_nine_heavens_ascension");
+            cb.onclick = () => {
+              const guardian = C.makeAscensionGuardianEnemy(c, lay.layer, state.rng);
+              startBattle(guardian, { title: `Heavenly Gate · ${lay.name}`, map: "tribulation", solo: true, nonLethal: true, noSpoils: true }, outcome => {
+                if (c.alive) logMessages(E.resolveAscensionLayer(c, lay.layer, outcome === "win", state.rng));
+                renderProfile(); save(); if (!c.alive) checkDeath(); else openCultivate("Ascend & Legacy");
+              });
+            };
+            w.appendChild(cb);
+          }
+        } else {
+          w.appendChild(el("p", "note", "Reach Mahayana (Realm 9) to sense the three-layer Upper Heavenly Gate and enter the cross-life Immortal Hall."));
+        }
+        if (immortals.length) {
+          w.appendChild(el("div", "section-h", `Immortal Hall 飞升仙录 (${immortals.length})`));
+          for (const imm of immortals.slice(0, 4)) {
+            const canPray = !c.ancestorInvoked;
+            const r = el("div", "listrow" + (canPray ? "" : " disabled"));
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(imm.name)} · ${escapeHtml(imm.epithet || "Immortal Ancestor")}</div><div class="lr-sub">${canPray ? "Pray once per life: +Soul, +Luck, +Dao Heart, −15 Haze" : "Ancestor blessing already invoked in this life"}</div></div>`;
+            if (canPray) r.onclick = () => { logMessages(E.invokeAscendedAncestor(c, imm.id, state.rng)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(r);
+          }
+        }
+      }, { count: c.ascensionProgress?.ascendedUpper ? "Ascended" : ascInfo.sensed ? `Layer ${ascInfo.layer?.layer || 3}/3` : `${immortals.length} immortals`, startCollapsed: !ascInfo.sensed && c.realm < 8 && !immortals.length });
+
+      // ---- Wave 7: Samsara Mirror Vault (轮回镜宝库) ----
+      const vault = meta.listSamsaraVault();
+      collapsibleSection(body, "Samsara Mirror Vault 轮回镜宝库", "cult.samsara", w => {
+        w.appendChild(el("p", "note", `Enshrine up to 2 generational heirlooms (spare artifact, ancient pill formula, or spirit insect) beyond reincarnation. Future lives at Foundation+ (Realm 3+) may reclaim 1 heirloom per life.`));
+        if (vault.length) {
+          w.appendChild(el("div", "section-h", `Vaulted Heirlooms (${vault.length}/2)`));
+          for (const item of vault) {
+            const canClaim = c.realm >= 3 && !c.samsaraClaimed;
+            const r = el("div", "listrow" + (canClaim ? " bound" : " disabled"));
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)} (${escapeHtml(item.kind)})${item.insectData ? ` · Rank ${item.insectData.rank}` : ""}</div><div class="lr-sub">${canClaim ? `Enshrined by ${escapeHtml(item.ownerName || "Past Self")} · Tap to reclaim (1/life)` : c.samsaraClaimed ? "Already reclaimed an heirloom in this life" : "Requires Foundation Establishment (Realm 3+)"}</div></div>`;
+            if (canClaim) r.onclick = () => { logMessages(E.claimSamsaraHeirloom(c, item.id)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(r);
+            const relBtn = el("button", "mbtn full");
+            relBtn.innerHTML = `Release ${escapeHtml(item.label)} from Vault<small>frees a vault slot without destroying your inventory</small>`;
+            relBtn.onclick = () => { meta.removeSamsaraHeirloom(item.id); logMessages([`You release ${item.label} from the Samsara Mirror Vault, opening a vault slot.`]); renderProfile(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(relBtn);
+          }
+        }
+        const spareArts = (c.artifacts || []).filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
+        const storeOptions = [
+          ...spareArts.slice(0, 2).map(k => ({ kind: "artifact", key: k, label: E.artifactMeta(c, k)?.[1] || k })),
+          ...(c.ancientFormulas || []).slice(0, 2).map(k => ({ kind: "formula", key: k, label: D.ANCIENT_FORMULA_BY_KEY[k]?.name || k })),
+          ...(c.spiritInsects || []).slice(0, 2).map(i => ({ kind: "insect", key: i.key, label: D.INSECT_BY_KEY[i.key]?.name || i.key })),
+        ];
+        if (storeOptions.length) {
+          const vaultFull = vault.length >= 2;
+          w.appendChild(el("div", "section-h", vaultFull ? "Enshrine Heirloom (Vault Full 2/2)" : "Enshrine Heirloom 封存传世"));
+          for (const opt of storeOptions) {
+            const r = el("div", "listrow" + (vaultFull ? " disabled" : ""));
+            r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Store ${escapeHtml(opt.label)}</div><div class="lr-sub">${vaultFull ? "Vault full (2/2) — release a vaulted heirloom first" : `Moves ${escapeHtml(opt.kind)} into the cross-life Samsara Mirror Vault`}</div></div>`;
+            if (!vaultFull) r.onclick = () => { logMessages(E.storeInSamsaraVault(c, opt.kind, opt.key)); renderProfile(); save(); openCultivate("Ascend & Legacy"); };
+            w.appendChild(r);
+          }
+        }
+      }, { count: `${vault.length}/2`, startCollapsed: !vault.length });
       return;
     }
 
@@ -715,251 +959,6 @@ function openCultivate(tab = "Cultivate") {
         pw.appendChild(row);
       }
     }
-
-    // ---- Wave 6: Bloodline Awakening & Ancestral Physique (血脉觉醒) ----
-    const bl = c.bloodline && D.BLOODLINE_BY_KEY[c.bloodline.key];
-    collapsibleSection(body, "Ancestral Bloodline 血脉觉醒", "cult.bloodline", w => {
-      if (bl) {
-        const rankName = D.BLOODLINE_RANKS[(c.bloodline.rank || 1) - 1] || "Dormant";
-        w.appendChild(infoRows([
-          ["Bloodline", `${bl.name} (${bl.cn})`],
-          ["Rank & Purity", `${rankName} (Rank ${c.bloodline.rank}/4) · ${Math.round(c.bloodline.purity || 0)}%`],
-          ["Passive Resonance", `+${Math.round(bl.cultPerRank * c.bloodline.rank * 100)}% cult · +${Math.round(bl.atkPerRank * c.bloodline.rank * 100)}% atk · +${Math.round(bl.hpPerRank * c.bloodline.rank * 100)}% HP`],
-          ["Battle Burst", `${bl.burstName} (${bl.burstCn}) · once per tactical battle`],
-        ]));
-        progress(w, "Bloodline Purity 血脉纯度", c.bloodline.purity || 0, 100, "qi", `${Math.round(c.bloodline.purity || 0)}%`);
-        const stones = 75 * (c.bloodline.rank || 1);
-        const hasCore = (c.starCores || 0) > 0 || (c.specialties?.beast_core || 0) > 0;
-        const canTemper = (c.bloodline.purity || 0) < 100 && c.spiritStones >= stones && hasCore;
-        const tb = el("button", "mbtn full" + (canTemper ? " primary" : ""));
-        tb.innerHTML = `Temper Ancestral Bloodline 淬炼血脉<small>${(c.bloodline.purity || 0) >= 100 ? "sovereign purity attained" : `${stones} 💎 · 1 Star-Core (${c.starCores || 0}) or Beast Core (${c.specialties?.beast_core || 0})`}</small>`;
-        applySplashBtn(tb, "deed_bloodline_awaken");
-        tb.disabled = !canTemper;
-        tb.onclick = () => { const r = E.temperBloodline(c, state.rng); logMessages(r); renderProfile(); save(); openCultivate("Cultivate"); };
-        w.appendChild(tb);
-      } else {
-        w.appendChild(el("p", "note", `Your primordial bloodline slumbers unseen. Awaken it to unlock passive cultivation bonuses, a once-per-battle Bloodline Burst, and hereditary legacy for your heirs. Star-Cores held: <b>${c.starCores || 0}</b>.`));
-        const ab = el("button", "mbtn full primary");
-        ab.innerHTML = `Awaken Primordial Bloodline 觉醒先天血脉<small>free · stir your latent ancestral physique</small>`;
-        applySplashBtn(ab, "deed_bloodline_awaken");
-        ab.onclick = () => { const r = E.awakenBloodline(c, state.rng); logMessages(r); renderProfile(); save(); openCultivate("Cultivate"); };
-        w.appendChild(ab);
-      }
-    }, { count: bl ? `${D.BLOODLINE_RANKS[(c.bloodline.rank || 1) - 1]}` : "Latent", startCollapsed: !bl });
-
-    // ---- Wave 6: Heavenly Vows, Karma Web & Heart-Demon Crucible (天道誓言·斩心魔) ----
-    const haze = Math.round(c.heartDemonHaze || 0);
-    const activeVows = c.vows || [];
-    const brokenVows = c.brokenVows || [];
-    const karmaOpen = (c.karmaLinks || []).filter(k => !k.settled);
-    collapsibleSection(body, "Heavenly Vows & Heart-Demon Crucible 誓言·心魔", "cult.vows", w => {
-      progress(w, `Heart-Demon Haze 心魔浊气${haze >= 60 ? " (focus clouded)" : ""}`, haze, 100, "hp", `${haze}/100`);
-      const canCrucible = haze >= 25 || brokenVows.length > 0;
-      const cbtn = el("button", "mbtn full" + (canCrucible ? " primary" : ""));
-      cbtn.innerHTML = `Enter Heart-Demon Crucible 斩心魔<small>${canCrucible ? "tactical duel vs Inner-Demon Shadow · purges all haze &amp; broken vows" : "requires 25+ Heart-Demon Haze or a broken vow"}</small>`;
-      applySplashBtn(cbtn, "ev_heart_demon");
-      cbtn.disabled = !canCrucible;
-      cbtn.onclick = () => {
-        const prep = E.prepareInnerDemonCrucible(c, state.rng);
-        logMessages(prep);
-        if (!prep.ok) return;
-        const foe = C.makeInnerDemonEnemy(c, state.rng);
-        startBattle(foe, { title: "Heart-Demon Crucible · 斩心魔", map: "ring", solo: true, nonLethal: true, noSpoils: true }, outcome => {
-          if (c.alive && outcome === "win") logMessages(E.resolveInnerDemonVictory(c, state.rng));
-          else if (c.alive) { c.innerDemonCrucible = null; logMessages(["Your Inner Demon laughs and recedes into the mist — your haze remains unbroken."]); }
-          renderProfile(); save(); if (!c.alive) checkDeath(); else openCultivate("Cultivate");
-        });
-      };
-      w.appendChild(cbtn);
-      if (c.realm >= 6) {
-        w.appendChild(el("div", "section-h", "Severing the Three Corpses 斩三尸"));
-        for (const cp of D.CORPSE_SEALS) {
-          const done = (c.severedCorpses || []).includes(cp.key);
-          const can = !done && c.realm >= cp.minRealm;
-          const r = el("div", "listrow" + (done ? " bound" : can ? "" : " disabled"));
-          r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(cp.name)} (${escapeHtml(cp.cn)})${done ? " · SEVERED" : ""}</div><div class="lr-sub">${D.REALMS[cp.minRealm][0]}+ · ${escapeHtml(cp.blurb)}</div></div>`;
-          if (can) r.onclick = () => { logMessages(E.severCorpse(c, cp.key, state.rng)); renderProfile(); save(); openCultivate("Cultivate"); };
-          w.appendChild(r);
-        }
-      }
-      w.appendChild(el("div", "section-h", `Heavenly Dao Vows 天道誓言 (${activeVows.length}/2)`));
-      for (const v of activeVows) {
-        const key = typeof v === "string" ? v : v.key;
-        const spec = D.VOW_BY_KEY[key];
-        if (!spec) continue;
-        const r = el("div", "listrow bound");
-        r.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">✦ ${escapeHtml(spec.name)} (${escapeHtml(spec.cn)})</div><div class="lr-sub">${escapeHtml(spec.blurb)} · Rule: ${escapeHtml(spec.rule)}</div></div>`;
-        w.appendChild(r);
-      }
-      if (activeVows.length < 2) {
-        const taken = new Set([...activeVows, ...brokenVows].map(v => typeof v === "string" ? v : v.key));
-        for (const spec of D.HEAVENLY_VOWS) {
-          if (taken.has(spec.key)) continue;
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Swear: ${escapeHtml(spec.name)} (${escapeHtml(spec.cn)})</div><div class="lr-sub">${escapeHtml(spec.blurb)}</div></div>`;
-          r.onclick = () => { logMessages(E.swearHeavenlyVow(c, spec.key)); renderProfile(); save(); openCultivate("Cultivate"); };
-          w.appendChild(r);
-        }
-      }
-      if (karmaOpen.length) {
-        w.appendChild(el("div", "section-h", `Karmic Web 因果线 (${karmaOpen.length})`));
-        for (const kl of karmaOpen) {
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava tint-jade">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${kl.kind === "debt" ? "Repay Debt" : "Claim Boon"} · ${escapeHtml(kl.npcName)}</div><div class="lr-sub">${escapeHtml(kl.reason)} · ${kl.kind === "debt" ? "25 💎" : "+25 💎"} &amp; +Karma</div></div>`;
-          r.onclick = () => { logMessages(E.settleKarmaLink(c, kl.id, state.rng)); renderProfile(); save(); openCultivate("Cultivate"); };
-          w.appendChild(r);
-        }
-      }
-    }, { count: haze >= 25 ? `Haze ${haze}` : `${activeVows.length}/2 vows`, startCollapsed: haze < 25 && !activeVows.length && !karmaOpen.length });
-
-    // ---- Wave 6: Upper Nine Heavens Gate & Ascended Ancestors (九天仙门) ----
-    const immortals = meta.listAscendedImmortals();
-    const ascInfo = E.ascensionReadiness(c);
-    if (c.realm >= 8 || c.ascensionProgress?.sensed || immortals.length) {
-      collapsibleSection(body, "Upper Nine Heavens 九天仙门", "cult.upper", w => {
-        if (c.ascensionProgress?.ascendedUpper) {
-          w.appendChild(el("p", "note", "✦ You have passed all three layers of the Upper Heavenly Gate and inscribed your name in the Immortal Hall of the Nine Heavens."));
-        } else if (c.realm >= 8) {
-          w.appendChild(el("p", "note", ascInfo.ready
-            ? (ascInfo.sensed ? `The <b>${escapeHtml(ascInfo.layer.name)} (${escapeHtml(ascInfo.layer.cn)})</b> stands open before you (Layer ${ascInfo.layer.layer}/3). ${escapeHtml(ascInfo.layer.blurb)}` : "Your Dao Heart and Mahayana foundation resonate with the Upper Firmament. Sense the Heavenly Gate to begin the 3-layer Ascension Gauntlet.")
-            : `Requirements for the Upper Gate: ${escapeHtml(ascInfo.requirements.join(" "))}`));
-          if (!ascInfo.sensed) {
-            const sb = el("button", "mbtn full" + (ascInfo.ready ? " primary" : ""));
-            sb.innerHTML = `Sense the Upper Nine Heavens 感应上界<small>${ascInfo.ready ? "open the 3-layer Ascension Gate" : "complete Mahayana requirements first"}</small>`;
-            applySplashBtn(sb, "saga_nine_heavens_ascension");
-            sb.disabled = !ascInfo.ready;
-            sb.onclick = () => { logMessages(E.senseUpperHeavens(c)); renderProfile(); save(); openCultivate("Cultivate"); };
-            w.appendChild(sb);
-          } else if (ascInfo.layer) {
-            const lay = ascInfo.layer;
-            const cb = el("button", "mbtn full primary");
-            cb.innerHTML = `Challenge Layer ${lay.layer}: ${escapeHtml(lay.name)} (${escapeHtml(lay.cn)})<small>tactical boss trial · ${lay.layer}/3</small>`;
-            applySplashBtn(cb, "saga_nine_heavens_ascension");
-            cb.onclick = () => {
-              const guardian = C.makeAscensionGuardianEnemy(c, lay.layer, state.rng);
-              startBattle(guardian, { title: `Heavenly Gate · ${lay.name}`, map: "tribulation", solo: true, nonLethal: true, noSpoils: true }, outcome => {
-                if (c.alive) logMessages(E.resolveAscensionLayer(c, lay.layer, outcome === "win", state.rng));
-                renderProfile(); save(); if (!c.alive) checkDeath(); else openCultivate("Cultivate");
-              });
-            };
-            w.appendChild(cb);
-          }
-        }
-        if (immortals.length) {
-          w.appendChild(el("div", "section-h", `Immortal Hall 飞升仙录 (${immortals.length})`));
-          for (const imm of immortals.slice(0, 4)) {
-            const canPray = !c.ancestorInvoked;
-            const r = el("div", "listrow" + (canPray ? "" : " disabled"));
-            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(imm.name)} · ${escapeHtml(imm.epithet || "Immortal Ancestor")}</div><div class="lr-sub">${canPray ? "Pray once per life: +Soul, +Luck, +Dao Heart, −15 Haze" : "Ancestor blessing already invoked in this life"}</div></div>`;
-            if (canPray) r.onclick = () => { logMessages(E.invokeAscendedAncestor(c, imm.id, state.rng)); renderProfile(); save(); openCultivate("Cultivate"); };
-            w.appendChild(r);
-          }
-        }
-      }, { count: c.ascensionProgress?.ascendedUpper ? "Ascended" : ascInfo.sensed ? `Layer ${ascInfo.layer?.layer || 3}/3` : `${immortals.length} immortals`, startCollapsed: !ascInfo.sensed && c.realm < 9 });
-    }
-
-    // ---- Wave 7: External Soul Avatar (身外化身) ----
-    const av = c.soulAvatar;
-    const avSpec = av && D.AVATAR_BY_KEY[av.key];
-    const avDormant = av && (av.dormantUntil || 0) > (c.age || 0);
-    if (c.realm >= 4 || av) {
-      collapsibleSection(body, "External Soul Avatar 身外化身", "cult.avatar", w => {
-        if (av && avSpec) {
-          w.appendChild(infoRows([
-            ["Incarnation", `${avSpec.name} (${avSpec.cn}) · Tier ${av.tier}/4`],
-            ["Status", avDormant ? `Dormant until Age ${av.dormantUntil} (soul-mending)` : `Active · Post: ${D.AVATAR_POST_BY_KEY[av.post]?.name || av.post}`],
-            ["Materials Held", `${c.spiritStones} 💎 · ${c.starCores || 0} Star-Cores · ${c.netherEssence || 0} Nether-Essence`],
-          ]));
-          if (avDormant) {
-            const canRepair = c.spiritStones >= 150 && ((c.netherEssence || 0) >= 1 || (c.starCores || 0) >= 1);
-            const rb = el("button", "mbtn full" + (canRepair ? " primary" : ""));
-            rb.innerHTML = `Mend Dormant Soul Avatar 唤醒化身<small>150 💎 · 1 Nether-Essence or 1 Star-Core (or wait until Age ${av.dormantUntil})</small>`;
-            rb.disabled = !canRepair;
-            rb.onclick = () => { logMessages(E.repairSoulAvatar(c)); renderProfile(); save(); openCultivate("Cultivate"); };
-            w.appendChild(rb);
-          }
-          w.appendChild(el("div", "section-h", "Assign Avatar Post 化身职司"));
-          const pg = leafGrid(w);
-          for (const p of D.AVATAR_POSTS) {
-            pg.mk(p.name, p.blurb, () => { logMessages(E.setAvatarPost(c, p.key)); renderProfile(); save(); openCultivate("Cultivate"); }, { primary: av.post === p.key, disabled: av.post === p.key });
-          }
-          if (av.tier < 4) {
-            const upStones = 300 * av.tier, upNether = av.tier;
-            const canUp = c.spiritStones >= upStones && (c.netherEssence || 0) >= upNether;
-            const ub = el("button", "mbtn full" + (canUp ? " primary" : ""));
-            ub.innerHTML = `Refine Avatar → Tier ${av.tier + 1}<small>${upStones} 💎 · ${upNether} Nether-Essence</small>`;
-            applySplashBtn(ub, "deed_soul_avatar");
-            ub.disabled = !canUp;
-            ub.onclick = () => { logMessages(E.upgradeSoulAvatar(c)); renderProfile(); save(); openCultivate("Cultivate"); };
-            w.appendChild(ub);
-          }
-        } else {
-          w.appendChild(el("p", "note", `Split a wisp of your spirit to forge a second body (Realm 4+, 300 💎, and 1 Star-Core or 2 Nether-Essence). Held: <b>${c.starCores || 0}</b> Star-Cores · <b>${c.netherEssence || 0}</b> Nether-Essence.`));
-          const canForge = c.realm >= 4 && c.spiritStones >= 300 && ((c.starCores || 0) >= 1 || (c.netherEssence || 0) >= 2);
-          for (const arch of D.AVATAR_ARCHETYPES) {
-            const r = el("div", "listrow" + (canForge ? "" : " disabled"));
-            r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(arch.name)} (${escapeHtml(arch.cn)}) · ${arch.element}</div><div class="lr-sub">${escapeHtml(arch.blurb)}</div></div>`;
-            if (canForge) r.onclick = () => { logMessages(E.forgeSoulAvatar(c, arch.key)); renderProfile(); save(); openCultivate("Cultivate"); };
-            w.appendChild(r);
-          }
-        }
-      }, { count: avSpec ? `T${av.tier} · ${avDormant ? "Dormant" : av.post}` : "Unforged", startCollapsed: !av });
-    }
-
-    // ---- Wave 7: Weapon Intent & Forbidden Taboo Arts (剑意·禁忌秘术) ----
-    const wi = E.weaponIntentInfo(c);
-    const knownForb = c.forbiddenArts || [];
-    collapsibleSection(body, "Weapon Intent & Forbidden Arts 剑意·禁忌", "cult.arcana", w => {
-      w.appendChild(infoRows([
-        ["Weapon Intent 器意", `${wi.name} (${wi.cn}) · Tier ${wi.tier}/4 (${c.weaponIntent?.exp || 0} exp)`],
-        ["Combat Edge", `+${Math.round(wi.pierce * 100)}% armor pierce · +${Math.round(wi.crit * 100)}% crit · +${Math.round(wi.execBonus * 100)}% execute (<35% HP)`],
-      ]));
-      w.appendChild(el("div", "section-h", `Forbidden Taboo Arts 禁忌秘术 (${knownForb.length}/${D.FORBIDDEN_ARTS.length})`));
-      for (const art of D.FORBIDDEN_ARTS) {
-        const has = knownForb.includes(art.key);
-        const can = !has && c.realm >= art.minRealm;
-        const r = el("div", "listrow" + (has ? " bound" : can ? "" : " disabled"));
-        r.innerHTML = `<div class="lr-ava tint-jade">${icon("flame", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(art.name)} (${escapeHtml(art.cn)})${has ? " · LEARNED" : ""}</div><div class="lr-sub">${D.REALMS[art.minRealm][0]}+ · −${art.lifeCost} yr life · +${art.hazeCost} Haze · ${escapeHtml(art.blurb)}</div></div>`;
-        if (can) r.onclick = () => { logMessages(E.learnForbiddenArt(c, art.key)); renderProfile(); save(); openCultivate("Cultivate"); };
-        w.appendChild(r);
-      }
-    }, { count: wi.tier > 0 ? wi.cn : `${knownForb.length} forbidden`, startCollapsed: wi.tier === 0 && !knownForb.length });
-
-    // ---- Wave 7: Samsara Mirror Vault (轮回镜宝库) ----
-    const vault = meta.listSamsaraVault();
-    collapsibleSection(body, "Samsara Mirror Vault 轮回镜宝库", "cult.samsara", w => {
-      w.appendChild(el("p", "note", `Enshrine up to 2 generational heirlooms (spare artifact, ancient pill formula, or spirit insect) beyond reincarnation. Future lives at Foundation+ (Realm 3+) may reclaim 1 heirloom per life.`));
-      if (vault.length) {
-        w.appendChild(el("div", "section-h", `Vaulted Heirlooms (${vault.length}/2)`));
-        for (const item of vault) {
-          const canClaim = c.realm >= 3 && !c.samsaraClaimed;
-          const r = el("div", "listrow" + (canClaim ? " bound" : " disabled"));
-          r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)} (${escapeHtml(item.kind)})${item.insectData ? ` · Rank ${item.insectData.rank}` : ""}</div><div class="lr-sub">${canClaim ? `Enshrined by ${escapeHtml(item.ownerName || "Past Self")} · Tap to reclaim (1/life)` : c.samsaraClaimed ? "Already reclaimed an heirloom in this life" : "Requires Foundation Establishment (Realm 3+)"}</div></div>`;
-          if (canClaim) r.onclick = () => { logMessages(E.claimSamsaraHeirloom(c, item.id)); renderProfile(); save(); openCultivate("Cultivate"); };
-          w.appendChild(r);
-          const relBtn = el("button", "mbtn full");
-          relBtn.innerHTML = `Release ${escapeHtml(item.label)} from Vault<small>frees a vault slot without destroying your inventory</small>`;
-          relBtn.onclick = () => { meta.removeSamsaraHeirloom(item.id); logMessages([`You release ${item.label} from the Samsara Mirror Vault, opening a vault slot.`]); renderProfile(); openCultivate("Cultivate"); };
-          w.appendChild(relBtn);
-        }
-      }
-      const spareArts = (c.artifacts || []).filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
-      const storeOptions = [
-        ...spareArts.slice(0, 2).map(k => ({ kind: "artifact", key: k, label: E.artifactMeta(c, k)?.[1] || k })),
-        ...(c.ancientFormulas || []).slice(0, 2).map(k => ({ kind: "formula", key: k, label: D.ANCIENT_FORMULA_BY_KEY[k]?.name || k })),
-        ...(c.spiritInsects || []).slice(0, 2).map(i => ({ kind: "insect", key: i.key, label: D.INSECT_BY_KEY[i.key]?.name || i.key })),
-      ];
-      if (storeOptions.length) {
-        const vaultFull = vault.length >= 2;
-        w.appendChild(el("div", "section-h", vaultFull ? "Enshrine Heirloom (Vault Full 2/2)" : "Enshrine Heirloom 封存传世"));
-        for (const opt of storeOptions) {
-          const r = el("div", "listrow" + (vaultFull ? " disabled" : ""));
-          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Store ${escapeHtml(opt.label)}</div><div class="lr-sub">${vaultFull ? "Vault full (2/2) — release a vaulted heirloom first" : `Moves ${escapeHtml(opt.kind)} into the cross-life Samsara Mirror Vault`}</div></div>`;
-          if (!vaultFull) r.onclick = () => { logMessages(E.storeInSamsaraVault(c, opt.kind, opt.key)); renderProfile(); save(); openCultivate("Cultivate"); };
-          w.appendChild(r);
-        }
-      }
-    }, { count: `${vault.length}/2`, startCollapsed: !vault.length });
   });
 }
 // Reusable compact filter pill bar with accessible aria-pressed toggles.
@@ -1892,20 +1891,20 @@ function openActivities() {
     body.appendChild(banner);
 
     const explore = leafGrid(menuSection(body, "Explore & Fight"));
-    explore.mk("Adventure", gHere ? `${gHere.name} · wander · hunt · delve` : "wander · hunt · delve · duel", actAdventure, { full: true, primary: !!gHere });
+    explore.mk("Adventure", gHere ? `${gHere.name} · delve · abyssal chasm` : "wander · delve · abyssal chasm · duel", actAdventure, { full: true, primary: !!gHere });
     const training = leafGrid(menuSection(body, "Training & Craft"));
     training.mk("Training", "train · study · recover", actTrain);
     training.mk("Refine your Presence", c.age < AGE_MIN.mingle ? `from age ${AGE_MIN.mingle}` : "raise Charm",
       () => runTimed(() => L.refinePresence(c, state.rng), "social", { stay: openActivities }),
       { disabled: c.age < AGE_MIN.mingle, deed: "social", splash: "deed_refine_presence" });
-    training.mk("Refine Pills", noCraft ? `from age ${AGE_MIN.alchemy}` : `${c.herbs} herbs`, openAlchemy, { disabled: noCraft });
-    training.mk("Talismans & Arrays", noCraft ? `from age ${AGE_MIN.alchemy}` : `符阵 · array ${Math.round(c.arraySkill || 0)}`, () => openTalismans("Talismans"), { disabled: noCraft });
+    training.mk("Refine Pills", noCraft ? `from age ${AGE_MIN.alchemy}` : `${c.herbs} herbs · ancient formulas · flames`, openAlchemy, { disabled: noCraft });
+    training.mk("Talismans & Arrays", noCraft ? `from age ${AGE_MIN.alchemy}` : `符阵 · scrolls · array ${Math.round(c.arraySkill || 0)}`, () => openTalismans("Talismans"), { disabled: noCraft });
     const estate = leafGrid(menuSection(body, "Estate & Market"));
-    estate.mk("Cave Abode", ab ? ab[1] : "establish a home base", openAbode);
-    estate.mk("Market & Secrets", W.hasMarket(c) ? `坊市·天机阁 · ${c.spiritStones} stones` : "find a market town", () => openMarket("Market"));
-    estate.mk("Equipment & Beast", "gear · trove · spirit beast", openAssets, { full: true });
+    estate.mk("Cave Abode", ab ? `${ab[1]}${c.grotto?.tier ? ` · Grotto T${c.grotto.tier}` : ""}` : "abode · garden · pocket grotto", openAbode);
+    estate.mk("Market & Secrets", W.hasMarket(c) ? `坊市·鉴宝·天机 · ${c.spiritStones} stones` : "find a market town", () => openMarket("Market"));
+    estate.mk("Equipment & Beast", "gear · puppet · spirit insects · beast", openAssets, { full: true });
     const realm = leafGrid(menuSection(body, "Realm & Sagas"));
-    realm.mk("The Wider World", "Heaven Board · annals · sects", actWorld);
+    realm.mk("The Wider World", "Heaven Board · star-chart · annals · sects", actWorld);
     const count = Ev.activeSagas(c).length;
     realm.mk("Sagas", count ? `${count} active` : "view your storylines", openSagas);
   });
@@ -2136,62 +2135,129 @@ function annalMeta(e) {
   if (m) return m;
   return { glyph: (e && e.glyph) || "scroll", tint: "", cat: "world", tag: "World" };
 }
-function openAnnals() {
+function openAnnals(tab = "Chronicle") {
+  if (typeof tab !== "string") tab = "Chronicle";
   const c = state.c;
+  const curStar = E.currentConstellation(c);
+  const curOmen = E.activeOmen(c);
+  const starfalls = E.activeStarfalls(c);
+  const asm = E.currentAssembly(c);
+  const asmRoll = meta.listAssemblyChampions();
+  const actCals = E.activeCalamities(c);
+  const rumors = (c.world?.rumors || []).slice(0, 6);
+  const actG = E.activeGatherings(c), upG = E.upcomingGatherings(c);
+  const echoes = (c.world?.echoes || []).filter(e => !e.resolved && !e.conquered);
+  const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
   openOverlay("Annals of the Realm 风云录", body => {
-    const log = ((c.world && c.world.chronicle) || []).slice().reverse();
-    const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
-    body.appendChild(el("p", "note", log.length
-      ? `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`
-      : "The realm's history is yet unwritten. As the years turn, its cultivators will feud, swear brotherhood, duel, rise and fall — and their deeds will be set down here for you to follow."));
-    // Wave 6 Celestial Observatory, Starfalls & Grand Daoist Assembly (星象命盘·群仙大会)
-    const curStar = E.currentConstellation(c);
-    const curOmen = E.activeOmen(c);
-    const starfalls = E.activeStarfalls(c);
-    const asm = E.currentAssembly(c);
-    const asmRoll = meta.listAssemblyChampions();
-    collapsibleSection(body, "Celestial Star-Chart & Grand Assembly 星象·群仙会", "annals.celestial", w => {
-      w.appendChild(infoRows([
-        ["Constellation 星象", `${curStar.name} (${curStar.cn}) · ${curStar.element}`],
-        ["Celestial Influence", curStar.blurb],
-        ["Active Omen Seal", curOmen ? `${curOmen.name} (${curOmen.cn}) — ${curOmen.blurb}` : "None divined this year"],
-        ["Star-Cores Held 星核", `${c.starCores || 0}`],
-      ]));
-      const canDiv = c.lastDivinationAge !== c.age;
-      const dv = el("button", "mbtn full" + (canDiv ? " primary" : ""));
-      dv.innerHTML = `Divine the Star-Chart 观星推演<small>${canDiv ? "1/yr · draw an Omen Seal &amp; reveal Starfall Craters" : "already read the heavens this year"}</small>`;
-      applySplashBtn(dv, "deed_star_divine");
-      dv.disabled = !canDiv;
-      dv.onclick = () => { logMessages(E.divineStarChart(c, state.rng)); renderProfile(); save(); openAnnals(); };
-      w.appendChild(dv);
-      if (starfalls.length) {
-        w.appendChild(el("div", "section-h", `Active Starfall Craters 星陨坑 (${starfalls.length})`));
-        for (const sf of starfalls) {
-          const r = el("div", "listrow bound");
-          r.innerHTML = `<div class="lr-ava tint-gold">${itemIconHtml("specialty", "star_core")}</div><div class="lr-main"><div class="lr-title">🌠 Starfall at ${escapeHtml(sf.locName)}</div><div class="lr-sub">${sf.starCores} Star-Core${sf.starCores === 1 ? "" : "s"} · fades in ${Math.max(1, sf.expiresAge - c.age)} yr · Tap to travel &amp; harvest</div></div>`;
-          r.onclick = () => openLocationCard(sf.locId);
+    segments(body, "Annals of the Realm", ["Chronicle", "Heavens & Era", "Threats & Rumors"], tab, openAnnals);
+    // Compact live realm pulse bar so urgent alerts are visible on every tab without cluttering the Chronicle
+    const alerts = [];
+    if (starfalls.length) alerts.push(`🌠 ${starfalls.length} Starfall${starfalls.length > 1 ? "s" : ""}`);
+    if (asm && asm.active) alerts.push("🏮 Grand Assembly OPEN");
+    if (actCals.length) alerts.push(`☄ ${actCals.length} Calamity`);
+    if (actG.length) alerts.push(`✦ ${actG.length} Gathering`);
+    if (alerts.length) {
+      const pulse = el("p", "note", `<b>Live Realm Pulse:</b> ${alerts.join(" · ")} · Constellation: <b>${escapeHtml(curStar.name)} (${escapeHtml(curStar.cn)})</b>.`);
+      body.appendChild(pulse);
+    }
+
+    if (tab === "Heavens & Era") {
+      // Wave 6 Celestial Observatory, Starfalls & Grand Daoist Assembly (星象命盘·群仙大会)
+      collapsibleSection(body, "Celestial Star-Chart & Grand Assembly 星象·群仙会", "annals.celestial", w => {
+        w.appendChild(infoRows([
+          ["Constellation 星象", `${curStar.name} (${curStar.cn}) · ${curStar.element}`],
+          ["Celestial Influence", curStar.blurb],
+          ["Active Omen Seal", curOmen ? `${curOmen.name} (${curOmen.cn}) — ${curOmen.blurb}` : "None divined this year"],
+          ["Star-Cores Held 星核", `${c.starCores || 0}`],
+        ]));
+        const canDiv = c.lastDivinationAge !== c.age;
+        const dv = el("button", "mbtn full" + (canDiv ? " primary" : ""));
+        dv.innerHTML = `Divine the Star-Chart 观星推演<small>${canDiv ? "1/yr · draw an Omen Seal &amp; reveal Starfall Craters" : "already read the heavens this year"}</small>`;
+        applySplashBtn(dv, "deed_star_divine");
+        dv.disabled = !canDiv;
+        dv.onclick = () => { logMessages(E.divineStarChart(c, state.rng)); renderProfile(); save(); openAnnals("Heavens & Era"); };
+        w.appendChild(dv);
+        if (starfalls.length) {
+          w.appendChild(el("div", "section-h", `Active Starfall Craters 星陨坑 (${starfalls.length})`));
+          for (const sf of starfalls) {
+            const r = el("div", "listrow bound");
+            r.innerHTML = `<div class="lr-ava tint-gold">${itemIconHtml("specialty", "star_core")}</div><div class="lr-main"><div class="lr-title">🌠 Starfall at ${escapeHtml(sf.locName)}</div><div class="lr-sub">${sf.starCores} Star-Core${sf.starCores === 1 ? "" : "s"} · fades in ${Math.max(1, sf.expiresAge - c.age)} yr · Tap to travel &amp; harvest</div></div>`;
+            r.onclick = () => openLocationCard(sf.locId);
+            w.appendChild(r);
+          }
+        }
+        if (asm) {
+          const asmLoc = asm.locId != null ? W.locById(c, asm.locId) : null;
+          const r = el("div", "listrow" + (asm.active ? " bound" : ""));
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon("trophy", { size: 16 })}</div><div class="lr-main"><div class="lr-title">🏮 Grand Daoist Assembly 群仙大会${asm.active ? " · OPEN NOW" : ""}</div><div class="lr-sub">${asm.active ? `Hosted at ${escapeHtml(asm.locName || "Realm Capital")} · Tap to compete!` : asmLoc ? `Convenes next year (Age ${asm.nextYear}) at ${escapeHtml(asmLoc.name)}` : `Next 12-year cycle opens at Age ${asm.nextYear}`}</div></div>`;
+          if (asm.locId != null) r.onclick = () => openLocationCard(asm.locId);
           w.appendChild(r);
         }
-      }
-      if (asm) {
-        const asmLoc = asm.locId != null ? W.locById(c, asm.locId) : null;
-        const r = el("div", "listrow" + (asm.active ? " bound" : ""));
-        r.innerHTML = `<div class="lr-ava tint-gold">${icon("trophy", { size: 16 })}</div><div class="lr-main"><div class="lr-title">🏮 Grand Daoist Assembly 群仙大会${asm.active ? " · OPEN NOW" : ""}</div><div class="lr-sub">${asm.active ? `Hosted at ${escapeHtml(asm.locName || "Realm Capital")} · Tap to compete!` : asmLoc ? `Convenes next year (Age ${asm.nextYear}) at ${escapeHtml(asmLoc.name)}` : `Next 12-year cycle opens at Age ${asm.nextYear}`}</div></div>`;
-        if (asm.locId != null) r.onclick = () => openLocationCard(asm.locId);
-        w.appendChild(r);
-      }
-      if (asmRoll.length) {
-        w.appendChild(el("div", "section-h", "Assembly Roll of Honor 群仙榜"));
-        for (const ch of asmRoll.slice(0, 4)) {
-          w.appendChild(el("p", "note", `✦ <b>${escapeHtml(ch.name)}</b> — ${escapeHtml(D.ASSEMBLY_BRACKET_BY_KEY[ch.bracket]?.name || ch.bracket)} at ${escapeHtml(ch.locName || "the Realm")} (Age ${ch.year})`));
+        if (asmRoll.length) {
+          w.appendChild(el("div", "section-h", "Assembly Roll of Honor 群仙榜"));
+          for (const ch of asmRoll.slice(0, 4)) {
+            w.appendChild(el("p", "note", `✦ <b>${escapeHtml(ch.name)}</b> — ${escapeHtml(D.ASSEMBLY_BRACKET_BY_KEY[ch.bracket]?.name || ch.bracket)} at ${escapeHtml(ch.locName || "the Realm")} (Age ${ch.year})`));
+          }
         }
+      }, { count: starfalls.length ? `${starfalls.length} starfall` : curStar.cn, startCollapsed: false });
+
+      // Wave 5 Heavenly Mandate & Era Steering (天时感应·改换纪元)
+      const em = c.world?.eraMomentum || { era: null, score: 0 };
+      const eraHist = (c.world?.eraHistory || []).slice(0, 5);
+      collapsibleSection(body, "Heavenly Mandate & Era Steering 天时·纪元", "annals.era", w => {
+        const curEra = D.eraAt(c.era);
+        w.appendChild(el("p", "note", `Current Era: <b>${escapeHtml(curEra[1])} (${escapeHtml(curEra[2])})</b>.${em.era ? ` Era Momentum toward <b>${escapeHtml(D.eraAt(em.era)[1])}</b>: <b>${em.score}/100</b>.` : ""} Great cultivators (Realm 6+) may perform celestial rituals to steer Heaven's tide.`));
+        for (const rt of D.ERA_RITUALS) {
+          const isCurrent = c.era === rt.targetEra;
+          const can = !isCurrent && c.realm >= rt.minRealm && (c.arraySkill || 0) >= rt.minArray &&
+            c.spiritStones >= rt.stones && c.herbs >= rt.herbs &&
+            c.karma >= rt.karmaReq && (rt.maxKarma == null || c.karma <= rt.maxKarma);
+          const r = el("div", "listrow" + (isCurrent ? " bound" : can ? "" : " disabled"));
+          r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rt.name)} (${escapeHtml(rt.cn)})${isCurrent ? " · ACTIVE ERA" : ""}</div><div class="lr-sub">${D.REALMS[rt.minRealm][0]} · Array ${rt.minArray}+ · ${rt.stones} 💎 · ${rt.herbs} 🌿 · +${rt.momentum} momentum · ${escapeHtml(rt.blurb)}</div></div>`;
+          if (can) r.onclick = () => { logMessages(E.performEraRitual(c, rt.key, state.rng)); renderProfile(); save(); openAnnals("Heavens & Era"); };
+          w.appendChild(r);
+        }
+        if (eraHist.length) {
+          w.appendChild(el("div", "section-h", "Historic Turning Points 纪年铭刻"));
+          for (const h of eraHist) w.appendChild(el("p", "note", `· Year ${h.y ?? h.age ?? c.age}: ${escapeHtml(h.text)}`));
+        }
+      }, { count: D.eraAt(c.era)[2], startCollapsed: c.realm < 6 && !em.score });
+
+      // Wave 3 Realm Calendar (active/upcoming Grand Gatherings) & Past-Life Echoes
+      if (actG.length || upG.length || echoes.length) {
+        collapsibleSection(body, "Realm Calendar & Echoes 盛会·遗迹", "annals.calendar", w => {
+          for (const g of actG) {
+            const loc = W.locById(c, g.locId);
+            const r = el("div", "listrow bound");
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">✦ LIVE: ${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · ends in ${Math.max(1, g.endAge - c.age)} yr</div></div>`;
+            r.onclick = () => openLocationCard(g.locId);
+            w.appendChild(r);
+          }
+          for (const g of upG) {
+            const loc = W.locById(c, g.locId);
+            const r = el("div", "listrow");
+            r.innerHTML = `<div class="lr-ava">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · opens in ${Math.max(1, g.startAge - c.age)} yr</div></div>`;
+            r.onclick = () => openLocationCard(g.locId);
+            w.appendChild(r);
+          }
+          for (const ec of echoes) {
+            const loc = W.locById(c, ec.locId);
+            const r = el("div", "listrow");
+            r.innerHTML = `<div class="lr-ava tint-gold">${icon("ruin", { size: 16 })}</div><div class="lr-main"><div class="lr-title">前世遗迹 · Will of ${escapeHtml(ec.name)}</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Ancient Ruins")} · ${D.REALMS[ec.realm || 0]?.[0] || "Immortal"} echo</div></div>`;
+            r.onclick = () => openLocationCard(ec.locId);
+            w.appendChild(r);
+          }
+        }, { count: actG.length + upG.length + echoes.length, startCollapsed: false });
       }
-    }, { count: starfalls.length ? `${starfalls.length} starfall` : curStar.cn, startCollapsed: false });
-    // Wave 5 Active World Calamities & Living Rumors
-    const actCals = E.activeCalamities(c);
-    const rumors = (c.world?.rumors || []).slice(0, 6);
-    if (actCals.length || rumors.length) {
+      sheetBack(actWorld);
+      return;
+    }
+
+    if (tab === "Threats & Rumors") {
       collapsibleSection(body, "World Calamities & Rumors 天灾·传闻", "annals.calamities", w => {
+        if (!actCals.length && !rumors.length) {
+          w.appendChild(el("p", "note", "The Nine Heavens rest quiet this season — no active calamities or fresh teahouse rumors."));
+        }
         for (const cal of actCals) {
           const sp = D.CALAMITY_BY_KEY[cal.key];
           const origin = W.locById(c, cal.locId);
@@ -2207,61 +2273,20 @@ function openAnnals() {
           if (rm.locId != null) r.onclick = () => openLocationCard(rm.locId);
           w.appendChild(r);
         }
-      }, { count: actCals.length ? `${actCals.length} active` : rumors.length, startCollapsed: !actCals.length });
+      }, { count: actCals.length ? `${actCals.length} active` : rumors.length, startCollapsed: false });
+
+      collapsibleSection(body, "Demonic Menaces 魔患", "annals.demons", w => {
+        if (!demons.length) w.appendChild(el("p", "note", "No notorious demonic cultivators are known to stalk the realm right now."));
+        else demons.sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 6).forEach(n => w.appendChild(denizenRow(n)));
+      }, { count: demons.length, startCollapsed: false });
+      sheetBack(actWorld);
+      return;
     }
-    // Wave 5 Heavenly Mandate & Era Steering (天时感应·改换纪元)
-    const em = c.world?.eraMomentum || { era: null, score: 0 };
-    const eraHist = (c.world?.eraHistory || []).slice(0, 5);
-    collapsibleSection(body, "Heavenly Mandate & Era Steering 天时·纪元", "annals.era", w => {
-      const curEra = D.eraAt(c.era);
-      w.appendChild(el("p", "note", `Current Era: <b>${escapeHtml(curEra[1])} (${escapeHtml(curEra[2])})</b>.${em.era ? ` Era Momentum toward <b>${escapeHtml(D.eraAt(em.era)[1])}</b>: <b>${em.score}/100</b>.` : ""} Great cultivators (Realm 6+) may perform celestial rituals to steer Heaven's tide.`));
-      for (const rt of D.ERA_RITUALS) {
-        const isCurrent = c.era === rt.targetEra;
-        const can = !isCurrent && c.realm >= rt.minRealm && (c.arraySkill || 0) >= rt.minArray &&
-          c.spiritStones >= rt.stones && c.herbs >= rt.herbs &&
-          c.karma >= rt.karmaReq && (rt.maxKarma == null || c.karma <= rt.maxKarma);
-        const r = el("div", "listrow" + (isCurrent ? " bound" : can ? "" : " disabled"));
-        r.innerHTML = `<div class="lr-ava tint-gold">${icon("dao", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(rt.name)} (${escapeHtml(rt.cn)})${isCurrent ? " · ACTIVE ERA" : ""}</div><div class="lr-sub">${D.REALMS[rt.minRealm][0]} · Array ${rt.minArray}+ · ${rt.stones} 💎 · ${rt.herbs} 🌿 · +${rt.momentum} momentum · ${escapeHtml(rt.blurb)}</div></div>`;
-        if (can) r.onclick = () => { logMessages(E.performEraRitual(c, rt.key, state.rng)); renderProfile(); save(); openAnnals(); };
-        w.appendChild(r);
-      }
-      if (eraHist.length) {
-        w.appendChild(el("div", "section-h", "Historic Turning Points 纪年铭刻"));
-        for (const h of eraHist) w.appendChild(el("p", "note", `· Year ${h.y ?? h.age ?? c.age}: ${escapeHtml(h.text)}`));
-      }
-    }, { count: D.eraAt(c.era)[2], startCollapsed: c.realm < 6 && !em.score });
-    // Wave 3 Realm Calendar (active/upcoming Grand Gatherings) & Past-Life Echoes
-    const actG = E.activeGatherings(c), upG = E.upcomingGatherings(c), echoes = (c.world?.echoes || []).filter(e => !e.resolved && !e.conquered);
-    if (actG.length || upG.length || echoes.length) {
-      collapsibleSection(body, "Realm Calendar & Echoes 盛会·遗迹", "annals.calendar", w => {
-        for (const g of actG) {
-          const loc = W.locById(c, g.locId);
-          const r = el("div", "listrow bound");
-          r.innerHTML = `<div class="lr-ava tint-gold">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">✦ LIVE: ${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · ends in ${Math.max(1, g.endAge - c.age)} yr</div></div>`;
-          r.onclick = () => openLocationCard(g.locId);
-          w.appendChild(r);
-        }
-        for (const g of upG) {
-          const loc = W.locById(c, g.locId);
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava">${icon(D.GATHERING_TYPES[g.type]?.icon || "globe", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(g.name)} (${escapeHtml(D.GATHERING_TYPES[g.type]?.cn || "")})</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Unknown")} · opens in ${Math.max(1, g.startAge - c.age)} yr</div></div>`;
-          r.onclick = () => openLocationCard(g.locId);
-          w.appendChild(r);
-        }
-        for (const ec of echoes) {
-          const loc = W.locById(c, ec.locId);
-          const r = el("div", "listrow");
-          r.innerHTML = `<div class="lr-ava tint-gold">${icon("ruin", { size: 16 })}</div><div class="lr-main"><div class="lr-title">前世遗迹 · Will of ${escapeHtml(ec.name)}</div><div class="lr-sub">${escapeHtml(loc ? loc.name : "Ancient Ruins")} · ${D.REALMS[ec.realm || 0]?.[0] || "Immortal"} echo</div></div>`;
-          r.onclick = () => openLocationCard(ec.locId);
-          w.appendChild(r);
-        }
-      }, { count: actG.length + upG.length + echoes.length, startCollapsed: false });
-    }
-    if (demons.length) {
-      collapsibleSection(body, "Demonic Menaces", "annals.demons", w => {
-        demons.sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 6).forEach(n => w.appendChild(denizenRow(n)));
-      }, { count: demons.length, startCollapsed: demons.length > 3 });
-    }
+
+    const log = ((c.world && c.world.chronicle) || []).slice().reverse();
+    body.appendChild(el("p", "note", log.length
+      ? `The realm writes its own history while you cultivate. <b>${log.length}</b> turns recorded${demons.length ? ` — and <b>${demons.length}</b> demon${demons.length > 1 ? "s" : ""} now stalk${demons.length > 1 ? "" : "s"} the land.` : "."}`
+      : "The realm's history is yet unwritten. As the years turn, its cultivators will feud, swear brotherhood, duel, rise and fall — and their deeds will be set down here for you to follow."));
 
     const counts = { all: log.length, sects: 0, duels: 0, bonds: 0, world: 0 };
     for (const e of log) counts[annalMeta(e).cat] = (counts[annalMeta(e).cat] || 0) + 1;
@@ -2493,6 +2518,7 @@ function marketDo(fn, refresh) {
   (refresh || openMarket)();
 }
 function openMarket(tab = "Market") {
+  if (typeof tab !== "string") tab = "Market";
   const c = state.c;
   if (!W.hasMarket(c)) {
     openOverlay("Market 坊市", body => {
@@ -2505,8 +2531,9 @@ function openMarket(tab = "Market") {
   }
   if (!state.market || state.market.year !== c.age || state.market.loc !== c.location) state.market = genMarket(c);
   const M = state.market;
-  openOverlay(tab === "Secrets & Bounties" ? "Secrets Pavilion 天机阁" : "Market 坊市", body => {
-    segments(body, "Market & Pavilion", ["Market", "Secrets & Bounties"], tab, openMarket);
+  const overlayTitle = tab === "Secrets & Bounties" ? "Secrets Pavilion 天机阁" : tab === "Trade & Relics" ? "Trade & Relics 商路·鉴宝" : "Market 坊市";
+  openOverlay(overlayTitle, body => {
+    segments(body, "Market & Pavilion", ["Market", "Trade & Relics", "Secrets & Bounties"], tab, openMarket);
     marketHeader(c, body);
     const row = (wrap, art, title, sub, can, fn) => {
       const r = el("div", "listrow" + (can ? "" : " disabled"));
@@ -2576,15 +2603,105 @@ function openMarket(tab = "Market") {
       sheetBack(openActivities);
       return;
     }
-    const secondHand = E.ensureSecondHandStall(c, state.rng).filter(l => !l.sold && !c.artifacts.includes(l.key));
-    const barters = E.barterOffers(c);
-    const topoSig = (c.world?.locations || []).map(l => `${(l.links || []).length}:${l.landmark?.key || ""}`).join("|");
-    if (!c.caravan && (!M.caravans || !M.caravans.length || M.caravanTopo !== topoSig)) {
-      M.caravans = E.caravanOffers(c, state.rng);
-      M.caravanTopo = topoSig;
+
+    if (tab === "Trade & Relics") {
+      const secondHand = E.ensureSecondHandStall(c, state.rng).filter(l => !l.sold && !c.artifacts.includes(l.key));
+      const barters = E.barterOffers(c);
+      const topoSig = (c.world?.locations || []).map(l => `${(l.links || []).length}:${l.landmark?.key || ""}`).join("|");
+      if (!c.caravan && (!M.caravans || !M.caravans.length || M.caravanTopo !== topoSig)) {
+        M.caravans = E.caravanOffers(c, state.rng);
+        M.caravanTopo = topoSig;
+      }
+      const tradeKeys = ["market.specialties", "market.appraisal", "market.caravans", "market.secondhand"];
+      if (barters.length) tradeKeys.push("market.barter");
+      foldControl(body, tradeKeys, () => openMarket("Trade & Relics"));
+
+      collapsibleSection(body, "Biome Specialties 区域特产", "market.specialties", w => {
+        const biome = W.biomeKeyOf(W.currentLoc(c));
+        for (const sp of D.BIOME_SPECIALTIES) {
+          const have = c.specialties?.[sp.key] || 0, buyP = E.specialtyPrice(c, sp.key, false), sellP = E.specialtyPrice(c, sp.key, true);
+          const isLocal = sp.biome === biome;
+          const dm = E.marketDemandMult(c, sp.key);
+          const demandTag = dm >= 1.08 ? ` · ▲ Scarce +${Math.round((dm - 1) * 100)}%` : dm <= 0.92 ? ` · ▼ Surplus ${Math.round((dm - 1) * 100)}%` : "";
+          const iconKind = sp.key === "beast_core" ? "beast_core" : sp.forForge ? "specialty" : "herb";
+          row(w, itemIconHtml(iconKind, sp.key), `${sp.name} (${sp.cn}) · have ${have}`, `${isLocal ? "Local bargain" : "Imported"}${demandTag} · buy ${buyP} 💎 · sell ${sellP} 💎`, c.spiritStones >= buyP, () => E.buySpecialty(c, sp.key, 1));
+          if (have > 0) row(w, itemIconHtml("stone"), `Sell ${sp.name} ×1`, `+${sellP} 💎${!isLocal ? " (foreign arbitrage!)" : ""}`, true, () => E.sellSpecialty(c, sp.key, 1));
+        }
+      }, { count: D.BIOME_SPECIALTIES.length, startCollapsed: false });
+
+      // Wave 7 Mystery Relic Appraisal & Auction Consignment (奇珍鉴宝·寄拍行)
+      collapsibleSection(body, "Relic Appraisal & Consignment 鉴宝·寄拍", "market.appraisal", w => {
+        w.appendChild(el("p", "note", "Buy unappraised relics and probe them with Soul, Luck, Array Mastery, and Void-Moths to uncover Star-Cores, Ancient Pill Formulas, Spirit-Insect Eggs, or Heaven-grade treasures."));
+        for (const rel of D.MYSTERY_RELICS) {
+          row(w, itemIconHtml("specialty", rel.key), `${rel.name} (${rel.cn})`, `${rel.cost} 💎 · Tier ${rel.tier} mystery appraisal · ${rel.blurb}`, c.spiritStones >= rel.cost, () => E.appraiseMysteryRelic(c, rel.key, state.rng));
+        }
+        const consignArts = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
+        const consignSpecs = D.BIOME_SPECIALTIES.filter(sp => (c.specialties?.[sp.key] || 0) > 0);
+        if (consignArts.length || consignSpecs.length) {
+          w.appendChild(el("div", "section-h", "Consign to Realm Auction 寄拍奇珍 (+25–55% markup)"));
+          for (const ak of consignArts.slice(0, 4)) {
+            const am = E.artifactMeta(c, ak);
+            if (am) row(w, itemIconHtml("artifact", ak), `Consign ${am[1]}`, `est. ${Math.round(E.sellTreasureValue(c, ak) * 1.4)} 💎 + fame`, true, () => E.consignRelic(c, "artifact", ak, state.rng));
+          }
+          for (const sp of consignSpecs.slice(0, 3)) {
+            row(w, itemIconHtml("specialty", sp.key), `Consign ${sp.name} ×1`, `est. ${Math.round(E.specialtyPrice(c, sp.key, true) * 1.4)} 💎 + fame`, true, () => E.consignRelic(c, "specialty", sp.key, state.rng));
+          }
+        }
+      }, { count: D.MYSTERY_RELICS.length, startCollapsed: false });
+
+      collapsibleSection(body, "Caravan Escort Contracts 押镖商路", "market.caravans", w => {
+        if (c.caravan) {
+          const dest = W.locById(c, c.caravan.toId);
+          w.appendChild(el("p", "note", `⚑ Escorting <b>${escapeHtml(c.caravan.goods)}</b> to <b>${escapeHtml(dest ? dest.name : "destination")}</b> — ${c.caravan.hopsLeft} road stage${c.caravan.hopsLeft === 1 ? "" : "s"} left · Reward: <b>${c.caravan.reward} 💎</b> + Merchant Favor.`));
+          const mb = el("button", "mbtn full primary");
+          mb.innerHTML = `Open Realm Map 启程押镖<small>travel to ${escapeHtml(dest ? dest.name : "the destination")} to complete delivery</small>`;
+          applySplashBtn(mb, "deed_caravan");
+          mb.onclick = openWorldMap;
+          w.appendChild(mb);
+        } else {
+          const offers = M.caravans || [];
+          if (!offers.length) {
+            w.appendChild(el("p", "note", "No merchant convoys are hiring guards from this market today."));
+          } else {
+            w.appendChild(el("p", "note", "Accept an escort banner and travel via the Realm Map to earn spirit stones, lower unrest, and win lasting Merchant Favor (up to −20% market prices)."));
+            for (const ofr of offers) {
+              const dest = W.locById(c, ofr.toId);
+              const r = el("div", "listrow");
+              r.innerHTML = `<div class="lr-ava">${itemIconHtml("stone")}</div><div class="lr-main"><div class="lr-title">Escort ${escapeHtml(ofr.goods)} → ${escapeHtml(dest ? dest.name : "Market")}</div><div class="lr-sub">${ofr.hopsLeft} stage${ofr.hopsLeft === 1 ? "" : "s"} · +${ofr.reward} 💎 · +Merchant Favor</div></div>`;
+              applySplashRow(r, "deed_caravan");
+              r.onclick = () => {
+                logMessages(E.acceptCaravan(c, ofr));
+                M.caravans = null;
+                renderProfile(); save(); openMarket("Trade & Relics");
+              };
+              w.appendChild(r);
+            }
+          }
+        }
+      }, { count: c.caravan ? "Active" : (M.caravans?.length || 0), startCollapsed: !c.caravan });
+
+      collapsibleSection(body, "Second-Hand Stall 寄售摊", "market.secondhand", w => {
+        if (!secondHand.length) { w.appendChild(el("p", "note", "The wandering curio-brokers have sold out for this season.")); return; }
+        for (const lot of secondHand) {
+          const meta = E.artifactMeta(c, lot.key); if (!meta) continue;
+          row(w, itemIconHtml("artifact", lot.key), `${meta[1]}${lot.refinement ? ` +${lot.refinement}` : ""} (${meta[3]})`, `${lot.price} stones (second-hand) · ${E.artifactEffectText(lot.key, c)}`, c.spiritStones >= lot.price, () => E.buySecondHand(c, lot.key));
+        }
+      }, { count: secondHand.length, startCollapsed: true });
+
+      if (barters.length) {
+        collapsibleSection(body, "High-Realm Elder Barter 以物易物", "market.barter", w => {
+          for (const ofr of barters.slice(0, 6)) {
+            const gSp = D.SPECIALTY_BY_KEY[ofr.give], rSp = D.SPECIALTY_BY_KEY[ofr.receive];
+            const can = (c.specialties?.[ofr.give] || 0) >= ofr.giveAmount;
+            row(w, itemIconHtml("manual"), `Trade ${ofr.giveAmount}× ${gSp.name} → ${ofr.receiveAmount}× ${rSp.name}`, `Have ${c.specialties?.[ofr.give] || 0} ${gSp.cn}`, can, () => E.executeBarter(c, ofr.id));
+          }
+        }, { count: Math.min(6, barters.length), startCollapsed: true });
+      }
+      sheetBack(openActivities);
+      return;
     }
-    const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.specialties", "market.appraisal", "market.caravans", "market.secondhand", "market.herbs"];
-    if (barters.length) stallKeys.push("market.barter");
+
+    const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.herbs"];
     const spare = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
     if (c.herbs >= 5 || spare.length) stallKeys.push("market.sell");
     foldControl(body, stallKeys, () => openMarket("Market"));
@@ -2605,83 +2722,6 @@ function openMarket(tab = "Market") {
         for (const k of treasures) { const meta = E.artifactMeta(c, k); if (!meta) continue; const price = E.priceTreasure(c, k), si = D.EQUIP_SLOT_BY_KEY[meta[2]]; row(w, itemIconHtml("artifact", k), meta[1] + ` (${meta[3]} ${si ? si[1] : ""})`, `${price} stones · ${E.artifactEffectText(k, c)} · ${meta[5]}`, c.spiritStones >= price, () => { M.sold[k] = true; return E.buyTreasure(c, k); }); }
         if (!treasures.length) w.appendChild(el("p", "note", "Nothing in stock this year — come back another year, or in another town."));
       }, { count: treasures.length, startCollapsed: !treasures.length }); }
-    collapsibleSection(body, "Biome Specialties 区域特产", "market.specialties", w => {
-      const biome = W.biomeKeyOf(W.currentLoc(c));
-      for (const sp of D.BIOME_SPECIALTIES) {
-        const have = c.specialties?.[sp.key] || 0, buyP = E.specialtyPrice(c, sp.key, false), sellP = E.specialtyPrice(c, sp.key, true);
-        const isLocal = sp.biome === biome;
-        const dm = E.marketDemandMult(c, sp.key);
-        const demandTag = dm >= 1.08 ? ` · ▲ Scarce +${Math.round((dm - 1) * 100)}%` : dm <= 0.92 ? ` · ▼ Surplus ${Math.round((dm - 1) * 100)}%` : "";
-        const iconKind = sp.key === "beast_core" ? "beast_core" : sp.forForge ? "specialty" : "herb";
-        row(w, itemIconHtml(iconKind, sp.key), `${sp.name} (${sp.cn}) · have ${have}`, `${isLocal ? "Local bargain" : "Imported"}${demandTag} · buy ${buyP} 💎 · sell ${sellP} 💎`, c.spiritStones >= buyP, () => E.buySpecialty(c, sp.key, 1));
-        if (have > 0) row(w, itemIconHtml("stone"), `Sell ${sp.name} ×1`, `+${sellP} 💎${!isLocal ? " (foreign arbitrage!)" : ""}`, true, () => E.sellSpecialty(c, sp.key, 1));
-      }
-    }, { count: D.BIOME_SPECIALTIES.length, startCollapsed: true });
-    // Wave 7 Mystery Relic Appraisal & Auction Consignment (奇珍鉴宝·寄拍行)
-    collapsibleSection(body, "Relic Appraisal & Consignment 鉴宝·寄拍", "market.appraisal", w => {
-      w.appendChild(el("p", "note", "Buy unappraised relics and probe them with Soul, Luck, and Array Mastery to uncover Star-Cores, Ancient Pill Formulas, Spirit-Insect Eggs, or Heaven-grade treasures."));
-      for (const rel of D.MYSTERY_RELICS) {
-        row(w, itemIconHtml("specialty", rel.key), `${rel.name} (${rel.cn})`, `${rel.cost} 💎 · Tier ${rel.tier} mystery appraisal · ${rel.blurb}`, c.spiritStones >= rel.cost, () => E.appraiseMysteryRelic(c, rel.key, state.rng));
-      }
-      const consignArts = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
-      const consignSpecs = D.BIOME_SPECIALTIES.filter(sp => (c.specialties?.[sp.key] || 0) > 0);
-      if (consignArts.length || consignSpecs.length) {
-        w.appendChild(el("div", "section-h", "Consign to Realm Auction 寄拍奇珍 (+25–55% markup)"));
-        for (const ak of consignArts.slice(0, 4)) {
-          const am = E.artifactMeta(c, ak);
-          if (am) row(w, itemIconHtml("artifact", ak), `Consign ${am[1]}`, `est. ${Math.round(E.sellTreasureValue(c, ak) * 1.4)} 💎 + fame`, true, () => E.consignRelic(c, "artifact", ak, state.rng));
-        }
-        for (const sp of consignSpecs.slice(0, 3)) {
-          row(w, itemIconHtml("specialty", sp.key), `Consign ${sp.name} ×1`, `est. ${Math.round(E.specialtyPrice(c, sp.key, true) * 1.4)} 💎 + fame`, true, () => E.consignRelic(c, "specialty", sp.key, state.rng));
-        }
-      }
-    }, { count: D.MYSTERY_RELICS.length, startCollapsed: true });
-    collapsibleSection(body, "Caravan Escort Contracts 押镖商路", "market.caravans", w => {
-      if (c.caravan) {
-        const dest = W.locById(c, c.caravan.toId);
-        w.appendChild(el("p", "note", `⚑ Escorting <b>${escapeHtml(c.caravan.goods)}</b> to <b>${escapeHtml(dest ? dest.name : "destination")}</b> — ${c.caravan.hopsLeft} road stage${c.caravan.hopsLeft === 1 ? "" : "s"} left · Reward: <b>${c.caravan.reward} 💎</b> + Merchant Favor.`));
-        const mb = el("button", "mbtn full primary");
-        mb.innerHTML = `Open Realm Map 启程押镖<small>travel to ${escapeHtml(dest ? dest.name : "the destination")} to complete delivery</small>`;
-        applySplashBtn(mb, "deed_caravan");
-        mb.onclick = openWorldMap;
-        w.appendChild(mb);
-      } else {
-        const offers = M.caravans || [];
-        if (!offers.length) {
-          w.appendChild(el("p", "note", "No merchant convoys are hiring guards from this market today."));
-        } else {
-          w.appendChild(el("p", "note", "Accept an escort banner and travel via the Realm Map to earn spirit stones, lower unrest, and win lasting Merchant Favor (up to −20% market prices)."));
-          for (const ofr of offers) {
-            const dest = W.locById(c, ofr.toId);
-            const r = el("div", "listrow");
-            r.innerHTML = `<div class="lr-ava">${itemIconHtml("stone")}</div><div class="lr-main"><div class="lr-title">Escort ${escapeHtml(ofr.goods)} → ${escapeHtml(dest ? dest.name : "Market")}</div><div class="lr-sub">${ofr.hopsLeft} stage${ofr.hopsLeft === 1 ? "" : "s"} · +${ofr.reward} 💎 · +Merchant Favor</div></div>`;
-            applySplashRow(r, "deed_caravan");
-            r.onclick = () => {
-              logMessages(E.acceptCaravan(c, ofr));
-              M.caravans = null;
-              renderProfile(); save(); openMarket("Market");
-            };
-            w.appendChild(r);
-          }
-        }
-      }
-    }, { count: c.caravan ? "Active" : (M.caravans?.length || 0), startCollapsed: !c.caravan });
-    collapsibleSection(body, "Second-Hand Stall 寄售摊", "market.secondhand", w => {
-      if (!secondHand.length) { w.appendChild(el("p", "note", "The wandering curio-brokers have sold out for this season.")); return; }
-      for (const lot of secondHand) {
-        const meta = E.artifactMeta(c, lot.key); if (!meta) continue;
-        row(w, itemIconHtml("artifact", lot.key), `${meta[1]}${lot.refinement ? ` +${lot.refinement}` : ""} (${meta[3]})`, `${lot.price} stones (second-hand) · ${E.artifactEffectText(lot.key, c)}`, c.spiritStones >= lot.price, () => E.buySecondHand(c, lot.key));
-      }
-    }, { count: secondHand.length, startCollapsed: true });
-    if (barters.length) {
-      collapsibleSection(body, "High-Realm Elder Barter 以物易物", "market.barter", w => {
-        for (const ofr of barters.slice(0, 6)) {
-          const gSp = D.SPECIALTY_BY_KEY[ofr.give], rSp = D.SPECIALTY_BY_KEY[ofr.receive];
-          const can = (c.specialties?.[ofr.give] || 0) >= ofr.giveAmount;
-          row(w, itemIconHtml("manual"), `Trade ${ofr.giveAmount}× ${gSp.name} → ${ofr.receiveAmount}× ${rSp.name}`, `Have ${c.specialties?.[ofr.give] || 0} ${gSp.cn}`, can, () => E.executeBarter(c, ofr.id));
-        }
-      }, { count: Math.min(6, barters.length), startCollapsed: true });
-    }
     collapsibleSection(body, "Herbs & Stones", "market.herbs", w => {
       row(w, itemIconHtml("herb"), "Spirit Herbs ×5", `${E.priceHerbs(c, 5)} stones`, c.spiritStones >= E.priceHerbs(c, 5), () => E.buyHerbs(c, 5));
     }, { count: 1, startCollapsed: true });
@@ -2696,8 +2736,10 @@ function openMarket(tab = "Market") {
 }
 function marketHeader(c, body) {
   const pm = E.eraPriceMult(c), here = W.currentLoc(c);
+  const sent = E.regionalSentiment(c, c.location);
+  const sentNote = sent.score >= 50 ? " Local merchants honor your goodwill (−6%)." : sent.score <= -45 ? " Hostile merchants mark up your prices (+8%)." : "";
   const locNote = (c.priceMult || 1) > 1.05 ? " This remote market charges a premium." : (c.priceMult || 1) < 0.95 ? " This prosperous market trades cheap." : "";
-  body.appendChild(el("p", "note", `${here ? here.name + " market — " : ""}spirit stones: ${c.spiritStones} · herbs: ${c.herbs}. Prices ${pm > 1.05 ? "run high" : pm < 0.95 ? "are low" : "are fair"} in the ${D.eraAt(c.era)[1]}.${locNote}`));
+  body.appendChild(el("p", "note", `${here ? here.name + " market — " : ""}spirit stones: ${c.spiritStones} · herbs: ${c.herbs}. Prices ${pm > 1.05 ? "run high" : pm < 0.95 ? "are low" : "are fair"} in the ${D.eraAt(c.era)[1]}.${locNote}${sentNote}`));
 }
 function openAbode() {
   const c = state.c;
@@ -3578,7 +3620,7 @@ function openLocationCard(id) {
       // The place is a hub: jump straight into what stands here.
       const acts = el("div", "menu-grid");
       const act = (label, sub, fn) => { const b = el("button", "mbtn"); b.innerHTML = `${escapeHtml(label)}<small>${escapeHtml(sub)}</small>`; b.onclick = fn; acts.appendChild(b); };
-      if (W.locMarket(loc)) act("Visit the Market", "buy & sell here", openMarket);
+      if (W.locMarket(loc)) act("Visit the Market", "buy & sell here", () => openMarket("Market"));
       if (loc.sectKey && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);
@@ -4412,6 +4454,33 @@ function openSheet() {
       if (c.legacySect && !c.ownSect) rows.push(["Past Sect", `${c.legacySect.name} (awaits your return)`]);
       if (c.daos.length) rows.push(["Daos", c.daos.map(d => `${D.DAO_BY_KEY[d][1].split(" (")[0]} · ${D.daoTierName(E.daoTierOf(c, d))}`).join(", ")]);
       rows.push(["Dao Heart 道心", `${E.daoHeartLabel(c.daoHeart || 0)} (${Math.round(c.daoHeart || 0)}/${E.DAO_HEART_MAX})`]);
+      if (c.bloodline?.key && D.BLOODLINE_BY_KEY[c.bloodline.key]) {
+        const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
+        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`]);
+      }
+      if ((c.grotto?.tier || 0) > 0 && D.GROTTO_BY_TIER[c.grotto.tier]) {
+        const gt = D.GROTTO_BY_TIER[c.grotto.tier];
+        rows.push(["Pocket Grotto 洞天", `${gt.name} · Tier ${c.grotto.tier} (×${gt.dilation} time)`]);
+      }
+      if (c.soulAvatar?.key && D.AVATAR_BY_KEY[c.soulAvatar.key]) {
+        const av = c.soulAvatar;
+        const arch = D.AVATAR_BY_KEY[av.key];
+        const post = D.AVATAR_POST_BY_KEY[av.post] || D.AVATAR_POSTS[0];
+        const dormant = av.dormantUntil > c.age;
+        rows.push(["Soul Avatar 化身", `${arch.name} · Tier ${av.tier || 1} · ${dormant ? `Dormant until Age ${av.dormantUntil}` : post.name}`]);
+      }
+      if (c.weaponIntent?.style && (c.weaponIntent.exp || 0) > 0) {
+        const wiTier = D.weaponIntentTierOf(c.weaponIntent.exp);
+        const styleName = c.weaponIntent.style.charAt(0).toUpperCase() + c.weaponIntent.style.slice(1);
+        rows.push(["Weapon Intent 剑意", `${styleName} · ${wiTier.name} (${c.weaponIntent.exp} exp)`]);
+      }
+      { const actIns = (c.spiritInsects || []).find(i => i.key === c.activeInsectKey) || (c.spiritInsects || [])[0];
+        if (actIns && D.INSECT_BY_KEY[actIns.key]) {
+          const sp = D.INSECT_BY_KEY[actIns.key];
+          rows.push(["Spirit-Insect 灵虫", `${sp.name} (${sp.cn}) · Rank ${actIns.rank}`]);
+        } }
+      if ((c.heartDemonHaze || 0) > 0) rows.push(["Heart-Demon Haze 心魔", `${Math.round(c.heartDemonHaze)}%`]);
+      if ((c.abyssDepth || 0) > 0) rows.push(["Abyssal Chasm 幽冥渊", `Floor ${c.abyssDepth}/${D.ABYSSAL_FLOORS.length} cleared`]);
       { const art = E.bestMovementArt(c), bd = Math.round(E.movementDodge(c) * 100); rows.push(["Movement 轻功", `${art ? `${D.MOVEMENT_BY_KEY[art][1]} (${E.moveRankName(E.moveFraction(c, art))})` : "—"} · ${E.hopsPerDeed(c)} stage${E.hopsPerDeed(c) > 1 ? "s" : ""}/deed${bd > 0 ? ` · +${bd}% battle dodge` : ""}`]); }
       if ((c.epithets || []).length) rows.push(["Monikers 名号", c.epithets.map(e => `「${e.text}」`).join(" "), "monikers"]);
       if (c.titles.length) rows.push(["Titles", c.titles.join(", ")]);
@@ -4433,12 +4502,27 @@ function openSheet() {
       }
     });
     collapsibleSection(body, "Resources", "sheet.res", w => {
-      w.appendChild(infoRows([
+      const immList = D.IMMORTAL_TALISMANS.filter(t => (c.immortalTalismans?.[t.key] || 0) > 0)
+        .map(t => `${t.name.split(" ")[0]}×${c.immortalTalismans[t.key]}`);
+      const resRows = [
         ["Spirit Stones", c.spiritStones], ["Spirit Herbs", c.herbs],
         ["Qi / Healing / Breakthrough Pills", `${c.pills} / ${c.healingPills} / ${c.breakthroughPills}`],
-        ...(c.talismans && Object.values(c.talismans).some(n => n > 0) ? [["Talismans 符箓", D.TALISMAN_ORDER.filter(k => (c.talismans[k] || 0) > 0).map(k => `${D.TALISMANS[k].name.split(" ")[0]}×${c.talismans[k]}`).join(", ")]] : []),
-        ["Techniques", [...c.techniques.map(t => D.TECHNIQUES[t][0]), ...(c.customTechs || []).map(ct => ct.name + " ✦")].join(", ")],
-      ]));
+      ];
+      if ((c.starCores || 0) > 0 || (c.netherEssence || 0) > 0) {
+        resRows.push(["Star-Cores / Nether-Essence", `${c.starCores || 0} ★ / ${c.netherEssence || 0} ◈`]);
+      }
+      if ((c.cauldronTier || 0) > 0 && D.CAULDRON_BY_TIER[c.cauldronTier]) {
+        resRows.push(["Refining Cauldron 丹炉", `${D.CAULDRON_BY_TIER[c.cauldronTier].name} (Tier ${c.cauldronTier})`]);
+      }
+      if ((c.knownFormulas || []).length) {
+        resRows.push(["Ancient Formulas 古丹方", `${c.knownFormulas.length} / ${D.ANCIENT_PILL_FORMULAS.length} known`]);
+      }
+      if (c.talismans && Object.values(c.talismans).some(n => n > 0)) {
+        resRows.push(["Talismans 符箓", D.TALISMAN_ORDER.filter(k => (c.talismans[k] || 0) > 0).map(k => `${D.TALISMANS[k].name.split(" ")[0]}×${c.talismans[k]}`).join(", ")]);
+      }
+      if (immList.length) resRows.push(["Immortal Talismans 神符", immList.join(", ")]);
+      resRows.push(["Techniques", [...c.techniques.map(t => D.TECHNIQUES[t][0]), ...(c.customTechs || []).map(ct => ct.name + " ✦")].join(", ")]);
+      w.appendChild(infoRows(resRows));
     });
     { const nActive = Ev.activeSagas(c).length, sg = el("button", "mbtn full");
       sg.innerHTML = `机 Sagas 机缘${nActive ? `<small>${nActive} unfolding now</small>` : "<small>your multi-year storylines</small>"}`;
@@ -5670,6 +5754,7 @@ function renderGridBattle(B, onDone) {
         }
         body.appendChild(acts);
         const row = el("div", "gc-btnrow");
+        const arcaneRow = el("div", "gc-btnrow gc-arcane-row");
         for (const key of D.TALISMAN_ORDER) {
           const count = c.talismans?.[key];
           if (!count) continue;
@@ -5689,56 +5774,6 @@ function renderGridBattle(B, onDone) {
           row.appendChild(b);
         }
         if ((c.healingPills || 0) > 0 && !B.cur.acted) { const pb = el("button", "mbtn"); pb.classList.add("gc-item"); pb.innerHTML = `${itemIconHtml("pill", "heal")} Healing pill ×${c.healingPills}`; pb.onclick = () => { GC.playerPill(B); afterPlayer(B, onDone); }; row.appendChild(pb); }
-        for (const arr of GC.availableBattleArrays(c)) {
-          const targets = GC.arrayTargets(B, arr.key);
-          const count = c.battleArrays?.[arr.key] || 0;
-          const ab = el("button", "mbtn gc-item", `${itemIconHtml("array", arr.key)} ${escapeHtml(arr.name)}${count > 0 ? ` ×${count}` : " (Qi)"}`);
-          ab.disabled = B.cur.acted || !targets.length || (B.player.qi || 0) < (arr.qiCost || 0);
-          ab.onclick = () => {
-            B.ui.phase = "target";
-            B.ui.array = arr.key;
-            B.ui.skill = null;
-            B.ui.talisman = null;
-            renderGridBattle(B, onDone);
-          };
-          row.appendChild(ab);
-        }
-        if (!B.domainUsed) {
-          for (const dom of GC.availableDaoDomains(c)) {
-            const db = el("button", "mbtn gc-item gc-domain-btn", `道域 · ${escapeHtml(dom.name)} (⊙${dom.qiCost})`);
-            db.title = dom.desc;
-            db.disabled = B.cur.acted || (B.player.qi || 0) < dom.qiCost;
-            db.onclick = () => {
-              GC.playerDomain(B, dom.key);
-              B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
-              clearGridTarget(B);
-              renderGridBattle(B, onDone);
-            };
-            row.appendChild(db);
-          }
-        }
-        if (GC.canBloodlineBurst(B)) {
-          const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
-          const bb = el("button", "mbtn gc-item gc-burst-btn", `血脉 · ${escapeHtml(bl.burstName)}`);
-          bb.title = `${bl.burstCn}: +${Math.round(bl.burstAtk * 100)}% atk, +${Math.round(bl.burstShield * 100)}% shield, +${bl.burstSpeed} move for 2 rounds`;
-          bb.onclick = () => {
-            GC.playerBloodlineBurst(B);
-            B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
-            renderGridBattle(B, onDone);
-          };
-          row.appendChild(bb);
-        }
-        if (GC.canSwarmStrike(B)) {
-          const ins = C.activeSpiritInsect(c);
-          const sb = el("button", "mbtn gc-item gc-swarm-btn", `灵虫 · ${escapeHtml(ins?.spec?.name || "Swarm Strike")}`);
-          sb.title = ins?.spec?.passiveDesc || "Unleash your Spirit-Insect Swarm (once per battle)";
-          sb.onclick = () => {
-            GC.playerSwarmStrike(B);
-            B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
-            renderGridBattle(B, onDone);
-          };
-          row.appendChild(sb);
-        }
         for (const it of GC.availableImmortalTalismans(c)) {
           const targets = GC.immortalTalismanTargets(B, it.key);
           const cnt = c.immortalTalismans?.[it.key] || 0;
@@ -5758,6 +5793,56 @@ function renderGridBattle(B, onDone) {
           };
           row.appendChild(tb);
         }
+        for (const arr of GC.availableBattleArrays(c)) {
+          const targets = GC.arrayTargets(B, arr.key);
+          const count = c.battleArrays?.[arr.key] || 0;
+          const ab = el("button", "mbtn gc-item", `${itemIconHtml("array", arr.key)} ${escapeHtml(arr.name)}${count > 0 ? ` ×${count}` : " (Qi)"}`);
+          ab.disabled = B.cur.acted || !targets.length || (B.player.qi || 0) < (arr.qiCost || 0);
+          ab.onclick = () => {
+            B.ui.phase = "target";
+            B.ui.array = arr.key;
+            B.ui.skill = null;
+            B.ui.talisman = null;
+            renderGridBattle(B, onDone);
+          };
+          arcaneRow.appendChild(ab);
+        }
+        if (!B.domainUsed) {
+          for (const dom of GC.availableDaoDomains(c)) {
+            const db = el("button", "mbtn gc-item gc-domain-btn", `道域 · ${escapeHtml(dom.name)} (⊙${dom.qiCost})`);
+            db.title = dom.desc;
+            db.disabled = B.cur.acted || (B.player.qi || 0) < dom.qiCost;
+            db.onclick = () => {
+              GC.playerDomain(B, dom.key);
+              B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
+              clearGridTarget(B);
+              renderGridBattle(B, onDone);
+            };
+            arcaneRow.appendChild(db);
+          }
+        }
+        if (GC.canBloodlineBurst(B)) {
+          const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
+          const bb = el("button", "mbtn gc-item gc-burst-btn", `血脉 · ${escapeHtml(bl.burstName)}`);
+          bb.title = `${bl.burstCn}: +${Math.round(bl.burstAtk * 100)}% atk, +${Math.round(bl.burstShield * 100)}% shield, +${bl.burstSpeed} move for 2 rounds`;
+          bb.onclick = () => {
+            GC.playerBloodlineBurst(B);
+            B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
+            renderGridBattle(B, onDone);
+          };
+          arcaneRow.appendChild(bb);
+        }
+        if (GC.canSwarmStrike(B)) {
+          const ins = C.activeSpiritInsect(c);
+          const sb = el("button", "mbtn gc-item gc-swarm-btn", `灵虫 · ${escapeHtml(ins?.spec?.name || "Swarm Strike")}`);
+          sb.title = ins?.spec?.passiveDesc || "Unleash your Spirit-Insect Swarm (once per battle)";
+          sb.onclick = () => {
+            GC.playerSwarmStrike(B);
+            B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : [];
+            renderGridBattle(B, onDone);
+          };
+          arcaneRow.appendChild(sb);
+        }
         for (const fa of GC.availableForbiddenArts(B)) {
           const needsTarget = fa.kind === "drain" || fa.kind === "nuke";
           const fTargets = needsTarget ? GC.forbiddenArtTargets(B, fa.key) : [true];
@@ -5776,11 +5861,17 @@ function renderGridBattle(B, onDone) {
             if (B.over) { B.ui.turnEvents = Array.isArray(B.lastEvents) ? B.lastEvents.slice() : []; renderGridBattle(B, onDone); }
             else afterPlayer(B, onDone);
           };
-          row.appendChild(fb);
+          arcaneRow.appendChild(fb);
         }
         if (B.canFlee) { const wb = el("button", "mbtn"); wb.innerHTML = "Withdraw"; wb.onclick = () => { const r = GC.playerWithdraw(B); if (r.fled) renderGridBattle(B, onDone); else afterPlayer(B, onDone); }; row.appendChild(wb); }
         const eb = el("button", "mbtn primary"); eb.innerHTML = "End Turn"; eb.onclick = () => afterPlayer(B, onDone, false); row.appendChild(eb);
         body.appendChild(row);
+        if (arcaneRow.children.length) {
+          const aw = el("div", "gc-arcane-wrap");
+          aw.appendChild(el("div", "gc-arcane-label", "Arcane Powers 秘法"));
+          aw.appendChild(arcaneRow);
+          body.appendChild(aw);
+        }
       }
     }
     feed.scrollTop = feed.scrollHeight;

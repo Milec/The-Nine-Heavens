@@ -795,6 +795,13 @@ export function trainTechnique(c, rng, techKey) {
   const rank = D.masteryRank(c.mastery[techKey]);
   const msgs = [`You drill ${name} until the forms bite deeper. (+${gain} mastery)`];
   if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
+  if (typeof E.gainWeaponIntent === "function") {
+    const inferred = (c.weaponIntent?.exp || 0) === 0
+      ? (/sabre|saber|blade/i.test(name) ? "sabre" : /spear|halberd|staff/i.test(name) ? "spear" : /palm|fist|body/i.test(name) ? "fist" : "sword")
+      : null;
+    const wi = E.gainWeaponIntent(c, rng.randint(4, 7), inferred);
+    if (wi.messages?.length) msgs.push(...wi.messages.map(m => `  ✦ ${m}`));
+  }
   checkDeedHealth(c, msgs);
   return msgs;
 }
@@ -1397,10 +1404,12 @@ export function secludeInAbode(c, rng, usePill = false) {
   const abode = D.abodeAt(c.abode || 0);
   if (!abode) return ["You have no abode to seclude yourself in. Establish one first."];
   const mate = abodeResidents(c).find(n => n.role === "companion");
-  const intensity = abode[7] * (mate ? 1.15 : 1);
+  const grotto = E.grottoBonus ? E.grottoBonus(c) : { tier: 0, dilation: 1 };
+  const grottoMult = 1 + Math.max(0, (grotto.dilation || 1) - 1) * 0.25;
+  const intensity = abode[7] * (mate ? 1.15 : 1) * grottoMult;
   const msgs = [mate
-    ? `You and ${mate.name} seal yourselves within your ${abode[1]} and cultivate as one, qi entwined.`
-    : `You seal the entrance of your ${abode[1]} and sink into deep seclusion.`];
+    ? `You and ${mate.name} seal yourselves within your ${abode[1]}${grotto.tier ? ` (${grotto.name}, ×${grotto.dilation} flow)` : ""} and cultivate as one, qi entwined.`
+    : `You seal the entrance of your ${abode[1]}${grotto.tier ? ` and step inside your ${grotto.name} (×${grotto.dilation} flow)` : ""} to sink into deep seclusion.`];
   if (mate) { c.happiness = clampN(c.happiness + 3, 0, 100); mate.affinity = clampN(mate.affinity + 2, -100, 100); }
   return msgs.concat(E.gainQi(c, rng, intensity, usePill, World.locById(c, c.abodeLocation ?? c.location)));
 }
@@ -1487,7 +1496,11 @@ export function holdRecruitment(c, rng) {
   const cap = sectCapacity(c);
   const room = Math.max(0, cap - s.members);
   if (room <= 0) return [`The halls of the ${s.name} are already full to its seat's capacity (${s.members}/${cap}). Expand your abode to take in more.`];
-  const drew = Math.min(room, rng.randint(5, 15) + Math.floor(Math.max(0, c.reputation) / 20));
+  const abodeLoc = World.locById(c, c.abodeLocation ?? c.location);
+  const sentBonus = (E.regionalSentiment?.(c, abodeLoc?.id)?.score || 0) >= 15 ? 4 : 0;
+  const landmarkBonus = abodeLoc?.landmark?.key === "dao_academy" ? 5 : 0;
+  const tenetBonus = c.lineageTenet ? 3 : 0;
+  const drew = Math.min(room, rng.randint(5, 15) + Math.floor(Math.max(0, c.reputation) / 20) + sentBonus + landmarkBonus + tenetBonus);
   s.members += drew; s.prestige += 3 + drew * 0.2;
   const msgs = [`You throw open the gates of the ${s.name}. ${drew} hopefuls flock to your banner. (${s.members}/${cap} members)`];
   if (c.realm >= 4 && getDisciples(c).length < MAX_DISCIPLES && rng.random() < 0.45) {

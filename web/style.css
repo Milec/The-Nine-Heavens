@@ -2426,3 +2426,21 @@ body::after {
   text-shadow: 0 0 9px rgba(72, 206, 134, .9);
   font-weight: 700;
 }
+.gc-arcane-wrap {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(212, 184, 122, .24);
+}
+.gc-arcane-label {
+  font-family: var(--font-engrave);
+  font-size: .62rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.gc-arcane-row .mbtn {
+  flex: 1 1 120px;
+  padding: 6px 8px;
+  font-size: .78rem;
+}
