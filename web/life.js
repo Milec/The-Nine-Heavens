@@ -293,6 +293,7 @@ export function marry(c, npc, rng) {
   note(c, `Wed ${npc.name}${n > 1 ? ` (now ${n} dao companions)` : ""}.`);
   const others = n > 1 ? ` Your other ${n - 1} dao companion${n - 1 > 1 ? "s" : ""} look on — some glowing with joy, some with a flicker of jealousy.` : "";
   const out = [`✦ Beneath a silver full moon, you and ${npc.name} pledge to walk the long road to immortality together — bound as Dao Companions.${others}`];
+  out.push(...E.checkVowIntegrity(c, "marry"));
   // The heavens are jealous of a love too deep; a great bond can invite a love
   // tribulation. Arms the Star-Crossed Love arc (only from Foundation up).
   if (c.realm >= 2 && E.armArc(c, "tragedy", rng, 0.25))
@@ -321,6 +322,10 @@ export function succeedAsHeir(old, child, rng) {
   c.awakened = true;                                   // a grown heir is long past the Awakening
   c.age = Math.max(16, childAge(old, child));
   c.generation = (old.generation || 1) + 1;
+  if (old.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, old.bloodline.key)) {
+    const purity = clampN(Math.floor((old.bloodline.purity || 0) * 0.6), 0, 100);
+    c.bloodline = { key: old.bloodline.key, rank: 1 + Math.floor(purity / 25), purity };
+  }
   c.era = old.era; c.eraYears = old.eraYears;          // the same world the forebear knew
   // inherit the family estate and a share of the fortune (re-rooted in the new realm)
   c.abode = old.abode || 0;
@@ -468,6 +473,7 @@ export function ageUp(c, rng) {
   if (c.ascended) c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 2, 0, 100);
   E.tickGeography(c, rng);
   E.tickClan(c, rng);
+  worldEvent("celestial", E.tickCelestialYear(c, rng));
 
   // The world turns: an era runs its course and gives way to the next.
   c.eraYears = (c.eraYears == null ? 30 : c.eraYears) - 1;
