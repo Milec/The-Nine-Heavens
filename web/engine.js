@@ -5615,7 +5615,7 @@ export function forgeSoulAvatar(c, archetypeKey) {
   else c.netherEssence -= 2;
   const avatar = c.soulAvatar = { key: archetype.key, tier: 1, post: "cultivate", dormantUntil: 0 };
   Meta.unlock("soul_avatar");
-  return celestialResult(true, `You forge the ${archetype.name}.`, { avatar });
+  return celestialResult(true, `✦ A silver wisp of your spirit splits cleanly from your sea of consciousness — the ${archetype.name} (${archetype.cn}) steps forth!`, { avatar });
 }
 
 export function upgradeSoulAvatar(c) {
@@ -5683,7 +5683,7 @@ export function captureSpiritInsect(c, key) {
   const insect = { key, rank: 1, exp: 0 };
   (c.spiritInsects ||= []).push(insect);
   c.activeInsectKey ??= key;
-  return celestialResult(true, `You hatch ${species.name}.`, { insect });
+  return celestialResult(true, `✦ Pale jade light cracks the egg-shell — a swarm of ${species.name} (${species.cn}) answers your blood-contract!`, { insect });
 }
 
 export function setActiveInsect(c, key) {
@@ -5801,7 +5801,7 @@ export function refineAncientPill(c, formulaKey, rng = new RNG()) {
   const patterned = !!cauldron && rng.random() < cauldron.patternChance;
   const potency = patterned ? 2 : 1;
   addPillToxicity(c, formula.tox * (1 - (cauldron?.toxReduce || 0)));
-  const result = celestialResult(true, `You refine and take the ${patterned ? "Heaven-Patterned " : ""}${formula.name}.`,
+  const result = celestialResult(true, `✦ Spirit-fire stills within the cauldron — you condense and consume a ${patterned ? "Heaven-Patterned 丹纹 " : ""}${formula.name} (${formula.cn})!`,
     { formula, chance, patterned, potency });
   result.messages.push(...applyAncientPill(c, formula.effect, potency, rng));
   if (patterned) Meta.unlock("ancient_alchemist");
@@ -5930,7 +5930,7 @@ export function resolveAbyssFloor(c, depth, won, rng = new RNG()) {
   c.spiritStones += floor.stones;
   Meta.recordAbyssDepth(depth, c.name);
   if (depth === 9) Meta.unlock("abyss_conqueror");
-  const result = celestialResult(true, `You clear ${floor.name} and recover ${floor.netherGain} Nether-Essence and ${floor.stones} stones.`,
+  const result = celestialResult(true, `✦ Nether-mist parts before your blade! You conquer Floor ${depth} (${floor.name} · ${floor.cn}), claiming ${floor.netherGain} Nether-Essence and ${floor.stones} spirit stones.`,
     { won: true, floor, depth, netherEssence: floor.netherGain, stones: floor.stones });
   const roll = rng.random();
   const kind = roll < 0.16 ? "formula" : roll < 0.32 ? "insect" : null;
@@ -6019,7 +6019,7 @@ export function storeInSamsaraVault(c, kind, key) {
     if (c.activeInsectKey === key) c.activeInsectKey = c.spiritInsects[0]?.key ?? null;
   }
   Meta.unlock("samsara_keeper");
-  return celestialResult(true, `You enshrine ${label} in the Samsara Mirror Vault.`, { item });
+  return celestialResult(true, `✦ Silver ripples across the Samsara Mirror seal ${label} beyond the river of reincarnation for your future lives.`, { item });
 }
 
 export function claimSamsaraHeirloom(c, itemId) {

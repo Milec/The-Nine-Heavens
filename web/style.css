@@ -2410,3 +2410,19 @@ body::after {
   text-shadow: 0 0 10px rgba(238, 92, 118, .95);
   font-weight: 700;
 }
+
+/* ==================== Wave 7 Forbidden Arcana & Swarm Combat ==================== */
+.gc-swarm-btn {
+  border-color: rgba(128, 224, 168, .62) !important;
+  color: #c8fce0 !important;
+}
+.gc-forbid-btn {
+  border-color: rgba(196, 76, 128, .72) !important;
+  color: #ffc2dc !important;
+  background: linear-gradient(135deg, rgba(112, 18, 56, .42), rgba(22, 10, 24, .78)) !important;
+}
+.gc-fx.fx-swarm {
+  color: #a9f7c9;
+  text-shadow: 0 0 9px rgba(72, 206, 134, .9);
+  font-weight: 700;
+}

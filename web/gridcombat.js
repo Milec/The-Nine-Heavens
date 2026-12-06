@@ -1208,8 +1208,10 @@ export function playerSwarmStrike(B, tx, ty) {
 export function availableForbiddenArts(B) {
   if (B.over || B.cur?.side !== "player" || B.forbiddenUsed) return [];
   const c = B.c;
+  const maxAge = c?.maxAge ?? c?.lifespan ?? 80;
   return D.FORBIDDEN_ARTS.filter(art => c?.forbiddenArts?.includes(art.key)
-    && (art.lifeCost === 0 || c.lifespan - c.age > art.lifeCost));
+    && (art.kind !== "escape" || B.canFlee)
+    && (art.lifeCost === 0 || maxAge - (c.age || 0) > art.lifeCost));
 }
 
 function cleanseDebuffs(unit) {
