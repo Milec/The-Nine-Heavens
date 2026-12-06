@@ -3749,13 +3749,38 @@ function testInteractiveMinigames() {
   assert(flSum.rating === "Lotus Subdued" && flSum.bonusChance === 0.25,
     `countering flame intents yields Lotus Subdued (+25% chance, got ${flSum.rating})`);
 
-  // 8. UI & Service Worker wiring checks
+  // 8. Codex review regression assertions (Scorched reachability, tier-0 cauldron pattern guard, eruption forceFail, finite/bounded opts, UI Refine art[1] & idempotent handlers)
+  const badTrib = MG.createTribulationTrial({ daoHeart: 0, tribulationStance: "steady" }, new E.RNG(140));
+  while (!badTrib.done) {
+    const b = badTrib.waves[badTrib.waveIdx];
+    const missAct = MG.TRIBULATION_ACTIONS.find(a => a.key !== b.best && a.key !== b.good).key;
+    MG.resolveTribulationWave(badTrib, missAct);
+  }
+  assert(MG.tribulationSummary(badTrib).rating === "Scorched", "3 mismatches on baseline ward reach Scorched rating");
+  const cNoCaul = structuredClone(c); cNoCaul.cauldronTier = 0; cNoCaul.ancientFormulas = ["dragon_tiger_bone"];
+  const patRes = E.refineAncientPill(cNoCaul, "dragon_tiger_bone", { random: () => 0.001, randint: (a) => a }, { bonusChance: 0.2, bonusPattern: 0.25 });
+  assert(patRes.ok && !patRes.patterned, "Tier 0 cauldron never produces Heaven-Patterned pill even with bonusPattern");
+  const erupRes = E.refineAncientPill(cNoCaul, "dragon_tiger_bone", { random: () => 0.001, randint: (a) => a }, { forceFail: true });
+  assert(!erupRes.ok, "erupted ancient cauldron (forceFail) fails condensation even on low RNG roll");
+  E.craftBattleArray(c, specArr.key, { discount: "bad", bonusYield: Infinity });
+  assert(Number.isFinite(c.spiritStones) && Number.isFinite(c.herbs) && Number.isFinite(c.battleArrays[specArr.key]),
+    "craftBattleArray sanitizes non-finite discount & bonusYield");
+  const infShieldBattle = G.createGridBattle(c, { enemies: [C.makeTribulation(c, new E.RNG(141))], tribulation: true, startShieldPct: Infinity }, new E.RNG(142));
+  assert(Number.isFinite(infShieldBattle.player.shield), "createGridBattle sanitizes non-finite startShieldPct");
+
+  // 9. UI & Service Worker wiring checks
   const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
   assert(swSrc.includes("./minigames.js"), "sw.js precaches ./minigames.js");
   for (const fn of ["startTribulationTrial", "startForgeMini", "startTalismanMini", "startArrayMini", "startStarChartMini", "startAppraisalMini", "startFlameMini", "startAncientBrew"]) {
     assert(uiSrc.includes(`function ${fn}(`), `web/ui.js defines ${fn}`);
   }
+  assert(uiSrc.includes("label: `Refine ${art[1]} (+${lv + 1})`") && !uiSrc.includes("label: `Refine ${m[1]}"),
+    "openTreasureCard Refine Anvil references art[1] (no ReferenceError on m)");
+  assert(uiSrc.includes("Math.min(curFrac, Math.max(0.15, curFrac - sum.hpPenaltyFrac))"),
+    "poor Tribulation Trial never heals player above current HP fraction");
+  assert(uiSrc.includes("if (!state.forgeMini || state.forgeMini !== F) return;") && uiSrc.includes("if (!B) return;") && uiSrc.includes("if (!T) return;"),
+    "mini-game settlement handlers are idempotent against repeated invocation");
   assert(uiSrc.includes("state.mgCleanup"), "web/ui.js cleans up mini-game animation loops on overlay close");
   assert(!/\bMeta\./.test(uiSrc), "web/ui.js still has zero uppercase Meta.* references");
 }

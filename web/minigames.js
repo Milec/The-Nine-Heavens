@@ -90,7 +90,7 @@ export function resolveTribulationWave(trial, actionKey) {
     line = `You brace with ${act.name} and weather the ${bolt.name} with light burns.`;
   } else {
     grade = "miss";
-    dmg = 26;
+    dmg = 34;
     line = `⚠ ${act.name} clashes poorly against the ${bolt.name} — thunder shakes your meridians!`;
   }
   trial.integrity = Math.max(0, trial.integrity - dmg);

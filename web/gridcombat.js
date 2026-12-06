@@ -782,7 +782,8 @@ export function createGridBattle(c, spec, rng) {
     canFlee: !spec.tribulation && spec.canFlee !== false };
   const stats = C.playerCombatStats(c);
   const player = buildPlayerUnit(c, stats, spec.startHpFrac); B.units.push(player); B.player = player;
-  if (spec.startShieldPct > 0) player.shield += player.maxHp * spec.startShieldPct;
+  const shieldPct = Number.isFinite(spec.startShieldPct) ? clampN(spec.startShieldPct, 0, 1) : 0;
+  if (shieldPct > 0) player.shield += player.maxHp * shieldPct;
   // Honour duels, tournaments and the lone Tribulation are fought without allies.
   if (!spec.noAllies && !spec.tribulation) {
     const puppet = buildPuppetUnit(c, player);

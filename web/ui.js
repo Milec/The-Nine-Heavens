@@ -4059,7 +4059,7 @@ function openTreasureCard(key) {
       rb.innerHTML = `祭炼 · Refine to +${lv + 1}<small>${cost} stones · ${chance}% success · each level +${Math.round(E.REFINE_PER_LEVEL * 100)}% of base effects</small>`;
       if (afford) rb.onclick = () => startForgeMini({
         mode: "refine",
-        label: `Refine ${m[1]} (+${lv + 1})`,
+        label: `Refine ${art[1]} (+${lv + 1})`,
         onFinish: (sum) => {
           runQuiet(() => E.refineTreasure(c, key, state.rng, { bonusChance: sum.refineChanceBonus }));
           renderProfile(); save(); openTreasureCard(key);
@@ -5125,7 +5125,10 @@ function renderBrew() {
     const curGain = dist <= B.zone / 2 ? 2 : dist <= B.zone ? 1 : 0;
     const rem = B.done ? 0 : Math.max(0, B.rounds - B.round + 1);
     const projQ = B.done ? B.quality : B.quality + curGain * rem;
-    const grade = ruptured ? "Ruined" : projQ >= 7 ? "Flawless" : projQ >= 4 ? "Fine" : "Crude";
+    const maxQ = B.rounds * 2;
+    const flawlessAt = Math.ceil(maxQ * 0.8);
+    const fineAt = Math.ceil(maxQ * 0.5);
+    const grade = ruptured ? "Ruined" : projQ >= flawlessAt ? "Flawless" : projQ >= fineAt ? "Fine" : "Crude";
     const gradeCls = ruptured ? "grade-ruined" : `grade-${grade.toLowerCase()}`;
 
     const phasePips = Array.from({ length: B.rounds }, (_, i) => {
@@ -5189,6 +5192,7 @@ function renderBrew() {
         const qr = el("button", "mbtn full");
         qr.innerHTML = "Quick Refine<small>resolve ancient formula at baseline cauldron odds</small>";
         qr.onclick = () => {
+          if (!state.brew || state.brew !== B) return;
           const fk = B.ancientFormulaKey; state.brew = null; closeOverlay();
           const res = E.refineAncientPill(state.c, fk, state.rng);
           logMessages(res); toast(res); renderProfile(); save(); openAlchemy();
@@ -5225,14 +5229,16 @@ function startAncientBrew(formulaKey) {
 }
 function applyBrew() {
   const c = state.c, B = state.brew, rng = state.rng;
+  if (!B) return;
   if (B.ancientFormulaKey) {
     const fk = B.ancientFormulaKey;
     const maxQ = B.rounds * 2;
-    const ratio = B.instability >= 5 ? 0 : B.quality / maxQ;
-    const bonusChance = B.instability >= 5 ? -0.15 : ratio >= 0.8 ? 0.22 : ratio >= 0.5 ? 0.10 : 0;
-    const bonusPattern = B.instability >= 5 ? 0 : ratio >= 0.8 ? 0.25 : ratio >= 0.5 ? 0.12 : 0;
+    const ruptured = B.instability >= 5;
+    const ratio = ruptured ? 0 : B.quality / maxQ;
+    const bonusChance = ruptured ? 0 : ratio >= 0.8 ? 0.22 : ratio >= 0.5 ? 0.10 : 0;
+    const bonusPattern = ruptured ? 0 : ratio >= 0.8 ? 0.25 : ratio >= 0.5 ? 0.12 : 0;
     state.brew = null; closeOverlay();
-    const res = E.refineAncientPill(c, fk, rng, { bonusChance, bonusPattern });
+    const res = E.refineAncientPill(c, fk, rng, { bonusChance, bonusPattern, forceFail: ruptured });
     logMessages(res); toast(res); renderProfile(); save(); openAlchemy();
     return;
   }
@@ -5261,8 +5267,9 @@ function startTribulationTrial() {
 }
 function finishTribulationTrial(skipped = false) {
   const c = state.c, T = state.tribTrial;
+  if (!T) return;
   state.tribTrial = null;
-  const sum = skipped || !T
+  const sum = skipped
     ? { rating: "Direct", score: 0, maxScore: 6, foePowerMult: 1, openingShieldPct: 0, bonusInsight: 0, bonusBody: 0, hpPenaltyFrac: 0 }
     : MG.tribulationSummary(T);
   if (!skipped) {
@@ -5272,8 +5279,8 @@ function finishTribulationTrial(skipped = false) {
   }
   const trib = C.makeTribulation(c, state.rng);
   trib.power = Math.max(1, Math.round(trib.power * sum.foePowerMult));
-  const curFrac = Math.max(0.25, Math.min(1, (c.hp ?? c.maxHp) / Math.max(1, c.maxHp)));
-  const startHpFrac = sum.hpPenaltyFrac > 0 ? Math.max(0.45, curFrac - sum.hpPenaltyFrac) : undefined;
+  const curFrac = Math.max(0.15, Math.min(1, (c.hp ?? c.maxHp) / Math.max(1, c.maxHp)));
+  const startHpFrac = sum.hpPenaltyFrac > 0 ? Math.min(curFrac, Math.max(0.15, curFrac - sum.hpPenaltyFrac)) : undefined;
   startBattle(trib, { title: "Heavenly Tribulation ⚡", startShieldPct: sum.openingShieldPct, startHpFrac }, () => afterBreakthrough());
 }
 function renderTribulationTrial() {
@@ -5373,7 +5380,7 @@ function renderForgeMini() {
       body.appendChild(hitBtn);
       const quick = el("button", "mbtn full");
       quick.innerHTML = "Quick Resolve<small>resolve immediately at standard baseline odds</small>";
-      quick.onclick = () => { const fn = F.onFinish; state.forgeMini = null; closeOverlay(); fn({ bonusElev: 0, bonusRefine: 0, refineChanceBonus: 0, bloodCost: 0 }); };
+      quick.onclick = () => { if (!state.forgeMini || state.forgeMini !== F) return; const fn = F.onFinish; state.forgeMini = null; closeOverlay(); fn({ bonusElev: 0, bonusRefine: 0, refineChanceBonus: 0, bloodCost: 0 }); };
       body.appendChild(quick);
       // Smooth oscillating cursor via rAF (auto-cleaned on close/re-render)
       if (typeof requestAnimationFrame === "function") {
@@ -5406,7 +5413,7 @@ function renderForgeMini() {
       doneBtn.innerHTML = T.mode === "refine"
         ? `Complete Refinement 祭炼完成<small>${escapeHtml(sum.grade)} · +${Math.round(sum.refineChanceBonus * 100)}% success bonus</small>`
         : `Claim Forged Treasure 启炉收宝<small>${escapeHtml(sum.grade)} · +${Math.round(sum.bonusElev * 100)}% grade elevation${sum.bonusRefine ? " · +1 refinement!" : ""}</small>`;
-      doneBtn.onclick = () => { const fn = F.onFinish; state.forgeMini = null; closeOverlay(); fn(sum); };
+      doneBtn.onclick = () => { if (!state.forgeMini || state.forgeMini !== F) return; const fn = F.onFinish; state.forgeMini = null; closeOverlay(); fn(sum); };
       body.appendChild(doneBtn);
     }
     if (F.onCancel && T.strikes.length === 0) sheetBack(() => { const fn = F.onCancel; state.forgeMini = null; fn(); });
