@@ -19,6 +19,43 @@ import * as World from "./world.js";
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
 
+// Safely grant a compatible unlearned Cultivation Method / Breathing Style (功法·吐纳法)
+function grantFittingMethodSafe(c, rng, minTier = 1, maxTier = 2, opts = {}) {
+  const catalog = Array.isArray(D.CULTIVATION_METHODS)
+    ? D.CULTIVATION_METHODS
+    : Object.values(D.CULTIVATION_METHOD_BY_KEY || {});
+  if (!catalog.length || typeof E.learnCultivationMethod !== "function") return null;
+  const owned = new Set(c.cultivationMethods || []);
+  let pool = catalog.filter(m => m && !owned.has(m.key) && (m.tier || 1) >= minTier && (m.tier || 1) <= maxTier);
+  if (!opts.allowImperial) pool = pool.filter(m => !m.imperial);
+  if (opts.darkOnly) pool = pool.filter(m => (m.affinities || []).includes("Dark"));
+  else if (!opts.allowDark) pool = pool.filter(m => !(m.affinities || []).includes("Dark"));
+  if (opts.sectKey) {
+    const sectMatches = pool.filter(m => m.sectKey === opts.sectKey);
+    if (sectMatches.length) pool = sectMatches;
+  }
+  if (typeof E.methodCompatibility === "function") {
+    const usable = pool.filter(m => E.methodCompatibility(c, m.key)?.usable);
+    if (usable.length) {
+      usable.sort((a, b) => (E.methodCompatibility(c, b.key)?.mult || 1) - (E.methodCompatibility(c, a.key)?.mult || 1));
+      pool = usable.slice(0, Math.max(1, Math.min(3, usable.length)));
+    }
+  }
+  if (!pool.length) return null;
+  const pick = rng.choice(pool);
+  const res = E.learnCultivationMethod(c, pick.key, opts.source || "encounter");
+  const msgs = Array.isArray(res) ? res : (res?.messages || (res ? [String(res)] : []));
+  return { method: pick, msgs };
+}
+function activeMethodMetaSafe(c) {
+  if (!c?.activeMethod) return null;
+  return D.CULTIVATION_METHOD_BY_KEY?.[c.activeMethod] || null;
+}
+function activeMethodCompatSafe(c) {
+  if (!c?.activeMethod || typeof E.methodCompatibility !== "function") return null;
+  return E.methodCompatibility(c, c.activeMethod);
+}
+
 // Whoever would nurse a sick child: a parent, else a sibling, else a fellow
 // orphan or friend (so even a parentless child isn't left to suffer alone).
 const feverCaregiver = c => c.relationships.find(n => n.alive && n.kin === "Mother")
@@ -12386,6 +12423,459 @@ export const EVENTS = [
         const clan = ensureClanSafe(c);
         clan.contribution = (clan.contribution || 0) + 12;
         return ["The elder thumps his staff once. \"Fierce words! Back them with realm and steel, and the Patriarch's seat may yet be yours.\" (+14 Weapon Intent, +12 Clan Contribution)"];
+      } },
+    ],
+  },
+
+  // ── Cultivation Methods & Breathing Styles Narrative Pack (Gemini) ──
+  {
+    id: "method_bookstall_scroll", weight: 10, minAge: 6, awakened: true, cooldown: 12,
+    cond: c => c.root && c.root.key !== "none" && !c.activeMethod,
+    speaker: () => "Old Bookstall Peddler of the Market Lane",
+    text: c => `Beside a cracked stone lantern in ${locName(c)}'s dusty market lane, a toothless book-peddler unfolds a yellowed hemp scroll edged with faded meridian diagrams. "You've got the stir of a spiritual root, young friend, yet your breath scatters like loose chaff! Without a proper breathing style (吐纳法), you'll never gather a single wisp of qi. Take this dog-eared primer — twenty spirit stones, or earn it with a day's work."`,
+    choices: [
+      { label: "Buy the worn breathing manual outright (20 stones)", cond: c => (c.spiritStones || 0) >= 20, result: (c, rng, A) => {
+        A.stones(-20);
+        const g = grantFittingMethodSafe(c, rng, 1, 1, { source: "market bookstall" });
+        if (g) return [`You count twenty stones into his calloused palm and tuck the faded breathing primer inside your lapel. By nightfall, heaven-and-earth qi answers your breath for the very first time.`, ...g.msgs];
+        cap(c, "comprehension", 2);
+        return ["You study the peddler's worn diagrams until dawn, sharpening your feel for qi circulation (+2 Comprehension)."];
+      } },
+      { label: "Haul crates and mend his rain-torn awning in exchange for copying the verses", result: (c, rng, A) => {
+        A.heal(-4);
+        const g = grantFittingMethodSafe(c, rng, 1, 1, { source: "bookstall bargain" });
+        if (g) return [`Your shoulders ache from hauling stacks of almanacs till sunset, yet the peddler keeps his word and lets you copy every meridian line by candlelight.`, ...g.msgs];
+        cap(c, "constitution", 1); cap(c, "comprehension", 1);
+        return ["Honest sweat buys you an evening poring over old breath-diagrams (+1 Constitution, +1 Comprehension)."];
+      } },
+      { label: "Walk on — you will earn an orthodox scripture from a sect or ruin instead", result: (c, rng, A) => {
+        dh(c, 4);
+        return ["\"Suit yourself!\" the peddler chuckles as you stride away with your pride intact (+4 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "method_cliff_inscription", weight: 6, minAge: 10, awakened: true, cooldown: 24,
+    cond: c => c.root && c.root.key !== "none",
+    speaker: () => "Weathered Cliffside Breathing Verse",
+    text: c => `Sheltering beneath a mossy overhang outside ${locName(c)} during a sudden downpour, your eyes catch faint chisel-marks behind hanging ferns — a wandering senior carved a complete breathing cadence straight into the dark slate, its strokes pulsing faintly with elemental resonance.`,
+    choices: [
+      { label: "Trace the carved meridian lines and align your breath with the stone verse", result: (c, rng, A) => {
+        if (rng.random() < 0.55 + (c.comprehension || 0) / 220) {
+          const g = grantFittingMethodSafe(c, rng, 1, 2, { source: "cliffside inscription" });
+          if (g) return [`Rain drums behind the ferns as your lungs catch the ancient rhythm carved into the rock — qi pours smoothly down your channels!`, ...g.msgs];
+        }
+        cap(c, "comprehension", 2); dh(c, 5);
+        return ["Half the chisel-strokes have eroded into moss, yet sitting with the surviving stanzas still clarifies your breath and mind (+2 Comprehension, +5 Dao Heart)."];
+      } },
+      { label: "Take an ink rubbing to study later without forcing your channels", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); cap(c, "soul", 1);
+        return ["You press damp paper carefully over the carved lines and carry the quiet rhythm home in your sleeve (+16 Dao Insight, +1 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "method_root_resonance", weight: 6, minAge: 12, awakened: true, cooldown: 22,
+    cond: c => {
+      const comp = activeMethodCompatSafe(c);
+      return !!comp && (comp.grade === "supreme" || comp.grade === "harmonious");
+    },
+    speaker: () => "Harmony of Root and Scripture",
+    text: c => {
+      const m = activeMethodMetaSafe(c);
+      const comp = activeMethodCompatSafe(c);
+      return `In the hushed hour before dawn, your spiritual root answers ${m ? m.name : "your cultivation method"} with effortless ${comp?.grade === "supreme" ? "Supreme Resonance (天作之合)" : "Harmonious clarity (契合)"}. Every inhalation draws gleaming ambient qi straight through your meridians without a single eddy of resistance.`;
+    },
+    choices: [
+      { label: "Ride the surge of resonance and draw a full cycle into your dantian", result: (c, rng, A) => {
+        A.qi(0.55); dh(c, 6);
+        return ["Pure, untroubled qi swells through your dantian like spring floodwater answering a carved canal (+Qi, +6 Dao Heart)."];
+      } },
+      { label: "Slow the rhythm to memorize the subtle harmonic intervals between root and breath", result: (c, rng, A) => {
+        bumpDaoInsight(c, 22); cap(c, "comprehension", 2); dh(c, 4);
+        return ["Rather than hurrying for raw qi, you listen to how your root and scripture echo one another — unlocking deeper insight into cultivation itself (+22 Dao Insight, +2 Comprehension, +4 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "method_meridian_friction", weight: 5, minAge: 12, awakened: true, cooldown: 22,
+    cond: c => {
+      const comp = activeMethodCompatSafe(c);
+      return !!comp && comp.grade === "strained";
+    },
+    speaker: () => "Grating Meridians",
+    text: c => {
+      const m = activeMethodMetaSafe(c);
+      return `Midway through evening circulation, ${m ? m.name : "your breathing manual"} grates sharply against the natural grain of your spiritual root — like pouring river-water through an iron forge. You can feel how much faster you would rise with a scripture attuned to your own root affinity.`;
+    },
+    choices: [
+      { label: "Ease your breath, steady your Dao Heart, and resolve to seek a better-matched scripture", result: (c, rng, A) => {
+        dh(c, 6); shiftHazeSafe(c, -8, "patient breath control"); bumpDaoInsight(c, 12);
+        return ["You refuse to force bruised meridians. Patience turns even an ill-fitting manual into a lesson in restraint (+6 Dao Heart, −8 Haze, +12 Dao Insight)."];
+      } },
+      { label: "Bite down and drive the reluctant qi through by sheer stubbornness", result: (c, rng, A) => {
+        A.qi(0.32); A.heal(-6); shiftHazeSafe(c, 6, "forced strained breath");
+        return ["Hot needles flare along your forearms before the stubborn surge finally settles in your dantian (+Qi, −6 Health, +6 Haze)."];
+      } },
+    ],
+  },
+  {
+    id: "method_sect_pavilion_test", weight: 6, minAge: 12, awakened: true, cooldown: 24,
+    cond: c => !!c.sectKey && c.root && c.root.key !== "none",
+    speaker: () => "Elder of the Scripture Pavilion",
+    text: c => `Broom in hand beside the upper shelves of the ${sectShortName(c.sectKey)}'s Scripture Pavilion, a white-browed elder pauses as you walk past. "Disciples chase flashy sword-arts and neglect the root of all cultivation — their breathing scripture! Answer me cleanly: how do you know when a cultivation manual suits your bones?"`,
+    choices: [
+      { label: "\"When its elemental cadence matches my root's natural flow without forcing the dantian.\"", result: (c, rng, A) => {
+        const g = grantFittingMethodSafe(c, rng, 2, 3, { sectKey: c.sectKey, source: "sect scripture pavilion" });
+        sectMerit(c, 18); cap(c, "comprehension", 1);
+        if (g) return [`The elder smiles through his beard and taps a hidden latch beneath the shelf, sliding out a sealed jade slip. "Well said — take this and practice diligently!" (+18 Sect Contribution, +1 Comprehension)`, ...g.msgs];
+        return ["The elder nods in genuine delight and records a commendation on your sect jade token (+18 Sect Contribution, +1 Comprehension)."];
+      } },
+      { label: "\"When its tier is high enough to carry me all the way past Golden Core.\"", result: (c, rng, A) => {
+        sectMerit(c, 12); bumpDaoInsight(c, 15);
+        return ["\"Ambitious!\" the elder laughs. \"High-tier canons open tall skies — so long as your root can bear their weight.\" (+12 Sect Contribution, +15 Dao Insight)"];
+      } },
+    ],
+  },
+  {
+    id: "method_clan_scroll_cache", weight: 5, minAge: 12, awakened: true, cooldown: 26,
+    cond: c => !!c.clan && c.root && c.root.key !== "none",
+    speaker: () => "Hidden Ancestral Scroll-Case",
+    text: c => `While replacing burnt incense behind the spirit tablets of ${ensureClanSafe(c).name}, your knuckles knock hollow cedar. Prying loose a dust-sealed panel reveals a lacquer scroll-case bound in faded clan silk — a breathing scripture copied in an ancestor's brisk hand.`,
+    choices: [
+      { label: "Study the ancestral breathing lines and honor the forebear who left them", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 15;
+        let out = null;
+        if (typeof E.claimClanMethod === "function" && clan.ancestralMethod && !(c.cultivationMethods || []).includes(clan.ancestralMethod)) {
+          const r = E.claimClanMethod(c);
+          out = Array.isArray(r) ? r : (r?.messages || [String(r)]);
+        } else {
+          const g = grantFittingMethodSafe(c, rng, 1, 2, { source: "ancestral scroll-case" });
+          if (g) out = g.msgs;
+        }
+        if (out) return ["You bow thrice before the tablets as the ancestor's clean breathing cadence clicks into place (+15 Clan Contribution).", ...out];
+        clan.standing += 10; cap(c, "comprehension", 1);
+        return ["You already know the house's breathing verses, yet comparing your ancestor's marginalia refines your grasp (+15 Clan Contribution, +10 Clan Standing, +1 Comprehension)."];
+      } },
+      { label: "Deliver the unopened case straight to the Clan Hall elders for the lineage pavilion", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 28;
+        clan.standing += 16; A.karma(10);
+        return ["The elders beam at your loyalty and place the cedar case beside the ancestral seal (+28 Clan Contribution, +16 Clan Standing, +10 Karma)."];
+      } },
+    ],
+  },
+  {
+    id: "method_blood_breath_tempt", weight: 5, minAge: 16, minRealm: 1, awakened: true, cooldown: 28,
+    cond: c => c.root && c.root.key !== "none",
+    speaker: () => "The Crimson-Sleeved Wanderer",
+    text: () => "In the shadowed rafters of a ruined ferry-shrine, a gaunt rogue holds out a warm scarlet jade slip. \"Orthodox breathing sutras crawl like snails,\" he rasps. \"This crimson siphon-art drinks ambient qi twice as fast — and asks only a little warmth from your conscience.\"",
+    choices: [
+      { label: "Accept the scarlet breathing slip and imprint its fierce rhythm", result: (c, rng, A) => {
+        A.karma(-18); shiftHazeSafe(c, 12, "demonic breathing art");
+        const g = grantFittingMethodSafe(c, rng, 2, 4, { darkOnly: true, allowDark: true, source: "scarlet jade slip" });
+        if (g) return ["Cold iron tastes on your tongue as the crimson verses coil into your sea of consciousness (−18 Karma, +12 Haze).", ...g.msgs];
+        A.qi(0.45);
+        return ["You drain the lingering crimson intent straight from the slip into your dantian (+Qi, −18 Karma, +12 Haze)."];
+      } },
+      { label: "Shatter the tainted jade slip under your heel and warn him off", result: (c, rng, A) => {
+        A.karma(18); dh(c, 7); shiftHazeSafe(c, -8, "rejected demonic shortcut");
+        return ["The slip snaps with a hiss of black smoke; the wanderer spits and vanishes into the reeds while your Dao Heart rings bright (+18 Karma, +7 Dao Heart, −8 Haze)."];
+      } },
+    ],
+  },
+  {
+    id: "method_ancient_jade_slip", weight: 5, minAge: 18, minRealm: 3, awakened: true, cooldown: 30,
+    cond: c => c.root && c.root.key !== "none",
+    speaker: () => "Humming Jade Slip of a Fallen Sage",
+    text: c => `Deep in a frost-cracked grotto outside ${locName(c)}, a palm-sized celadon jade slip hovers half an inch above a collapsed stone pillow — its ancient owner's high-tier cultivation scripture still humming softly for a worthy successor.`,
+    choices: [
+      { label: "Press the jade slip to your brow and transcribe the sage's cultivation canon", result: (c, rng, A) => {
+        if (rng.random() < 0.50 + (c.comprehension || 0) / 210 + (c.soul || 0) / 300) {
+          const g = grantFittingMethodSafe(c, rng, 3, 4, { source: "ancient grotto jade slip" });
+          if (g) return ["Silver script streams directly into your sea of consciousness before the ancient jade crumbles into peaceful dust!", ...g.msgs];
+        }
+        bumpDaoInsight(c, 26); cap(c, "soul", 2);
+        return ["The full scripture slips past your grasp as the jade cracks, yet its surviving verses still leave your spirit sense gleaming (+26 Dao Insight, +2 Soul)."];
+      } },
+      { label: "Carry the intact antique slip to market and sell it to a wealthy collector", result: (c, rng, A) => {
+        const s = rng.randint(180, 320);
+        A.stones(s);
+        return [`A wide-eyed antiquarian pays ${s} gleaming spirit stones on the spot for the humming relic.`];
+      } },
+    ],
+  },
+
+  // ── Branching Dialogues: Cultivation Methods & Root Affinity ──
+  {
+    id: "dlg_method_breathing_hermit", weight: 6, minAge: 10, awakened: true, cooldown: 28,
+    cond: c => c.root && c.root.key !== "none",
+    speaker: () => "Barefoot Hermit of the Pine Ridge",
+    text: c => {
+      const status = c.activeMethod
+        ? "Your breath already follows a structured cadence, though I hear rough edges in the exhale."
+        : "You carry a spiritual root, child, yet you breathe like an unlettered woodcutter — no wonder heaven's qi slips through your fingers!";
+      return `Sitting cross-legged atop a warm granite boulder above ${locName(c)}, a barefoot hermit listens with closed eyes as you pass. "${status} Tell me plainly: what do you believe makes a cultivation method supreme?"`;
+    },
+    choices: [
+      { label: "\"Root affinity — a humble art in harmony with one's root beats a stolen canon.\"", result: () => ({
+        speaker: "Barefoot Pine-Ridge Hermit",
+        text: "The hermit opens bright, smiling eyes. \"Ha! Most juniors stare only at gold-ink titles and cripple their own meridians with clashing elements. Sit beside me until the dew dries — shall I teach you a breathing verse suited to your root, or sharpen your stillness instead?\"",
+        choices: [
+          { label: "\"Please impart a breathing style that harmonizes with my spiritual root.\"", result: (c2, rng, A) => {
+            const g = grantFittingMethodSafe(c2, rng, 1, 2, { source: "pine-ridge hermit" });
+            dh(c2, 5);
+            if (g) return ["He taps two fingers lightly against your collarbones, setting a clear, resonant cadence in your breath (+5 Dao Heart).", ...g.msgs];
+            cap(c2, "comprehension", 2);
+            return ["Finding you already versed in the foundational arts, he corrects three subtle flaws in your posture instead (+2 Comprehension, +5 Dao Heart)."];
+          } },
+          { label: "\"Teach me stillness of breath so my Dao Heart never wavers.\"", result: (c2, rng, A) => {
+            dh(c2, 9); cap(c2, "soul", 2); bumpDaoInsight(c2, 16);
+            return ["You match his slow, mountain-deep exhalations until sunset paints the valley amber (+9 Dao Heart, +2 Soul, +16 Dao Insight)."];
+          } },
+        ],
+      }) },
+      { label: "\"Pure tier and velocity — only the highest immortal canons reach the Nine Heavens.\"", result: (c, rng, A) => {
+        bumpDaoInsight(c, 18); cap(c, "comprehension", 1);
+        return ["The hermit chuckles dryly. \"True enough at the summit — provided your foundation survives the climb!\" (+18 Dao Insight, +1 Comprehension)"];
+      } },
+    ],
+  },
+  {
+    id: "dlg_method_pavilion_archivist", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 32,
+    cond: c => c.root && c.root.key !== "none",
+    speaker: () => "Blind Archivist of Ten Thousand Breaths",
+    text: () => "Inside a cedar-scented tea-house tucked beside the prefecture library, a blind silver-haired archivist fingers a string of sandalwood beads. \"I have catalogued three thousand breathing styles from Mortal primers to Immortal canons. Ask me what troubles your cultivation.\"",
+    choices: [
+      { label: "\"Why do low-tier breathing primers lose their edge as a cultivator climbs realms?\"", result: () => ({
+        speaker: "Blind Archivist",
+        text: "\"Because a bamboo pipe cannot carry the Yellow River!\" he laughs softly. \"A Mortal primer guides Qi Condensation well enough, yet by Golden Core you need Earth, Heaven, or Immortal canons — earned from great sects, ancient ruins, clan vaults, or imperial auctions. Would you trade 90 stones for a dusty Earth-or-Profound scroll I have kept back, or simply hear my commentary?\"",
+        choices: [
+          { label: "Pay 90 spirit stones for a root-compatible scripture from his private shelf", cond: c2 => (c2.spiritStones || 0) >= 90, result: (c2, rng, A) => {
+            A.stones(-90);
+            const g = grantFittingMethodSafe(c2, rng, 2, 3, { source: "blind archivist" });
+            if (g) return ["His nimble fingers draw a ribbon-bound scroll straight from the dark cabinet without looking once.", ...g.msgs];
+            cap(c2, "comprehension", 3); bumpDaoInsight(c2, 22);
+            return ["Every scroll on his shelf is already known to you, so he refunds your pride with a priceless evening of commentary (+3 Comprehension, +22 Dao Insight)."];
+          } },
+          { label: "Listen respectfully to his commentary on elemental root harmonies", result: (c2, rng, A) => {
+            cap(c2, "comprehension", 2); bumpDaoInsight(c2, 20); dh(c2, 4);
+            return ["Over three cups of jasmine tea, the archivist maps how the Five Elements nourish and oppose one another across every breathing art (+2 Comprehension, +20 Dao Insight, +4 Dao Heart)."];
+          } },
+        ],
+      }) },
+      { label: "\"Thank you, senior — I will test my breath on the road myself.\"", result: (c, rng, A) => {
+        dh(c, 5);
+        return ["He inclines his silver head over his teacup. \"May your breath stay clear across ten thousand li.\" (+5 Dao Heart)"];
+      } },
+    ],
+  },
+
+  // ── Cross-System Integration Narrative Pack (Gemini) ──
+  {
+    id: "int_imperial_scripture_award", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 30,
+    cond: c => c.root && c.root.key !== "none" && ((c.nobility?.rank || 0) >= 2 || c.nobility?.imperialBlood),
+    speaker: () => "Envoy of the Imperial Scripture Archive",
+    text: c => `A gilded imperial carriage pauses outside your gate in ${locName(c)}. An archive-eunuch lifts a yellow-silk box sealed with dragon wax: "By grace of the court, a peer of your standing is permitted one transcription from the Palace Scripture Vault — a breathing canon worthy of Dragon Qi."`,
+    choices: [
+      { label: "Unseal the yellow silk and transcribe a high-tier court breathing method", result: (c, rng, A) => {
+        const g = grantFittingMethodSafe(c, rng, 3, 4, { allowImperial: true, source: "imperial scripture archive" });
+        if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 8; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 6; }
+        if (g) return ["Golden marginalia shimmer across the silk scroll as your meridians catch the majestic rhythm of the palace archive (+8 Mandate, +6 Court Favor).", ...g.msgs];
+        cap(c, "comprehension", 2); bumpDaoInsight(c, 22);
+        return ["You already surpass the vault's scrolls, yet studying the imperial annotations sharpens your breath and standing (+2 Comprehension, +22 Dao Insight, +8 Mandate, +6 Court Favor)."];
+      } },
+      { label: "Decline the scroll politely and ask instead for imperial patronage for your clan", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 18; clan.contribution = (clan.contribution || 0) + 20;
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 14; c.nobility.mandate = (c.nobility.mandate || 0) + 6; }
+        E.gainFame(c, 12);
+        return ["The envoy bows deeply at your filial humility; by sunset an imperial plaque hangs above your ancestral gate (+18 Clan Standing, +20 Clan Contribution, +14 Court Favor, +6 Mandate)."];
+      } },
+    ],
+  },
+  {
+    id: "int_heir_method_transmission", weight: 6, minAge: 22, awakened: true, cooldown: 24,
+    cond: c => !!c.activeMethod && (c.relationships || []).some(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none"),
+    speaker: () => "Lineage Breath Transmission",
+    text: c => {
+      const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+      const m = activeMethodMetaSafe(c);
+      return `Morning mist curls over the courtyard flagstones as ${kid ? kid.name : "your heir"} sits cross-legged across from you, eager to receive the cadence of ${m ? m.name : "your cultivation method"}. A bloodline endures not only by root and bone, but by the breathing scripture passed from parent to child.`;
+    },
+    choices: [
+      { label: "Guide their palm and impart your active cultivation method step by step", result: (c, rng, A) => {
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+        if (kid) {
+          kid.methodKey = c.activeMethod;
+          kid.affinity = clampN((kid.affinity || 50) + 12, -100, 100);
+          if (kid.geno) kid.geno.comprehension = Math.min(160, (kid.geno.comprehension || 15) + 3);
+        }
+        A.happy(8); dh(c, 5);
+        return [`${kid ? kid.name : "Your child"}'s dantian hums smoothly as your breathing rhythm settles into their meridians (+12 Affinity, heir learns your method, +3 child Comprehension, +5 Dao Heart).`];
+      } },
+      { label: "Let them adapt the cadence to their own root affinity while you watch", result: (c, rng, A) => {
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+        if (kid) {
+          kid.affinity = clampN((kid.affinity || 50) + 8, -100, 100);
+          if (kid.geno && Number.isFinite(kid.geno.potential)) kid.geno.potential = Math.min(100, kid.geno.potential + 2);
+        }
+        bumpDaoInsight(c, 16); cap(c, "comprehension", 1);
+        return ["Watching fresh eyes re-imagine your own breathing cadence reveals subtle grace notes you had overlooked (+16 Dao Insight, +1 Comprehension, +2 heir Genetic Potential)."];
+      } },
+    ],
+  },
+  {
+    id: "int_weapon_breath_harmony", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 24,
+    cond: c => !!c.activeMethod && !!E.equippedWeaponType?.(c),
+    speaker: () => "Unity of Breath and Steel",
+    text: c => {
+      const m = activeMethodMetaSafe(c);
+      const wType = E.equippedWeaponType?.(c);
+      const wName = (wType && D.WEAPON_TYPES?.[wType]?.name) || "weapon";
+      return `At twilight on the practice terrace, each exhale of ${m ? m.name : "your breathing style"} draws a faint answering hum from your equipped ${wName.toLowerCase()}. Breath and steel fall into a single unbroken pulse — meridian and edge moving as one.`;
+    },
+    choices: [
+      { label: "Channel your breathing cycle straight through the weapon's spine", result: (c, rng, A) => {
+        const wType = E.equippedWeaponType?.(c) || "sword";
+        const wiMap = { sword: "sword", saber: "blade", spear: "spear", axe: "blade", whip: "sword", scythe: "blade" };
+        gainWeaponIntentSafe(c, 16, wiMap[wType] || "sword");
+        A.qi(0.35); bumpDaoInsight(c, 14);
+        return ["A bright ring shivers down your wrist as your weapon drinks the harmonic rhythm of your breath (+16 Weapon Intent, +14 Dao Insight, +Qi)."];
+      } },
+      { label: "Sheathe the weapon and preserve that razor stillness inside your Dao Heart", result: (c, rng, A) => {
+        dh(c, 7); cap(c, "soul", 2);
+        return ["Even with empty hands, the crisp clarity of drawn steel lingers calmly behind your ribs (+7 Dao Heart, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "int_clan_rank_breakthrough_ceremony", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 26,
+    cond: c => !!c.clan && (E.clanRankOf ? E.clanRankOf(c) : (c.clan.memberRank || 0)) >= 2,
+    speaker: () => "Lantern Vigil of the Ancestral Hall",
+    text: c => {
+      const clan = ensureClanSafe(c);
+      const rk = E.clanRankOf ? E.clanRankOf(c) : (clan.memberRank || 0);
+      const rkName = D.clanRankName ? D.clanRankName(rk, c.sex) : "Deacon";
+      return `Red lanterns sway beneath the carved eaves of ${clan.name}. As a ${rkName} of the house, you are invited to light the chief incense cauldron — an honor watched closely by younger clansmen and visiting prefecture stewards alike.`;
+    },
+    choices: [
+      { label: "Dedicate the incense to lifting the house's standing in court and prefecture", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 16; clan.contribution = (clan.contribution || 0) + 22;
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 10; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
+        E.gainFame(c, 12);
+        return ["Warm applause ripples through the courtyard as visiting court clerks note your house's growing prestige (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
+      } },
+      { label: "Hold a quiet night vigil beside the ancestral tablets to steady your breath", result: (c, rng, A) => {
+        dh(c, 7); shiftHazeSafe(c, -10, "ancestral hall vigil"); bumpDaoInsight(c, 18); A.qi(0.30);
+        return ["Smoke curls calmly past generations of carved names, rinsing impatience and haze clean out of your dantian (+7 Dao Heart, −10 Haze, +18 Dao Insight, +Qi)."];
+      } },
+    ],
+  },
+
+  // ── Living-NPC Simulation Reactive Events (Gemini) ──
+  {
+    id: "npc_peer_court_encounter", weight: 5, minAge: 14, awakened: true, cooldown: 26,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && (n.nobilityRank || 0) >= 2),
+    speaker: c => {
+      const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+      const rk = D.NOBILITY_RANKS?.[p?.nobilityRank || 2]?.name || "Noble Peer";
+      return p ? `${rk} ${p.name}` : "Titled Court Peer";
+    },
+    text: c => {
+      const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+      const rk = D.NOBILITY_RANKS?.[p?.nobilityRank || 2]?.name || "Noble Peer";
+      const imp = p?.imperialBlood ? " carrying unmistakable imperial blood" : "";
+      return `Bronze carriage bells chime down the main avenue of ${locName(c)} as ${rk} ${p ? p.name : "a court peer"}${imp} steps down beneath brocade umbrellas. Even among cultivators, peers who climb the mortal court command quiet respect and trails of golden Dragon Qi.`;
+    },
+    choices: [
+      { label: "Exchange formal court courtesies and discuss provincial affairs over tea", result: (c, rng, A) => {
+        const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+        if (p) p.affinity = clampN((p.affinity || 0) + 12, -100, 100);
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 12; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
+        E.gainFame(c, 8);
+        return [`${p ? p.name : "The peer"} inclines their jade tablet warmly — your name will be spoken favorably at the next palace assembly (+12 Court Favor, +5 Mandate, +Fame).`];
+      } },
+      { label: "Observe how Dragon Qi braids into their breathing cadence from afar", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); cap(c, "comprehension", 1);
+        return ["Watching a titled cultivator balance worldly authority with inner stillness opens a quiet window in your own mind (+16 Dao Insight, +1 Comprehension)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_rival_clan_elder_visit", weight: 5, minAge: 14, awakened: true, cooldown: 26,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3),
+    speaker: c => {
+      const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+      const rk = D.clanRankName ? D.clanRankName(e?.clanRank || 3, e?.sex) : "Clan Elder";
+      return e ? `${rk} ${e.name}` : "Visiting Clan Elder";
+    },
+    text: c => {
+      const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+      const house = D.RIVAL_CLAN_BY_KEY?.[e?.clanKey]?.name || "a neighboring noble house";
+      const rk = D.clanRankName ? D.clanRankName(e?.clanRank || 3, e?.sex) : "Clan Elder";
+      return `At the crossroads pavilion outside ${locName(c)}, ${rk} ${e ? e.name : "a silver-haired elder"} of ${house} pauses their escort to study your lineage seal. Like your own house, rival clans rise and fall by the discipline of their elders and the scriptures in their ancestral vaults.`;
+    },
+    choices: [
+      { label: "Salute cleanly as a fellow house scion and trade notes on clan stewardship", result: (c, rng, A) => {
+        const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+        const clan = ensureClanSafe(c);
+        clan.standing += 12; clan.contribution = (clan.contribution || 0) + 16;
+        if (e) e.affinity = clampN((e.affinity || 0) + 10, -100, 100);
+        return [`${e ? e.name : "The visiting elder"} nods in measured approval — dignified bearing reflects honor back on ${clan.name} (+12 Clan Standing, +16 Clan Contribution).`];
+      } },
+      { label: "Ask respectfully what breathing scriptures have kept their lineage strong", result: (c, rng, A) => {
+        bumpDaoInsight(c, 18); cap(c, "comprehension", 1); dh(c, 4);
+        return ["Over a brief cup of pine-needle tea, the elder shares three hard-won maxims on matching root affinity to ancestral manuals (+18 Dao Insight, +1 Comprehension, +4 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_prodigy_child_awakens", weight: 5, minAge: 16, minRealm: 1, awakened: true, cooldown: 28,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60),
+    speaker: () => "Awakening in the Square",
+    text: c => {
+      const y = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60);
+      return `A ring of townsfolk parts with gasps around the market testing-stone in ${locName(c)} as young ${y ? y.name : "a child of strong lineage"} (age ${y ? y.age : 8}) makes the jade glow bright emerald! Another generation of gifted bloodlines is already stepping onto the immortal road.`;
+    },
+    choices: [
+      { label: "Offer a warm blessing and point them toward finding a compatible breathing style", result: (c, rng, A) => {
+        const y = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60);
+        if (y) y.affinity = clampN((y.affinity || 0) + 16, -100, 100);
+        A.karma(16); E.gainFame(c, 8); dh(c, 5);
+        return [`Wide-eyed, ${y ? y.name : "the young prodigy"} bows deep into the dust — a quiet seed of goodwill planted in the next generation (+16 Karma, +Fame, +5 Dao Heart).`];
+      } },
+      { label: "Watch quietly — the Nine Heavens always raise new stars to challenge the old", result: (c, rng, A) => {
+        dh(c, 6); bumpDaoInsight(c, 14);
+        return ["Seeing fresh prodigies rise keeps your own spirit sharp and free of complacency (+6 Dao Heart, +14 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_armed_method_spar", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 24,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey),
+    speaker: c => {
+      const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+      return f ? f.name : "Wandering Weapon Cultivator";
+    },
+    text: c => {
+      const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+      const wName = (f?.weaponType && D.WEAPON_TYPES?.[f.weaponType]?.name) || "blade";
+      const mName = D.CULTIVATION_METHOD_BY_KEY?.[f?.methodKey]?.name || "a disciplined breathing art";
+      return `By the willow bank outside ${locName(c)}, ${f ? f.name : "a fellow cultivator"} sweeps a gleaming ${wName.toLowerCase()} through falling petals while circulating ${mName}. Seeing your spirit sense linger, they salute cleanly with their weapon: "Care to exchange three non-lethal forms?"`;
+    },
+    choices: [
+      { label: "Accept the friendly exchange and test your breath against their weapon cadence", result: (c, rng, A) => {
+        const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+        if (f) f.affinity = clampN((f.affinity || 0) + 12, -100, 100);
+        gainWeaponIntentSafe(c, 14); cap(c, "comprehension", 1); A.qi(0.25);
+        return [`Steel rings three crisp times over the creek before you both laugh and step back with cupped fists (+14 Weapon Intent, +1 Comprehension, +Qi).`];
+      } },
+      { label: "Watch their breathing rhythm from the bank and study their footwork", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); dh(c, 4);
+        return ["Studying how another cultivator pairs weapon reach with breath-flow leaves two clean refinements in your mind (+16 Dao Insight, +4 Dao Heart)."];
       } },
     ],
   },

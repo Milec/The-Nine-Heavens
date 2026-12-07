@@ -336,6 +336,8 @@ export const ARTIFACTS = [
   ["thunderbolt_spear","Thunderbolt Sky-Spear",    "weapon", "Heaven",   { atk: 0.54, crit: 0.07 },                     "A spear that draws down the sky's own thunder at the thrust."],
   ["taibai_sword",    "Tai-Bai Immortal Sword",    "weapon", "Immortal", { atk: 0.94, crit: 0.14 },                     "An immortal's sword-spirit; one cut severs cause from effect."],
   ["mountain_axe",    "Mountain-Splitting Axe",    "weapon", "Immortal", { atk: 0.90, def: 0.08 },                      "A primordial axe that cleaves peaks; its haft alone could anchor a sect."],
+  ["iron_scythe",    "Iron Reaping Scythe",       "weapon", "Mortal",   { atk: 0.07 }, "A sturdy iron crescent on a long ash haft.", null, "scythe"],
+  ["shadow_scythe",  "Shadow Reaping Scythe",     "weapon", "Earth",    { atk: 0.30, life: 0.04 }, "A shadow-forged crescent that drinks a little of its wielder's spoils.", "Dark", "scythe"],
   ["blood_scythe",    "Abyssal Blood Scythe",      "weapon", "Immortal", { atk: 0.90, life: 0.10 },                     "A devil-immortal's scythe that reaps life and pours it into its wielder."],
   // ── Magic Treasures (法宝) ──────────────────────────────────────────────
   ["talisman",        "Yellow Paper Talisman",     "treasure", "Mortal",   { atk: 0.05, def: 0.02 },                    "A bundle of crude warding charms."],
@@ -2063,7 +2065,183 @@ export const SOCIAL_ACTION_AGE_MIN = {
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
   duel: 12, challenge: 12,
   teach: 16, guide: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
-  court: 16, propose: 16, dual: 16, breakup: 16,
+  court: 16, propose: 16, dual: 16, breakup: 16, teachmethod: 16,
   trychild: 18,
 };
 export const socialAgeMin = action => SOCIAL_ACTION_AGE_MIN[action] || 0;
+
+/* ===================================================================== *
+ * Cultivation Methods / Breathing Styles (功法·吐纳法)
+ * A qi cultivator must circulate a breathing method to draw heaven-and-earth
+ * qi at all — distinct from combat TECHNIQUES. Each method has a tier, an
+ * elemental affinity and (optionally) strict purity demands; how well it
+ * suits your spiritual root decides how fast it carries you.
+ * ===================================================================== */
+// [tier] -> { name, cn, color }
+export const METHOD_TIERS = {
+  1: { tier: 1, name: "Mortal", cn: "凡阶", color: "#9aa3ad" },
+  2: { tier: 2, name: "Profound", cn: "玄阶", color: "#5fb3a1" },
+  3: { tier: 3, name: "Earth", cn: "地阶", color: "#c9a14a" },
+  4: { tier: 4, name: "Heaven", cn: "天阶", color: "#7aa2ff" },
+  5: { tier: 5, name: "Immortal", cn: "仙阶", color: "#d07bff" },
+};
+export const methodTierName = t => { const m = METHOD_TIERS[t] || METHOD_TIERS[1]; return `${m.name} (${m.cn})`; };
+// affinities: ["Any"] = universal, ["Balanced"] = five-element, else element names.
+// strict: the method demands its own element and refuses clashing roots.
+// rootBonus: { rootKey: extra multiplier } for roots the method was made for.
+// sectKey: guarded by that sect (not sold on the open market).
+// buyPrice: base market/auction price; minRealm: realm needed to circulate it;
+// maxRealmHint: past this realm the method's ceiling slowly chokes progress.
+const CM = (key, name, cn, tier, speedMult, affinities, opts = {}) => ({
+  key, name, cn, tier, speedMult, affinities, strict: !!opts.strict, rootBonus: opts.rootBonus || {},
+  sectKey: opts.sectKey || null, buyPrice: opts.buyPrice ?? [0, 14, 90, 520, 2100, 7200][tier],
+  minRealm: opts.minRealm ?? [0, 0, 0, 2, 3, 4][tier], maxRealmHint: opts.maxRealmHint ?? [0, 3, 5, 7, 9, 10][tier],
+  perk: opts.perk || "", blurb: opts.blurb || "", imperial: !!opts.imperial,
+});
+export const CULTIVATION_METHODS = [
+  // ---- Tier 1 · Mortal (凡阶) ----
+  CM("mortal_breathing", "Mortal Breathing Primer", "凡人吐纳诀", 1, 0.80, ["Any"], { buyPrice: 6,
+    perk: "Suits any spiritual root.", blurb: "The humblest breathing chant, copied into a thousand village almanacs. It works — slowly — for anyone with a root." }),
+  CM("lotus_breath", "Lotus-Seat Breathing Sutra", "莲台吐纳经", 1, 0.90, ["Any"], { buyPrice: 16,
+    perk: "Universal; a calm heart.", blurb: "Monastery breathing taught to novices before dawn bells — even, patient and kind to every root." }),
+  CM("five_phase_circulation", "Five-Phase Circulation Art", "五行周天功", 1, 1.00, ["Balanced"], { buyPrice: 22,
+    perk: "Favours many-element roots.", blurb: "Qi is walked through all five organs in turn. Mixed roots that flounder on pure methods find footing here." }),
+  CM("iron_marrow", "Iron-Marrow Breathing", "铁髓吐纳法", 1, 1.00, ["Metal"], { rootBonus: { swordroot: 0.10 },
+    perk: "Metal affinity.", blurb: "Breath drawn cold and sharp as a whetstone; old sword-houses start their children on it." }),
+  CM("green_sprout", "Green Sprout Sutra", "青木长生诀", 1, 1.00, ["Wood"], {
+    perk: "Wood affinity.", blurb: "A physician's breathing that coaxes qi up the meridians like sap in spring." }),
+  CM("still_water", "Still Water Meditation", "静水观心诀", 1, 1.00, ["Water", "Ice"], {
+    perk: "Water affinity.", blurb: "Sit by moving water until your breath stops moving at all." }),
+  CM("ember_heart", "Ember Heart Method", "炎心诀", 1, 1.00, ["Fire"], {
+    perk: "Fire affinity.", blurb: "A bellows-breath that banks a coal of qi beneath the heart." }),
+  CM("stone_root", "Stone-Root Breathing", "磐石吐纳法", 1, 1.00, ["Earth"], {
+    perk: "Earth affinity.", blurb: "Breathe down through the soles until you feel the mountain breathe back." }),
+  CM("cloud_mist_breath", "Cloud Mist Breathing", "云雾吐纳诀", 1, 0.95, ["Any"], { sectKey: "cloudmist", buyPrice: 30,
+    perk: "Universal sect primer.", blurb: "The Cloud Mist Sect's gentle entry art — every outer disciple learns it in their first winter." }),
+  // ---- Tier 2 · Profound (玄阶) ----
+  CM("five_elements_cycle", "Five Elements Cycling Scripture", "五行轮转经", 2, 1.30, ["Balanced"], { sectKey: "fiveelem",
+    perk: "Mixed roots cycle qi without waste.", blurb: "The Five Elements Pavilion's founding scripture: generation feeds generation, nothing is lost." }),
+  CM("beast_roar", "Hundred Beasts Breathing", "百兽吐息法", 2, 1.25, ["Earth", "Wood"], { sectKey: "spiritbeast",
+    perk: "Breath of the wild.", blurb: "Learned by lying among sleeping spirit beasts until your breath falls into their rhythm." }),
+  CM("azure_wood", "Azure Wood Longevity Art", "青云长青功", 2, 1.30, ["Wood"], { sectKey: "azure",
+    perk: "Wood; orthodox and stable.", blurb: "Azure Cloud's inner-court art — slow-growing, deep-rooted, nearly impossible to deviate." }),
+  CM("sword_qi", "Sword-Qi Refining Art", "剑气炼心诀", 2, 1.35, ["Metal"], { sectKey: "heavensword", strict: true, rootBonus: { swordroot: 0.15 },
+    perk: "Strict Metal; sword-bones sing.", blurb: "Qi is honed into an edge before it is stored. Roots that cannot hold an edge are cut by it." }),
+  CM("blood_sea", "Blood Sea Devouring Art", "血海吞噬功", 2, 1.40, ["Dark"], { sectKey: "bloodcult",
+    perk: "Dark affinity; fast and red.", blurb: "A devil-path art that drinks qi as a leech drinks blood. Swift — and it never forgets the taste." }),
+  CM("pill_fire", "Furnace Fire Breathing", "丹炉炎息诀", 2, 1.30, ["Fire"], { sectKey: "pillpavilion",
+    perk: "Fire; an alchemist's breath.", blurb: "The Pill Pavilion keeps its furnaces lit by this breathing. So do its disciples." }),
+  CM("frost_moon", "Frost Moon Heart Sutra", "寒月心经", 2, 1.35, ["Ice", "Water"], { sectKey: "frostpalace", strict: true, rootBonus: { iceroot: 0.15 },
+    perk: "Strict Ice/Water.", blurb: "Recited beneath the winter moon at the Glacial Palace. Fire-rooted souls who try it scald from within." }),
+  CM("star_gazing", "Star-Gazing Void Breath", "观星虚息法", 2, 1.35, ["Void", "Light"], { sectKey: "starforge", rootBonus: { voidroot: 0.12 },
+    perk: "Void affinity.", blurb: "Breathe in time with the slow wheel of the stars until the gaps between them breathe for you." }),
+  CM("thunder_breath", "Thunder Drum Breathing", "雷鼓吐纳法", 2, 1.30, ["Lightning", "Thunder"], { rootBonus: { thunderroot: 0.12 },
+    perk: "Lightning affinity.", blurb: "Short, booming breaths that drum qi into the dantian like a storm on a hide." }),
+  CM("wind_whisper", "Wind-Whisper Art", "风语诀", 2, 1.25, ["Wind", "Wood"], {
+    perk: "Wind affinity.", blurb: "A nomad shaman's art: breath so light the wind forgets you are there." }),
+  // ---- Tier 3 · Earth (地阶) ----
+  CM("cloud_sea", "Boundless Cloud Sea Canon", "云海无涯经", 3, 1.45, ["Any"], { sectKey: "cloudmist",
+    perk: "Universal; broad and deep.", blurb: "Cloud Mist's guarded inner canon. It turns no root away and carries all of them far." }),
+  CM("nine_revolutions", "Nine Revolutions Mystic Art", "九转玄功", 3, 1.60, ["Balanced"], { sectKey: "fiveelem",
+    perk: "Five-element; nine cycles.", blurb: "Qi is turned through the five phases nine times before it settles. Mixed roots rise like pure ones." }),
+  CM("beast_king", "Beast-King Primal Canon", "兽王原典", 3, 1.60, ["Earth", "Wood", "Fire"], { sectKey: "spiritbeast",
+    perk: "Primal; earth, wood and fire.", blurb: "Copied from claw-marks in the den of a slain beast king." }),
+  CM("myriad_wood", "Myriad Wood Spring Canon", "万木回春经", 3, 1.60, ["Wood"], { sectKey: "azure",
+    perk: "Wood; endless renewal.", blurb: "Azure Cloud's core-disciple canon: your dantian becomes a forest that never stops growing." }),
+  CM("heaven_sword_heart", "Heaven-Splitting Sword Heart", "天剑心经", 3, 1.70, ["Metal"], { sectKey: "heavensword", strict: true, rootBonus: { swordroot: 0.18 },
+    perk: "Strict Metal; sword heart.", blurb: "The Heavenly Sword Sect's core canon. Only a Metal root can keep this blade from turning inward." }),
+  CM("shadow_devour", "Nether Shadow Devouring Canon", "幽冥噬影经", 3, 1.70, ["Dark"], { sectKey: "bloodcult",
+    perk: "Dark; devours ambient qi.", blurb: "The Blood Demon Cult's inner canon — it eats the light around you to feed your core." }),
+  CM("vermilion_cauldron", "Vermilion Cauldron Canon", "朱雀丹火经", 3, 1.65, ["Fire"], { sectKey: "pillpavilion",
+    perk: "Fire; refines as it gathers.", blurb: "Your body becomes the cauldron and your breath the flame." }),
+  CM("glacial_moon", "Glacial Moon Soul Canon", "冰魄寒月典", 3, 1.75, ["Ice"], { sectKey: "frostpalace", strict: true, rootBonus: { iceroot: 0.20 },
+    perk: "Strict Ice.", blurb: "The Palace's core canon, cold as the far side of the moon. Fire-rooted fools have frozen solid attempting it." }),
+  CM("star_river", "Star River Mystic Canon", "星河玄典", 3, 1.70, ["Void", "Light"], { sectKey: "starforge", rootBonus: { voidroot: 0.15 },
+    perk: "Void; star-river currents.", blurb: "Maps the river of stars onto your meridians and lets it flow." }),
+  CM("golden_crow", "Golden Crow Sun-Fire Art", "金乌焚天诀", 3, 1.70, ["Fire"], { strict: true,
+    perk: "Strict Fire.", blurb: "A sun-worshippers' art lost for an age. Water and ice roots are boiled away by it." }),
+  CM("abyssal_tide", "Abyssal Tide Scripture", "玄冥真水经", 3, 1.65, ["Water", "Ice"], {
+    perk: "Water; deep currents.", blurb: "Drawn from the trench-temples of the sea. Your qi runs heavy and endless as the abyss." }),
+  CM("purple_thunder", "Purple Thunder Heavenly Art", "紫霄雷法", 3, 1.75, ["Lightning", "Thunder"], { strict: true, rootBonus: { thunderroot: 0.18 },
+    perk: "Strict Lightning.", blurb: "Each breath calls a sliver of the sky's own lightning into the dantian." }),
+  CM("great_earth", "Great Earth Mountain Canon", "厚土镇岳经", 3, 1.60, ["Earth"], {
+    perk: "Earth; unshakable.", blurb: "Your dantian becomes a sealed mountain. Slow to stir — impossible to topple." }),
+  CM("tempest_heart", "Nine-Tempest Heart Canon", "九天罡风经", 3, 1.60, ["Wind"], {
+    perk: "Wind; the high gales.", blurb: "Breath taken from the gales above the clouds, where no bird flies." }),
+  // ---- Tier 4 · Heaven (天阶) ----
+  CM("dao_heart_canon", "Great Dao Heart Canon", "大道心经", 4, 1.90, ["Any"], { sectKey: "cloudmist",
+    perk: "Universal; the heart of the dao.", blurb: "A canon that asks only that you breathe with the dao itself. Every root may walk it." }),
+  CM("primordial_five", "Primordial Five-Phase Creation Canon", "鸿蒙五行造化经", 4, 2.10, ["Balanced"], { sectKey: "fiveelem",
+    perk: "Five-element creation.", blurb: "The five phases are not cycled but forged into one. Waste roots have become legends on it." }),
+  CM("sword_immortal", "Sword Immortal's Heart Canon", "剑仙心典", 4, 2.30, ["Metal"], { sectKey: "heavensword", strict: true, rootBonus: { swordroot: 0.25 },
+    perk: "Strict Metal; sword immortal.", blurb: "Left by the sect's first Sword Immortal. Only Metal roots survive its first page." }),
+  CM("phoenix_nirvana", "Vermilion Phoenix Nirvana Canon", "朱雀涅槃经", 4, 2.25, ["Fire"], { sectKey: "pillpavilion", strict: true,
+    perk: "Strict Fire; rebirth in flame.", blurb: "Burn your qi to ash each night and rise from it fuller each dawn." }),
+  CM("yin_absolute", "Absolute Yin Frozen Heaven Canon", "太阴冰天经", 4, 2.25, ["Ice", "Water"], { sectKey: "frostpalace", strict: true, rootBonus: { iceroot: 0.22 },
+    perk: "Strict Ice/Water.", blurb: "Freezes heaven and earth qi into still crystal you may drink at leisure." }),
+  CM("great_void_sutra", "Great Void Mirror Sutra", "太虚镜心经", 4, 2.20, ["Void"], { sectKey: "starforge", rootBonus: { voidroot: 0.22 },
+    perk: "Void; the empty mirror.", blurb: "Polish the mind to an empty mirror; the Void pours into what is not there." }),
+  CM("heavenly_tribulation", "Heavenly Tribulation Thunder Canon", "九霄神雷经", 4, 2.30, ["Lightning", "Thunder"], { strict: true, rootBonus: { thunderroot: 0.25 },
+    perk: "Strict Lightning; tribulation-born.", blurb: "Written by one who drank a tribulation bolt and lived. Only lightning roots can bear its rhythm." }),
+  CM("myriad_life", "Myriad Life Verdant Canon", "万灵青帝经", 4, 2.15, ["Wood", "Earth"], {
+    perk: "Wood & Earth; life-giving.", blurb: "The Green Emperor's canon of ten thousand living things." }),
+  // ---- Tier 5 · Immortal (仙阶) ----
+  CM("immortal_canon", "Nine Heavens Immortal Canon", "九天仙经", 5, 2.60, ["Any"], {
+    perk: "Universal immortal canon.", blurb: "Said to fall from the Nine Heavens once an age. It accepts any root — and takes it all the way." }),
+  CM("five_emperors", "Five Emperors' Immortal Canon", "五帝仙经", 5, 2.90, ["Balanced"], {
+    perk: "Five-element immortal canon.", blurb: "Five emperors, five phases, one immortal body." }),
+  CM("void_sovereign", "Void Sovereign Immortal Scripture", "虚空帝经", 5, 3.00, ["Void"], { rootBonus: { voidroot: 0.30 },
+    perk: "Void immortal canon.", blurb: "The scripture of one who walked out of the world through the gaps between moments." }),
+  CM("chaos_genesis", "Primordial Chaos Genesis Art", "混沌开天诀", 5, 3.20, ["Chaos"], { strict: true, rootBonus: { chaos: 0.30 },
+    perk: "Strict Chaos; only a Chaos root may begin.", blurb: "The art that split heaven from earth. Any root but Chaos is torn apart on the first breath." }),
+  // ---- Imperial Court (宫廷) · the dynasty's guarded Heaven canon ----
+  CM("imperial_dragon_canon", "Imperial Dragon Sovereign Canon", "皇极真龙经", 4, 2.05, ["Any"], { imperial: true, minRealm: 2, maxRealmHint: 9, buyPrice: 2400,
+    perk: "Universal; resonates with Imperial Blood.", blurb: "Kept in the Forbidden Archive and granted only to peers of the Dragon Throne. Those of Imperial Blood feel the dynasty's Dragon Qi coil in answer to every breath." }),
+];
+export const CULTIVATION_METHOD_BY_KEY = Object.fromEntries(CULTIVATION_METHODS.map(m => [m.key, m]));
+
+// Each sect grants a starter breathing style on joining, and keeps higher-rank
+// scriptures in its pavilion for contribution. [methodKey, minRank, contribution]
+export const SECT_METHODS = {
+  cloudmist:    { starter: "cloud_mist_breath",      scriptures: [["five_phase_circulation", 0, 25], ["cloud_sea", 2, 320], ["dao_heart_canon", 4, 1400]] },
+  fiveelem:     { starter: "five_phase_circulation", scriptures: [["five_elements_cycle", 1, 120], ["nine_revolutions", 2, 360], ["primordial_five", 4, 1500]] },
+  spiritbeast:  { starter: "beast_roar",             scriptures: [["stone_root", 0, 20], ["beast_king", 2, 340], ["myriad_life", 4, 1450]] },
+  azure:        { starter: "green_sprout",           scriptures: [["azure_wood", 1, 140], ["myriad_wood", 2, 380], ["dao_heart_canon", 4, 1500]] },
+  heavensword:  { starter: "iron_marrow",            scriptures: [["sword_qi", 0, 90], ["heaven_sword_heart", 2, 420], ["sword_immortal", 4, 1800]] },
+  bloodcult:    { starter: "blood_sea",              scriptures: [["shadow_devour", 2, 380]] },
+  pillpavilion: { starter: "ember_heart",            scriptures: [["pill_fire", 1, 130], ["vermilion_cauldron", 2, 380], ["phoenix_nirvana", 4, 1700]] },
+  frostpalace:  { starter: "still_water",            scriptures: [["frost_moon", 1, 140], ["glacial_moon", 2, 400], ["yin_absolute", 4, 1700]] },
+  starforge:    { starter: "star_gazing",            scriptures: [["star_river", 2, 420], ["great_void_sutra", 4, 1600]] },
+};
+
+// Lineage / institutional births arrive with a breathing method; humble and
+// unaffiliated births have none and must seek one (sect, market, master, ruin).
+export const BACKGROUND_STARTER_METHOD = {
+  sect: "five_phase_circulation", noble: "five_phase_circulation", royal: "five_elements_cycle",
+  demon: "blood_sea", hermit: "lotus_breath", temple: "lotus_breath", scholar: "five_phase_circulation",
+  fallen: "mortal_breathing", physician: "green_sprout",
+  peasant: null, beggar: null, slave: null, hunter: null, nomad: null, corsair: null, merchant: null, martial: null,
+};
+// Houses with an ancestral lineage refine the family method to the child's root
+// (an element-matched method of the same tier, if one suits better).
+export const BACKGROUND_STARTER_ADAPTS = ["noble", "royal", "fallen", "hermit", "sect"];
+
+// Five-phase overcoming & variant clashes (symmetric) used by method compatibility.
+export const ELEMENT_CLASH = {
+  Fire: ["Water", "Ice", "Metal"], Water: ["Fire", "Earth"], Ice: ["Fire"], Metal: ["Wood", "Fire"],
+  Wood: ["Metal", "Earth"], Earth: ["Wood", "Water"], Dark: ["Light"], Light: ["Dark"],
+};
+// Kindred elements resonate partially (Ice is a child of Water, etc.).
+// Imperial Court: the dynasty's canon is claimed for court favour by titled peers
+// (Earl+), or by those of Imperial Blood from Viscount up.
+export const IMPERIAL_METHOD_KEY = "imperial_dragon_canon";
+export const IMPERIAL_METHOD_COST = 60;          // court favour
+export const IMPERIAL_METHOD_MIN_RANK = 3;       // Earl
+export const IMPERIAL_METHOD_BLOOD_MIN_RANK = 2; // Viscount, with Imperial Blood
+// Cultivation Method → breakthrough: a deeper canon steadies the assault.
+export const METHOD_BREAKTHROUGH_TIER_BONUS = { 1: 0, 2: 0, 3: 0.02, 4: 0.05, 5: 0.09 };
+export const METHOD_BREAKTHROUGH_SUPREME_BONUS = 0.03;
+export const METHOD_BREAKTHROUGH_CEILING_DRAG = 0.06;
+// Calm orthodox canons ease Heart-Demon Haze each year; devil arts feed it when karma sours.
+export const CALM_METHOD_KEYS = ["lotus_breath", "still_water", "azure_wood", "myriad_wood", "dao_heart_canon", "cloud_sea", "cloud_mist_breath", "great_void_sutra", "immortal_canon"];
+export const ELEMENT_KIN = { Ice: ["Water"], Water: ["Ice"], Lightning: ["Thunder"], Thunder: ["Lightning"], Wind: ["Wood"] };

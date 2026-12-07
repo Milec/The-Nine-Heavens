@@ -198,7 +198,8 @@ function buildEnemyUnit(def, daoMods, tribulation) {
     atk: def.power, mitig: 0.08 + (def.kind === "rogue" ? 0.04 : 0), crit: 0.15, dodge: def.tribulation ? 0 : 0.06,
     element: def.element || null, rootElements: def.element ? [def.element] : [], attune: 0.08,
     move: def.kind === "beast" ? 4 : 3, ai: "enemy", boss: !!def.boss, reward: def.reward || 0,
-    kit: def.kit || { basic: { name: "Strike", dmg: 0.44 }, moves: [] },
+    kit: C.weaponReadyKit(def.kit || { basic: { name: "Strike", dmg: 0.44 }, moves: [] },
+      def.weaponType || D.weaponTypeOf(def.weaponKey) || (def.spiritOwner && E.equippedWeaponType(def.spiritOwner))),
     demonic: def.demonic, aggression: def.aggression, karmic: def.karmic,
     ranged: def.ranged || 0, burnImmune: !!def.burnImmune, phase: 1, ultName: def.ultName, ultElement: def.ultElement, _charging: false,
   };

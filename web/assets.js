@@ -537,7 +537,7 @@ export function techIconHtml(skillOrKey, alt = "", cls = "") {
 /* ============================ splash cards ============================ */
 export const EVENT_SPLASH_KEYS = [
   "ev_abyssal_chasm", "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
-  "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_clan_council", "ev_dao_debate", "ev_dao_lecture",
+  "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_clan_council", "ev_cultivation_manual", "ev_dao_debate", "ev_dao_lecture",
   "ev_duel", "ev_epiphany", "ev_festival", "ev_formation_array", "ev_grand_assembly",
   "ev_heart_demon", "ev_illness", "ev_imperial_court", "ev_marriage", "ev_mortal_town", "ev_relic_appraisal", "ev_romance", "ev_ruin", "ev_sect_hall",
   "ev_sect_war", "ev_soul_avatar", "ev_spirit_spring", "ev_spirit_swarm", "ev_starfall_crater", "ev_tianji_pavilion", "ev_twilight",
@@ -552,7 +552,7 @@ export const EVENT_SPLASH_KEYS = [
 ];
 
 export const DEED_SPLASH_KEYS = [
-  "deed_abyss_delve", "deed_alchemy", "deed_arena", "deed_array", "deed_bloodline_awaken", "deed_boss_fight",
+  "deed_abyss_delve", "deed_alchemy", "deed_arena", "deed_array", "deed_bloodline_awaken", "deed_boss_fight", "deed_breathing_art",
   "deed_call_to_arms", "deed_caravan", "deed_clan", "deed_comprehend_dao", "deed_courtship",
   "deed_cultivate", "deed_defend_sect", "deed_drill_art", "deed_dual_cultivate", "deed_feud_duel",
   "deed_footwork", "deed_forge_art", "deed_forge_artifact", "deed_hunt_beast", "deed_mingle",
@@ -949,12 +949,37 @@ export const EVENT_SPLASH_MAP = {
   weapon_armory_temper: "ev_artifact_forge",
   dlg_noble_grand_chancellor: "ev_imperial_court",
   dlg_clan_patriarch_audience: "ev_clan_council",
+
+  // Cultivation Methods & Breathing Styles Narrative Pack
+  method_bookstall_scroll: "ev_cultivation_manual",
+  method_cliff_inscription: "ev_cultivation_manual",
+  method_root_resonance: "ev_cultivation_manual",
+  method_meridian_friction: "ev_bottleneck",
+  method_sect_pavilion_test: "ev_cultivation_manual",
+  method_clan_scroll_cache: "ev_clan_council",
+  method_blood_breath_tempt: "ev_heart_demon",
+  method_ancient_jade_slip: "ev_cultivation_manual",
+  dlg_method_breathing_hermit: "ev_cultivation_manual",
+  dlg_method_pavilion_archivist: "ev_cultivation_manual",
+
+  // Cross-System Integration Narrative Pack
+  int_imperial_scripture_award: "ev_imperial_court",
+  int_heir_method_transmission: "ev_cultivation_manual",
+  int_weapon_breath_harmony: "ev_artifact_forge",
+  int_clan_rank_breakthrough_ceremony: "ev_clan_council",
+
+  // Living-NPC Simulation Reactive Events
+  npc_peer_court_encounter: "ev_imperial_court",
+  npc_rival_clan_elder_visit: "ev_clan_council",
+  npc_prodigy_child_awakens: "ev_awakening",
+  npc_armed_method_spar: "ev_duel",
 };
 
 const RELATION_DEED_MAP = {
   court: "deed_courtship", propose: "deed_courtship", trychild: "deed_courtship",
   dual: "deed_dual_cultivate",
   teach: "deed_teach_art", seekteaching: "deed_teach_art",
+  teachmethod: "deed_breathing_art", seekmethod: "deed_breathing_art",
   guide: "deed_teach_art", mguidance: "deed_teach_art", guidance: "deed_teach_art",
   spar: "deed_arena",
   duel: "deed_feud_duel", challenge: "deed_feud_duel",

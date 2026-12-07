@@ -36,6 +36,229 @@ function armWith(c, key) {
   return c;
 }
 
+// Qi cultivation needs a breathing method (功法): give a test character a compatible one.
+function withMethod(c, key = null) {
+  E.ensureCultivationMethods(c);
+  if (!key && E.canCultivateQi(c).ok) return c;
+  const k = key || D.CULTIVATION_METHODS.filter(m => m.tier === 1 && !m.sectKey).map(m => m.key)
+    .sort((a, b) => E.methodEffectiveMult(c, b) - E.methodEffectiveMult(c, a))[0];
+  if (!c.cultivationMethods.includes(k)) c.cultivationMethods.push(k);
+  c.activeMethod = k;
+  return c;
+}
+
+// Cross-system integration polish: closed qi-method leaks, method ↔ breakthrough &
+// Dao Heart, Imperial Court ↔ methods, teaching methods to kin/disciples, the
+// denizen age gate, and creator / HUD / weapon-badge metadata.
+function testCrossSystemIntegrationPolish() {
+  const stub = { random: () => 0.001, randint: a => a, uniform: (a) => a, choice: arr => arr[0], sample: (arr, n) => arr.slice(0, n) };
+  const mk = (seed, opts = {}) => {
+    const c = L.bornCharacter(new E.RNG(seed), "Polish Tester", "male", { backgroundKey: opts.bg || "peasant", rootKey: opts.rootKey || "triple" });
+    c.awakened = true; c.alive = true; c.age = opts.age ?? 30; c.realm = opts.realm ?? 2; c.stage = 0;
+    E.ensureCultivationMethods(c);
+    return c;
+  };
+  const seal = c => { c.cultivationMethods = []; c.activeMethod = null; assert(!E.canCultivateQi(c).ok, "sealed tester has no breathing method"); return c; };
+
+  // ---- 1. The seven closed qi leaks ----
+  for (const [label, run] of [
+    ["rival spar", (c, rng) => { const npc = { name: "Rival Ko", role: "rival", affinity: 0, power: 1, alive: true }; c.relationships.push(npc); E.interactWith(c, npc, rng); }],
+    ["dao companion", (c, rng) => { const npc = { name: "Mate Lan", role: "companion", affinity: 60, power: 1, alive: true }; c.relationships.push(npc); E.interactWith(c, npc, rng); }],
+    ["duel insight", (c, rng) => { E.sparReward(c, rng, "win"); }],
+  ]) {
+    const sealed = seal(mk(501)); sealed.qi = 0;
+    run(sealed, new E.RNG(7));
+    assert(sealed.qi === 0, `${label}: no qi leaks to a methodless cultivator (got ${sealed.qi})`);
+    const open = withMethod(mk(501)); open.qi = 0;
+    run(open, new E.RNG(7));
+    assert(open.qi > 0, `${label}: a cultivator with a breathing method still gains qi`);
+  }
+  {
+    const sealed = seal(mk(502)); sealed.qi = 0; const ins = sealed.daoInsight || 0;
+    E.sparReward(sealed, new E.RNG(3), "win");
+    assert((sealed.daoInsight || 0) > ins, "duel insight falls back to Dao Insight when sealed");
+  }
+  // siphonVein (drainSpiritVein)
+  for (const sealedRun of [true, false]) {
+    const c = sealedRun ? seal(mk(503, { realm: 5 })) : withMethod(mk(503, { realm: 5 }));
+    c.qi = 0; const loc = c.world.locations[0]; loc.vein = 3; const st = c.spiritStones;
+    E.drainSpiritVein(c, loc.id);
+    if (sealedRun) assert(c.qi === 0 && c.spiritStones > st + 35 * 3, "drainSpiritVein: sealed qi crystallises into extra stones, no qi");
+    else assert(c.qi > 0, "drainSpiritVein: method-holder siphons qi");
+  }
+  // exploitCalamity
+  for (const sealedRun of [true, false]) {
+    const c = sealedRun ? seal(mk(504, { realm: 5 })) : withMethod(mk(504, { realm: 5 }));
+    c.qi = 0; const node = c.world.locations[2]; const st = c.spiritStones;
+    c.world.calamities = [{ key: "drought_plague", locId: node.id, locations: [node.id], startAge: c.age, endAge: c.age + 4 }];
+    E.exploitCalamity(c, node.id, new E.RNG(5));
+    const gain = D.CALAMITY_BY_KEY.drought_plague.exploitGain;
+    if (sealedRun) assert(c.qi === 0 && c.spiritStones === st + gain + Math.round(gain / 2), "exploitCalamity: sealed chaos is sold for stones, not breathed");
+    else assert(c.qi > 0 && c.spiritStones === st + gain, "exploitCalamity: method-holder breathes the chaos");
+  }
+  // nurtureVein (harvestStarfall 'vein')
+  for (const sealedRun of [true, false]) {
+    const c = sealedRun ? seal(mk(505, { realm: 5 })) : withMethod(mk(505, { realm: 5 }));
+    c.qi = 0; const ins = c.daoInsight || 0; const rng = new E.RNG(9);
+    const sf = E.spawnStarfall(c, c.location, rng);
+    assert(sf, "starfall spawned for vein harvest");
+    const r = E.harvestStarfall(c, c.location, rng, "vein");
+    assert(r.ok, "starfall vein harvest succeeds");
+    if (sealedRun) assert(c.qi === 0 && c.daoInsight === ins + 6, "harvestStarfall vein: sealed starlight settles as Dao Insight");
+    else assert(c.qi > 0, "harvestStarfall vein: method-holder draws the starlight in as qi");
+  }
+  // ancient cauldron brew (dao_surge)
+  for (const sealedRun of [true, false]) {
+    const c = sealedRun ? seal(mk(506, { realm: 6 })) : withMethod(mk(506, { realm: 6 }));
+    c.qi = 0; c.alchemySkill = 90; c.herbs = 100; c.spiritStones = 5000; c.netherEssence = 5; c.comprehension = 50;
+    E.learnAncientFormula(c, "void_breaking_dao");
+    const r = E.refineAncientPill(c, "void_breaking_dao", stub);
+    assert(r.ok, "void-breaking dao pill refines");
+    if (sealedRun) assert(c.qi === 0 && c.comprehension > 50, "ancient dao_surge: sealed → comprehension, no qi");
+    else assert(c.qi > 0, "ancient dao_surge: method-holder surges qi");
+  }
+  // Source check: every direct qi grant in engine.js is gated or flows through cultivationSpeed.
+  {
+    const src = readFileSync(new URL("../web/engine.js", import.meta.url), "utf8");
+    for (const frag of ["qiToNext(c) * rng.uniform(0.1, 0.3)", "qiToNext(c) * rng.uniform(0.4, 0.9)", "qiToNext(c) * frac", "qiToNext(c) * (0.25 + grade * 0.1)", "qiToNext(c) / 2", "qiToNext(c) * 0.5 * potency"]) {
+      const line = src.split("\n").find(l => l.includes(`c.qi += ${frag}`));
+      const idx = src.indexOf(`c.qi += ${frag}`);
+      assert(line && /canCultivateQi\(c\)\.ok/.test(src.slice(Math.max(0, idx - 260), idx + 10)), `qi grant "${frag}" is behind canCultivateQi`);
+    }
+  }
+
+  // ---- 2. Cultivation Method → breakthrough & Dao Heart ----
+  {
+    const base = mk(510, { realm: 2 });
+    base.comprehension = 10; base.luck = 5; base.soul = 5; base.happiness = 50; base.heartDemonHaze = 0;
+    const withM = key => { const c = mk(510, { realm: 2 }); Object.assign(c, { comprehension: 10, luck: 5, soul: 5, happiness: 50, heartDemonHaze: 0 }); return withMethod(c, key); };
+    assert(E.methodBreakthroughBonus(seal(base)) === 0, "no method → no breakthrough modifier");
+    const earth = withM("cloud_sea"), heaven = withM("dao_heart_canon"), imm = withM("immortal_canon");
+    assert(Math.abs(E.methodBreakthroughBonus(earth) - 0.02) < 1e-9, "Earth canon +2% breakthrough");
+    assert(Math.abs(E.methodBreakthroughBonus(heaven) - 0.05) < 1e-9, "Heaven canon +5% breakthrough");
+    assert(Math.abs(E.methodBreakthroughBonus(imm) - 0.09) < 1e-9, "Immortal canon +9% breakthrough");
+    const sealedChance = E.breakthroughChance(base);
+    assert(Math.abs(E.breakthroughChance(heaven) - sealedChance - 0.05) < 1e-9, "methodBreakthroughBonus is applied exactly once in breakthroughChance");
+    // Supreme: a pure Metal root on the strict Metal Heaven canon.
+    const sup = mk(511, { realm: 3, rootKey: "swordroot" });
+    withMethod(sup, "sword_immortal");
+    assert(E.methodCompatibility(sup, "sword_immortal").grade === "supreme", "swordroot ↔ Sword Immortal canon is Supreme");
+    assert(Math.abs(E.methodBreakthroughBonus(sup) - 0.08) < 1e-9, "Supreme resonance adds +3% on top of tier");
+    // Ceiling drag: Mortal Primer (ceiling realm 3) assaulting realm 4.
+    const low = withM("mortal_breathing"); low.realm = 3;
+    const info = E.methodBreakthroughInfo(low);
+    assert(info.ceiling === -0.06 && E.methodBreakthroughBonus(low) === -0.06, "breaking past the method's ceiling drags −6%");
+    low.realm = 1;
+    assert(E.methodBreakthroughBonus(low) === 0, "within the ceiling, a Mortal method neither helps nor drags");
+    // Haze: calm orthodox canon eases; Dark art feeds it while karma < 0.
+    const calm = withM("lotus_breath"); calm.heartDemonHaze = 20; calm.age = 77;
+    E.tickMethodDaoHeart(calm);
+    assert(calm.heartDemonHaze === 18, `calm orthodox method eases haze −2/yr (got ${calm.heartDemonHaze})`);
+    E.tickMethodDaoHeart(calm);
+    assert(calm.heartDemonHaze === 18, "the method haze tick runs once per year");
+    const dark = mk(512, { realm: 2 }); dark.root = { ...dark.root, elements: ["Metal"] }; withMethod(dark, "blood_sea");
+    assert(E.canCultivateQi(dark).ok, "dark method circulates");
+    dark.heartDemonHaze = 10; dark.karma = -5; dark.age = 50;
+    E.tickMethodDaoHeart(dark);
+    assert(dark.heartDemonHaze > 10, "Dark-affinity method feeds haze while karma is negative");
+    const darkGood = mk(512, { realm: 2 }); darkGood.root = { ...darkGood.root, elements: ["Metal"] }; withMethod(darkGood, "blood_sea");
+    darkGood.heartDemonHaze = 10; darkGood.karma = 20; darkGood.age = 50;
+    E.tickMethodDaoHeart(darkGood);
+    assert(darkGood.heartDemonHaze === 10, "Dark method is quiet while karma is non-negative");
+  }
+
+  // ---- 3. Imperial Court ↔ Cultivation Methods ----
+  {
+    const key = D.IMPERIAL_METHOD_KEY, m = D.CULTIVATION_METHOD_BY_KEY[key];
+    assert(m && m.imperial && m.tier >= 4, "the dynasty's Imperial Dragon canon is a Heaven+ tier method");
+    const royal = mk(520, { bg: "royal", realm: 3, age: 20 });
+    const nob = E.ensureNobility(royal);
+    assert(nob.imperialBlood && nob.rank === 2, "royal birth: Viscount with Imperial Blood");
+    assert(!E.marketMethods(royal).some(o => o.key === key), "the imperial canon is never sold on the open market");
+    nob.courtFavor = 10;
+    assert(!E.claimImperialMethod(royal).ok, "claiming the canon needs enough court favour");
+    nob.courtFavor = 100;
+    const res = E.claimImperialMethod(royal);
+    assert(res.ok && royal.cultivationMethods.includes(key) && nob.courtFavor === 100 - D.IMPERIAL_METHOD_COST, "Imperial-Blood Viscount claims the canon for court favour");
+    assert(!E.claimImperialMethod(royal).ok, "the canon cannot be claimed twice");
+    const commoner = mk(521, { realm: 3, age: 20 }); const cn = E.ensureNobility(commoner); cn.rank = 2; cn.courtFavor = 100;
+    assert(!E.claimImperialMethod(commoner).ok, "a Viscount without Imperial Blood is refused");
+    cn.rank = 3;
+    assert(E.claimImperialMethod(commoner).ok, "an Earl may claim the canon");
+    // Imperial Blood synergy: exactly one grade higher, single-stacked.
+    const plain = E.methodCompatibility(commoner, key), blood = E.methodCompatibility(royal, key);
+    commoner.root = royal.root;
+    const plainSame = E.methodCompatibility(commoner, key);
+    const order = ["incompatible", "strained", "compatible", "harmonious", "supreme"];
+    assert(blood.imperialSynergy && order.indexOf(blood.grade) === order.indexOf(plainSame.grade) + 1, "Imperial Blood lifts the dragon canon exactly one grade");
+    assert(!plain.imperialSynergy && !E.methodCompatibility(royal, "cloud_sea").imperialSynergy, "the synergy applies only to imperial methods");
+  }
+
+  // ---- 4. Teaching a Cultivation Method to a child / disciple ----
+  {
+    assert(D.SOCIAL_ACTION_AGE_MIN.teachmethod === 16, "teachmethod is age-gated at 16");
+    const rng = new E.RNG(530);
+    const p = withMethod(mk(530, { realm: 3, age: 34 }));
+    const geno = { ...E.rollGenome(rng), rootKey: "triple" };
+    const kid = { name: "Little Bo", kin: "Son", role: "family", born: p.age - 8, alive: true, _awakened: true, geno, realm: 0, stage: 0, affinity: 10 };
+    p.relationships.push(kid);
+    assert(L.relationActions(p, kid).some(a => a.id === "teachmethod"), "an awakened rooted child of 8 can be taught your method");
+    const babe = { ...kid, name: "Wee Mo", born: p.age - 4, _awakened: false };
+    assert(!L.relationActions(p, babe).some(a => a.id === "teachmethod"), "a child under 6 cannot be taught a method");
+    const aff0 = kid.affinity;
+    const lines = L.doRelationAction(p, kid, "teachmethod", rng);
+    assert(kid.methodKey === p.activeMethod && kid.affinity > aff0 && lines.length, "teachmethod sets npc.methodKey and deepens affinity");
+    assert(E.npcMethodSpeedMult(kid) > 1, "an imparted method quickens the child's pace");
+    const young = withMethod(mk(531, { realm: 3, age: 12 }));
+    const kid2 = { ...kid, name: "Sis", born: young.age - 7, methodKey: undefined };
+    young.relationships.push(kid2);
+    assert(!L.relationActions(young, kid2).some(a => a.id === "teachmethod"), "a player under 16 cannot impart methods");
+    assert(/too young/.test(L.doRelationAction(young, kid2, "teachmethod", rng)[0]), "doRelationAction enforces the teachmethod age gate");
+    const disc = { name: "Disciple Wu", role: "disciple", alive: true, geno: { ...E.rollGenome(rng), rootKey: "dual" }, realm: 1, stage: 0, affinity: 20, power: 10 };
+    p.relationships.push(disc);
+    assert(L.relationActions(p, disc).some(a => a.id === "teachmethod"), "disciples can be taught your method");
+    L.doRelationAction(p, disc, "teachmethod", rng);
+    assert(disc.methodKey === p.activeMethod, "disciple receives your method");
+    // advanceNpc boost: same seed, same NPC — with vs. without the method.
+    const a = { ...disc, methodKey: null, cultProgress: 0, realm: 2, stage: 0, alive: true }, b = { ...disc, cultProgress: 0, realm: 2, stage: 0, alive: true };
+    E.advanceNpc(a, new E.RNG(77)); E.advanceNpc(b, new E.RNG(77));
+    assert(b.cultProgress > a.cultProgress, `advanceNpc climbs faster with an imparted method (${b.cultProgress} > ${a.cultProgress})`);
+  }
+
+  // ---- 5. Denizen age gate ----
+  {
+    const tot = mk(540, { age: 4 }); tot.awakened = false;
+    const npc = (tot.world.npcs || []).find(n => n.alive && (n.age || 0) >= 16) || { name: "Stranger", alive: true, age: 30, realm: 1, power: 5 };
+    npc.home = tot.location;
+    const acts = L.denizenActions(tot, npc).map(a => a.id);
+    assert(!acts.includes("acquaint") && !acts.includes("recruit"), "a child under 6 cannot acquaint or recruit a grown stranger");
+    assert(/too young/.test(L.acquaintDenizen(tot, npc, new E.RNG(1))[0]), "acquaintDenizen enforces the age gate");
+    tot.age = 10;
+    assert(L.denizenActions(tot, npc).some(a => a.id === "acquaint"), "from age 6 a child may seek acquaintances");
+  }
+
+  // ---- 6. Creator / profile / weapon metadata ----
+  {
+    const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+    const sw = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+    for (const f of ["function profileSystemChips", "function creatorSystemRows", "function weaponFamilyBadge", "function techWeaponBadge", "E.claimImperialMethod(c)", "E.methodBreakthroughInfo(c)", "None — acquire after Awakening", "openCultivationMethods()", "openNobilityCourt(\"Court\")", "openClanHall(\"Overview\")"])
+      assert(ui.includes(f), `ui.js wires ${f}`);
+    assert(/creatorSystemRows\(c, veilRoot\)/.test(ui), "creatorPreviewCard shows starting method, peerage and clan rank");
+    for (const cls of [".wpn-badge", ".hud-chip", ".cm-break", ".clan-rank-strip"]) assert(css.includes(cls), `style.css styles ${cls}`);
+    assert(/@media \(max-width: 420px\)[\s\S]*\.cm-card[\s\S]*\.clan-rank-strip/.test(css), "390px mobile polish for chips, method card and clan strip");
+    assert(!sw.includes('"nineheavens-v90"') && /nineheavens-v\d+/.test(sw), "sw.js cache version bumped");
+    const fams = new Set(Object.values(D.ARTIFACT_WEAPON_TYPE));
+    for (const f of ["sword", "saber", "spear", "whip", "axe", "scythe"]) assert(fams.has(f) && D.WEAPON_TYPES[f], `weapon family ${f} is represented`);
+    for (const [tech, req] of Object.entries(D.TECH_WEAPON_REQ)) assert(D.TECHNIQUES[tech] && D.WEAPON_TYPES[req], `gated art ${tech} names a real weapon family`);
+    // Starting metadata the creator card reads.
+    const royal = L.bornCharacter(new E.RNG(550), "Prince", "male", { backgroundKey: "royal" });
+    assert(E.methodOf(royal.activeMethod || royal.cultivationMethods[0]) && E.ensureNobility(royal).imperialBlood && E.clanRankOf(royal) >= 0, "royal birth has a starting method, Imperial Blood and a clan rank");
+    const peasant = L.bornCharacter(new E.RNG(551), "Farmer", "male", { backgroundKey: "peasant" });
+    assert(!peasant.cultivationMethods.length && E.ensureNobility(peasant).rank === 0, "peasant birth starts with no method and no peerage");
+  }
+}
+
 function test(name, fn) {
   fn();
   passed += 1;
@@ -83,7 +306,7 @@ function testBirthWellFormed() {
 
 const sampledLives = [];
 function testNoCrashesOverManyLives() {
-  for (let seed = 0; seed < 20; seed++) {
+  for (let seed = 0; seed < 40; seed++) {
     const c = autoLife(seed, seed === 0 ? 800 : 300, { society: seed === 0 });
     sampledLives.push(c);
     assert(c.age >= 0, "age must stay non-negative");
@@ -2725,6 +2948,7 @@ function testWave5LivingWorldSystems() {
   assert(startLoc.vein === 3 && E.regionalSentiment(c, startLoc.id).score > 0, "nourishSpiritVein upgrades vein and raises regional sentiment");
   E.relocateSpiritVein(c, startLoc.id);
   assert(startLoc.vein === 2 && locs[1].vein === 3, "relocateSpiritVein transfers 1 vein grade to Cave Abode");
+  withMethod(c);   // siphoned vein qi needs a breathing method (功法) to be drawn in
   const qiBeforeDrain = c.qi, karmaBeforeDrain = c.karma;
   E.drainSpiritVein(c, startLoc.id);
   assert(startLoc.vein === 1 && c.qi > qiBeforeDrain && c.karma < karmaBeforeDrain, "drainSpiritVein siphons qi at karmic and vein cost");
@@ -3031,6 +3255,7 @@ function testWave6CelestialSystems() {
   const rng = new E.RNG(66001);
   const c = L.bornCharacter(rng, "Starborn Lin", "male", { rootKey: "heavenly", physiqueKey: "astral", bgKey: "scholar" });
   c.awakened = true; c.age = 40; c.realm = 6; c.spiritStones = 6000; c.herbs = 120; c.soul = 95; c.luck = 90; c.daoHeart = 80;
+  withMethod(c);
   c.daos = ["sword"]; c.daoLevels = { sword: 3 }; c.techniques = ["azure_sword"];
   c.specialties = { ...(c.specialties || {}), beast_core: 3 };
   W.ensureWorld(c, rng);
@@ -3503,7 +3728,7 @@ function testWave7ReviewFixes() {
 function testConsolidationSynergiesAndNavigation() {
   const rng = new E.RNG(88001);
   const c = L.bornCharacter(rng, "Nexus Lin", "male", { rootKey: "heavenly", physiqueKey: "swordheart" });
-  c.awakened = true; c.age = 42; c.realm = 6; c.spiritStones = 6000; c.herbs = 120;
+  c.awakened = true; c.age = 42; c.realm = 6; c.spiritStones = 6000; c.herbs = 120; withMethod(c);
   c.soul = 70; c.comprehension = 70; c.luck = 60; c.alchemySkill = 30; c.arraySkill = 40;
   c.abode = 3; c.abodeLocation = c.location;
   W.ensureWorld(c, rng);
@@ -4067,10 +4292,12 @@ function testWorldSystemsOverhaul() {
   // Dragon Qi: single bonus on cultivation & breakthroughs.
   const dq = E.nobilityDragonQiBonus(royal);
   assert(dq.cult > 0 && dq.breakthrough > 0 && dq.breakthrough < dq.cult, "Dragon Qi grants a cultivation and a smaller breakthrough bonus");
-  const plainTwin = structuredClone(royal); plainTwin.nobility = { ...plainTwin.nobility, rank: 0, imperialBlood: false };
-  assert(E.cultivationSpeed(royal) > E.cultivationSpeed(plainTwin), "Dragon Qi quickens cultivationSpeed");
+  // (qi speed needs an awakened root + breathing method: compare on a rooted clone)
+  const rootedRoyal = structuredClone(royal); rootedRoyal.awakened = true; rootedRoyal.root = { ...rootedRoyal.root, key: "dual", elements: ["Fire", "Wood"], multiplier: 1.55 }; withMethod(rootedRoyal);
+  const plainTwin = structuredClone(rootedRoyal); plainTwin.nobility = { ...plainTwin.nobility, rank: 0, imperialBlood: false };
+  assert(E.cultivationSpeed(rootedRoyal) > E.cultivationSpeed(plainTwin), "Dragon Qi quickens cultivationSpeed");
   assert(E.breakthroughChance(royal) >= E.breakthroughChance(plainTwin), "Dragon Qi steadies breakthroughChance");
-  const ratio = E.cultivationSpeed(royal) / E.cultivationSpeed(plainTwin);
+  const ratio = E.cultivationSpeed(rootedRoyal) / E.cultivationSpeed(plainTwin);
   assert(Math.abs(ratio - 1) < E.nobilityDragonQiBonus(royal).cult + 0.001, `Dragon Qi is single-stacked (×${ratio.toFixed(3)})`);
   // Dragon Throne.
   assert(!E.claimDragonThrone(royal).ok, "the Dragon Throne is out of reach for an Earl");
@@ -4119,7 +4346,7 @@ function testWorldSystemsOverhaul() {
   const rootlessPlain = mk({ ...poor, rootKey: "none", physiqueKey: "ordinary" });
   const rootlessTitan = mk({ ...poor, rootKey: "none", physiqueKey: "titan" }, { physiqueKey: "titan" });
   for (let y = 0; y < 400; y++) { E.advanceNpc(rootlessPlain, new E.RNG(202000 + y)); E.advanceNpc(rootlessTitan, new E.RNG(202000 + y)); }
-  assert(rootlessPlain.realm === 0 && rootlessTitan.realm >= 1, `a body physique lets a rootless child climb (${rootlessTitan.realm}) while a plain rootless one cannot`);
+  assert(rootlessPlain.realm === 0 && rootlessTitan.realm === 0 && rootlessTitan.bodyRealm >= 1, "a rootless child with a body physique climbs through body realms");
   const capBase = E.npcRealmCap(mk({ ...poor, rootKey: "triple" }));
   const capGifted = E.npcRealmCap(mk({ ...poor, rootKey: "triple", bloodlineKey: D.BLOODLINES[0].key, destinyKey: "sword_embryo", potential: 90 }));
   assert(capGifted > capBase, `bloodline, destiny & potential raise the realm ceiling (${capBase} → ${capGifted})`);
@@ -4281,6 +4508,254 @@ function testPolishInvariants() {
     "style.css includes focus-visible, reduced-motion, and mobile 2-column .game-seg wrap polish");
 }
 
+// Cultivation Methods / Breathing Styles (功法·吐纳法): the qi gate, root
+// compatibility, tier scaling, every acquisition path and legacy migration.
+function testCultivationMethodsSystem() {
+  // ---- 1. Data catalog ----
+  assert(D.TECHNIQUES.basic_breathing && Object.keys(D.TECHNIQUES).length > 10, "combat TECHNIQUES remain intact");
+  assert(D.CULTIVATION_METHODS.length >= 22, `expected >= 22 cultivation methods, got ${D.CULTIVATION_METHODS.length}`);
+  for (let t = 1; t <= 5; t++) {
+    assert(D.METHOD_TIERS[t]?.cn && D.CULTIVATION_METHODS.some(m => m.tier === t), `tier ${t} (${D.METHOD_TIERS[t]?.cn}) is defined and populated`);
+  }
+  assert(D.METHOD_TIERS[1].cn === "凡阶" && D.METHOD_TIERS[5].cn === "仙阶", "tier names run 凡阶 → 仙阶");
+  for (const aff of ["Any", "Balanced", "Metal", "Wood", "Water", "Ice", "Fire", "Earth", "Lightning", "Wind", "Dark", "Void", "Chaos"])
+    assert(D.CULTIVATION_METHODS.some(m => m.affinities.includes(aff)), `some method covers the ${aff} affinity`);
+  for (const m of D.CULTIVATION_METHODS) {
+    for (const f of ["key", "name", "cn", "tier", "speedMult", "affinities", "strict", "rootBonus", "sectKey", "buyPrice", "minRealm", "maxRealmHint", "perk", "blurb"])
+      assert(m[f] !== undefined, `method ${m.key} has field ${f}`);
+    assert(D.CULTIVATION_METHOD_BY_KEY[m.key] === m, `CULTIVATION_METHOD_BY_KEY indexes ${m.key}`);
+  }
+  for (const s of D.SECTS) {
+    const sm = D.SECT_METHODS[s[0]];
+    assert(sm && D.CULTIVATION_METHOD_BY_KEY[sm.starter] && D.CULTIVATION_METHOD_BY_KEY[sm.starter].tier <= 2, `sect ${s[0]} grants a Tier 1-2 starter`);
+    assert(sm.scriptures.length >= 1 && sm.scriptures.every(([k, r, cost]) => D.CULTIVATION_METHOD_BY_KEY[k] && r >= 0 && cost >= 0), `sect ${s[0]} keeps higher scriptures`);
+  }
+  const LINEAGE = ["sect", "noble", "royal", "demon", "hermit", "temple", "scholar", "fallen", "physician"];
+  const HUMBLE = ["peasant", "beggar", "slave", "hunter", "nomad", "corsair", "merchant", "martial"];
+  for (const bg of LINEAGE) assert(D.CULTIVATION_METHOD_BY_KEY[D.BACKGROUND_STARTER_METHOD[bg]]?.tier <= 2, `${bg} background starts with a Tier 1-2 method`);
+  for (const bg of HUMBLE) assert(D.BACKGROUND_STARTER_METHOD[bg] === null, `${bg} background starts with no qi method`);
+
+  const born = (bg, rootKey, seed, elements = null) => {
+    const c = L.bornCharacter(new E.RNG(seed), `Method ${bg}`, "male", { backgroundKey: bg, rootKey });
+    c.awakened = true; c.age = 20; c.alive = true;
+    if (elements) c.root = { ...c.root, elements };
+    return c;
+  };
+  for (const bg of LINEAGE) {
+    const c = born(bg, "triple", 700100 + LINEAGE.indexOf(bg));
+    assert(c.cultivationMethods.length === 1 && c.activeMethod && D.CULTIVATION_METHOD_BY_KEY[c.activeMethod].tier <= 2, `${bg} birth owns & circulates a starter method`);
+    assert(E.canCultivateQi(c).ok, `${bg} child can cultivate qi once awakened`);
+  }
+
+  // ---- 2. No-method block + body-cultivation fallback ----
+  const peasant = born("peasant", "heavenly", 700201, ["Fire"]);
+  assert(Array.isArray(peasant.cultivationMethods) && peasant.cultivationMethods.length === 0 && peasant.activeMethod === null, "peasant birth knows no qi method");
+  const gate0 = E.canCultivateQi(peasant);
+  assert(!gate0.ok && /breathing method/.test(gate0.reason), "canCultivateQi refuses a methodless cultivator with guidance");
+  assert(E.cultivationMethodSpeedMult(peasant) === 0 && E.cultivationSpeed(peasant) === 0, "no method → zero qi speed");
+  const q0 = peasant.qi, age0 = peasant.age;
+  const gq = E.gainQi(peasant, new E.RNG(1), 1.0);
+  assert(peasant.qi === q0 && gq.length === 1 && gq[0].startsWith("⊘"), "gainQi refuses cleanly without a method");
+  const cv = E.cultivate(peasant, new E.RNG(2), 3);
+  assert(peasant.qi === q0 && peasant.age === age0 && cv[0].startsWith("⊘"), "cultivate refuses (no qi, no years spent)");
+  peasant.abode = 1; peasant.abodeLocation = peasant.location;
+  const sec = L.secludeInAbode(peasant, new E.RNG(3));
+  assert(peasant.qi === q0 && sec[0].startsWith("⊘"), "abode / grotto seclusion refuses without a method");
+  const mate = { nid: 99701, name: "Yun Shu", role: "companion", married: true, alive: true, realm: 2, qi: 0, daoHeart: 20, affinity: 80 };
+  peasant.relationships.push(mate);
+  const dc = E.dualCultivate(peasant, mate, new E.RNG(4));
+  assert(!dc.ok && peasant.qi === q0, "dual cultivation refuses without a method");
+  const t0 = peasant.temper || 0;
+  E.temperBody(peasant, new E.RNG(5), 1.5);
+  assert((peasant.temper || 0) > t0 || peasant.bodyRealm > 0, "body cultivation (temperBody) still works without a qi method");
+  const rootless = born("noble", "none", 700202);
+  assert(!E.canCultivateQi(rootless).ok && !E.methodCompatibility(rootless, "mortal_breathing").usable, "rootless 'none' can never circulate a method");
+  const rt0 = rootless.temper || 0; E.temperBody(rootless, new E.RNG(6), 1.5);
+  assert((rootless.temper || 0) > rt0 || rootless.bodyRealm > 0, "rootless body cultivation still advances");
+
+  // ---- 3. Compatibility grades ----
+  const fire = born("peasant", "heavenly", 700301, ["Fire"]);
+  const g = (c, k) => E.methodCompatibility(c, k);
+  assert(g(fire, "ember_heart").grade === "supreme" && g(fire, "ember_heart").mult === 1.38, "pure Fire root + Fire method → supreme ×1.38");
+  const dual = born("peasant", "dual", 700302, ["Fire", "Wood"]);
+  assert(g(dual, "ember_heart").grade === "harmonious" && g(dual, "ember_heart").mult === 1.18, "dual root sharing the element → harmonious ×1.18");
+  assert(g(fire, "mortal_breathing").grade === "compatible" && g(fire, "mortal_breathing").mult === 1.0, "universal method → compatible ×1.00");
+  assert(g(fire, "still_water").grade === "strained" && g(fire, "still_water").mult === 0.6 && g(fire, "still_water").usable, "clashing non-strict method → strained ×0.60 (usable)");
+  const ice = born("peasant", "iceroot", 700303);
+  for (const [c, k, why] of [[ice, "golden_crow", "pure Ice vs strict Fire"], [fire, "frost_moon", "Fire vs strict Ice/Water"], [fire, "chaos_genesis", "non-Chaos vs strict Chaos"], [rootless, "five_phase_circulation", "rootless"]]) {
+    const r = g(c, k);
+    assert(r.grade === "incompatible" && r.mult === 0 && r.usable === false && r.reason, `${why} → incompatible (unusable)`);
+  }
+  const water = born("peasant", "heavenly", 700304, ["Water"]);
+  assert(g(water, "golden_crow").grade === "incompatible", "pure Water vs strict Fire → incompatible");
+  const chaos = born("peasant", "chaos", 700305);
+  assert(g(chaos, "chaos_genesis").grade === "supreme" && g(chaos, "ember_heart").grade === "harmonious" && g(chaos, "golden_crow").grade === "harmonious", "Chaos root harmonizes broadly (supreme on strict Chaos)");
+  const triple = born("peasant", "triple", 700306, ["Metal", "Wood", "Earth"]);
+  assert(g(triple, "five_phase_circulation").grade === "harmonious", "many-element root harmonizes with Five-Element methods");
+  // Incompatible active method blocks qi; setActiveMethod refuses it.
+  ice.cultivationMethods.push("golden_crow"); ice.activeMethod = "golden_crow";
+  assert(!E.canCultivateQi(ice).ok && E.cultivationSpeed(ice) === 0, "an incompatible active method blocks qi cultivation");
+  const iq = ice.qi; E.gainQi(ice, new E.RNG(7), 1.0);
+  assert(ice.qi === iq, "gainQi refuses with an incompatible method");
+  ice.activeMethod = null; ice.cultivationMethods.push("still_water");
+  assert(!E.setActiveMethod(ice, "golden_crow").ok && E.setActiveMethod(ice, "still_water").ok && E.canCultivateQi(ice).ok, "setActiveMethod refuses clashes, accepts a kindred method");
+
+  // ---- 4. Tier scaling & single application in cultivationSpeed ----
+  const tri = born("peasant", "triple", 700401, ["Metal", "Wood", "Water"]);
+  tri.realm = 3; tri.stage = 0;   // within every ladder method's maxRealmHint
+  const ladder = ["five_phase_circulation", "five_elements_cycle", "nine_revolutions", "primordial_five", "five_emperors"];
+  tri.cultivationMethods.push(...ladder);
+  let prevMult = 0, prevSpd = 0;
+  for (const k of ladder) {
+    tri.activeMethod = k;
+    const mult = E.cultivationMethodSpeedMult(tri), spd = E.cultivationSpeed(tri);
+    assert(mult > prevMult && spd > prevSpd, `tier ${D.CULTIVATION_METHOD_BY_KEY[k].tier} method out-paces the tier below`);
+    assert(Math.abs(mult - D.CULTIVATION_METHOD_BY_KEY[k].speedMult * 1.18) < 1e-9, `method mult = speedMult × compat (${k})`);
+    if (prevMult) assert(Math.abs(spd / prevSpd - mult / prevMult) < 1e-9, "method multiplier is applied exactly once in cultivationSpeed");
+    prevMult = mult; prevSpd = spd;
+  }
+  tri.activeMethod = "five_phase_circulation"; tri.realm = 3;
+  const atHint = E.cultivationMethodSpeedMult(tri); tri.realm = 8;
+  assert(E.cultivationMethodSpeedMult(tri) < atHint && E.cultivationMethodSpeedMult(tri) > 0, "a low-tier method tapers gently far above its maxRealmHint");
+  const sw = born("peasant", "swordroot", 700402);
+  sw.cultivationMethods.push("sword_qi"); sw.activeMethod = "sword_qi";
+  assert(Math.abs(E.cultivationMethodSpeedMult(sw) - 1.35 * 1.15 * 1.38) < 1e-9, "rootBonus rewards the root a method was written for");
+  const qBefore = sw.qi; E.gainQi(sw, new E.RNG(8), 0.5);
+  assert(sw.qi > qBefore || sw.stage > 0, "with a usable method gainQi works");
+
+  // ---- 5. Acquisition: (a) sects ----
+  const recruit = born("peasant", "heavenly", 700501, ["Metal"]);
+  recruit.realm = 2;
+  assert(E.enrollInSect(recruit, "heavensword"), "enrolled in Heavenly Sword Sect");
+  assert(recruit.cultivationMethods.includes("iron_marrow") && recruit.activeMethod === "iron_marrow" && E.canCultivateQi(recruit).ok, "joining a sect grants and activates its starter method");
+  const offers = E.sectMethodOffers(recruit);
+  assert(offers.some(o => o.key === "sword_qi" && o.rankOk) && offers.some(o => o.key === "heaven_sword_heart" && !o.rankOk), "Sect Pavilion lists rank-gated scriptures");
+  recruit.contribution = 1000;
+  assert(!E.learnSectMethod(recruit, "heaven_sword_heart").ok, "higher scripture refused below its rank");
+  const sc0 = recruit.contribution;
+  assert(E.learnSectMethod(recruit, "sword_qi").ok && recruit.contribution === sc0 - 90 && recruit.cultivationMethods.includes("sword_qi"), "Sect Pavilion sells a scripture for contribution");
+  recruit.sectRank = 2;
+  assert(E.learnSectMethod(recruit, "heaven_sword_heart").ok, "rising in rank unlocks the sect's higher scriptures");
+  assert(E.setActiveMethod(recruit, "heaven_sword_heart").ok && E.methodCompatibility(recruit, "heaven_sword_heart").grade === "supreme", "switch to the Earth-tier sword canon");
+  const joiner = born("beggar", "dual", 700502, ["Wood", "Water"]); joiner.realm = 1;
+  const jm = E.attemptJoin(joiner, new E.RNG(17), "cloudmist");
+  if (joiner.sectKey) assert(joiner.cultivationMethods.includes("cloud_mist_breath") && jm.some(l => /breathing style/.test(l)), "attemptJoin narrates the entry breathing style");
+
+  // (b) market: Tier 1-2 everywhere, Tier 3 only in rich towns; live compatibility & purchase
+  const buyer = born("peasant", "heavenly", 700503, ["Water"]);
+  const markets = buyer.world.locations.filter(l => W.locMarket(l));
+  const poor = markets.find(l => l.type !== "city" && (l.prosperity ?? 50) < 65), rich = markets.find(l => l.type === "city");
+  assert(poor && rich, "world has both a modest market and a rich city");
+  buyer.location = poor.id;
+  const poorStock = E.marketMethods(buyer);
+  assert(poorStock.length >= 8 && poorStock.every(o => o.method.tier <= 2 && !o.method.sectKey && o.compat && o.price > 0), "modest market sells Tier 1-2 open methods with live compatibility");
+  buyer.location = rich.id;
+  assert(E.marketMethods(buyer).some(o => o.method.tier === 3), "rich city adds Tier 3 methods");
+  buyer.spiritStones = 0;
+  assert(!E.buyCultivationMethod(buyer, "still_water").ok, "cannot buy a method you cannot afford");
+  buyer.spiritStones = 500;
+  const price = E.marketMethods(buyer).find(o => o.key === "still_water").price;
+  const br = E.buyCultivationMethod(buyer, "still_water");
+  assert(br.ok && buyer.spiritStones === 500 - price && buyer.activeMethod === "still_water" && E.canCultivateQi(buyer).ok, "buying a method deducts stones and lets you cultivate");
+  assert(!E.buyCultivationMethod(buyer, "still_water").ok, "cannot buy a method twice");
+  assert(!E.buyCultivationMethod(buyer, "glacial_moon").ok, "sect-guarded methods are not sold at market");
+
+  // auctions: Tier 3-5 method lots
+  buyer.spiritStones = 20000;
+  buyer.world.gatherings = [{
+    id: "auction_cm", type: "auction", locId: buyer.location, name: "Grand Auction",
+    announceAge: buyer.age - 2, startAge: buyer.age, endAge: buyer.age + 2,
+    lots: [{ key: "abyssal_tide", kind: "method", minimum: 400, ceiling: 450, attempts: 0, sold: false }],
+    resolved: false, attendees: [],
+  }];
+  const ab = E.bidAtAuction(buyer, "abyssal_tide", 500, new E.RNG(9));
+  assert(buyer.cultivationMethods.includes("abyssal_tide") && ab.some(l => /Abyssal Tide/.test(l)), "winning an auction method lot teaches the scripture");
+  const arng = new E.RNG(10);
+  for (let i = 0; i < 20; i++) { const k = E.rollMethodDrop(buyer, arng, 3, 5); assert(k && D.CULTIVATION_METHOD_BY_KEY[k].tier >= 3, "auction-grade drops are Tier 3-5"); }
+
+  // (c) ruins & Secret Realms: Tier 2-5 drops
+  const delver = born("peasant", "heavenly", 700504, ["Earth"]);
+  const drng = new E.RNG(11);
+  for (let i = 0; i < 20; i++) { const k = E.rollMethodDrop(delver, drng, 2, 5); assert(k && D.CULTIVATION_METHOD_BY_KEY[k].tier >= 2 && D.CULTIVATION_METHOD_BY_KEY[k].tier <= 5, "ruin drops are Tier 2-5"); }
+  delver.realm = 3;   // deep enough to circulate whatever tier the realm yields
+  const rc = E.recordRealmClear(delver, "pillfurnace", new E.RNG(12), 1);
+  assert(delver.cultivationMethods.length === 1 && rc.some(l => /breathing method/.test(l)) && E.canCultivateQi(delver).ok, "clearing a Secret Realm can surface a lost scripture");
+  let ruinFound = false;
+  const ruiner = born("peasant", "heavenly", 700505, ["Wood"]);
+  for (let s = 0; s < 400 && !ruinFound; s++) { ruiner.hp = ruiner.maxHp; ruiner.alive = true; E.adventure(ruiner, new E.RNG(800000 + s)); ruinFound = ruiner.cultivationMethods.length > 0; }
+  assert(ruinFound && ruiner.cultivationMethods.every(k => D.CULTIVATION_METHOD_BY_KEY[k].tier >= 2), "exploring ruins can turn up a Tier 2+ breathing scripture");
+
+  // (d) clan hall: ancestral (rank 0+), enshrined (rank 1+), enshrine (Elder+)
+  const scion = born("fallen", "dual", 700506, ["Earth", "Metal"]);
+  const clan = E.ensureClan(scion);
+  assert(D.CULTIVATION_METHOD_BY_KEY[clan.ancestralMethod]?.tier === 1 && Array.isArray(clan.methods), "clan keeps a Tier 1 ancestral method and an enshrined list");
+  scion.cultivationMethods = []; scion.activeMethod = null; clan.memberRank = 0; scion.age = 12;
+  assert(E.claimClanMethod(scion).ok && scion.cultivationMethods.includes(clan.ancestralMethod) && E.canCultivateQi(scion).ok, "a clansman (rank 0) claims the ancestral method");
+  scion.cultivationMethods.push("great_earth");
+  assert(!E.enshrineClanMethod(scion, "great_earth").ok, "enshrining needs Elder rank");
+  scion.age = 30; scion.realm = 4; clan.memberRank = 3;
+  const st0 = clan.standing;
+  assert(E.enshrineClanMethod(scion, "great_earth").ok && clan.methods.includes("great_earth") && clan.standing > st0, "an Elder enshrines a method in the Clan Hall");
+  const cousin = born("fallen", "dual", 700507, ["Earth", "Wood"]);
+  cousin.clan = clan; clan.memberRank = 0; cousin.age = 12;
+  assert(!E.claimClanMethod(cousin, "great_earth").ok, "enshrined methods need Inner Clansman rank");
+  clan.memberRank = 1; cousin.age = 16; cousin.realm = 2;
+  assert(E.claimClanMethod(cousin, "great_earth").ok && cousin.cultivationMethods.includes("great_earth"), "an Inner Clansman studies an enshrined method");
+
+  // (e) master guidance / teaching imparts a method
+  const disciple = born("peasant", "heavenly", 700508, ["Fire"]);
+  const master = { nid: 99702, name: "Elder Qiu", role: "master", alive: true, affinity: 60, realm: 5, techniques: [] };
+  disciple.relationships.push(master);
+  assert(L.relationActions(disciple, master).some(a => a.id === "seekmethod"), "a master offers to teach a breathing method");
+  const tm = L.doRelationAction(disciple, master, "seekmethod", new E.RNG(13));
+  assert(disciple.cultivationMethods.length === 1 && E.canCultivateQi(disciple).ok && tm.some(l => /breathing method/.test(l)), "a master imparts a usable method to a methodless disciple");
+  const disciple2 = born("peasant", "heavenly", 700509, ["Water"]);
+  disciple2.relationships.push(master);
+  L.doRelationAction(disciple2, master, "mguidance", new E.RNG(14));
+  assert(disciple2.cultivationMethods.length === 1 && E.canCultivateQi(disciple2).ok, "master guidance never leaves a rooted disciple without a method");
+
+  // (f) heir succession & reincarnation / sealed spirit-will inherit methods
+  const elder = born("peasant", "heavenly", 700510, ["Metal"]);
+  elder.age = 60; elder.realm = 5;
+  elder.cultivationMethods.push("iron_marrow", "heaven_sword_heart"); elder.activeMethod = "heaven_sword_heart";
+  const heirChild = { nid: 99703, name: "Han Rui", kin: "Son", role: "family", alive: true, born: elder.age - 18, geno: { rootKey: "heavenly", physiqueKey: "ordinary" } };
+  elder.relationships.push(heirChild);
+  const heir = L.succeedAsHeir(elder, heirChild, new E.RNG(15));
+  assert(heir.cultivationMethods.includes("iron_marrow") && heir.cultivationMethods.includes("heaven_sword_heart"), "the heir inherits the family's breathing methods");
+  assert(heir.cultivationMethods.includes(heir.clan?.ancestralMethod || heir.cultivationMethods[0]), "the heir also carries the clan's ancestral method");
+  const reborn = E.reincarnate(elder, new E.RNG(16), "Reborn Han");
+  assert(reborn.cultivationMethods.includes("heaven_sword_heart"), "a reborn soul remembers its active breathing method");
+  elder.realm = 7; E.sealSpiritWill(elder, "Breathe as the sword breathes.");
+  const reborn2 = E.reincarnate(elder, new E.RNG(18), "Reborn Han II");
+  assert(reborn2.cultivationMethods.includes("iron_marrow") && reborn2.cultivationMethods.includes("heaven_sword_heart"), "a sealed spirit-will carries every method across rebirth");
+  const echo = E.recordLifeEcho(elder);
+  assert(echo && echo.cultivationMethods.includes("heaven_sword_heart") && echo.activeMethod === "heaven_sword_heart", "Meta echoes persist the past life's methods");
+
+  // ---- 6. Legacy save migration ----
+  const legacy = born("peasant", "dual", 700601, ["Wood", "Fire"]);
+  delete legacy.cultivationMethods; delete legacy.activeMethod;
+  legacy.realm = 3; legacy.qi = 40;
+  E.migrateSave(legacy);
+  assert(Array.isArray(legacy.cultivationMethods) && legacy.cultivationMethods.length >= 1 && E.canCultivateQi(legacy).ok, "legacy cultivator migrates with a compatible starter");
+  assert(E.methodCompatibility(legacy, legacy.activeMethod).mult >= 1, "migrated starter is at least compatible with the root");
+  const legacyKid = born("peasant", "dual", 700602, ["Wood", "Fire"]);
+  delete legacyKid.cultivationMethods; delete legacyKid.activeMethod;
+  legacyKid.awakened = false; legacyKid.realm = 0; legacyKid.qi = 0;
+  E.ensureCultivationMethods(legacyKid);
+  assert(legacyKid.cultivationMethods.length === 0 && legacyKid.activeMethod === null, "an unawakened humble legacy child is not handed a method");
+  const v1 = born("peasant", "triple", 700603, ["Metal", "Water", "Earth"]);
+  delete v1.cultivationMethods; delete v1.activeMethod; v1.saveVersion = 1; v1.realm = 2;
+  E.migrateSave(v1);
+  assert(E.canCultivateQi(v1).ok, "a pre-v2 save cultivating qi keeps cultivating after migration");
+
+  // ---- 7. UI wiring ----
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  for (const needle of ["function openCultivationMethods", "methodCard(w, c, qiGate)", "E.buyCultivationMethod", "E.learnSectMethod", "E.claimClanMethod", "E.enshrineClanMethod", "\"Cultivation Method 功法\"", "cultivationMethod: [", "disabled: !qiGate.ok"])
+    assert(uiSrc.includes(needle), `ui.js wires cultivation methods: ${needle}`);
+  assert(!swSrc.includes('"nineheavens-v88"'), "sw.js CACHE bumped for the cultivation-method UI");
+}
+
 function testBirthSystemOverhaul() {
   // 1. Catalog completeness: 24 destinies, 17 backgrounds, 20 omen imprints, 12 roots, 10 synergies
   assert(D.BIRTH_DESTINIES.length >= 24, `expected >= 24 Innate Destinies, got ${D.BIRTH_DESTINIES.length}`);
@@ -4328,7 +4803,7 @@ function testBirthSystemOverhaul() {
     rootKey: "swordroot", physiqueKey: "swordheart", backgroundKey: "martial",
     constellationKey: "white_tiger", destinyKey: "sword_embryo", omenIndex: 3,
   });
-  swordSoul.awakened = true; swordSoul.realm = 4; swordSoul.age = 24;
+  swordSoul.awakened = true; swordSoul.realm = 4; swordSoul.age = 24; withMethod(swordSoul);
   assert(D.evaluateBirthSynergies(swordSoul).includes("peerless_sword"), "Peerless Sword Embryo synergy activates");
   const baseWiExp = swordSoul.weaponIntent?.exp || 0;
   E.gainWeaponIntent(swordSoul, 20, "sword");
@@ -4447,7 +4922,7 @@ function testBirthSystemOverhaul() {
 // modifiers exactly once (no double-stacking), and the UI renders engine summaries.
 function testBirthDeepWiring(uiSrc) {
   const base = L.bornCharacter(new E.RNG(125001), "Wiring Probe", "male", { rootKey: "heavenly" });
-  base.awakened = true; base.age = 40; base.realm = 6; base.stage = 0;
+  base.awakened = true; base.age = 40; base.realm = 6; base.stage = 0; withMethod(base);
   base.spiritStones = 50000; base.herbs = 2000; base.soul = 20; base.comprehension = 20; base.luck = 20; base.charm = 30;
   base.alchemySkill = 0; base.talismanSkill = 60; base.arraySkill = 80; base.abode = 3; base.abodeLocation = base.location;
   base.daos = ["sword"]; base.daoLevels = { sword: 2 };
@@ -4639,6 +5114,121 @@ function testBirthDeepWiring(uiSrc) {
     "style.css styles birth modifier pills, focus ring and portrait auras");
 }
 
+
+function testNpcFullSystemsSimulation() {
+  const rng = new E.RNG(9373);
+  const c = L.bornCharacter(rng, "Court Witness", null, { backgroundKey: "royal" });
+  const pop = c.world.npcs;
+  const sovereign = pop.find(n => n.nobilityRank === 7);
+  assert(sovereign?.imperialBlood && pop.filter(n => n.nobilityRank === 7).length === 1, "one Imperial Sovereign reigns at birth");
+  assert([1, 2, 3, 4, 5, 6].every(rank => pop.some(n => n.nobilityRank === rank)), "all lower peerages are represented");
+  assert(D.RIVAL_CLANS.every(house => pop.some(n => n.clanKey === house.key && n.clanRank === 3)), "rival clans have ranked members");
+  assert(pop.filter(n => n.sectKey).every(n => {
+    const sect = D.SECT_METHODS[n.sectKey];
+    return [sect.starter, ...sect.scriptures.map(([key]) => key)].includes(n.methodKey)
+      && E.npcMethodCompatibility(n, n.methodKey).usable;
+  }), "sect members breathe compatible sect methods");
+  assert(pop.filter(n => n.role === "genius").every(n => D.DESTINY_BY_KEY[n.geno.destinyKey] && D.CONSTELLATION_BY_KEY[n.natalConstellation]), "geniuses carry destinies and natal stars");
+
+  const geno = { ...E.rollGenome(rng), rootKey: "heavenly", physiqueKey: "ordinary" };
+  const npc = (extra = {}) => ({
+    alive: true, name: "Test Cultivator", role: "rogue", geno: { ...geno }, age: 20, maxAge: 200,
+    realm: 1, stage: 0, home: 0, rootElements: ["Water"], element: "Water",
+    methodKey: "mortal_breathing", techniques: ["sword_rain"], cultProgress: 0, ...extra,
+  });
+  for (const methodKey of [null, "phoenix_nirvana"]) {
+    const blocked = npc({ methodKey, cultProgress: 0.5 });
+    assert(E.advanceNpc(blocked, rng) === null && blocked.cultProgress === 0.5, "absent and clashing methods cannot gather qi");
+  }
+  const base = npc(), noble = npc({ nobilityRank: 5, imperialBlood: true, mandate: 60 });
+  const resonance = npc({ natalConstellation: D.CONSTELLATIONS[0].key });
+  const ta = new E.RNG(82), tb = new E.RNG(82), tc = new E.RNG(82);
+  ta.random = tb.random = tc.random = () => 0;
+  E.advanceNpc(base, ta);
+  E.advanceNpc(noble, tb);
+  E.advanceNpc(resonance, tc, { constellation: resonance.natalConstellation });
+  const dragon = E.nobilityDragonQiBonus({ nobility: { rank: 5, imperialBlood: true, mandate: 60 } });
+  const birth = E.birthModifiers({ root: { key: "heavenly", elements: ["Water"] } });
+  assert(Math.abs(noble.cultProgress / base.cultProgress - (1 + dragon.cult / (1 + birth.cultBonus))) < 1e-9, "Dragon Qi applies once");
+  assert(resonance.cultProgress > base.cultProgress, "the active natal star speeds cultivation");
+  const weak = npc({ realm: 8 });
+  assert(E.npcMethodSpeedMult(weak) < E.npcMethodSpeedMult(base), "method ceilings taper pace");
+
+  const wall = { realm: 4, stage: D.REALMS[4][2] - 1, cultProgress: 1, geno: { ...geno, comprehension: 30 } };
+  const primer = npc(wall), canon = npc({ ...wall, methodKey: "dao_heart_canon" });
+  const halfway = new E.RNG(89);
+  halfway.random = () => 0.74 + birth.breakBonus;
+  assert(E.advanceNpc(primer, halfway) === null && E.advanceNpc(canon, halfway) === "realm",
+    "the same breakthrough roll fails past a primer's ceiling and succeeds with a higher canon");
+
+  const body = npc({ realm: 0, geno: { ...geno, rootKey: "none", physiqueKey: "titan" }, methodKey: null, bodyExp: 49 });
+  const bodyPower = E.npcPower(body);
+  assert(E.advanceNpc(body, rng) === "body" && body.bodyRealm === 1 && body.realm === 0 && body.power > bodyPower,
+    "a rootless physique advances body power with no qi realm");
+  const sword = npc({ realm: 4, stage: D.REALMS[4][2] - 1, cultProgress: 1 });
+  E.ensureNpcProfile(sword, rng);
+  const weaponBefore = sword.weaponKey;
+  const guaranteed = new E.RNG(90);
+  guaranteed.random = () => 0;
+  assert(E.advanceNpc(sword, guaranteed) === "realm" && sword.weaponType === "sword" && sword.weaponKey !== weaponBefore,
+    "a breakthrough upgrades the art's weapon");
+  const armed = C.makeEnemyFromNpc(c, sword, rng);
+  const disarmed = C.makeEnemyFromNpc(c, { ...sword, weaponKey: null, weaponType: null }, rng);
+  assert(armed.kit.moves.some(({ m }) => m.tech === "sword_rain") && !disarmed.kit.moves.some(({ m }) => m.tech === "sword_rain"),
+    "NPC kits require the weapon in hand");
+  const generic = { ...armed, weaponType: null, weaponKey: null };
+  assert(!C.createBattle(c, generic, rng).enemy.kit.moves.some(({ m }) => m.tech === "sword_rain"), "classic enemy kits enforce weapon gates");
+  assert(!G.createGridBattle(c, { enemies: [generic] }, rng).units.find(u => u.side === "enemy").kit.moves.some(({ m }) => m.tech === "sword_rain"),
+    "grid enemy kits enforce weapon gates");
+
+  c.age = 32;
+  c.realm = 6;
+  Object.assign(E.ensureNobility(c), { rank: 6, imperialBlood: true, mandate: 80, courtFavor: 100 });
+  assert(E.claimDragonThrone(c).ok && sovereign.nobilityRank === 6 && !pop.some(n => n.nobilityRank === 7), "claiming the throne deposes the NPC sovereign");
+
+  const parents = [
+    npc({ nid: 1, sex: "female", imperialBlood: true, nobilityRank: 5, clanKey: "house_bai", bonds: [{ kind: "spouse", nid: 2 }] }),
+    npc({ nid: 2, sex: "male", bonds: [{ kind: "spouse", nid: 1 }] }),
+  ];
+  const elder = npc({ nid: 3, realm: 5, clanKey: "house_bai", clanRank: 3, clanContrib: 600, nobilityRank: 4, courtFavor: 100 });
+  const minor = npc({ nid: 4, age: 15, realm: 5, clanKey: "house_bai", clanRank: 1, clanContrib: 1000, nobilityRank: 1, courtFavor: 200 });
+  const dormant = npc({ nid: 5, methodKey: null, role: "mortal", isMortal: true, realm: 0 });
+  c.world.npcs = [...parents, elder, minor, dormant];
+  c.world.npcPopulationCap = 6;
+  const entries = E.simulateSociety(c, guaranteed);
+  const child = c.world.npcs.find(n => n.role === "heir");
+  assert(child?.geno.imperialBlood && child.age === 0 && !child._awakened && child.clanKey === "house_bai"
+    && child.peerageClaim === 5 && child.parentNids.length === 2, "newborns inherit a genome, house and peerage claim");
+  assert(elder.clanRank === 4 && elder.nobilityRank === 5 && entries.some(e => e.kind === "clan") && entries.some(e => e.kind === "court"),
+    "major promotions enter the chronicle");
+  assert(minor.clanRank === 1 && minor.nobilityRank === 1, "minors cannot take leadership or high peerage");
+  assert(!E.isMortalNpc(dormant) && dormant.methodKey, "a dormant root can awaken and obtain a method");
+  const ascending = npc({ nid: 6, methodKey: "mortal_breathing", realm: 6, sectKey: "cloudmist", sectRank: 2 });
+  c.world.npcs[4] = ascending;
+  E.simulateSociety(c, guaranteed);
+  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the cap");
+  child.geno.rootKey = "heavenly";
+  child.rootElements = ["Water"];
+  child.age = 5;
+  E.agePopulation(c, rng);
+  assert(child._awakened && child.age === 6 && child.methodKey && [...child.inheritedMethods, ...parents.map(n => n.methodKey)].includes(child.methodKey), "the child awakens and learns a parental method at six");
+
+  const adults = Array.from({ length: 8 }, (_, id) => npc({ nid: 20 + id }));
+  minor.age = 15;
+  c.world.npcs = [...adults, minor];
+  for (let year = 0; year < 40; year++) E.simulateSociety(c, rng);
+  assert(!minor.deeds && !minor.bonds?.some(b => ["lover", "spouse"].includes(b.kind)),
+    "a minor cannot enter world duels or courtship");
+
+  const clan = E.ensureClan(c);
+  clan.ancestralMethod = "mortal_breathing";
+  const kin = npc({ role: "elder", clanRank: 1, clanContrib: 120, realm: 2, methodKey: null, qiExp: 99 });
+  clan.kinsmen = [kin];
+  E.tickClan(c, rng);
+  assert(kin.methodKey === clan.ancestralMethod && kin.clanRank === 2 && kin.realm === 3, "kinsmen cultivate clan methods and earn age-gated rank");
+  const reborn = E.reincarnate(c, rng, "Reborn Witness");
+  assert(!E.canCultivateQi(reborn).ok && reborn.qi === 0, "unawakened rebirth seeds no qi");
+}
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -4689,6 +5279,7 @@ try {
   test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
   test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
   test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
+  test("cross-system integration polish: 7 closed qi leaks, method breakthrough & haze, imperial canon, teaching methods, denizen age gate, HUD/creator/weapon metadata", testCrossSystemIntegrationPolish);
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
   test("wave 5 review fixes: UI ReferenceErrors, canonical saga landmarks, calamity tx, era/lecture sync, sect diplomacy, stationed NPCs & legacy upsert", testWave5ReviewFixes);
@@ -4704,6 +5295,8 @@ try {
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
+  test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
+  test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);
