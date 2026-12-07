@@ -630,6 +630,7 @@ function methodCard(parent, c, gate = E.canCultivateQi(c)) {
   }
   const b = el("button", "mbtn full");
   b.innerHTML = `Cultivation Methods 功法<small>${(c.cultivationMethods || []).length} known · switch your breathing style</small>`;
+  applySplashBtn(b, "deed_breathing_art");
   b.onclick = () => openCultivationMethods();
   card.appendChild(b);
   parent.appendChild(card);
@@ -637,6 +638,7 @@ function methodCard(parent, c, gate = E.canCultivateQi(c)) {
 function openCultivationMethods() {
   const c = state.c;
   openOverlay("Cultivation Methods 功法", body => {
+    body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_cultivation_manual", "Cultivation Methods · 功法吐纳", "ev-splash"));
     body.appendChild(el("p", "note", `A breathing method (吐纳法) draws heaven-and-earth qi through your root. Its tier sets its raw speed; how well it suits your <b>${escapeHtml(c.root ? c.root.display : "root")}</b> decides the rest. Switching is free, but only one method circulates at a time.`));
     const owned = E.ownedMethods(c);
     if (!owned.length) body.appendChild(el("p", "note", "You know no breathing methods yet."));

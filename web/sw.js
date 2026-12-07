@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v89";
+const CACHE = "nineheavens-v90";
 const ASSETS = [
   "./",
   "./index.html",
@@ -122,6 +122,7 @@ const ASSETS = [
   "./assets/events/ev_calamity.webp",
   "./assets/events/ev_childhood.webp",
   "./assets/events/ev_clan_council.webp",
+  "./assets/events/ev_cultivation_manual.webp",
   "./assets/events/ev_dao_debate.webp",
   "./assets/events/ev_dao_lecture.webp",
   "./assets/events/ev_duel.webp",
@@ -185,6 +186,7 @@ const ASSETS = [
   "./assets/deeds/deed_array.webp",
   "./assets/deeds/deed_bloodline_awaken.webp",
   "./assets/deeds/deed_boss_fight.webp",
+  "./assets/deeds/deed_breathing_art.webp",
   "./assets/deeds/deed_call_to_arms.webp",
   "./assets/deeds/deed_caravan.webp",
   "./assets/deeds/deed_clan.webp",
