@@ -12727,19 +12727,17 @@ export const EVENTS = [
   },
   {
     id: "int_weapon_breath_harmony", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 24,
-    cond: c => !!c.activeMethod && !!c.equipped?.weapon,
+    cond: c => !!c.activeMethod && !!E.equippedWeaponType?.(c),
     speaker: () => "Unity of Breath and Steel",
     text: c => {
       const m = activeMethodMetaSafe(c);
-      const wKey = c.equipped?.weapon;
-      const wType = D.weaponTypeOf ? D.weaponTypeOf(wKey, E.artifactMeta?.(c, wKey)) : null;
+      const wType = E.equippedWeaponType?.(c);
       const wName = (wType && D.WEAPON_TYPES?.[wType]?.name) || "weapon";
       return `At twilight on the practice terrace, each exhale of ${m ? m.name : "your breathing style"} draws a faint answering hum from your equipped ${wName.toLowerCase()}. Breath and steel fall into a single unbroken pulse — meridian and edge moving as one.`;
     },
     choices: [
       { label: "Channel your breathing cycle straight through the weapon's spine", result: (c, rng, A) => {
-        const wKey = c.equipped?.weapon;
-        const wType = D.weaponTypeOf ? D.weaponTypeOf(wKey, E.artifactMeta?.(c, wKey)) : "sword";
+        const wType = E.equippedWeaponType?.(c) || "sword";
         const wiMap = { sword: "sword", saber: "blade", spear: "spear", axe: "blade", whip: "sword", scythe: "blade" };
         gainWeaponIntentSafe(c, 16, wiMap[wType] || "sword");
         A.qi(0.35); bumpDaoInsight(c, 14);
