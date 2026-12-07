@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v87";
+const CACHE = "nineheavens-v88";
 const ASSETS = [
   "./",
   "./index.html",
@@ -121,6 +121,7 @@ const ASSETS = [
   "./assets/events/ev_bottleneck.webp",
   "./assets/events/ev_calamity.webp",
   "./assets/events/ev_childhood.webp",
+  "./assets/events/ev_clan_council.webp",
   "./assets/events/ev_dao_debate.webp",
   "./assets/events/ev_dao_lecture.webp",
   "./assets/events/ev_duel.webp",
@@ -130,7 +131,9 @@ const ASSETS = [
   "./assets/events/ev_grand_assembly.webp",
   "./assets/events/ev_heart_demon.webp",
   "./assets/events/ev_illness.webp",
+  "./assets/events/ev_imperial_court.webp",
   "./assets/events/ev_marriage.webp",
+  "./assets/events/ev_mortal_town.webp",
   "./assets/events/ev_relic_appraisal.webp",
   "./assets/events/ev_romance.webp",
   "./assets/events/ev_ruin.webp",
@@ -143,6 +146,7 @@ const ASSETS = [
   "./assets/events/ev_tianji_pavilion.webp",
   "./assets/events/ev_twilight.webp",
   "./assets/events/ev_wandering_sage.webp",
+  "./assets/events/ev_wheel_of_fate.webp",
   "./assets/events/ev_wild_beast.webp",
   "./assets/events/ev_world_calamity.webp",
   "./assets/events/saga_abyssal_descent.webp",
@@ -197,6 +201,7 @@ const ASSETS = [
   "./assets/deeds/deed_hunt_beast.webp",
   "./assets/deeds/deed_mingle.webp",
   "./assets/deeds/deed_nemesis.webp",
+  "./assets/deeds/deed_nobility.webp",
   "./assets/deeds/deed_odd_jobs.webp",
   "./assets/deeds/deed_pocket_grotto.webp",
   "./assets/deeds/deed_qi_pill.webp",

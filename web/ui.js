@@ -1305,7 +1305,7 @@ function openPeople(filter = "All") {
         const cg = leafGrid(w);
         cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : `${D.clanRankName(E.clanRankOf(c), c.sex)} · hall, kinsmen, vault & noble houses`, () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
         const acc = E.courtAccess(c);
-        cg.mk("Imperial Court 朝堂", acc.ok ? `${E.nobilityRankName(c)} · peerage, fief & decrees` : `🔒 ${acc.reason}`, () => openNobilityCourt("Court"), { full: true });
+        cg.mk("Imperial Court 朝堂", acc.ok ? `${E.nobilityRankName(c)} · peerage, fief & decrees` : `🔒 ${acc.reason}`, () => openNobilityCourt("Court"), { full: true, splash: "deed_nobility" });
         if (c.realm >= 4) {
           if (!c.statePreceptor) {
             cg.mk("Accept State Preceptor 国师", "mortal court homage · +20 💎/yr", () => { logMessages(E.acceptStatePreceptor(c)); renderProfile(); openPeople(filter); }, { full: true });
@@ -4991,6 +4991,7 @@ function renderFateRoll() {
   const c = fr.candidate;
   const fav = meta.favor();
   openOverlay("Wheel of Fate · 天命轮回", body => {
+    body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_wheel_of_fate", "Wheel of Fate · 天命轮回", "ev-splash"));
     body.appendChild(el("p", "note fate-turn", `<span class="fate-turn-n">Turn #${fr.rolls}</span>${fav > 0 ? ` · Heavenly Favor ${fav} gently lifts destiny rarity` : " · Your spiritual root stays veiled until Age 6 unless you peek"}.`));
     body.appendChild(creatorPreviewCard(c, { veilRoot: !fr.peekRoot }));
 
@@ -6086,6 +6087,7 @@ function openNobilityCourt(tab = "Court") {
   const act = (fn, back = tab) => { const r = fn(); logMessages(r); toast(r); renderProfile(); save(); openNobilityCourt(back); };
   openOverlay("Imperial Court 朝堂", body => {
     segments(body, "Imperial Court", ["Court", "Fief", "Decrees"], tab, openNobilityCourt);
+    if (tab === "Court") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_imperial_court", `${row.name} (${row.cn})`, "ev-splash"));
     body.appendChild(infoRows([
       ["Peerage", `${row.name} (${row.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`, "nobility"],
       ["Court Favour · Mandate", `${nob.courtFavor} favour · ${nob.mandate}/100 mandate`],
@@ -6127,12 +6129,12 @@ function openNobilityCourt(tab = "Court") {
     }
     // Court tab
     const g = leafGrid(body);
-    g.mk("Attend Court 上朝", nob.lastCourtAge === c.age ? "already attended this year" : "+court favour & mandate", () => act(() => E.attendImperialCourt(c, state.rng)), { primary: acc.ok && nob.lastCourtAge !== c.age, disabled: !acc.ok || nob.lastCourtAge === c.age });
+    g.mk("Attend Court 上朝", nob.lastCourtAge === c.age ? "already attended this year" : "+court favour & mandate", () => act(() => E.attendImperialCourt(c, state.rng)), { primary: acc.ok && nob.lastCourtAge !== c.age, disabled: !acc.ok || nob.lastCourtAge === c.age, splash: "deed_nobility" });
     const next = D.NOBILITY_RANKS[nob.rank + 1];
     if (next && next.rank < 7) {
       const cost = Math.round(next.favorCost / (nob.imperialBlood ? 1.15 : 1));
       const ready = acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
-      g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready });
+      g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready, splash: "deed_nobility" });
     }
     if (nob.rank === 6) {
       const ts = E.dragonThroneStatus(c);
@@ -6161,6 +6163,7 @@ function openClanHall(tab = "Overview") {
   const myRank = E.clanRankOf(c);
   openOverlay(`${clan.name} · Ancestral Hall 世家`, body => {
     segments(body, "Ancestral Clan Hall", ["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"], tab, openClanHall);
+    if (tab === "Overview") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_clan_council", `${clan.name} · 世家宗祠`, "ev-splash"));
     body.appendChild(el("p", "note clan-rank-strip", `<span class="clan-rank-badge r${myRank}">${escapeHtml(D.clanRankName(myRank, c.sex))} · ${escapeHtml(D.CLAN_RANKS[myRank].cn)}</span> ${clan.contribution || 0} contribution`));
 
     if (tab === "Kinsmen & Hall") {
@@ -6360,7 +6363,7 @@ function openClanHall(tab = "Overview") {
     const canDraw = !drawLock && clan.lastDrawAge !== c.age && (clan.wealth || 0) >= 40;
     g.mk("Draw Treasury Stipend 支取族库", drawLock ? `🔒 ${drawLock}` : clan.lastDrawAge === c.age ? "already drew this year" : `take 30% (${Math.max(20, Math.floor((clan.wealth || 0) * 0.3))} 💎) · −6 standing`, () => { const r = E.drawClanTreasury(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: !canDraw });
     g.mk("Patrol Ancestral Borders 巡护族地", c.realm < 2 ? "needs Realm 2+" : aided ? "already aided this year" : "+22 standing & contribution · +5 karma", () => { const r = E.clanAction(c, "patrol"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.realm < 2 });
-    g.mk("Imperial Court 朝堂", `${E.nobilityRankName(c)} · peerage, fief & decrees`, () => openNobilityCourt("Court"), { full: true });
+    g.mk("Imperial Court 朝堂", `${E.nobilityRankName(c)} · peerage, fief & decrees`, () => openNobilityCourt("Court"), { full: true, splash: "deed_nobility" });
 
     if (clan.ancestralTablets.length) {
       body.appendChild(el("div", "section-h", `Ancestral Tablets 祖宗牌位 (${clan.ancestralTablets.length})`));
