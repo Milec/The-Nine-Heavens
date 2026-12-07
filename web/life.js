@@ -322,12 +322,36 @@ export function succeedAsHeir(old, child, rng) {
   // Layer the inherited attributes over the generated base (kept the higher of the two).
   for (const k of ["comprehension", "constitution", "soul", "luck", "charm"])
     c[k] = Math.min(160, Math.max(c[k], geno[k] || 0));
+  // Genetic Potential lifts the heir's gifts a little further (up to +8 comprehension/soul).
+  const potential = Number.isFinite(geno.potential) ? geno.potential : E.genomeQuality(geno);
+  c.geneticPotential = potential;
+  const potLift = Math.max(0, Math.round((potential - 40) / 7.5));
+  if (potLift) { c.comprehension = Math.min(160, c.comprehension + potLift); c.soul = Math.min(160, c.soul + Math.round(potLift / 2)); }
   c.awakened = true;                                   // a grown heir is long past the Awakening
   c.age = Math.max(16, childAge(old, child));
   c.generation = (old.generation || 1) + 1;
-  if (old.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, old.bloodline.key)) {
+  if (old.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, old.bloodline.key) && (!geno.bloodlineKey || geno.bloodlineKey === old.bloodline.key)) {
     const purity = clampN(Math.floor((old.bloodline.purity || 0) * 0.6), 0, 100);
     c.bloodline = { key: old.bloodline.key, rank: 1 + Math.floor(purity / 25), purity };
+  } else if (geno.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, geno.bloodlineKey)) {
+    // The bloodline the child inherited at conception (perhaps from the other parent).
+    const purity = clampN(15 + Math.round(potential / 5), 0, 100);
+    c.bloodline = { key: geno.bloodlineKey, rank: 1 + Math.floor(purity / 25), purity };
+  }
+  // Nobility passes down the line: the peerage, imperial blood and a share of favour.
+  {
+    const on = old.nobility ? E.ensureNobility(old) : null;
+    const nb = E.ensureNobility(c);
+    if (on) {
+      nb.rank = on.rank;
+      nb.imperialBlood = !!(on.imperialBlood || geno.imperialBlood);
+      nb.formerNoble = !!on.formerNoble || (on.rank === 0 && !!on.formerNoble);
+      nb.courtFavor = Math.round((on.courtFavor || 0) * 0.6);
+      nb.mandate = Math.round((on.mandate || 0) * 0.7);
+      nb.taxMode = on.taxMode || "standard";
+      nb.fiefLocId = null;
+    } else if (geno.imperialBlood) nb.imperialBlood = true;
+    E.ensureNobility(c);
   }
   c.birthSynergies = D.evaluateBirthSynergies(c);
   c.birthGrade = D.computeBirthGrade(c).key;
@@ -361,6 +385,8 @@ export function succeedAsHeir(old, child, rng) {
       lastAwakeningAge: -99,
       lastDrawAge: -99,
       lastDuelAge: -99,
+      memberRank: 4,                                     // the heir takes up the headship
+      contribution: Math.max(Math.round((oc.contribution || 0) * 0.5), D.CLAN_RANKS[4].minContrib),
     };
     E.ensureClan(c);
     // Heir learns up to 2 clan manuals enshrined in the ancestral scripture pavilion
@@ -529,6 +555,41 @@ function awakeningInstance(c, A) {
   return { id: "awakening", auto: true, text: lines, milestone: true };
 }
 
+/* -------------------- a child's own Awakening (age 6) --------------------- */
+// Your child sits the testing-stone: their inherited root, physique, Genetic
+// Potential and bloodline traits are revealed, and their own cultivation begins.
+export function awakenChild(c, k, rng) {
+  if (!k || !k.alive || k._awakened) return [];
+  if (!k.geno) k.geno = E.inheritGenome(E.playerGenome(c), E.rollGenome(rng), rng);
+  const g = k.geno;
+  if (!Number.isFinite(g.potential)) g.potential = E.genomeQuality(g);
+  k._awakened = true;
+  k.physiqueKey = g.physiqueKey || "ordinary";
+  E.ensureNpcProfile(k, rng, { realm: 0, stage: 0, age: childAge(c, k) });
+  k.power = Math.max(k.power || 0, E.npcPower(k));
+  const root = D.ROOT_TYPES.find(r => r[0] === g.rootKey);
+  const tier = D.ROOT_TIER[g.rootKey] || 0;
+  const phys = D.PHYSIQUES.find(p => p[0] === g.physiqueKey);
+  const traits = E.inheritedTraits(g).filter(t => t !== root?.[1] && t !== phys?.[1]);
+  const lines = [`✦ ${k.name}'s Awakening (测灵根), age ${childAge(c, k)}: the family gathers as the testing-stone is pressed to a small palm.`];
+  if (g.rootKey === "none") {
+    lines.push(D.BODY_PHYSIQUES.includes(g.physiqueKey)
+      ? `The stone stays grey — no spiritual root — yet ${k.name}'s bones ring like bronze: a ${phys?.[1] || "tempered"} body. The road of the flesh lies open.`
+      : `The stone stays dull and grey: ${k.name} has no spiritual root. You resolve to love them no less.`);
+    c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) - 3));
+  } else {
+    lines.push(`${tier >= 4 ? "The stone BLAZES" : tier >= 2 ? "The stone shines clean and bright" : "A faint glow answers"}: ${root ? root[1] : "a spiritual root"}.`);
+    c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + (tier >= 4 ? 15 : tier >= 2 ? 8 : 2)));
+    if (tier >= 4) c.reputation += 4;
+  }
+  if (phys && g.physiqueKey !== "ordinary" && g.rootKey !== "none") lines.push(`Physique: ${phys[1]}.`);
+  lines.push(`Genetic Potential: ${g.potential}/100 — ${D.geneticPotentialLabel(g.potential)}.`);
+  if (traits.length) lines.push(`Inherited from your line: ${traits.join(", ")}.`);
+  k.affinity = Math.min(100, (k.affinity || 0) + 6);
+  note(c, `${k.name} awakened: ${root ? root[1] : "no root"}, potential ${g.potential}.`);
+  return lines;
+}
+
 /* ------------------------------ age up ----------------------------------- */
 export function ageUp(c, rng) {
   if (!c.alive) return { events: [] };
@@ -543,6 +604,7 @@ export function ageUp(c, rng) {
   E.tickGeography(c, rng);
   const clanLines = E.tickClan(c, rng);
   if (clanLines?.length) events.push({ id: "clan_tick_" + c.age, auto: true, text: clanLines });
+  worldEvent("fief", E.tickNobility(c));
   worldEvent("celestial", E.tickCelestialYear(c, rng));
   if (c.age > 0 && E.isNatalStarActive(c)) {
     const natal = D.CONSTELLATION_BY_KEY[c.natalConstellation];
@@ -598,7 +660,13 @@ export function ageUp(c, rng) {
   for (const npc of c.relationships) {
     if (!npc.alive || npc.role === "nemesis") continue;        // the nemesis grows separately
     const isKid = npc.kin === "Son" || npc.kin === "Daughter";
-    if (isKid && !npc._awakened) continue;
+    if (isKid && !npc._awakened) {
+      if (childAge(c, npc) >= D.AWAKENING_AGE) {
+        const lines = awakenChild(c, npc, rng);
+        if (lines.length) events.push({ id: `child_awaken_${npc.name}_${c.age}`, auto: true, milestone: (npc.geno?.potential || 0) >= 65, text: lines });
+      }
+      continue;
+    }
     if (npc.realm == null) { if (isKid) E.ensureNpcProfile(npc, rng, { realm: 0 }); else continue; }
     const step = E.advanceNpc(npc, rng);
     if (step === "realm" && !worldUp && (npc.role === "companion" || npc.role === "master" || npc.role === "disciple" || isKid || (npc.affinity || 0) >= 60))
@@ -896,7 +964,17 @@ const masterTeachable = (c, npc) => (npc.techniques || []).filter(t => t !== "ba
 export const MAX_DISCIPLES = 3;
 export const getDisciples = c => c.relationships.filter(n => n.role === "disciple" && n.alive);
 
+// Every bond action carries a minimum age (D.SOCIAL_ACTION_AGE_MIN): a toddler can
+// babble at their mother, but cannot rebuke a disciple, court, or duel.
 export function relationActions(c, npc) {
+  return rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id));
+}
+// True (with a reason) when you are too young for a social action.
+export function socialAgeBlock(c, action) {
+  const min = D.socialAgeMin(action);
+  return (c.age || 0) < min ? `You are too young for that yet — it must wait until you are ${min}.` : "";
+}
+function rawRelationActions(c, npc) {
   if (npc.role === "nemesis") {
     return [
       { id: "taunt", label: "Trade barbs" },
@@ -1101,6 +1179,8 @@ const voiced = (c, npc, action, rng, base) => rng.choice(base.concat(moodPool(c,
 export function doRelationAction(c, npc, action, rng) {
   if (ROMANCE_ACTIONS[action] && c.age < D.ageMin("romance"))
     return ["You are too young yet for matters of the heart — such bonds must wait until you come of age."];
+  const ageBlock = socialAgeBlock(c, action);
+  if (ageBlock) return [ageBlock];
   const socialMult = Math.max(0.5, 1 + (E.birthModifiers(c).socialBonus || 0));
   const adj = d => { const scaled = d > 0 ? Math.max(1, Math.round(d * socialMult)) : d; npc.affinity = clampN(npc.affinity + scaled, -100, 100); };
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
@@ -1114,7 +1194,14 @@ export function doRelationAction(c, npc, action, rng) {
         `Across a crowded auction hall you and ${npc.name} outbid each other for a trinket neither of you wants — purely out of spite.`,
       ])];
     }
-    case "talk": adj(rng.randint(3, 8)); happy(2); return [voiced(c, npc, "talk", rng, talkLines(npc))];
+    case "talk":
+      adj(rng.randint(3, 8)); happy(2);
+      if ((c.age || 0) < 4) return [rng.choice([
+        `You babble happily at ${npc.name} and grab a fistful of their sleeve.`,
+        `${npc.name} lifts you up; you squeal, then fall asleep against their shoulder.`,
+        `You toddle after ${npc.name} on unsteady legs until they scoop you up, laughing.`,
+      ])];
+      return [voiced(c, npc, "talk", rng, talkLines(npc))];
     case "gift":
       if (c.spiritStones < 5) return ["You cannot spare even 5 spirit stones."];
       c.spiritStones -= 5; adj(rng.randint(6, 12)); happy(2);
@@ -1330,7 +1417,7 @@ export function denizenActions(c, npc) {
   if (!atYourLocation(c, npc)) return acts;
   if (!hasBond(c, npc)) acts.push({ id: "acquaint", label: "Seek their acquaintance" });
   if (c.ownSect && !npc.sectKey && !npc.married) acts.push({ id: "recruit", label: "Recruit to your sect" });
-  if (c.awakened && c.age >= D.ageMin("duel") && (npc.power || 0) <= E.power(c) * 3.2)
+  if (c.awakened && !E.isMortalNpc(npc) && c.age >= D.socialAgeMin("challenge") && c.age >= D.ageMin("duel") && (npc.power || 0) <= E.power(c) * 3.2)
     acts.push({ id: "challenge", label: "Challenge to a duel" });
   return acts;
 }

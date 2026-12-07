@@ -12089,6 +12089,306 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── World Systems Narrative Pack (Gemini): Nobility & Imperial Court, Clan Rank, Mortals, Genetics & Arms ──
+  {
+    id: "noble_imperial_audience", weight: 6, minAge: 14, awakened: true, cooldown: 20,
+    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    speaker: () => "Herald of the Vermilion Palace",
+    text: c => `Gold-tasseled lanterns line the white marble steps of the Imperial Court in ${locName(c)}. A silk-robed chamberlain announces your name before the jade dais, where rival dukes and court censors weigh your bearing with sharp eyes.`,
+    choices: [
+      { label: "Present a measured memorial on border security and spirit-vein taxes", result: (c, rng, A) => {
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 14; c.nobility.mandate = (c.nobility.mandate || 0) + 6; }
+        E.gainFame(c, 12); cap(c, "comprehension", 1);
+        return ["The chamber murmurs in approval as the chief censor marks your memorial with vermilion ink (+14 Court Favor, +6 Dragon Mandate, +Fame, +1 Comprehension)."];
+      } },
+      { label: "Let a breath of immortal qi sweep the rafters to awe scheming courtiers", result: (c, rng, A) => {
+        if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 10; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 6; }
+        E.gainFame(c, 15); dh(c, 5);
+        return ["Silk banners stir in a windless hall; three whispering marquises fall abruptly silent and bow low (+10 Dragon Mandate, +6 Court Favor, +Fame, +5 Dao Heart)."];
+      } },
+      { label: "Gift 40 spirit stones to the Imperial Relief Granary in your house's name", cond: c => (c.spiritStones || 0) >= 40, result: (c, rng, A) => {
+        A.stones(-40); A.karma(18);
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 18; c.nobility.mandate = (c.nobility.mandate || 0) + 8; }
+        const clan = ensureClanSafe(c); clan.standing += 10;
+        return ["Your generosity echoes through both court and marketplace; the imperial chronicler enters your house in gold ink (+18 Court Favor, +8 Mandate, +18 Karma, +10 Clan Standing)."];
+      } },
+    ],
+  },
+  {
+    id: "noble_fief_famine", weight: 5, minAge: 16, awakened: true, cooldown: 22,
+    cond: c => (c.nobility?.rank || 0) >= 2,
+    speaker: () => "Magistrate of Your Fief",
+    text: () => "A travel-stained county magistrate kneels before your desk with cracked ink-scrolls. Late frost has blackened half the spring wheat across your fiefdom; commoners gather anxiously outside the granary gates.",
+    choices: [
+      { label: "Open the fief granaries and remit this season's tax", result: (c, rng, A) => {
+        A.karma(24);
+        if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 12; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 8; }
+        const loc = c.nobility?.fiefLocId != null ? World.locById(c, c.nobility.fiefLocId) : World.currentLoc(c);
+        if (loc && World.shiftSentiment) World.shiftSentiment(loc, 14);
+        return ["Smoke rises from ten thousand kitchen chimneys by dusk. Grateful prayers weave faint golden Dragon Qi above your banner (+24 Karma, +12 Mandate, +8 Court Favor)."];
+      } },
+      { label: "Draw a warming formation array across the valley fields yourself", cond: c => (c.arraySkill || 0) >= 15, result: (c, rng, A) => {
+        bumpArray(c, 5); A.karma(20); E.gainFame(c, 16);
+        if (c.nobility) c.nobility.mandate = (c.nobility.mandate || 0) + 14;
+        return ["Warm spirit-mist melts the killing frost before noon, saving the harvest and earning awe as an immortal lord (+5 Array, +20 Karma, +14 Mandate, +Fame)."];
+      } },
+      { label: "Enforce the full levy — noble houses do not bend to bad weather", result: (c, rng, A) => {
+        A.stones(95); A.karma(-18);
+        if (c.nobility) c.nobility.mandate = Math.max(0, (c.nobility.mandate || 0) - 8);
+        const loc = c.nobility?.fiefLocId != null ? World.locById(c, c.nobility.fiefLocId) : World.currentLoc(c);
+        if (loc && World.shiftSentiment) World.shiftSentiment(loc, -12);
+        return ["Your coffers fill with hard-wrung silver and stones, though bitter songs follow your carriage down every lane (+95 stones, −18 Karma, −8 Mandate)."];
+      } },
+    ],
+  },
+  {
+    id: "noble_imperial_blood_test", weight: 6, minAge: 14, awakened: true, once: true,
+    cond: c => c.nobility?.imperialBlood || c.backgroundKey === "royal",
+    speaker: () => "The Golden Dragon Stele",
+    text: () => "Passing through the Ancestral Imperial Plaza, the weathered stone Dragon Stele suddenly chimes like a bronze bell — golden veins flare beneath the carved scales, answering the imperial blood beating in your pulse.",
+    choices: [
+      { label: "Lay your palm flat against the stele and claim the Dragon Qi's recognition", result: (c, rng, A) => {
+        if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 18; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 12; }
+        A.qi(0.55); E.gainFame(c, 20);
+        return ["A coiled phantom dragon rises three zhang into the clouds before sinking into your brow! Half the capital witnesses your imperial mandate (+18 Mandate, +12 Court Favor, +Qi, +Fame)."];
+      } },
+      { label: "Pull your sleeve back swiftly before palace spies take note", result: (c, rng, A) => {
+        dh(c, 8); cap(c, "soul", 2);
+        if (c.nobility) c.nobility.mandate = (c.nobility.mandate || 0) + 8;
+        return ["You vanish into the crowd while the golden light fades; hidden strength outlasts loud crowns (+8 Mandate, +8 Dao Heart, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "noble_fallen_petition", weight: 6, minAge: 14, awakened: true, once: true,
+    cond: c => c.nobility?.formerNoble || c.backgroundKey === "fallen",
+    speaker: () => "An Archivist of the Imperial Registry",
+    text: () => "In a rain-slick alleyway behind the Ministry of Rites, a stooped archivist beckons with a moth-eaten brocade scroll. \"Your house's old patent of peerage was never burned — merely buried beneath three generations of dust.\"",
+    choices: [
+      { label: "Pay 50 stones to restore the patent to the active imperial rolls", cond: c => (c.spiritStones || 0) >= 50, result: (c, rng, A) => {
+        A.stones(-50);
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 22; c.nobility.mandate = (c.nobility.mandate || 0) + 10; }
+        const clan = ensureClanSafe(c); clan.standing += 14;
+        return ["Fresh red wax seals your house's name back onto the court roster — the road to peerage stands open again (+22 Court Favor, +10 Mandate, +14 Clan Standing)."];
+      } },
+      { label: "Thank him — you will win a higher title by sword and realm alone", result: (c, rng, A) => {
+        dh(c, 8); gainWeaponIntentSafe(c, 12);
+        return ["The archivist nods slowly. \"The founders of every dynasty spoke just so.\" (+8 Dao Heart, +12 Weapon Intent)"];
+      } },
+    ],
+  },
+  {
+    id: "clan_rank_errand", weight: 7, minAge: 12, awakened: true, cooldown: 14,
+    cond: c => (c.clan?.memberRank ?? 0) < 2,
+    speaker: () => "Steward of the Ancestral Clan",
+    text: c => `The senior steward of ${ensureClanSafe(c).name} lays a stack of dusty boundary ledgers on the courtyard table. "Young blood must prove its weight before the elders hand it authority. Take charge of the western spirit-orchard watch this season?"`,
+    choices: [
+      { label: "Accept the duty diligently and patrol the orchard through rain and frost", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 22;
+        clan.standing += 8;
+        A.herbs(4);
+        return [`Not a single spirit-stalk goes missing on your watch; the elders nod approvingly as your clan contribution climbs (+22 Clan Contribution, +8 Clan Standing, +4 herbs).`];
+      } },
+      { label: "Organize the mortal tenants and uncover a steward skimming stones", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 30;
+        clan.wealth += 45;
+        cap(c, "comprehension", 1);
+        return [`Your sharp audit plugs a decade-old leak in the orchard books (+30 Clan Contribution, +45 Clan Treasury, +1 Comprehension).`];
+      } },
+      { label: "Decline politely — your focus belongs to solitary cultivation", result: (c, rng, A) => {
+        A.qi(0.35);
+        return ["The steward shrugs and passes the ledger to a cousin; you return undisturbed to your mat (+Qi)."];
+      } },
+    ],
+  },
+  {
+    id: "clan_elder_council", weight: 6, minAge: 18, awakened: true, cooldown: 20,
+    cond: c => (c.clan?.memberRank ?? 0) >= 2,
+    speaker: () => "Council of the Ancestral Hall",
+    text: c => `Lanterns burn late inside ${ensureClanSafe(c).name}'s main hall as the elders debate the year's allocation. Because of your rank within the house, every eye turns to you for the deciding voice.`,
+    choices: [
+      { label: "Invest treasury funds into testing and schooling the younger generation", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 25;
+        clan.standing += 16;
+        A.karma(10);
+        return ["Clansmen cheer as new testing-jades and martial manuals are ordered for the courtyard (+25 Clan Contribution, +16 Clan Standing, +10 Karma)."];
+      } },
+      { label: "Fortify the ancestral vaults and drill the martial retainers", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 20;
+        clan.wealth += 65;
+        dh(c, 5);
+        return ["Tighter discipline and lean ledgers leave the clan's reserves stronger than ever (+20 Clan Contribution, +65 Clan Treasury, +5 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "mortal_village_hearth", weight: 6, minAge: 10, cooldown: 24,
+    text: c => `Walking down the crowded market lane of ${locName(c)}, you pass a blacksmith hammering plowshares, a noodle-seller shouting over steam, and children chasing paper kites — not a single cultivator's aura anywhere in earshot. In this vast mortal world, immortals are mere campfire stories.`,
+    choices: [
+      { label: "Sit at the noodle-stall and listen to the mortal townsfolk's simple joys", result: (c, rng, A) => {
+        dh(c, 7); A.happy(8); shiftHazeSafe(c, -10, "mortal hearth warmth");
+        return ["Warm broth and unhurried laughter soften the cold edge of cultivation; your Dao Heart steadies (+7 Dao Heart, +8 Happiness, −10 Haze)."];
+      } },
+      { label: "Slip a small piece of spirit-jade into the blacksmith's quench-bucket unnoticed", result: (c, rng, A) => {
+        A.karma(16); cap(c, "luck", 1);
+        return ["His next batch of sickles gleams like autumn frost, feeding twenty families for a decade without them ever knowing why (+16 Karma, +1 Fortune)."];
+      } },
+    ],
+  },
+  {
+    id: "mortal_hidden_sprout", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 28,
+    text: () => "Among a crowd of ordinary mortal apprentices sweeping a carpenter's yard, your spirit sense catches a thread-thin shimmer — one barefoot youth unknowingly draws ambient qi with every saw-stroke. In a sea of ten thousand mortals, a true spiritual root is a needle in grass.",
+    choices: [
+      { label: "Leave an orthodox breathing primer and ten silver coins on their workbench", result: (c, rng, A) => {
+        A.karma(22); E.gainFame(c, 8); dh(c, 6);
+        return ["Whether the child climbs to the clouds or lives a long, sturdy life, you have cracked open a door few mortals ever glimpse (+22 Karma, +Fame, +6 Dao Heart)."];
+      } },
+      { label: "Test their meridians briefly and offer a quiet word of guidance", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); A.karma(12); cap(c, "comprehension", 1);
+        return ["Explaining the first breath of qi to an untouched mind clarifies a knot in your own foundation (+16 Dao Insight, +12 Karma, +1 Comprehension)."];
+      } },
+    ],
+  },
+  {
+    id: "mortal_rogue_rarity", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 22,
+    text: () => "In a noisy mortal tavern packed with teamsters and salt-peddlers, a quiet figure in the corner raises a chipped clay cup toward you. Across fifty shouting mortals, only the two of you carry the stillness of a true cultivator.",
+    choices: [
+      { label: "Clink cups across the room and trade news of distant sects and ruins", result: (c, rng, A) => {
+        bumpDaoInsight(c, 14); A.stones(25); A.happy(5);
+        return ["Over cheap rice-wine you trade rumors of spirit veins and sect rivalries — rare fellowship in an overwhelmingly mortal land (+14 Dao Insight, +25 stones)."];
+      } },
+      { label: "Compare notes on surviving outside the great mountain gates", result: (c, rng, A) => {
+        A.herbs(6); cap(c, "soul", 1); dh(c, 4);
+        return ["The scarred wanderer shares two road-tested herb remedies before vanishing into the dusk (+6 herbs, +1 Soul, +4 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "child_genetic_spark", weight: 6, minAge: 24, awakened: true, cooldown: 22,
+    cond: c => (c.relationships || []).some(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive),
+    speaker: () => "Sparks of the Bloodline",
+    text: c => {
+      const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
+      const pot = kid?.geno?.potential != null ? ` (${kid.geno.potential} genetic potential)` : "";
+      return `Watching ${kid.name}${pot} practise in the courtyard at dawn, you catch an unmistakable glint of your bloodline's innate talent — the way their breath gathers morning dew mirrors your own lineage.`;
+    },
+    choices: [
+      { label: "Spend the morning refining their posture and guiding their innate meridians", result: (c, rng, A) => {
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
+        if (kid) {
+          kid.affinity = clampN((kid.affinity || 50) + 10, -100, 100);
+          if (kid.geno) kid.geno.comprehension = Math.min(160, (kid.geno.comprehension || 15) + 3);
+        }
+        A.happy(8); dh(c, 4);
+        return [`${kid ? kid.name : "Your child"}'s eyes shine as the stance clicks cleanly into place (+10 Affinity, child comprehension sharpened, +4 Dao Heart).`];
+      } },
+      { label: "Gift them a pouch of nourishing herbs to fortify their growing frame", cond: c => (c.herbs || 0) >= 3, result: (c, rng, A) => {
+        A.herbs(-3);
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
+        if (kid) {
+          kid.affinity = clampN((kid.affinity || 50) + 12, -100, 100);
+          if (kid.geno) kid.geno.constitution = Math.min(160, (kid.geno.constitution || 15) + 4);
+        }
+        A.happy(6);
+        return [`Steamed spirit-broth puts healthy color into ${kid ? kid.name : "your child"}'s cheeks (+12 Affinity, child constitution fortified).`];
+      } },
+    ],
+  },
+  {
+    id: "weapon_armory_temper", weight: 5, minAge: 12, awakened: true, cooldown: 26,
+    speaker: () => "The Old Weaponsmith's Forge",
+    text: () => "Sparks shower across a dim roadside smithy where a one-armed retired weapon-master taps a glowing steel blank. \"Too many fools recite sword-mantras with empty hands!\" he barks. \"A blade-art without steel is wind through teeth — care to test your grip?\"",
+    choices: [
+      { label: "Borrow a cold iron sword from his rack and run a clean form", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 15, "sword");
+        const msgs = !c.artifacts.includes("iron_sword") ? E.acquireArtifact(c, "iron_sword", false) : [];
+        return ["Steel sings through the forge smoke. The old smith grunts in grudging respect (+15 Sword Intent).", ...msgs];
+      } },
+      { label: "Heft a heavy bronze saber and practice splitting stances", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 15, "blade");
+        const msgs = !c.artifacts.includes("bronze_saber") ? E.acquireArtifact(c, "bronze_saber", false) : [];
+        return ["Each heavy downward arc rattles the iron tongs on the wall (+15 Blade Intent).", ...msgs];
+      } },
+      { label: "Laugh — your bare palms and spirit spells need no mortal iron", result: (c, rng, A) => {
+        const msgs = E.temperBody(c, rng, 1.4);
+        cap(c, "constitution", 1);
+        return ["\"Stubborn brat!\" he laughs, tossing you a flask of iron-palm wine (+1 Constitution).", ...msgs];
+      } },
+    ],
+  },
+
+  // ── Branching Dialogues: Imperial Court & Clan Council ──
+  {
+    id: "dlg_noble_grand_chancellor", weight: 5, minAge: 16, awakened: true, cooldown: 30,
+    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    speaker: () => "Grand Chancellor of the Imperial Court",
+    text: c => {
+      const imperialNote = c.nobility?.imperialBlood || c.backgroundKey === "royal"
+        ? " The Dragon Throne itself remembers your bloodline."
+        : " Your house's name has begun to cross the palace threshold.";
+      return `Beneath fragrant golden osmanthus trees in the imperial garden, the silver-haired Grand Chancellor pours pale tea without looking up. "Sects hoard mountains and clans hoard bloodlines, yet the Imperial Court holds ten million mortals together.${imperialNote} Tell me — why does a cultivator step into court?"`;
+    },
+    choices: [
+      { label: "\"Order and Dragon Qi — mortal peace nourishes the entire realm.\"", result: () => ({
+        speaker: "The Grand Chancellor",
+        text: "He sets the teapot down softly, eyes gleaming. \"Rare words from one who can ride a flying sword. Will you lend your banner to stabilizing the provinces, or do you aim higher — at a duke's seal or the throne itself?\"",
+        choices: [
+          { label: "\"I will steady the provinces and earn my peerage by merit.\"", result: (c2, rng, A) => {
+            if (c2.nobility) { c2.nobility.courtFavor = (c2.nobility.courtFavor || 0) + 20; c2.nobility.mandate = (c2.nobility.mandate || 0) + 12; }
+            A.karma(14); E.gainFame(c2, 12);
+            return ["The Chancellor bows a half-inch — an honor few dukes receive. \"Then the palace doors will always open at your knock.\" (+20 Court Favor, +12 Mandate, +14 Karma, +Fame)"];
+          } },
+          { label: "\"Why settle for a province when heaven's Mandate waits for the bold?\"", result: (c2, rng, A) => {
+            if (c2.nobility) { c2.nobility.mandate = (c2.nobility.mandate || 0) + 18; c2.nobility.courtFavor = (c2.nobility.courtFavor || 0) + 8; }
+            dh(c2, 8); E.gainFame(c2, 16);
+            return ["He chuckles low in his throat. \"Careful — the Dragon Throne burns weak palms. Yet I look forward to watching you try.\" (+18 Mandate, +8 Court Favor, +8 Dao Heart, +Fame)"];
+          } },
+        ],
+      }) },
+      { label: "\"Only passing through — imperial titles are fleeting as morning dew.\"", result: (c, rng, A) => {
+        dh(c, 7); bumpDaoInsight(c, 16);
+        return ["The Chancellor smiles wryly into his cup. \"Perhaps. Yet even immortals once walked beneath imperial roofs.\" (+7 Dao Heart, +16 Dao Insight)"];
+      } },
+    ],
+  },
+  {
+    id: "dlg_clan_patriarch_audience", weight: 5, minAge: 14, awakened: true, cooldown: 28,
+    cond: c => (c.clan?.memberRank ?? 0) < 4,
+    speaker: () => "Senior Elder of Your Ancestral Clan",
+    text: c => `Inside the incense-scented ancestral hall of ${ensureClanSafe(c).name}, a white-bearded clan elder taps an ironwood staff against the flagstones. "Every youth wants to command the treasury and mentor kinsmen before they have carried a single burden for the house. Tell me — what entitles a clansman to rank?"`,
+    choices: [
+      { label: "\"Service and contribution — carrying the clan through hard seasons.\"", result: () => ({
+        speaker: "Senior Clan Elder",
+        text: "The elder's stern mouth softens by a fraction. \"Well answered. Rank in an ancestral house is not a toy; it is a yoke. Prove your resolve today — will you swear to lift the clan's standing above your own pride?\"",
+        choices: [
+          { label: "\"I swear it before the ancestral tablets.\"", result: (c2, rng, A) => {
+            const clan = ensureClanSafe(c2);
+            clan.contribution = (clan.contribution || 0) + 28;
+            clan.standing += 12;
+            dh(c2, 6);
+            return ["The elder records your oath in the lineage ledger with a satisfied nod (+28 Clan Contribution, +12 Clan Standing, +6 Dao Heart)."];
+          } },
+          { label: "\"When I reach the summit, my realm alone will make the clan untouchable.\"", result: (c2, rng, A) => {
+            const clan = ensureClanSafe(c2);
+            clan.contribution = (clan.contribution || 0) + 18;
+            A.qi(0.45); cap(c2, "soul", 2);
+            return ["\"Hmph — proud, yet not wrong.\" He slides a jade qi-tablet across the bench (+18 Clan Contribution, +Qi, +2 Soul)."];
+          } },
+        ],
+      }) },
+      { label: "\"Strength alone — in the Nine Heavens, only the strongest fist speaks.\"", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 14);
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 12;
+        return ["The elder thumps his staff once. \"Fierce words! Back them with realm and steel, and the Patriarch's seat may yet be yours.\" (+14 Weapon Intent, +12 Clan Contribution)"];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

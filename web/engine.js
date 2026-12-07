@@ -99,6 +99,12 @@ function syncEquippedArtifact(c) {
   c.equippedArtifact = eq.weapon || eq.treasure || Object.values(eq)[0] || null;
 }
 export const equippedKeys = c => Object.values(c.equipment || {}).filter(Boolean);
+// The family (sword/saber/spear/whip/axe/scythe) of your equipped weapon, or null bare-handed.
+export function equippedWeaponType(c) {
+  const key = c?.equipment?.weapon;
+  if (!key || !(c.artifacts || []).includes(key)) return null;
+  return D.weaponTypeOf(key, artifactMeta(c, key));
+}
 // Distinct elements granted by equipped treasures — these attune you in battle.
 export function equipmentElements(c) {
   const out = [];
@@ -410,7 +416,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
     (1 + sectSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
     eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
-    (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus) *
+    (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus + nobilityDragonQiBonus(c).cult) *
     Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250);
 }
 // Martial might from body cultivation — its own power base, independent of qi
@@ -551,6 +557,7 @@ function newCharacter() {
     world: null, location: 0, abodeLocation: null, priceMult: 1, journeyTo: null,
     movementArts: [], moveMastery: {}, customTechs: [],
     mastery: {},
+    nobility: defaultNobility(),
     ...cosmosDefaults(),
     ...celestialDefaults(),
     ...forbiddenArcanaDefaults(),
@@ -580,6 +587,7 @@ export function migrateSave(c, rng = new RNG()) {
     c.daoHeart ??= Math.round((c.soul || 30) * 0.25);
     const defaults = newCharacter();
     for (const [field, value] of Object.entries(defaults)) {
+      if (field === "nobility") continue;          // derived from the background by ensureNobility below
       if (c[field] === undefined || (typeof value === "number" && !Number.isFinite(c[field]))) c[field] = value;
     }
     c.root ??= rollRoot(rng, "none");
@@ -637,6 +645,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensurePopulation(c, rng);
   syncUnifiedNpcs(c);
   ensureClan(c);
+  ensureNobility(c);
   seedWorldEchoes(c);
   if (legacy) c.saveVersion = 2;
   return c;
@@ -873,6 +882,7 @@ export function generateCharacter(rng, name, opts = {}) {
   });
   c.clan = null; ensureClan(c);
   if (clanStandingBonus > 0 && c.clan) c.clan.standing += clanStandingBonus;
+  c.nobility = birthNobility(c);
   const gradeObj = D.computeBirthGrade(c);
   const natalObj = D.CONSTELLATION_BY_KEY[c.natalConstellation];
   note(c, `Born as ${c.name}, ${c.backgroundName} (${gradeObj.name} · ${gradeObj.cn}).`);
@@ -909,35 +919,90 @@ export function rollGenome(rng) {
     rollGenomeAttribute(rng), rollGenomeAttribute(rng), rollGenomeAttribute(rng),
     rollGenomeAttribute(rng), rollGenomeAttribute(rng));
 }
-// The player's own heritable genome (including one heritable Innate Destiny, if any).
+// The player's own heritable genome (including one heritable Innate Destiny, if any),
+// their awakened bloodline and any imperial blood.
 export const playerGenome = c => {
   const heritable = (c.destinies || []).find(k => D.DESTINY_BY_KEY[k]?.heritable) || null;
-  return genomeShape(c.root ? c.root.key : "waste", c.physiqueKey || "ordinary",
+  const g = genomeShape(c.root ? c.root.key : "waste", c.physiqueKey || "ordinary",
     c.appearanceKey || "ordinary", c.comprehension, c.constitution, c.soul, c.luck, c.charm, heritable);
+  g.bloodlineKey = c.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, c.bloodline.key) ? c.bloodline.key
+    : (c.latentBloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, c.latentBloodline) ? c.latentBloodline : null);
+  g.bloodlinePurity = c.bloodline?.purity || 0;
+  g.imperialBlood = !!c.nobility?.imperialBlood;
+  g.potential = genomeQuality(g);
+  return g;
 };
 
+// How fine a genome is, 0..100: root tier, a special physique, the five birth
+// attributes, an awakened bloodline, a heritable destiny and imperial blood.
+export function genomeQuality(g) {
+  if (!g) return 0;
+  if (Number.isFinite(g.potential)) return clamp(Math.round(g.potential), 0, 100);
+  const rootT = g.rootKey === "none" ? -1 : (D.ROOT_TIER[g.rootKey] || 0);
+  const attrs = ["comprehension", "constitution", "soul", "luck", "charm"].reduce((a, k) => a + (Number(g[k]) || 0), 0) / 5;
+  let q = 12 + Math.max(0, rootT) * 8 + clamp((attrs - 20) * 0.45, 0, 24);
+  if (rootT < 0) q -= 8;
+  if (GENO_SPECIALS.includes(g.physiqueKey)) q += 10;
+  if (g.bloodlineKey) q += 8 + Math.round((g.bloodlinePurity || 0) / 20);
+  if (g.destinyKey) q += 6;
+  if (g.imperialBlood) q += 4;
+  return clamp(Math.round(q), 0, 100);
+}
+
 export function inheritGenome(ga, gb, rng) {
+  // Fine parents breed fine children: their combined quality lifts the child's
+  // root tier, physique inheritance odds, attribute blend and Genetic Potential.
+  const qa = genomeQuality(ga), qb = genomeQuality(gb);
+  const parentQ = (qa + qb) / 2;
+  const lift = clamp((parentQ - 35) / 100, -0.15, 0.45);           // -0.15 .. +0.45
   const ta = D.ROOT_TIER[ga.rootKey] || 0, tb = D.ROOT_TIER[gb.rootKey] || 0;
   const hi = Math.max(ta, tb), lo = Math.min(ta, tb);
   let t; const r = rng.random();
-  if (r < 0.35) t = hi; else if (r < 0.60) t = lo; else t = Math.round((hi + lo) / 2);
+  if (r < 0.35 + Math.max(0, lift) * 0.4) t = hi; else if (r < 0.60 + Math.max(0, lift) * 0.2) t = lo === hi ? hi : Math.round((hi + lo) / 2); else t = lo;
   const m = rng.random();
-  if (m < 0.02) t += 2; else if (m < 0.12) t += 1; else if (m < 0.20) t -= 1;
+  if (m < 0.02 + Math.max(0, lift) * 0.06) t += 2; else if (m < 0.12 + lift * 0.2) t += 1; else if (m < 0.20 + Math.max(0, -lift) * 0.3) t -= 1;
   t = clamp(t, 0, 6);
   let rootKey = D.ROOT_BY_TIER[t] || "triple";
-  if (t === 0 && rng.random() < 0.25) rootKey = "none";          // a tragic rootless child
+  if (t === 0 && rng.random() < 0.25 - Math.max(0, lift) * 0.4) rootKey = "none";          // a tragic rootless child
   let physiqueKey = "ordinary";
-  if (GENO_SPECIALS.includes(ga.physiqueKey) && rng.random() < 0.45) physiqueKey = ga.physiqueKey;
-  else if (GENO_SPECIALS.includes(gb.physiqueKey) && rng.random() < 0.45) physiqueKey = gb.physiqueKey;
-  else if (rng.random() < 0.03) physiqueKey = rng.choice(GENO_SPECIALS);
+  const physOdds = 0.45 + Math.max(0, lift) * 0.35;
+  if (GENO_SPECIALS.includes(ga.physiqueKey) && rng.random() < physOdds) physiqueKey = ga.physiqueKey;
+  else if (GENO_SPECIALS.includes(gb.physiqueKey) && rng.random() < physOdds) physiqueKey = gb.physiqueKey;
+  else if (rng.random() < 0.03 + Math.max(0, lift) * 0.08) physiqueKey = rng.choice(GENO_SPECIALS);
   let ai = Math.round((apprIdx(ga.appearanceKey) + apprIdx(gb.appearanceKey)) / 2) + rng.choice([-1, 0, 0, 1]);
   ai = clamp(ai, 0, D.APPEARANCES.length - 1);
   let destinyKey = null;
   if (ga.destinyKey && D.DESTINY_BY_KEY[ga.destinyKey]?.heritable && rng.random() < 0.48) destinyKey = ga.destinyKey;
   else if (gb.destinyKey && D.DESTINY_BY_KEY[gb.destinyKey]?.heritable && rng.random() < 0.45) destinyKey = gb.destinyKey;
-  const blend = k => clamp(Math.round((ga[k] + gb[k]) / 2 * rng.uniform(0.55, 0.85)) + rng.randint(0, 8), 6, 140);
-  return genomeShape(rootKey, physiqueKey, D.APPEARANCES[ai][0],
+  const lo0 = 0.55 + Math.max(0, lift) * 0.25, hi0 = 0.85 + Math.max(0, lift) * 0.25;
+  const blend = k => clamp(Math.round(((Number(ga[k]) || 18) + (Number(gb[k]) || 18)) / 2 * rng.uniform(lo0, hi0)) + rng.randint(0, 8), 6, 140);
+  const child = genomeShape(rootKey, physiqueKey, D.APPEARANCES[ai][0],
     blend("comprehension"), blend("constitution"), blend("soul"), blend("luck"), blend("charm"), destinyKey);
+  // A bloodline runs true more often when both parents carry it.
+  const blA = ga.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, ga.bloodlineKey) ? ga.bloodlineKey : null;
+  const blB = gb.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, gb.bloodlineKey) ? gb.bloodlineKey : null;
+  child.bloodlineKey = null;
+  if (blA && blA === blB) child.bloodlineKey = rng.random() < 0.85 ? blA : null;
+  else if (blA && rng.random() < 0.55) child.bloodlineKey = blA;
+  else if (blB && rng.random() < 0.45) child.bloodlineKey = blB;
+  child.imperialBlood = !!(ga.imperialBlood || gb.imperialBlood);
+  // Genetic Potential: the parents' mean quality plus the child's own draw.
+  const own = genomeQuality({ ...child, potential: undefined });
+  child.potential = clamp(Math.round(parentQ * 0.45 + own * 0.35 + rng.uniform(0, 22) + lift * 20), 0, 100);
+  return child;
+}
+// The heritable traits a child carries, as readable labels.
+export function inheritedTraits(geno) {
+  if (!geno) return [];
+  const out = [];
+  const root = D.ROOT_TYPES.find(r => r[0] === geno.rootKey);
+  if (root) out.push(root[1]);
+  const phys = D.PHYSIQUES.find(p => p[0] === geno.physiqueKey);
+  if (phys && geno.physiqueKey !== "ordinary") out.push(phys[1]);
+  if (geno.bloodlineKey && D.BLOODLINE_BY_KEY[geno.bloodlineKey]) out.push(D.BLOODLINE_BY_KEY[geno.bloodlineKey].name);
+  if (geno.destinyKey && D.DESTINY_BY_KEY[geno.destinyKey]) out.push(D.DESTINY_BY_KEY[geno.destinyKey].name);
+  if (geno.imperialBlood) out.push("Imperial Blood");
+  return out;
 }
 
 /* --------------------------- NPC cultivator profiles --------------------- */
@@ -995,23 +1060,60 @@ export function ensureNpcProfile(npc, rng, opts = {}) {
 
 // How far an NPC can climb, by the talent of their spiritual root (their destiny,
 // as yours is yours). The rootless cannot gather qi at all.
-const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, variant: 9, chaos: 10 };
+const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10 };
+export const isMortalNpc = npc => !!(npc && (npc.isMortal || npc.role === "mortal"));
+// An NPC's full climbing ceiling: their root, lifted by a body physique (the only
+// road for the rootless), an awakened bloodline, a great destiny and potential.
+export function npcRealmCap(npc) {
+  if (!npc?.geno || isMortalNpc(npc)) return 0;
+  const g = npc.geno, rootKey = g.rootKey || "waste";
+  const physKey = npc.physiqueKey || g.physiqueKey;
+  if (rootKey === "none") return D.BODY_PHYSIQUES.includes(physKey) ? clamp((D.PHYSIQUE_BODY_CAP[physKey] || 4) - 2, 1, 5) : 0;
+  let cap = NPC_REALM_CAP[rootKey] != null ? NPC_REALM_CAP[rootKey] : 4;
+  if (g.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, g.bloodlineKey)) cap += 1;
+  const dest = g.destinyKey && D.DESTINY_BY_KEY[g.destinyKey];
+  if (dest && (dest.tier === "heaven" || dest.tier === "immortal")) cap += 1;
+  if ((g.potential || 0) >= 80) cap += 1;
+  return clamp(cap, 0, D.REALMS.length - 1);
+}
+// Multiplier on an NPC's yearly cultivation from their inherited gifts (≈1 for
+// an ordinary world denizen).
+export function npcGeneticSpeed(npc) {
+  const g = npc?.geno || {};
+  const physKey = npc?.physiqueKey || g.physiqueKey;
+  let m = 1 + clamp(((Number(g.comprehension) || 30) - 30) / 300, -0.1, 0.25);
+  m += D.PHYSIQUE_EFFECTS?.[physKey]?.cultivate || 0;
+  if (g.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, g.bloodlineKey)) m += 0.08;
+  const dest = g.destinyKey && D.DESTINY_BY_KEY[g.destinyKey];
+  if (dest) m += ({ mortal: 0.02, earth: 0.04, heaven: 0.07, immortal: 0.1 })[dest.tier] || 0.03;
+  if (Number.isFinite(g.potential)) m += (g.potential - 50) / 250;
+  if (g.imperialBlood) m += 0.03;
+  return Math.max(0.4, m);
+}
 // Advance an NPC one step along their own cultivation each year. Returns "realm"
 // when they break into a new realm, "stage" for a lesser step, else null.
 export function advanceNpc(npc, rng) {
-  if (!npc || !npc.alive || npc.realm == null || !npc.geno) return null;
+  if (!npc || !npc.alive || npc.realm == null || !npc.geno || isMortalNpc(npc)) return null;
   const rootKey = npc.geno.rootKey || "waste";
-  if (rootKey === "none") return null;                 // the rootless cannot gather qi
-  const cap = NPC_REALM_CAP[rootKey] != null ? NPC_REALM_CAP[rootKey] : 4;
+  const cap = npcRealmCap(npc);
+  if (cap <= 0) return null;                           // the rootless (without a body physique) cannot climb
   if (npc.realm >= cap) { npc.power = Math.max(npc.power || 0, Math.round(npcPower(npc) * rng.uniform(1.0, 1.01))); return null; }
-  const tier = D.ROOT_TIER[rootKey] || 0;
-  const speed = (0.30 + tier * 0.22) / Math.pow(1.5, npc.realm);     // talent quickens; high realms slow
+  // A rootless body-cultivator tempers the flesh at a quad-root's pace.
+  const tier = rootKey === "none" ? 1 : (D.ROOT_TIER[rootKey] || 0);
+  const speed = (0.30 + tier * 0.22) * npcGeneticSpeed(npc) / Math.pow(1.5, npc.realm);     // talent quickens; high realms slow
   npc.cultProgress = (npc.cultProgress || 0) + speed * rng.uniform(0.6, 1.25);
   if (npc.cultProgress < 1) return null;
   npc.cultProgress -= 1;
   let broke = false;
   if (npc.stage < D.REALMS[npc.realm][2] - 1) npc.stage += 1;
-  else { npc.realm += 1; npc.stage = 0; broke = true; }
+  else {
+    // A realm wall: comprehension, bloodline, destiny and potential steady the assault.
+    const g = npc.geno;
+    const odds = clamp(0.62 + tier * 0.05 + ((Number(g.comprehension) || 30) - 30) / 250 + ((g.potential ?? 50) - 50) / 300
+      + (g.bloodlineKey ? 0.05 : 0) + (g.destinyKey ? 0.04 : 0) - npc.realm * 0.02, 0.3, 0.97);
+    if (rng.random() >= odds) { npc.cultProgress = Math.min(npc.cultProgress, 0.5); return null; }
+    npc.realm += 1; npc.stage = 0; broke = true;
+  }
   if (broke) {
     npc.maxAge = D.REALMS[npc.realm][3];                              // a new realm lengthens their life
     if (rng.random() < 0.4) {                                          // and sometimes a new art
@@ -1055,6 +1157,25 @@ function makeWorldNpc(rng, opts = {}) {
   if (opts.title) npc.title = opts.title;
   return ensureNpcProfile(npc, rng, { realm: opts.realm, power: opts.power, age: opts.age });
 }
+// A mortal (凡人): no qi, no realm, an ordinary trade and an ordinary lifespan.
+// Most of the realm's people are mortals; cultivators are the rare few.
+const MORTAL_OCC_WEIGHTS = D.MORTAL_OCCUPATIONS.map(o => o.weight);
+function makeMortalNpc(rng, home) {
+  const occ = rng.choices(D.MORTAL_OCCUPATIONS, MORTAL_OCC_WEIGHTS);
+  const npc = {
+    name: npcName(rng), role: "mortal", isMortal: true, alive: true, affinity: 0,
+    sex: rng.random() < 0.5 ? "female" : "male",
+    geno: rollGenome(rng), home: home != null ? home : null,
+    occupation: occ.name, occupationKey: occ.key, techniques: [],
+  };
+  // Most mortals have no spiritual root at all; a few carry a dormant, untested one.
+  if (rng.random() < 0.8) npc.geno.rootKey = "none";
+  else if ((D.ROOT_TIER[npc.geno.rootKey] || 0) > 1) npc.geno.rootKey = "waste";
+  npc.maxAge = rng.randint(60, 85);
+  ensureNpcProfile(npc, rng, { realm: 0, stage: 0, age: rng.randint(6, npc.maxAge - 4) });
+  npc.maxAge = Math.min(npc.maxAge, 85);
+  return npc;
+}
 // A rising wanderer whose title is awarded by the Heaven Board.
 function makeGenius(rng, realm, home) {
   const rootKey = rng.choice(["triple", "dual", "dual", "heavenly", "heavenly", "variant", "quad", "chaos"]);
@@ -1068,7 +1189,7 @@ function crownGeniuses(pop) {
   for (const n of pop) if (n?.alive && n.title) taken.add(n.title);
   const free = GENIUS_TITLES.filter(t => !taken.has(t));
   if (!free.length) return;
-  const rising = pop.filter(n => n?.alive && !n.title).sort((a, b) =>
+  const rising = pop.filter(n => n?.alive && !n.title && !isMortalNpc(n)).sort((a, b) =>
     Number(b.role === "genius") - Number(a.role === "genius") || (b.power || 0) - (a.power || 0));
   for (let i = 0; i < rising.length && i < free.length; i++) rising[i].title = free[i];
 }
@@ -1100,22 +1221,32 @@ export function generatePopulation(rng, world) {
           realm: Math.max(1 + rank, masterRealm - rng.randint(5 - rank, 7 - rank)), age: rng.randint(16, 60) }));
     }
   }
-  // Public academy halls and sanctum grounds have residents alongside any sect.
+  // Towns, cities, villages, academies and sanctums are home chiefly to MORTALS
+  // (~75-85%); the cultivators among them are a rare minority. The wilds hold only
+  // a scattering of recluses and rogues.
   for (const loc of locs) {
     const type = World.LOC_TYPES[loc.type];
     if (!type || loc.type === "sect") continue;
     const di = dangerIdx(loc);
-    const count = type.settle ? 4 + type.npc * 6 + rng.randint(0, 3) : rng.randint(2, 4);
-    for (let i = 0; i < count; i++) {
+    let cultivators, mortals = 0;
+    if (type.settle) {
+      const residents = 12 + type.npc * 12 + rng.randint(0, 4);
+      const share = rng.uniform(0.15, 0.25);
+      cultivators = Math.max(2, Math.round(residents * share));
+      mortals = residents - cultivators;
+    } else cultivators = rng.randint(2, 4);
+    for (let i = 0; i < cultivators; i++) {
       const role = loc.type === "academy" && i % 3 !== 0 ? "scholar"
         : (loc.type === "sanctum" || !type.settle) && i % 2 === 0 ? "recluse" : "rogue";
       pop.push(makeWorldNpc(rng, { home: loc.id, role,
         realm: 1 + di + rng.randint(0, 2),
         rootPool: ["waste", "quad", "quad", "triple", "triple", "dual"] }));
     }
+    for (let i = 0; i < mortals; i++) pop.push(makeMortalNpc(rng, loc.id));
   }
-  // Unaffiliated wanderers of real strength — the era's loose stars.
-  for (let i = 0; i < 36; i++) {
+  // Unaffiliated wanderers of real strength — the era's loose stars (rare).
+  const wanderers = 14 + rng.randint(0, 4);
+  for (let i = 0; i < wanderers; i++) {
     const loc = locs.length ? rng.choice(locs) : null;
     pop.push(makeGenius(rng, null, loc?.id));
   }
@@ -1152,6 +1283,7 @@ export function ensurePopulation(c, rng) {
 // Succeed a fallen denizen: a sect figure is replaced within their own ranks; a
 // free cultivator gives way to a rising young star.
 function makeReplacement(rng, dead) {
+  if (isMortalNpc(dead)) return makeMortalNpc(rng, dead.home);
   if (dead.sectKey) {
     const tier = (D.SECT_BY_KEY[dead.sectKey] || [])[4] || 1;
     const realm = dead.sectRank >= 5 ? Math.min(D.REALMS.length - 1, 6 + tier)
@@ -1287,7 +1419,7 @@ export function simulateSociety(c, rng) {
   const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
   for (let index = 0; index < pop.length; index++) {
     const n = pop[index];
-    if (!n || !n.alive) continue;
+    if (!n || !n.alive || isMortalNpc(n)) continue;     // mortals take no part in the cultivators' feuds
     slots.set(n.nid, pool.length);
     popIndices.push(index);
     pool.push(n);
@@ -1595,7 +1727,7 @@ export function simulateSociety(c, rng) {
     // A cultivator stumbles upon a fortune and surges in power.
     { w: 9, go: () => {
       const n = rng.choice(pool);
-      if ((n.realm || 0) >= (NPC_REALM_CAP[(n.geno && n.geno.rootKey) || "waste"] || 4)) return false;
+      if ((n.realm || 0) >= npcRealmCap(n)) return false;
       const kind = rng.random();
       if (kind < 0.5) {                                         // an inheritance / sealed legacy
         n.power = Math.round((n.power || npcPower(n)) * rng.uniform(1.2, 1.45));
@@ -1680,7 +1812,7 @@ export function ascendNpc(c, npc, rng) {
 // you. Returns { ranked, rank, total } for the board, and { worldRank, worldTotal }
 // for your true standing among every living cultivator of the realm.
 export function rankboardStanding(c, size = 14) {
-  const pop = ((c.world && c.world.npcs) || []).filter(n => n && n.alive);
+  const pop = ((c.world && c.world.npcs) || []).filter(n => n && n.alive && !isMortalNpc(n));
   const myPower = power(c);
   const board = pop.slice().sort((a, b) => (b.power || npcPower(b)) - (a.power || npcPower(a))).slice(0, size);
   const me = { name: c.name, you: true, power: myPower, realm: c.realm, title: "you" };
@@ -1806,6 +1938,7 @@ export function breakthroughChance(c) {
   if (c.intel?.breakOmen) chance += 0.06;
   chance += c.ancientBreakthroughBonus || 0;
   chance += birthModifiers(c).breakBonus || 0;
+  chance += nobilityDragonQiBonus(c).breakthrough;
   if (checkEnlightenmentWall(c)) chance -= 0.20;
   return clamp(chance + celestialModifier(c, "breakBonus") - toxicityPenalty(c) - (c.heartDemonHaze || 0) / 500, 0.02, 0.97);
 }
@@ -3661,7 +3794,7 @@ export function tickGatherings(c, rng) {
   }
   for (const g of activeGatherings(c)) {
     if (g.attendees.length) continue;
-    const candidates = (world.npcs || []).filter(n => n.alive && n.name && !n.gatheringVisit && !n.resides);
+    const candidates = (world.npcs || []).filter(n => n.alive && n.name && !n.gatheringVisit && !n.resides && !isMortalNpc(n));
     const ranked = candidates.sort((a, b) => Number(!!b.title) - Number(!!a.title) || (b.power || 0) - (a.power || 0)).slice(0, 24);
     for (const n of rng.sample(ranked, Math.min(6, ranked.length))) {
       n.gatheringVisit = { id: g.id, home: n.home };
@@ -3902,16 +4035,18 @@ export function satisfyEnlightenment(c, realm = c.realm) {
 
 function customArtifactRecord(artifact) {
   if (!Array.isArray(artifact)) return artifact;
-  const [key, name, slot, grade, effects, desc, element] = artifact;
-  return { key, name, slot, grade, effects, desc, element };
+  const [key, name, slot, grade, effects, desc, element, weaponType] = artifact;
+  const rec = { key, name, slot, grade, effects, desc, element };
+  if (weaponType) rec.weaponType = weaponType;
+  return rec;
 }
 
 export function artifactMeta(c, key) {
   if (Object.hasOwn(D.ARTIFACT_BY_KEY, key)) return D.ARTIFACT_BY_KEY[key];
   const art = c?.customArtifacts?.find(a => a?.key === key || (Array.isArray(a) && a[0] === key));
   if (!art) return null;
-  const { name, slot, grade, effects, desc, element } = customArtifactRecord(art);
-  return [key, name, slot, grade, effects, desc, element];
+  const { name, slot, grade, effects, desc, element, weaponType } = customArtifactRecord(art);
+  return [key, name, slot, grade, effects, desc, element, weaponType || null];
 }
 
 export function forgeArtifact(c, rng, material, slot = "weapon", name = "", opts = {}) {
@@ -3941,9 +4076,13 @@ export function forgeArtifact(c, rng, material, slot = "weapon", name = "", opts
   while (artifactMeta(c, key)) key = `forged_artifact_${suffix}_${++index}`;
   const field = ({ weapon: "atk", treasure: "qiMax", robe: "def", headpiece: "crit", boots: "dodge", ring: "qi" })[slot] || "atk";
   const val = ({ def: 0.03 + tier * 0.025, dodge: 0.03 + tier * 0.025, crit: 0.03 + tier * 0.03 })[field] ?? (0.04 + tier * 0.045);
-  artifacts.push(customArtifactRecord([key, name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`, slot, grade,
+  const forgedName = name.trim() || `${spec.name} ${D.EQUIP_SLOT_BY_KEY[slot][1]}`;
+  const forgedType = slot === "weapon"
+    ? (D.WEAPON_TYPES[opts.weaponType] ? opts.weaponType : D.weaponTypeOf(null, [key, forgedName, "weapon"]))
+    : null;
+  artifacts.push(customArtifactRecord([key, forgedName, slot, grade,
     { [field]: +val.toFixed(3) }, flame ? `Forged from ${spec.name} in the ${flame.name}.` : `Forged from ${spec.name}.`,
-    flame?.element || spec.element]));
+    flame?.element || spec.element, forgedType]));
   const msgs = acquireArtifact(c, key);
   const bonusRef = Number.isFinite(opts.bonusRefine) ? Math.floor(clamp(opts.bonusRefine, 0, 2)) : 0;
   if (bonusRef > 0 && bumpRefinement(c, key, bonusRef) > 0) {
@@ -4221,6 +4360,8 @@ export function ensureClan(c) {
       lastAwakeningAge: -99,
       lastDrawAge: -99,
       lastDuelAge: -99,
+      memberRank: D.CLAN_BORN_INNER.includes(c.backgroundKey) ? 1 : 0,
+      contribution: 0,
     };
   }
   const clan = c.clan;
@@ -4239,7 +4380,256 @@ export function ensureClan(c) {
   if (clan.lastAwakeningAge == null) clan.lastAwakeningAge = -99;
   if (clan.lastDrawAge == null) clan.lastDrawAge = -99;
   if (clan.lastDuelAge == null) clan.lastDuelAge = -99;
+  if (!Number.isInteger(clan.memberRank)) {
+    // Legacy saves: infer a fair rank from the house's standing and your realm.
+    const born = D.CLAN_BORN_INNER.includes(c.backgroundKey) ? 1 : 0;
+    let inferred = born;
+    for (const r of D.CLAN_RANKS) if (r.rank > inferred && (c.realm || 0) >= r.minRealm && (clan.standing || 0) >= r.minStanding * 1.5) inferred = r.rank;
+    clan.memberRank = Math.min(3, inferred);
+  }
+  clan.memberRank = clamp(clan.memberRank, 0, D.CLAN_RANKS.length - 1);
+  if (!Number.isFinite(clan.contribution)) clan.contribution = 0;
   return clan;
+}
+
+/* --------------------------- clan rank gating ---------------------------- */
+// The minimum clan rank each clan action demands (see D.CLAN_RANKS).
+export const CLAN_ACTION_MIN_RANK = {
+  remit: 0, worship: 0, patrol: 0, defend: 0, crisis_personal: 0,
+  rebuild: 1, bestow_manual: 1, vault: 1,
+  nurtureKinsman: 2, drawClanTreasury: 2, hostClanAwakening: 2, crisis_retainers: 2,
+  upgradeClanHall: 3, recruitClanProdigy: 3, clanDiplomacy: 3, resolveClanDuel: 3,
+  marriage_pact: 4, hallTier3: 4,
+};
+// Clan leadership (Deacon and above) is no child's affair.
+export const CLAN_LEADERSHIP_MIN_AGE = 16;
+// Your effective clan rank: a held rank lapses to the highest your age permits.
+export function clanRankOf(c) {
+  const clan = ensureClan(c);
+  let r = clan.memberRank || 0;
+  while (r > 0 && (c.age || 0) < D.CLAN_RANKS[r].minAge) r--;
+  return r;
+}
+export function canClanAction(c, action) {
+  const need = CLAN_ACTION_MIN_RANK[action] ?? 0;
+  if (need >= 2 && (c.age || 0) < CLAN_LEADERSHIP_MIN_AGE) return false;
+  return clanRankOf(c) >= need;
+}
+export function clanActionLockReason(c, action) {
+  if (canClanAction(c, action)) return "";
+  const need = CLAN_ACTION_MIN_RANK[action] ?? 0;
+  if (need >= 2 && (c.age || 0) < CLAN_LEADERSHIP_MIN_AGE) return `too young — clan leadership opens at ${CLAN_LEADERSHIP_MIN_AGE}`;
+  return `needs ${D.clanRankName(need, c.sex)} rank`;
+}
+function clanRankRefusal(c, action) {
+  return celestialResult(false, `Clan rank too low: ${clanActionLockReason(c, action)} (you are ${D.clanRankName(clanRankOf(c), c.sex)}).`);
+}
+// Earn clan contribution from personal deeds for the house.
+function creditClan(clan, standing, contrib = standing) {
+  clan.standing += standing;
+  clan.contribution = (clan.contribution || 0) + Math.max(0, Math.round(contrib));
+}
+// What the next clan rank demands, with a per-requirement ok flag.
+export function clanPromotionStatus(c) {
+  const clan = ensureClan(c);
+  const cur = clan.memberRank || 0;
+  const next = D.CLAN_RANKS[cur + 1];
+  if (!next) return { next: null, ready: false, reqs: [] };
+  const reqs = [
+    { key: "realm", label: `Realm ${D.REALMS[next.minRealm][0]}`, ok: (c.realm || 0) >= next.minRealm },
+    { key: "contribution", label: `${next.minContrib} contribution`, ok: (clan.contribution || 0) >= next.minContrib },
+    { key: "standing", label: `${next.minStanding} clan standing`, ok: (clan.standing || 0) >= next.minStanding },
+    { key: "age", label: `age ${next.minAge}`, ok: (c.age || 0) >= next.minAge },
+  ];
+  return { next, ready: reqs.every(r => r.ok), reqs };
+}
+export function promoteClanRank(c) {
+  const clan = ensureClan(c);
+  if (!c.alive) return celestialResult(false, "Cannot seek promotion.");
+  const st = clanPromotionStatus(c);
+  if (!st.next) return celestialResult(false, `You already lead the ${clan.name} as ${D.clanRankName(clan.memberRank, c.sex)}.`);
+  if (!st.ready) return celestialResult(false, `Promotion to ${D.clanRankName(st.next.rank, c.sex)} requires ${st.reqs.filter(r => !r.ok).map(r => r.label).join(", ")}.`);
+  clan.memberRank = st.next.rank;
+  clan.standing += 4 * st.next.rank;
+  return celestialResult(true, `✦ Before the ancestral tablets the elders confirm you as ${D.clanRankName(st.next.rank, c.sex)} (${st.next.cn}) of the ${clan.name}!`, { rank: st.next.rank });
+}
+
+/* ------------------------ nobility & the Imperial Court ------------------- */
+function defaultNobility() {
+  return { rank: 0, imperialBlood: false, formerNoble: false, fiefLocId: null, courtFavor: 0, mandate: 0,
+    lastCourtAge: -99, lastTaxAge: -99, lastDecreeAge: -99, taxMode: "standard" };
+}
+function pickFiefLoc(c, prefer = null) {
+  const locs = c.world?.locations || [];
+  const pref = prefer != null ? World.locById(c, prefer) : null;
+  if (pref && World.typeOf(pref)?.settle && pref.type !== "sect") return pref.id;
+  const order = ["village", "town", "city"];
+  for (const t of order) { const l = locs.find(x => x.type === t); if (l) return l.id; }
+  return c.location ?? null;
+}
+const mandateMult = c => (c.destinies || []).includes("imperial_mandate") ? 1.25 : 1;
+function birthNobility(c) {
+  const n = defaultNobility();
+  if (c.backgroundKey === "royal") Object.assign(n, { imperialBlood: true, rank: 2, courtFavor: 35, mandate: 20 });
+  else if (c.backgroundKey === "noble") Object.assign(n, { rank: 1, courtFavor: 15 });
+  else if (c.backgroundKey === "fallen") n.formerNoble = true;
+  if ((c.destinies || []).includes("imperial_mandate")) {
+    n.courtFavor = Math.round(n.courtFavor * 1.25);
+    n.mandate = Math.round(n.mandate * 1.25) + 5;
+  }
+  if (n.rank >= 1) n.fiefLocId = pickFiefLoc(c, c.birthLocId);
+  return n;
+}
+export function ensureNobility(c) {
+  if (!c.nobility || typeof c.nobility !== "object") c.nobility = birthNobility(c);
+  const n = c.nobility, d = defaultNobility();
+  for (const [k, v] of Object.entries(d)) if (n[k] === undefined || (typeof v === "number" && !Number.isFinite(n[k]))) n[k] = v;
+  n.rank = clamp(Math.trunc(n.rank) || 0, 0, D.NOBILITY_RANKS.length - 1);
+  n.courtFavor = clamp(n.courtFavor, 0, 200);
+  n.mandate = clamp(n.mandate, 0, 100);
+  n.imperialBlood = !!n.imperialBlood;
+  n.formerNoble = !!n.formerNoble;
+  if (!D.FIEF_TAX_MODES[n.taxMode]) n.taxMode = "standard";
+  if (n.rank >= 1 && n.fiefLocId == null && c.world) n.fiefLocId = pickFiefLoc(c, c.birthLocId);
+  return n;
+}
+export const nobilityRankName = c => D.NOBILITY_RANKS[ensureNobility(c).rank]?.name || "Commoner";
+// Dragon Qi (龙气): the dynasty's fortune, flowing to its peers by rank, mandate and
+// imperial blood. Applied ONCE (single-stacked) to cultivation and breakthroughs.
+export function nobilityDragonQiBonus(c) {
+  const n = c?.nobility;
+  if (!n || typeof n !== "object") return { cult: 0, breakthrough: 0 };
+  const row = D.NOBILITY_RANKS[clamp(Math.trunc(n.rank) || 0, 0, D.NOBILITY_RANKS.length - 1)];
+  let qi = (row?.dragonQi || 0) * (0.5 + clamp(n.mandate || 0, 0, 100) / 100);
+  if (n.imperialBlood) qi += 0.02;
+  qi = clamp(qi, 0, 0.3);
+  return { cult: +qi.toFixed(4), breakthrough: +(qi / 4).toFixed(4) };
+}
+// Who may enter court: peers, imperial blood, a State Preceptor, or a cultivator of Golden Core+.
+export function courtAccess(c) {
+  const n = ensureNobility(c);
+  if (!c.alive) return { ok: false, reason: "The dead do not attend court." };
+  if ((c.age || 0) < D.COURT_MIN_AGE) return { ok: false, reason: `too young — the court receives none under ${D.COURT_MIN_AGE}` };
+  if (n.rank >= 1 || n.imperialBlood || c.statePreceptor || (c.realm || 0) >= 4 || n.formerNoble) return { ok: true, reason: "" };
+  return { ok: false, reason: "commoners need a title, a State Preceptor's seal, or Golden Core cultivation" };
+}
+export function attendImperialCourt(c, rng = new RNG()) {
+  const n = ensureNobility(c);
+  const acc = courtAccess(c);
+  if (!acc.ok) return celestialResult(false, `The palace gates stay shut: ${acc.reason}.`);
+  if (n.lastCourtAge === c.age) return celestialResult(false, "You have already attended the Imperial Court this year.");
+  n.lastCourtAge = c.age;
+  const mm = mandateMult(c);
+  let favor = rng.randint(4, 9) + Math.floor((c.charm || 0) / 40) + n.rank + (n.imperialBlood ? 3 : 0) + (c.statePreceptor ? 4 : 0) + Math.floor((c.realm || 0) / 2);
+  favor = Math.round(favor * mm);
+  const mandate = Math.round((1 + Math.floor(n.rank / 2)) * mm);
+  n.courtFavor = clamp(n.courtFavor + favor, 0, 200);
+  n.mandate = clamp(n.mandate + mandate, 0, 100);
+  const intrigue = rng.random() < 0.18;
+  if (intrigue) n.courtFavor = clamp(n.courtFavor - 5, 0, 200);
+  return celestialResult(true, `You bow before the Dragon Throne among the ${D.NOBILITY_RANKS[n.rank].name === "Commoner" ? "assembled officials" : "peers of the realm"} (+${favor} court favour, +${mandate} mandate${intrigue ? "; a rival minister's whispers cost you 5 favour" : ""}).`, { favor, mandate });
+}
+export function petitionPeerage(c) {
+  const n = ensureNobility(c);
+  const acc = courtAccess(c);
+  if (!acc.ok) return celestialResult(false, `You cannot petition the throne: ${acc.reason}.`);
+  const next = D.NOBILITY_RANKS[n.rank + 1];
+  if (!next || next.rank >= 7) return celestialResult(false, n.rank >= 7 ? "You already sit upon the Dragon Throne." : "Only a claim upon the Dragon Throne itself lies above a Prince-Regent.");
+  const cost = Math.round(next.favorCost / (n.imperialBlood ? 1.15 : 1));
+  if ((c.realm || 0) < next.minRealm) return celestialResult(false, `The ${next.name} title demands ${D.REALMS[next.minRealm][0]} cultivation.`);
+  if ((c.age || 0) < next.minAge) return celestialResult(false, `too young — the ${next.name} title is not granted before age ${next.minAge}.`);
+  if (n.courtFavor < cost) return celestialResult(false, `Petitioning for ${next.name} costs ${cost} court favour (you hold ${n.courtFavor}).`);
+  n.courtFavor -= cost;
+  n.rank = next.rank;
+  n.mandate = clamp(n.mandate + 5, 0, 100);
+  if (n.fiefLocId == null) n.fiefLocId = pickFiefLoc(c, c.location);
+  const fief = World.locById(c, n.fiefLocId);
+  c.reputation += 4 * next.rank;
+  return celestialResult(true, `✦ An imperial edict in vermilion ink: you are raised to ${next.name} (${next.cn})${fief ? `, holding the fief of ${fief.name}` : ""}!`, { rank: next.rank });
+}
+export function setFiefTaxMode(c, mode) {
+  const n = ensureNobility(c);
+  if (!D.FIEF_TAX_MODES[mode]) return celestialResult(false, "Unknown levy.");
+  n.taxMode = mode;
+  return celestialResult(true, `Your fief now pays the ${D.FIEF_TAX_MODES[mode].name} (${D.FIEF_TAX_MODES[mode].cn}).`);
+}
+export function collectFiefTax(c, mode = null) {
+  const n = ensureNobility(c);
+  if (!c.alive || n.rank < 1) return celestialResult(false, "Only a titled peer holds a fief to tax.");
+  if ((c.age || 0) < D.COURT_MIN_AGE) return celestialResult(false, `too young — your stewards govern the fief until you are ${D.COURT_MIN_AGE}.`);
+  if (n.lastTaxAge === c.age) return celestialResult(false, "Your fief's tax has already been gathered this year.");
+  if (mode && D.FIEF_TAX_MODES[mode]) n.taxMode = mode;
+  const tm = D.FIEF_TAX_MODES[n.taxMode] || D.FIEF_TAX_MODES.standard;
+  const row = D.NOBILITY_RANKS[n.rank];
+  const fief = World.locById(c, n.fiefLocId);
+  const prosp = fief ? clamp(1 + ((fief.prosperity ?? 50) - 50) / 150, 0.6, 1.4) : 1;
+  const stones = Math.max(1, Math.round(row.stipend * tm.mult * prosp));
+  n.lastTaxAge = c.age;
+  c.spiritStones += stones;
+  n.mandate = clamp(n.mandate + tm.mandate, 0, 100);
+  c.karma += tm.karma;
+  if (fief && tm.unrest) World.shiftUnrest(fief, tm.unrest);
+  return celestialResult(true, `Your stewards deliver the ${tm.name} from ${fief ? fief.name : "your fief"}: +${stones} spirit stones (mandate ${tm.mandate >= 0 ? "+" : ""}${tm.mandate}).`, { stones });
+}
+export function issueImperialDecree(c, key) {
+  const n = ensureNobility(c);
+  const dec = D.IMPERIAL_DECREE_BY_KEY[key];
+  if (!dec) return celestialResult(false, "Unknown decree.");
+  if (!c.alive || (c.age || 0) < D.COURT_MIN_AGE) return celestialResult(false, "too young to put your seal to a decree.");
+  if (n.rank < dec.minRank) return celestialResult(false, `${dec.name} requires the rank of ${D.NOBILITY_RANKS[dec.minRank].name}.`);
+  if (c.age - (n.lastDecreeAge ?? -99) < dec.cooldown) return celestialResult(false, `Your chancery may issue another decree in ${dec.cooldown - (c.age - n.lastDecreeAge)} year(s).`);
+  if (dec.stones < 0 && c.spiritStones < -dec.stones) return celestialResult(false, `${dec.name} costs ${-dec.stones} spirit stones.`);
+  if (dec.mandate < 0 && n.mandate < -dec.mandate) return celestialResult(false, `${dec.name} would exhaust your mandate (needs ${-dec.mandate}).`);
+  n.lastDecreeAge = c.age;
+  c.spiritStones += dec.stones;
+  n.mandate = clamp(n.mandate + Math.round(dec.mandate * (dec.mandate > 0 ? mandateMult(c) : 1)), 0, 100);
+  n.courtFavor = clamp(n.courtFavor + dec.favor, 0, 200);
+  c.karma += dec.karma || 0;
+  if (dec.reputation) c.reputation += dec.reputation;
+  if (dec.insight) c.daoInsight = (c.daoInsight || 0) + dec.insight;
+  if (dec.clanStanding && c.clan) creditClan(ensureClan(c), dec.clanStanding);
+  const fief = World.locById(c, n.fiefLocId);
+  if (fief && dec.unrest) World.shiftUnrest(fief, dec.unrest);
+  return celestialResult(true, `✦ By your seal, ${dec.name} (${dec.cn}) is proclaimed across the realm.`, { decree: dec.key });
+}
+export function dragonThroneStatus(c) {
+  const n = ensureNobility(c);
+  const reqs = [
+    { label: "Prince-Regent rank", ok: n.rank >= 6 },
+    { label: `${D.REALMS[D.NOBILITY_RANKS[7].minRealm][0]} cultivation`, ok: (c.realm || 0) >= D.NOBILITY_RANKS[7].minRealm },
+    { label: `age ${D.NOBILITY_RANKS[7].minAge}`, ok: (c.age || 0) >= D.NOBILITY_RANKS[7].minAge },
+    { label: "80 court favour", ok: n.courtFavor >= 80 },
+    { label: n.imperialBlood ? "70 mandate" : "95 mandate (no imperial blood)", ok: n.mandate >= (n.imperialBlood ? 70 : 95) },
+  ];
+  return { ready: n.rank < 7 && reqs.every(r => r.ok), reqs };
+}
+export function claimDragonThrone(c) {
+  const n = ensureNobility(c);
+  if (n.rank >= 7) return celestialResult(false, "You already sit upon the Dragon Throne.");
+  const st = dragonThroneStatus(c);
+  if (!st.ready) return celestialResult(false, `The Dragon Throne is beyond your reach: needs ${st.reqs.filter(r => !r.ok).map(r => r.label).join(", ")}.`);
+  n.rank = 7;
+  n.courtFavor -= 60;
+  n.mandate = clamp(n.mandate + 10, 0, 100);
+  c.reputation += 60;
+  if (!n.imperialBlood) c.karma -= 10;   // a usurper's crown sits uneasily
+  n.imperialBlood = true;
+  if (!c.titles.includes("Imperial Sovereign")) c.titles.push("Imperial Sovereign");
+  return celestialResult(true, `✦ The Nine Dragon Seal is pressed into your palm — you ascend the Dragon Throne as Imperial Sovereign (天子)! The dynasty's Dragon Qi roars through your meridians.`, { rank: 7 });
+}
+// Yearly: the fief pays its levy automatically, favour fades a little without
+// attendance, and a high mandate steadies the realm.
+export function tickNobility(c) {
+  if (!c?.alive || !c.nobility) return [];
+  const n = ensureNobility(c);
+  const msgs = [];
+  if (n.rank >= 1 && n.lastTaxAge !== c.age && (c.age || 0) >= D.COURT_MIN_AGE) {
+    const r = collectFiefTax(c);
+    if (r.ok) msgs.push(`🏯 ${r.messages[0]}`);
+  }
+  if (n.lastCourtAge < c.age - 3 && n.courtFavor > 0) n.courtFavor = Math.max(0, n.courtFavor - 2);
+  if (c.statePreceptor && n.courtFavor < 25) n.courtFavor = Math.min(25, n.courtFavor + 3);
+  return msgs;
 }
 
 export function clanMartialPower(c) {
@@ -4265,6 +4655,8 @@ function spendClanOrPersonal(c, cost) {
 export function clanAction(c, action, manual = null) {
   const clan = ensureClan(c);
   if (clan.lastAided === c.age) return ["You already aided your clan this year."];
+  if (Object.hasOwn(CLAN_ACTION_MIN_RANK, action) && !canClanAction(c, action))
+    return [`Your clan rank is too low: ${clanActionLockReason(c, action)}.`];
   switch (action) {
     case "remit":
     case "rebuild": {
@@ -4272,7 +4664,7 @@ export function clanAction(c, action, manual = null) {
       if (c.spiritStones < cost) return [`Your clan needs ${cost} stones.`];
       c.spiritStones -= cost;
       clan.wealth += cost;
-      clan.standing += Math.round((action === "remit" ? 16 : 30) * (1 + (birthModifiers(c).clanStandBonus || 0)));
+      creditClan(clan, Math.round((action === "remit" ? 16 : 30) * (1 + (birthModifiers(c).clanStandBonus || 0))));
       if (action === "rebuild") World.shiftProsperity(World.locById(c, clan.seatLoc), 8);
       break;
     }
@@ -4280,11 +4672,12 @@ export function clanAction(c, action, manual = null) {
       if (!manual || !c.techniques.includes(manual)) return ["Choose a manual you have learned."];
       if (clan.manuals.includes(manual)) return ["The clan already holds that manual."];
       clan.manuals.push(manual);
-      clan.standing += 12 + techTier(c, manual) * 4;
+      creditClan(clan, 12 + techTier(c, manual) * 4);
       break;
+    case "patrol":
     case "defend":
       if (!c.alive || c.realm < 2) return ["Reach realm 2 to defend your clan against cultivators."];
-      clan.standing += 22;
+      creditClan(clan, 22);
       c.karma += 5;
       World.shiftUnrest(World.locById(c, clan.seatLoc), -10);
       break;
@@ -4299,6 +4692,8 @@ export function upgradeClanHall(c) {
   const clan = ensureClan(c);
   const next = D.CLAN_HALL_BY_TIER[(clan.hallTier || 0) + 1];
   if (!c.alive || !next) return celestialResult(false, "Your Ancestral Clan Compound has reached the Immortal Dynasty Citadel peak.");
+  if (!canClanAction(c, "upgradeClanHall")) return clanRankRefusal(c, "upgradeClanHall");
+  if (next.tier >= 3 && !canClanAction(c, "hallTier3")) return clanRankRefusal(c, "hallTier3");
   const paid = spendClanOrPersonal(c, next.cost);
   if (!paid) return celestialResult(false, `Upgrading to ${next.name} requires ${next.cost} stones (combined Clan Treasury + personal stones).`);
   clan.hallTier = next.tier;
@@ -4311,6 +4706,7 @@ export function upgradeClanHall(c) {
 export function drawClanTreasury(c) {
   const clan = ensureClan(c);
   if (!c.alive) return celestialResult(false, "Cannot draw from the clan treasury.");
+  if (!canClanAction(c, "drawClanTreasury")) return clanRankRefusal(c, "drawClanTreasury");
   if (clan.lastDrawAge === c.age) return celestialResult(false, "You already drew a stipend from the Clan Treasury this year.");
   if ((clan.wealth || 0) < 40) return celestialResult(false, "The Clan Treasury holds fewer than 40 spirit stones.");
   const amount = Math.max(20, Math.floor(clan.wealth * 0.30));
@@ -4325,6 +4721,7 @@ export function storeClanHeirloom(c, artKey) {
   const clan = ensureClan(c);
   const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
   if (!c.alive) return celestialResult(false, "Cannot store an heirloom.");
+  if (!canClanAction(c, "vault")) return clanRankRefusal(c, "vault");
   if (clan.vault.length >= hall.vaultCap)
     return celestialResult(false, `Clan Heirloom Vault is full (${clan.vault.length}/${hall.vaultCap}). Upgrade your Clan Hall or claim an heirloom first.`);
   if (clan.vault.some(v => v.key === artKey))
@@ -4346,13 +4743,14 @@ export function storeClanHeirloom(c, artKey) {
   removeArtifact(c, artKey);
   if (c.refinement) delete c.refinement[artKey];
   clan.vault.push(item);
-  clan.standing += 10;
+  creditClan(clan, 10);
   return celestialResult(true, `✦ You enshrine ${item.label}${item.refinement ? ` +${item.refinement}` : ""} in the ${clan.name} Heirloom Vault (+10 standing; inherited by future heirs).`, { item });
 }
 
 export function claimClanHeirloom(c, itemId) {
   const clan = ensureClan(c);
   if (!c.alive) return celestialResult(false, "Cannot claim an heirloom.");
+  if (!canClanAction(c, "vault")) return clanRankRefusal(c, "vault");
   const idx = clan.vault.findIndex(v => v.id === itemId);
   if (idx < 0) return celestialResult(false, "Heirloom not found in the Clan Vault.");
   const item = clan.vault[idx];
@@ -4372,6 +4770,7 @@ export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
   const clan = ensureClan(c);
   const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive);
   if (!c.alive || !k) return celestialResult(false, "Choose a living clan kinsman to nurture.");
+  if (!canClanAction(c, "nurtureKinsman")) return clanRankRefusal(c, "nurtureKinsman");
   if (k.lastNurturedAge === c.age) return celestialResult(false, `${k.name} has already received clan guidance this year.`);
   const cost = 40 + k.realm * 25;
   const paid = spendClanOrPersonal(c, cost);
@@ -4392,7 +4791,7 @@ export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
   } else {
     sg = Math.round(6 * standMult);
   }
-  clan.standing += sg;
+  creditClan(clan, sg);
   return celestialResult(true, broke
     ? `✦ Under your personal tutelage, ${k.name} breaks through to ${D.REALMS[k.realm][0]}! (+${sg} clan standing)`
     : `You mentor ${k.name} with elixirs and scripture insights (Talent ${k.talent}, Progress ${k.qiExp}% · +${sg} standing).`, { kinsman: k, broke, standing: sg });
@@ -4402,6 +4801,7 @@ export function recruitClanProdigy(c, kinsmanId) {
   const clan = ensureClan(c);
   const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive && x.role === "prodigy" && !x.recruited);
   if (!c.alive || !k) return celestialResult(false, "Choose an unrecruited Clan Prodigy.");
+  if (!canClanAction(c, "recruitClanProdigy")) return clanRankRefusal(c, "recruitClanProdigy");
   if (k.realm < 2) return celestialResult(false, `${k.name} must reach at least ${D.REALMS[2][0]} before taking formal discipleship.`);
   const curDisciples = (c.relationships || []).filter(n => n.alive && n.role === "disciple").length;
   if (curDisciples >= 3) return celestialResult(false, "You already mentor 3 direct disciples (maximum cap).");
@@ -4432,13 +4832,14 @@ export function recruitClanProdigy(c, kinsmanId) {
 export function ancestralWorship(c, rng = new RNG(), opts = {}) {
   const clan = ensureClan(c);
   if (!c.alive) return celestialResult(false, "Cannot perform ancestral worship.");
+  if (!canClanAction(c, "worship")) return clanRankRefusal(c, "worship");
   if (clan.lastWorshipAge === c.age) return celestialResult(false, "You have already offered incense at the Ancestral Shrine this year.");
   clan.lastWorshipAge = c.age;
   const bonusStanding = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 6;
   const bonusHeart = Number.isFinite(opts.bonusHeart) ? Math.floor(clamp(opts.bonusHeart, 0, 12)) : 3;
   const bonusPurity = Number.isFinite(opts.bonusPurity) ? Math.floor(clamp(opts.bonusPurity, 0, 10)) : 0;
   const standGain = Math.round((bonusStanding + (clan.hallTier || 0) * 2) * (1 + (birthModifiers(c).clanStandBonus || 0)));
-  clan.standing += standGain;
+  creditClan(clan, standGain);
   c.daoHeart = clamp((c.daoHeart || 0) + bonusHeart, 0, DAO_HEART_MAX);
   let bloodMsg = "";
   if (c.bloodline && bonusPurity > 0 && c.bloodline.purity < 100) {
@@ -4454,6 +4855,7 @@ export function ancestralWorship(c, rng = new RNG(), opts = {}) {
 export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
   const clan = ensureClan(c);
   if (!c.alive) return celestialResult(false, "Cannot host a Coming-of-Age Awakening.");
+  if (!canClanAction(c, "hostClanAwakening")) return clanRankRefusal(c, "hostClanAwakening");
   if (c.age - (clan.lastAwakeningAge ?? -99) < 5)
     return celestialResult(false, `The next Coming-of-Age Awakening Ceremony opens in ${5 - (c.age - clan.lastAwakeningAge)} year(s).`);
   const paid = spendClanOrPersonal(c, 80);
@@ -4462,7 +4864,7 @@ export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
   const bonusS = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 8;
   const bm = birthModifiers(c);
   const sg = Math.round((12 + bonusS) * (1 + (bm.clanStandBonus || 0)));
-  clan.standing += sg;
+  creditClan(clan, sg);
   World.shiftSentiment?.(World.locById(c, clan.seatLoc), 6);
   const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
   const living = clan.kinsmen.filter(k => k.alive);
@@ -4496,6 +4898,7 @@ export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
   const clan = ensureClan(c);
   const house = D.RIVAL_CLAN_BY_KEY[houseKey];
   if (!c.alive || !house) return celestialResult(false, "Unknown noble house.");
+  if (!canClanAction(c, "clanDiplomacy")) return clanRankRefusal(c, "clanDiplomacy");
   const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
   if (action === "gift") {
     const paid = spendClanOrPersonal(c, 70);
@@ -4507,6 +4910,7 @@ export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
   }
   if (action === "marriage") {
     if (st.status === "marriage_pact") return celestialResult(false, `You already hold a Marriage Alliance with ${house.name}.`);
+    if (!canClanAction(c, "marriage_pact")) return clanRankRefusal(c, "marriage_pact");
     if (st.rel < 20) return celestialResult(false, `${house.name} requires at least +20 relation before considering a Marriage Alliance (currently ${st.rel}).`);
     const paid = spendClanOrPersonal(c, 120);
     if (!paid) return celestialResult(false, `Betrothal gifts for ${house.name} require 120 stones (treasury + personal).`);
@@ -4522,12 +4926,13 @@ export function resolveClanDuel(c, houseKey, won) {
   const clan = ensureClan(c);
   const house = D.RIVAL_CLAN_BY_KEY[houseKey];
   if (!house) return celestialResult(false, "Unknown noble house.");
+  if (!canClanAction(c, "resolveClanDuel")) return clanRankRefusal(c, "resolveClanDuel");
   if (clan.lastDuelAge === c.age) return celestialResult(false, "Your clan already dueled a noble house champion this year.");
   const st = clan.rivalClans[houseKey] ||= { rel: 0, status: "neutral" };
   clan.lastDuelAge = c.age;
   if (won) {
     const sg = Math.round(24 * (1 + (birthModifiers(c).clanStandBonus || 0)));
-    clan.standing += sg;
+    creditClan(clan, sg);
     clan.wealth += 80;
     c.reputation += 12;
     st.rel = clamp(st.rel + (st.status === "feud" ? 10 : -5), -100, 100);
@@ -4542,6 +4947,7 @@ export function resolveClanDuel(c, houseKey, won) {
 export function resolveClanCrisis(c, mode = "retainers", won = null, rng = new RNG()) {
   const clan = ensureClan(c);
   if (!clan.crisis) return celestialResult(false, "No crisis currently threatens your ancestral clan.");
+  if (mode === "retainers" && !canClanAction(c, "crisis_retainers")) return clanRankRefusal(c, "crisis_retainers");
   const sp = D.CLAN_CRISIS_BY_KEY[clan.crisis.key] || D.CLAN_CRISES[0];
   let victory = won;
   if (mode === "retainers") {
@@ -4552,7 +4958,7 @@ export function resolveClanCrisis(c, mode = "retainers", won = null, rng = new R
   clan.crisis = null;
   if (victory) {
     const sg = Math.round(sp.standing * (1 + (birthModifiers(c).clanStandBonus || 0)));
-    clan.standing += sg;
+    creditClan(clan, sg, mode === "personal" ? sg : Math.round(sg / 2));
     clan.wealth += sp.rewardStones;
     c.karma += 5;
     World.shiftUnrest(World.locById(c, clan.seatLoc), -12);
@@ -4610,6 +5016,8 @@ export function acceptStatePreceptor(c, preferredLocId = null) {
   if (!loc) return ["No mortal settlement stands ready to offer a State Preceptor's seal."];
   c.statePreceptor = { locId: loc.id, since: c.age };
   ensureClan(c);
+  const nob = ensureNobility(c);
+  nob.courtFavor = clamp(nob.courtFavor + 20, 0, 200);
   return [`✦ You accept the jade seal of State Preceptor (国师) in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
 }
 
@@ -5319,7 +5727,7 @@ export function relocateSpiritVein(c, fromLocId) {
 
 const STATIONED_ROLES = new Set(["sectmaster", "elder", "master"]);
 function wanderingNpcs(c) {
-  return (c.world?.npcs || []).filter(n => n?.alive && !n.resides && !n.gatheringVisit
+  return (c.world?.npcs || []).filter(n => n?.alive && !n.resides && !n.gatheringVisit && !isMortalNpc(n)
     && !STATIONED_ROLES.has(n.role) && !/Sect Master|Grand Elder/i.test(n.title || ""));
 }
 
