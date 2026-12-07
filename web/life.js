@@ -579,6 +579,8 @@ export function awakenChild(c, k, rng) {
   if (!Number.isFinite(g.potential)) g.potential = E.genomeQuality(g);
   k._awakened = true;
   k.physiqueKey = g.physiqueKey || "ordinary";
+  k.methodKey ??= null;
+  E.rollNpcBirthTraits(k, rng);
   E.ensureNpcProfile(k, rng, { realm: 0, stage: 0, age: childAge(c, k) });
   k.power = Math.max(k.power || 0, E.npcPower(k));
   const root = D.ROOT_TYPES.find(r => r[0] === g.rootKey);
@@ -682,7 +684,7 @@ export function ageUp(c, rng) {
       continue;
     }
     if (npc.realm == null) { if (isKid) E.ensureNpcProfile(npc, rng, { realm: 0 }); else continue; }
-    const step = E.advanceNpc(npc, rng);
+    const step = E.advanceNpc(npc, rng, c.world);
     if (step === "realm" && !worldUp && (npc.role === "companion" || npc.role === "master" || npc.role === "disciple" || isKid || (npc.affinity || 0) >= 60))
       worldUp = npc;
     if (npc.age != null) { npc.age += 1; if (npc.age > npc.maxAge) npcDies(c, npc, events); }

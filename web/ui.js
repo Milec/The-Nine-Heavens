@@ -1541,23 +1541,23 @@ function openPerson(n) {
   openOverlay(n.name, body => {
     const rootName = k => { const r = D.ROOT_TYPES.find(x => x[0] === k); return r ? r[1] : "—"; };
     const physName = k => { const p = D.PHYSIQUES.find(x => x[0] === k); return p && k !== "ordinary" ? p[1] : null; };
-    const hidden = isChild && !n._awakened;   // a child's talent is a mystery until the Awakening
+    const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
     const cult = [];
     if (n.geno && !hidden) {
       cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root"]);
       const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique"]);
-      if (isChild) {
+      {
         const pot = Number.isFinite(n.geno.potential) ? n.geno.potential : E.genomeQuality(n.geno);
         cult.push(["Genetic Potential", `${pot}/100 · ${D.geneticPotentialLabel(pot)}`]);
         const traits = E.inheritedTraits(n.geno).filter(t => t !== rootName(n.geno.rootKey) && t !== ph);
         if (traits.length) cult.push(["Inherited Traits", traits.join(", ")]);
         cult.push(["Realm Ceiling", D.REALMS[E.npcRealmCap(n)]?.[0] || "Mortal"]);
       }
-    } else if (isChild && hidden) {
+    } else if (hidden) {
       cult.push(["Spiritual Root", "Unrevealed (awakens at 6)", "root"]);
       cult.push(["Genetic Potential", "Unrevealed until the Awakening"]);
     }
-    if (n.realm != null && (!isChild || n._awakened)) cult.push(["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"]);
+    if (n.realm != null && !hidden) cult.push(["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"]);
     if (n.techniques && n.techniques.length > 1 && !hidden) {
       const arts = n.techniques.filter(t => t !== "basic_breathing").map(t => D.TECHNIQUES[t][0]);
       if (arts.length) cult.push(["Arts", arts.join(", ")]);
@@ -1568,10 +1568,23 @@ function openPerson(n) {
       if (nm && !hidden) {
         const comp = E.npcMethodCompatibility(n, nm.key);
         cult.push(["Cultivation Method", `${nm.name} (${nm.cn}) · ${D.METHOD_TIERS[nm.tier].name} · ${comp.label} · ×${E.npcMethodSpeedMult(n).toFixed(2)} pace`, "cultivationMethod"]);
-      } else if (((isChild && n._awakened) || n.role === "disciple") && n.geno && n.geno.rootKey !== "none") {
-        cult.push(["Cultivation Method", "None imparted — teach them yours (功法)", "cultivationMethod"]);
+      } else if (!hidden && !E.isMortalNpc(n) && n.geno && n.geno.rootKey !== "none") {
+        cult.push(["Cultivation Method", "None learned", "cultivationMethod"]);
       }
     }
+    if (!hidden) {
+      const destiny = D.DESTINY_BY_KEY[n.geno?.destinyKey];
+      if (destiny) cult.push(["Innate Destiny", `${destiny.name} (${destiny.cn})`]);
+      const star = D.CONSTELLATION_BY_KEY[n.natalConstellation];
+      if (star) cult.push(["Natal Star", star.name]);
+      if (n.bodyRealm > 0) cult.push(["Body Realm", D.bodyRealmName(n.bodyRealm), "physique"]);
+      if (n.weaponType) cult.push(["Weapon", `${D.ARTIFACT_BY_KEY[n.weaponKey]?.[1] || "Equipped weapon"} · ${D.WEAPON_TYPES[n.weaponType]?.name}`, "weapon"]);
+    }
+    const peerage = D.NOBILITY_RANKS[n.nobilityRank || 0];
+    const imperial = n.imperialBlood || (!hidden && n.geno?.imperialBlood);
+    if (peerage.rank || imperial) cult.push(["Peerage", `${peerage.name}${imperial ? " · Imperial Blood 皇族血脉" : ""}`, "nobility"]);
+    const house = D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
+    if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
     const pSub = { ...n, age: ageVal };
     const pDesc = describePortrait(pSub);
@@ -6330,6 +6343,16 @@ function openNobilityCourt(tab = "Court") {
       return;
     }
     // Court tab
+    const peers = (c.world?.npcs || []).filter(n => n.alive && n.nobilityRank >= 5)
+      .sort((a, b) => b.nobilityRank - a.nobilityRank);
+    if (peers.length) {
+      body.appendChild(el("div", "section-h", "Peers of the Realm"));
+      const roster = leafGrid(body);
+      for (const peer of peers) {
+        const rank = D.NOBILITY_RANKS[peer.nobilityRank];
+        roster.mk(peer.name, `${rank.name} (${rank.rank === 7 ? "皇帝" : rank.cn})`, () => openPerson(peer));
+      }
+    }
     const g = leafGrid(body);
     g.mk("Attend Court 上朝", nob.lastCourtAge === c.age ? "already attended this year" : "+court favour & mandate", () => act(() => E.attendImperialCourt(c, state.rng)), { primary: acc.ok && nob.lastCourtAge !== c.age, disabled: !acc.ok || nob.lastCourtAge === c.age, splash: "deed_nobility" });
     const next = D.NOBILITY_RANKS[nob.rank + 1];
@@ -6402,7 +6425,8 @@ function openClanHall(tab = "Overview") {
         const row = el("div", "listrow");
         row.innerHTML = `<div class="lr-ava tint-gold">${icon(k.role === "captain" ? "blade" : k.role === "prodigy" ? "lotus" : "people", { size: 16 })}</div>
           <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
-          <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · Talent ${k.talent} · Loyalty ${k.loyalty} · Progress ${k.qiExp || 0}%${k.recruited ? " · Direct Disciple" : ""}</div></div>`;
+          <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · ${escapeHtml(D.clanRankName(k.clanRank, k.sex))} · ${k.clanContrib || 0} contribution · Talent ${k.talent} · Loyalty ${k.loyalty} · Progress ${k.qiExp || 0}%${k.recruited ? " · Direct Disciple" : ""}</div></div>`;
+        row.onclick = () => openPerson(k);
         body.appendChild(row);
         const actions = el("div", "w3-pills");
         const nb = el("button", "pill-btn" + (canNurture ? " active" : ""), nurtureLock ? `🔒 ${nurtureLock}` : k.lastNurturedAge === c.age ? "Nurtured this yr" : `Nurture (${cost} 💎)`);

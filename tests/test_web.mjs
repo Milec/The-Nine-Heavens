@@ -306,7 +306,7 @@ function testBirthWellFormed() {
 
 const sampledLives = [];
 function testNoCrashesOverManyLives() {
-  for (let seed = 0; seed < 20; seed++) {
+  for (let seed = 0; seed < 40; seed++) {
     const c = autoLife(seed, seed === 0 ? 800 : 300, { society: seed === 0 });
     sampledLives.push(c);
     assert(c.age >= 0, "age must stay non-negative");
@@ -4346,7 +4346,7 @@ function testWorldSystemsOverhaul() {
   const rootlessPlain = mk({ ...poor, rootKey: "none", physiqueKey: "ordinary" });
   const rootlessTitan = mk({ ...poor, rootKey: "none", physiqueKey: "titan" }, { physiqueKey: "titan" });
   for (let y = 0; y < 400; y++) { E.advanceNpc(rootlessPlain, new E.RNG(202000 + y)); E.advanceNpc(rootlessTitan, new E.RNG(202000 + y)); }
-  assert(rootlessPlain.realm === 0 && rootlessTitan.realm >= 1, `a body physique lets a rootless child climb (${rootlessTitan.realm}) while a plain rootless one cannot`);
+  assert(rootlessPlain.realm === 0 && rootlessTitan.realm === 0 && rootlessTitan.bodyRealm >= 1, "a rootless child with a body physique climbs through body realms");
   const capBase = E.npcRealmCap(mk({ ...poor, rootKey: "triple" }));
   const capGifted = E.npcRealmCap(mk({ ...poor, rootKey: "triple", bloodlineKey: D.BLOODLINES[0].key, destinyKey: "sword_embryo", potential: 90 }));
   assert(capGifted > capBase, `bloodline, destiny & potential raise the realm ceiling (${capBase} → ${capGifted})`);
@@ -5114,6 +5114,121 @@ function testBirthDeepWiring(uiSrc) {
     "style.css styles birth modifier pills, focus ring and portrait auras");
 }
 
+
+function testNpcFullSystemsSimulation() {
+  const rng = new E.RNG(9373);
+  const c = L.bornCharacter(rng, "Court Witness", null, { backgroundKey: "royal" });
+  const pop = c.world.npcs;
+  const sovereign = pop.find(n => n.nobilityRank === 7);
+  assert(sovereign?.imperialBlood && pop.filter(n => n.nobilityRank === 7).length === 1, "one Imperial Sovereign reigns at birth");
+  assert([1, 2, 3, 4, 5, 6].every(rank => pop.some(n => n.nobilityRank === rank)), "all lower peerages are represented");
+  assert(D.RIVAL_CLANS.every(house => pop.some(n => n.clanKey === house.key && n.clanRank === 3)), "rival clans have ranked members");
+  assert(pop.filter(n => n.sectKey).every(n => {
+    const sect = D.SECT_METHODS[n.sectKey];
+    return [sect.starter, ...sect.scriptures.map(([key]) => key)].includes(n.methodKey)
+      && E.npcMethodCompatibility(n, n.methodKey).usable;
+  }), "sect members breathe compatible sect methods");
+  assert(pop.filter(n => n.role === "genius").every(n => D.DESTINY_BY_KEY[n.geno.destinyKey] && D.CONSTELLATION_BY_KEY[n.natalConstellation]), "geniuses carry destinies and natal stars");
+
+  const geno = { ...E.rollGenome(rng), rootKey: "heavenly", physiqueKey: "ordinary" };
+  const npc = (extra = {}) => ({
+    alive: true, name: "Test Cultivator", role: "rogue", geno: { ...geno }, age: 20, maxAge: 200,
+    realm: 1, stage: 0, home: 0, rootElements: ["Water"], element: "Water",
+    methodKey: "mortal_breathing", techniques: ["sword_rain"], cultProgress: 0, ...extra,
+  });
+  for (const methodKey of [null, "phoenix_nirvana"]) {
+    const blocked = npc({ methodKey, cultProgress: 0.5 });
+    assert(E.advanceNpc(blocked, rng) === null && blocked.cultProgress === 0.5, "absent and clashing methods cannot gather qi");
+  }
+  const base = npc(), noble = npc({ nobilityRank: 5, imperialBlood: true, mandate: 60 });
+  const resonance = npc({ natalConstellation: D.CONSTELLATIONS[0].key });
+  const ta = new E.RNG(82), tb = new E.RNG(82), tc = new E.RNG(82);
+  ta.random = tb.random = tc.random = () => 0;
+  E.advanceNpc(base, ta);
+  E.advanceNpc(noble, tb);
+  E.advanceNpc(resonance, tc, { constellation: resonance.natalConstellation });
+  const dragon = E.nobilityDragonQiBonus({ nobility: { rank: 5, imperialBlood: true, mandate: 60 } });
+  const birth = E.birthModifiers({ root: { key: "heavenly", elements: ["Water"] } });
+  assert(Math.abs(noble.cultProgress / base.cultProgress - (1 + dragon.cult / (1 + birth.cultBonus))) < 1e-9, "Dragon Qi applies once");
+  assert(resonance.cultProgress > base.cultProgress, "the active natal star speeds cultivation");
+  const weak = npc({ realm: 8 });
+  assert(E.npcMethodSpeedMult(weak) < E.npcMethodSpeedMult(base), "method ceilings taper pace");
+
+  const wall = { realm: 4, stage: D.REALMS[4][2] - 1, cultProgress: 1, geno: { ...geno, comprehension: 30 } };
+  const primer = npc(wall), canon = npc({ ...wall, methodKey: "dao_heart_canon" });
+  const halfway = new E.RNG(89);
+  halfway.random = () => 0.74 + birth.breakBonus;
+  assert(E.advanceNpc(primer, halfway) === null && E.advanceNpc(canon, halfway) === "realm",
+    "the same breakthrough roll fails past a primer's ceiling and succeeds with a higher canon");
+
+  const body = npc({ realm: 0, geno: { ...geno, rootKey: "none", physiqueKey: "titan" }, methodKey: null, bodyExp: 49 });
+  const bodyPower = E.npcPower(body);
+  assert(E.advanceNpc(body, rng) === "body" && body.bodyRealm === 1 && body.realm === 0 && body.power > bodyPower,
+    "a rootless physique advances body power with no qi realm");
+  const sword = npc({ realm: 4, stage: D.REALMS[4][2] - 1, cultProgress: 1 });
+  E.ensureNpcProfile(sword, rng);
+  const weaponBefore = sword.weaponKey;
+  const guaranteed = new E.RNG(90);
+  guaranteed.random = () => 0;
+  assert(E.advanceNpc(sword, guaranteed) === "realm" && sword.weaponType === "sword" && sword.weaponKey !== weaponBefore,
+    "a breakthrough upgrades the art's weapon");
+  const armed = C.makeEnemyFromNpc(c, sword, rng);
+  const disarmed = C.makeEnemyFromNpc(c, { ...sword, weaponKey: null, weaponType: null }, rng);
+  assert(armed.kit.moves.some(({ m }) => m.tech === "sword_rain") && !disarmed.kit.moves.some(({ m }) => m.tech === "sword_rain"),
+    "NPC kits require the weapon in hand");
+  const generic = { ...armed, weaponType: null, weaponKey: null };
+  assert(!C.createBattle(c, generic, rng).enemy.kit.moves.some(({ m }) => m.tech === "sword_rain"), "classic enemy kits enforce weapon gates");
+  assert(!G.createGridBattle(c, { enemies: [generic] }, rng).units.find(u => u.side === "enemy").kit.moves.some(({ m }) => m.tech === "sword_rain"),
+    "grid enemy kits enforce weapon gates");
+
+  c.age = 32;
+  c.realm = 6;
+  Object.assign(E.ensureNobility(c), { rank: 6, imperialBlood: true, mandate: 80, courtFavor: 100 });
+  assert(E.claimDragonThrone(c).ok && sovereign.nobilityRank === 6 && !pop.some(n => n.nobilityRank === 7), "claiming the throne deposes the NPC sovereign");
+
+  const parents = [
+    npc({ nid: 1, sex: "female", imperialBlood: true, nobilityRank: 5, clanKey: "house_bai", bonds: [{ kind: "spouse", nid: 2 }] }),
+    npc({ nid: 2, sex: "male", bonds: [{ kind: "spouse", nid: 1 }] }),
+  ];
+  const elder = npc({ nid: 3, realm: 5, clanKey: "house_bai", clanRank: 3, clanContrib: 600, nobilityRank: 4, courtFavor: 100 });
+  const minor = npc({ nid: 4, age: 15, realm: 5, clanKey: "house_bai", clanRank: 1, clanContrib: 1000, nobilityRank: 1, courtFavor: 200 });
+  const dormant = npc({ nid: 5, methodKey: null, role: "mortal", isMortal: true, realm: 0 });
+  c.world.npcs = [...parents, elder, minor, dormant];
+  c.world.npcPopulationCap = 6;
+  const entries = E.simulateSociety(c, guaranteed);
+  const child = c.world.npcs.find(n => n.role === "heir");
+  assert(child?.geno.imperialBlood && child.age === 0 && !child._awakened && child.clanKey === "house_bai"
+    && child.peerageClaim === 5 && child.parentNids.length === 2, "newborns inherit a genome, house and peerage claim");
+  assert(elder.clanRank === 4 && elder.nobilityRank === 5 && entries.some(e => e.kind === "clan") && entries.some(e => e.kind === "court"),
+    "major promotions enter the chronicle");
+  assert(minor.clanRank === 1 && minor.nobilityRank === 1, "minors cannot take leadership or high peerage");
+  assert(!E.isMortalNpc(dormant) && dormant.methodKey, "a dormant root can awaken and obtain a method");
+  const ascending = npc({ nid: 6, methodKey: "mortal_breathing", realm: 6, sectKey: "cloudmist", sectRank: 2 });
+  c.world.npcs[4] = ascending;
+  E.simulateSociety(c, guaranteed);
+  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the cap");
+  child.geno.rootKey = "heavenly";
+  child.rootElements = ["Water"];
+  child.age = 5;
+  E.agePopulation(c, rng);
+  assert(child._awakened && child.age === 6 && child.methodKey && [...child.inheritedMethods, ...parents.map(n => n.methodKey)].includes(child.methodKey), "the child awakens and learns a parental method at six");
+
+  const adults = Array.from({ length: 8 }, (_, id) => npc({ nid: 20 + id }));
+  minor.age = 15;
+  c.world.npcs = [...adults, minor];
+  for (let year = 0; year < 40; year++) E.simulateSociety(c, rng);
+  assert(!minor.deeds && !minor.bonds?.some(b => ["lover", "spouse"].includes(b.kind)),
+    "a minor cannot enter world duels or courtship");
+
+  const clan = E.ensureClan(c);
+  clan.ancestralMethod = "mortal_breathing";
+  const kin = npc({ role: "elder", clanRank: 1, clanContrib: 120, realm: 2, methodKey: null, qiExp: 99 });
+  clan.kinsmen = [kin];
+  E.tickClan(c, rng);
+  assert(kin.methodKey === clan.ancestralMethod && kin.clanRank === 2 && kin.realm === 3, "kinsmen cultivate clan methods and earn age-gated rank");
+  const reborn = E.reincarnate(c, rng, "Reborn Witness");
+  assert(!E.canCultivateQi(reborn).ok && reborn.qi === 0, "unawakened rebirth seeds no qi");
+}
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -5181,6 +5296,7 @@ try {
   test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
+  test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

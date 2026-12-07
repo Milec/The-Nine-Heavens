@@ -336,6 +336,8 @@ export const ARTIFACTS = [
   ["thunderbolt_spear","Thunderbolt Sky-Spear",    "weapon", "Heaven",   { atk: 0.54, crit: 0.07 },                     "A spear that draws down the sky's own thunder at the thrust."],
   ["taibai_sword",    "Tai-Bai Immortal Sword",    "weapon", "Immortal", { atk: 0.94, crit: 0.14 },                     "An immortal's sword-spirit; one cut severs cause from effect."],
   ["mountain_axe",    "Mountain-Splitting Axe",    "weapon", "Immortal", { atk: 0.90, def: 0.08 },                      "A primordial axe that cleaves peaks; its haft alone could anchor a sect."],
+  ["iron_scythe",    "Iron Reaping Scythe",       "weapon", "Mortal",   { atk: 0.07 }, "A sturdy iron crescent on a long ash haft.", null, "scythe"],
+  ["shadow_scythe",  "Shadow Reaping Scythe",     "weapon", "Earth",    { atk: 0.30, life: 0.04 }, "A shadow-forged crescent that drinks a little of its wielder's spoils.", "Dark", "scythe"],
   ["blood_scythe",    "Abyssal Blood Scythe",      "weapon", "Immortal", { atk: 0.90, life: 0.10 },                     "A devil-immortal's scythe that reaps life and pours it into its wielder."],
   // ── Magic Treasures (法宝) ──────────────────────────────────────────────
   ["talisman",        "Yellow Paper Talisman",     "treasure", "Mortal",   { atk: 0.05, def: 0.02 },                    "A bundle of crude warding charms."],
