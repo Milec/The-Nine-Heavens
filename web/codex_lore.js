@@ -274,7 +274,24 @@ export const CODEX_ARTICLES = [
       "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
       "World NPC couples also marry and bear children using the same genetic inheritance rules."
     ],
-    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_legacy", "guide_npc_world"]
+    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
+  },
+  {
+    id: "guide_family_tree",
+    title: "Family Trees, Imperial Dynasties & Guiding Past Ceilings",
+    cn: "家族世系·破境引渡",
+    category: "clans",
+    summary: "Shared dynasty surnames, multi-generation interactive Family Trees, and how higher-realm mentors shatter an NPC's innate realm ceiling.",
+    body: [
+      "Every lineage in *The Nine Heavens* shares a consistent house surname — including the **Imperial Dynasty (皇朝)** itself. All members of the ruling Imperial Family (the sitting Sovereign, Prince-Regent, imperial parents, siblings, and imperial-blooded scions) share the dynasty's surname, while Rival Noble Houses carry their ancestral house surname.",
+      "Open the interactive **Family Tree (家族世系图)** from **People → Family**, the **Clan Hall**, or your **Character Sheet** to trace ancestors, parents, siblings, spouses, children, and grandchildren across generations. When you continue as an heir via [[guide_genetics|Heir Succession]], your previous character takes their place in the parent generation while older ancestors remain recorded.",
+      "**Guiding NPCs Past Their Ceiling (逆天引渡)**: Every NPC's spiritual root sets an innate realm ceiling (for example, False Five Roots normally halt at Core Formation). However, a cultivator of a **strictly higher realm** may spend spirit stones and Dao insight via **Guide Past Ceiling** on a bonded companion, kin, or disciple approaching their limit — permanently lifting their realm ceiling by +1 realm (up to the mentor's own realm) so love and mentorship can defy even humble birth."
+    ],
+    tips: [
+      "Tap any node on the Family Tree to jump straight to that person's Dossier — inspect their realm, ceiling, Cultivation Method, and Genetic Potential.",
+      "Guiding a spouse, child, or disciple past their innate ceiling opens at age 16 whenever your realm exceeds theirs and they stand near their cap."
+    ],
+    related: ["guide_genetics", "guide_clans", "guide_nobility", "guide_npc_world", "guide_breakthrough"]
   },
 
   /* ========================== Cultivation Methods ========================== */
@@ -464,7 +481,7 @@ export const CODEX_ARTICLES = [
       "Commoners without Imperial Blood can still open the palace gates by reaching Golden Core (Realm 4+), becoming State Preceptor (国师), or restoring a Fallen Noble patent.",
       "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
     ],
-    related: ["guide_clans", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
+    related: ["guide_clans", "guide_family_tree", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
   },
 
   /* =========================== World & Mortals ============================= */

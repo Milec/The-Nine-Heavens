@@ -12965,6 +12965,64 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Family Tree, Dynasty Lineage & Guiding Past Ceiling Events (Gemini) ──
+  {
+    id: "fam_dynasty_pedigree_scroll", weight: 5, minAge: 14, cooldown: 28,
+    cond: c => (c.relationships || []).some(n => n.alive && (n.role === "family" || n.kin === "Son" || n.kin === "Daughter" || n.married)),
+    speaker: () => "Silk Scroll of the Family Tree",
+    text: c => {
+      const surname = (c.name || "Lin").split(/\s+/)[0];
+      const imp = c.nobility?.imperialBlood ? `Imperial House of ${surname}` : `House of ${surname}`;
+      return `On a quiet rain-washed afternoon, the clan chronicler unrolls the crimson silk pedigree scroll of the ${imp} across the cedar table — ink-brushed boughs tracing ancestors, parents, siblings, spouses, and rising descendants across the generations.`;
+    },
+    choices: [
+      { label: "Inscribe fresh deeds and gather living kin beneath the ancestral lanterns", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 14; clan.contribution = (clan.contribution || 0) + 18;
+        for (const n of (c.relationships || [])) {
+          if (n.alive && (n.role === "family" || n.kin === "Son" || n.kin === "Daughter" || n.married))
+            n.affinity = clampN((n.affinity || 50) + 8, -100, 100);
+        }
+        if (c.nobility?.imperialBlood) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 5);
+        A.happy(8);
+        return ["Warm laughter fills the courtyard as three generations share tea beside the illuminated pedigree scroll (+14 Clan Standing, +18 Clan Contribution, +8 Family Affinity, +8 Happiness)."];
+      } },
+      { label: "Study the lineage branches in silence and honor those who came before", result: (c, rng, A) => {
+        dh(c, 7); bumpDaoInsight(c, 16);
+        return ["Seeing your own name anchored between forebears and heirs steadies your Dao Heart against the passing centuries (+7 Dao Heart, +16 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "mentor_shatter_ceiling_epiphany", weight: 6, minAge: 18, minRealm: 3, awakened: true, cooldown: 22,
+    cond: c => (c.relationships || []).some(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok),
+    speaker: () => "Shattering a Mortal Shackle",
+    text: c => {
+      const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+      const tName = target ? target.name : "a close companion";
+      const tRealm = target ? (D.REALMS[target.realm || 0]?.[0] || "Mortal") : "their peak";
+      return `Beneath silver starlight in the courtyard, you find ${tName} sitting in frustrated silence at ${tRealm} — their meridians pressed tight against the innate ceiling of their spiritual root. Standing a realm above them, you can see the exact hairline crack where a superior cultivator's Dao could pry their ceiling wide open.`;
+    },
+    choices: [
+      { label: "Press your palm to their back and channel your higher-realm Dao to shatter their ceiling", result: (c, rng, A) => {
+        const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+        if (target && typeof E.guideNpcBeyondCeiling === "function") {
+          const res = E.guideNpcBeyondCeiling(c, target, rng, { free: true });
+          const lines = Array.isArray(res) ? res : (res?.messages || [String(res)]);
+          return ["Golden Dao-resonance hums between your palms as a crisp chime echoes through their sea of consciousness!", ...lines];
+        }
+        dh(c, 6); A.karma(12);
+        return ["You spend the night tracing cleaner meridian channels for them, leaving their spirit calm and renewed (+6 Dao Heart, +12 Karma)."];
+      } },
+      { label: "Leave only three quiet hints so they wrestle the wall on their own will", result: (c, rng, A) => {
+        const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+        if (target) target.affinity = clampN((target.affinity || 50) + 6, -100, 100);
+        bumpDaoInsight(c, 18); dh(c, 5);
+        return ["\"Heaven's lock opens best from within,\" you murmur softly — your restraint sharpens your own comprehension (+18 Dao Insight, +5 Dao Heart)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */
