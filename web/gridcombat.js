@@ -1327,6 +1327,7 @@ export function playerAct(B, skill, tx, ty) {
   B.lastEvents = [];
   if (!activePlayer(B) || !skill?.id) return { lines: [] };
   const u = B.player;
+  if (B.c && C.skillWeaponBlocked(B.c, skill)) return { lines: [`${C.weaponReqLabel(skill)} to wield ${skill.name}.`] };
   if (!shapeOf(skill).self && !skillTargets(B, skill).includes(key(tx, ty))) return { lines: ["That cell is out of reach."] };
   const lines = [];
   if (u.qi < (skill.qi || 0)) {

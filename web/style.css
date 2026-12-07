@@ -2679,3 +2679,19 @@ body::after {
   .birth-mod-pill { font-size: .64rem; padding: 2px 6px; }
   .fate-locks button { min-width: 0; font-size: .72rem; }
 }
+
+/* ===== World systems overhaul: mortal/cultivator badges, clan rank, weapon-locked arts, court ===== */
+.kind-badge { display: inline-block; font-size: .68em; font-weight: 600; letter-spacing: .02em; padding: 1px 6px; margin-left: 4px; border-radius: 9px; vertical-align: middle; white-space: nowrap; }
+.kind-badge.mortal { color: var(--ink2); background: rgba(127,135,155,.16); border: 1px solid rgba(127,135,155,.42); }
+.kind-badge.cultivator { color: var(--jade); background: rgba(116,220,180,.12); border: 1px solid rgba(116,220,180,.38); }
+.listrow.mortal-row .lr-title { color: var(--ink2); }
+.clan-rank-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.clan-rank-badge { display: inline-block; padding: 2px 9px; border-radius: 10px; font-weight: 600; font-size: .85em; color: var(--ink); background: var(--panel3); border: 1px solid var(--line2); }
+.clan-rank-badge.r1 { border-color: var(--blue); color: var(--blue); }
+.clan-rank-badge.r2 { border-color: var(--jade); color: var(--jade); }
+.clan-rank-badge.r3 { border-color: var(--purple); color: var(--purple); }
+.clan-rank-badge.r4 { border-color: var(--gold); color: var(--gold); background: rgba(230,197,133,.12); }
+.cbt-skill.weapon-locked { opacity: .55; filter: grayscale(.6); }
+.cs-weapon-lock { font-size: .72em; font-weight: 600; color: var(--red); background: rgba(224,116,108,.12); border: 1px solid rgba(224,116,108,.4); border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
+.note.current-rank { color: var(--gold); }
+@media (max-width: 420px) { .kind-badge { font-size: .62em; padding: 1px 4px; } }

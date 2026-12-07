@@ -69,6 +69,18 @@ export const SKILLS = {
 const SKILL_BY_TECH = {};
 for (const k in SKILLS) if (SKILLS[k].tech) SKILL_BY_TECH[SKILLS[k].tech] = SKILLS[k];
 
+// Weapon-gated arts: a sword art needs a sword in hand, a scythe art a scythe.
+export function skillWeaponReq(skill) {
+  if (!skill) return null;
+  if (skill.weaponReq && D.WEAPON_TYPES[skill.weaponReq]) return skill.weaponReq;
+  return D.techWeaponReq(skill.tech);
+}
+export function skillWeaponBlocked(c, skill) {
+  const req = skillWeaponReq(skill);
+  return !!req && E.equippedWeaponType(c) !== req;
+}
+export const weaponReqLabel = skill => { const r = skillWeaponReq(skill); return r ? `Needs ${D.WEAPON_TYPES[r].name}` : ""; };
+
 export function playerSkills(c) {
   const list = [SKILLS.strike, SKILLS.guard];
   for (const t of c.techniques) if (SKILL_BY_TECH[t]) list.push(SKILL_BY_TECH[t]);
@@ -460,7 +472,11 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
 
 function listActions(B) {
   const c = B.player.ref, acts = [];
-  for (const s of playerSkills(c)) acts.push({ id: s.id, name: s.name, qi: s.qi, desc: s.desc, element: s.element, disabled: B.player.qi < s.qi });
+  for (const s of playerSkills(c)) {
+    const blocked = skillWeaponBlocked(c, s);
+    acts.push({ id: s.id, name: s.name, qi: s.qi, desc: blocked ? `${weaponReqLabel(s)} — ${s.desc}` : s.desc, element: s.element,
+      disabled: B.player.qi < s.qi || blocked, weaponBlocked: blocked, needs: blocked ? weaponReqLabel(s) : "" });
+  }
   if (c.healingPills > 0) acts.push({ id: "pill", name: `Healing Pill (${c.healingPills})`, qi: 0, desc: "Restore 40% HP. Uses your turn." });
   if (c.talismans) for (const key of D.TALISMAN_ORDER) {
     const n = c.talismans[key] || 0; if (n <= 0) continue;
@@ -716,7 +732,8 @@ function takeRound(B, actionId) {
   } else if (hasStatus(P, "stun")) {
     lines.push("💫 You are stunned and cannot act!"); P.statuses = P.statuses.filter(s => s.type !== "stun");
   } else {
-    const skill = skillById(c, actionId) || SKILLS.strike;
+    let skill = skillById(c, actionId) || SKILLS.strike;
+    if (skillWeaponBlocked(c, skill)) { lines.push(`${weaponReqLabel(skill)} to wield ${skill.name} — you fall back on a basic strike.`); skill = SKILLS.strike; }
     if (P.qi < skill.qi) { lines.push("Not enough qi — you fall back on a basic strike."); resolveSkill(B, P, En, SKILLS.strike, lines); }
     else {
       P.qi -= skill.qi; resolveSkill(B, P, En, skill, lines);

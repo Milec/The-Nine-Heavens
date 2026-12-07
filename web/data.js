@@ -1925,3 +1925,145 @@ export function computeBirthGrade(c) {
   for (const g of BIRTH_GRADES) if (score >= g.minScore) grade = g;
   return { ...grade, score };
 }
+
+/* ======================= World Systems Overhaul ========================== *
+ * Clan rank gating, nobility & the Imperial Court, child genetics, a
+ * mortal-majority world, weapon-gated techniques and social age gating. */
+
+// 1. Clan member ranks (族中地位). Promotion needs realm, personal contribution,
+// the house's standing and age; authority over clan affairs is gated by rank.
+export const CLAN_RANKS = [
+  { rank: 0, key: "clansman",  name: "Clansman",       cn: "族人",     minRealm: 0, minContrib: 0,   minStanding: 0,   minAge: 0,  blurb: "A child of the house — may remit stones, worship the ancestors and patrol for contribution." },
+  { rank: 1, key: "inner",     name: "Inner Clansman", cn: "嫡系子弟", minRealm: 1, minContrib: 40,  minStanding: 0,   minAge: 14, blurb: "A trusted direct-line youth — may enshrine and withdraw heirlooms and bestow scriptures." },
+  { rank: 2, key: "deacon",    name: "Deacon",         cn: "执事",     minRealm: 2, minContrib: 120, minStanding: 20,  minAge: 16, blurb: "Keeps the clan's ledgers — may nurture kinsmen, draw stipends and host the Awakening." },
+  { rank: 3, key: "elder",     name: "Elder",          cn: "长老",     minRealm: 3, minContrib: 300, minStanding: 50,  minAge: 16, blurb: "Sits on the elder council — may raise halls, take prodigies, treat with houses and duel champions." },
+  { rank: 4, key: "patriarch", name: "Patriarch",      nameF: "Matriarch", cn: "家主", minRealm: 4, minContrib: 600, minStanding: 100, minAge: 16, blurb: "Head of the house — seals marriage pacts and raises the Grand Manor and Citadel." },
+];
+export const clanRankName = (rank, sex) => {
+  const r = CLAN_RANKS[Math.max(0, Math.min(CLAN_RANKS.length - 1, rank | 0))];
+  return sex === "female" && r.nameF ? r.nameF : r.name;
+};
+// Backgrounds born into a cultivating house start as Inner Clansmen (once of age).
+export const CLAN_BORN_INNER = ["martial", "fallen", "noble", "royal"];
+
+// 2. Nobility (爵位) and the Imperial Court (朝堂).
+// favorCost: court favour spent to petition up to this rank; stipend: base yearly
+// fief tax; dragonQi: share of the dynasty's Dragon Qi (龙气) the rank commands.
+export const NOBILITY_RANKS = [
+  { rank: 0, key: "commoner",  name: "Commoner",           cn: "庶民", favorCost: 0,   minRealm: 0, minAge: 0,  stipend: 0,   dragonQi: 0,    blurb: "Without title — the court notices only cultivators of real power." },
+  { rank: 1, key: "baron",     name: "Baron",              cn: "男爵", favorCost: 30,  minRealm: 1, minAge: 14, stipend: 30,  dragonQi: 0.02, blurb: "A minor peer granted a village fief and a seat at the lower court." },
+  { rank: 2, key: "viscount",  name: "Viscount",           cn: "子爵", favorCost: 45,  minRealm: 2, minAge: 16, stipend: 55,  dragonQi: 0.04, blurb: "A titled lord of the realm, entitled to wear violet at court." },
+  { rank: 3, key: "earl",      name: "Earl",               cn: "伯爵", favorCost: 60,  minRealm: 3, minAge: 16, stipend: 85,  dragonQi: 0.06, blurb: "Holds a county and may raise levies in the Emperor's name." },
+  { rank: 4, key: "marquis",   name: "Marquis",            cn: "侯爵", favorCost: 75,  minRealm: 4, minAge: 18, stipend: 120, dragonQi: 0.08, blurb: "A border-lord whose seal can command garrisons." },
+  { rank: 5, key: "duke",      name: "Duke",               cn: "公爵", favorCost: 90,  minRealm: 5, minAge: 18, stipend: 170, dragonQi: 0.11, blurb: "A pillar of the dynasty — the realm's Dragon Qi courses through your fief." },
+  { rank: 6, key: "prince",    name: "Prince-Regent",      cn: "亲王", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Second only to the Dragon Throne; whispers of succession follow you." },
+  { rank: 7, key: "sovereign", name: "Imperial Sovereign", cn: "天子", favorCost: 0,   minRealm: 6, minAge: 20, stipend: 320, dragonQi: 0.18, blurb: "Seated on the Dragon Throne, the dynasty's Dragon Qi is yours to command." },
+];
+export const NOBILITY_BY_RANK = Object.fromEntries(NOBILITY_RANKS.map(r => [r.rank, r]));
+export const COURT_MIN_AGE = 14;      // no child is presented at court alone
+export const FIEF_TAX_MODES = {
+  light:    { key: "light",    name: "Light Levy",    cn: "轻徭薄赋", mult: 0.6, mandate: 3,  unrest: -4, karma: 1 },
+  standard: { key: "standard", name: "Standard Levy", cn: "常赋",     mult: 1.0, mandate: 0,  unrest: 0,  karma: 0 },
+  heavy:    { key: "heavy",    name: "Heavy Levy",    cn: "苛捐杂税", mult: 1.6, mandate: -5, unrest: 8,  karma: -2 },
+};
+export const IMPERIAL_DECREES = [
+  { key: "grain_relief", name: "Open the Granaries",    cn: "开仓赈灾", minRank: 1, cooldown: 3, stones: -120, mandate: 8,   favor: 4,  karma: 6,  unrest: -10, reputation: 4,  blurb: "Feed the hungry from your own stores; the people remember." },
+  { key: "heavy_levy",   name: "Extraordinary Levy",    cn: "加征赋税", minRank: 1, cooldown: 3, stones: 160,  mandate: -12, favor: 2,  karma: -6, unrest: 15,  reputation: 0,  blurb: "Squeeze the fief for silver; mandate and goodwill bleed away." },
+  { key: "martial_exam", name: "Martial Examination",   cn: "开武举",   minRank: 3, cooldown: 3, stones: -80,  mandate: 5,   favor: 6,  karma: 0,  unrest: -4,  reputation: 10, clanStanding: 10, blurb: "Summon the realm's young talents to compete — your house gains retainers and renown." },
+  { key: "amnesty",      name: "Great Amnesty",         cn: "大赦天下", minRank: 4, cooldown: 4, stones: 0,    mandate: -6,  favor: 8,  karma: 12, unrest: -15, reputation: 6,  blurb: "Throw open the prisons; heaven smiles though ministers grumble." },
+  { key: "sect_edict",   name: "Enfeoff the Sects",     cn: "敕封宗门", minRank: 5, cooldown: 4, stones: -200, mandate: 6,   favor: 10, karma: 0,  unrest: -6,  reputation: 20, blurb: "Grant imperial charters to the great sects — they owe the throne a debt." },
+  { key: "dragon_rite",  name: "Dragon-Vein Sacrifice", cn: "龙脉祭典", minRank: 6, cooldown: 5, stones: -300, mandate: 15,  favor: 6,  karma: 2,  unrest: -8,  reputation: 12, insight: 20, blurb: "Offer at the dynasty's dragon veins; the Dragon Qi swells." },
+];
+export const IMPERIAL_DECREE_BY_KEY = Object.fromEntries(IMPERIAL_DECREES.map(d => [d.key, d]));
+
+// 3. Child genetics — a 0..100 Genetic Potential (根骨潜质).
+export const GENETIC_POTENTIAL_TIERS = [
+  [0,  "Mundane",          "凡骨"],
+  [25, "Promising",        "可造之材"],
+  [45, "Gifted",           "资质上佳"],
+  [65, "Prodigious",       "天纵之资"],
+  [82, "Heaven-Defying",   "逆天之资"],
+];
+export function geneticPotentialLabel(p) {
+  let row = GENETIC_POTENTIAL_TIERS[0];
+  for (const t of GENETIC_POTENTIAL_TIERS) if ((p || 0) >= t[0]) row = t;
+  return `${row[1]} (${row[2]})`;
+}
+// Physiques that temper the flesh enough for a rootless child to climb by body alone.
+export const BODY_PHYSIQUES = ["sturdy", "titan", "dragon", "immortal", "yang", "phoenix"];
+
+// 4. The mortal majority (凡人) — most people never touch qi.
+export const MORTAL_OCCUPATIONS = [
+  { key: "farmer",     name: "Rice Farmer",       cn: "农夫",   weight: 22 },
+  { key: "artisan",    name: "Artisan",           cn: "工匠",   weight: 12 },
+  { key: "merchant",   name: "Merchant",          cn: "商贾",   weight: 10 },
+  { key: "innkeeper",  name: "Innkeeper",         cn: "掌柜",   weight: 6 },
+  { key: "weaver",     name: "Silk Weaver",       cn: "织女",   weight: 8 },
+  { key: "fisher",     name: "Fisher",            cn: "渔夫",   weight: 7 },
+  { key: "porter",     name: "Porter",            cn: "脚夫",   weight: 7 },
+  { key: "scribe",     name: "Scribe",            cn: "书吏",   weight: 5 },
+  { key: "herbalist",  name: "Herbalist",         cn: "药农",   weight: 5 },
+  { key: "guard",      name: "Town Guard",        cn: "衙役",   weight: 5 },
+  { key: "magistrate", name: "Magistrate",        cn: "县令",   weight: 2 },
+  { key: "monk",       name: "Temple Monk",       cn: "僧人",   weight: 3 },
+  { key: "storyteller",name: "Storyteller",       cn: "说书人", weight: 3 },
+  { key: "beggar",     name: "Beggar",            cn: "乞丐",   weight: 4 },
+];
+export const MORTAL_OCCUPATION_BY_KEY = Object.fromEntries(MORTAL_OCCUPATIONS.map(o => [o.key, o]));
+
+// 5. Weapon-gated techniques. Every weapon belongs to a family; a sword art
+// cannot be wielded with a saber (or bare hands).
+export const WEAPON_TYPES = {
+  sword:  { key: "sword",  name: "Sword",  cn: "剑" },
+  saber:  { key: "saber",  name: "Saber",  cn: "刀" },
+  spear:  { key: "spear",  name: "Spear",  cn: "枪" },
+  whip:   { key: "whip",   name: "Whip",   cn: "鞭" },
+  axe:    { key: "axe",    name: "Axe",    cn: "斧" },
+  scythe: { key: "scythe", name: "Scythe", cn: "镰" },
+};
+export const ARTIFACT_WEAPON_TYPE = {
+  iron_sword: "sword", azure_sword: "sword", seven_star_sword: "sword", heaven_cleaver: "sword",
+  glacial_sword: "sword", taibai_sword: "sword",
+  bronze_saber: "saber", moonfrost_sabre: "saber", vermilion_blade: "saber",
+  green_spear: "spear", thunder_halberd: "spear", dragonbone_spear: "spear", thunderbolt_spear: "spear",
+  python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe",
+};
+const WEAPON_NAME_PATTERNS = [
+  ["scythe", /scythe|sickle|reaper|镰/i],
+  ["whip",   /whip|lash|鞭/i],
+  ["axe",    /\baxe|hatchet|斧/i],
+  ["spear",  /spear|halberd|lance|pike|trident|glaive|枪|戟/i],
+  ["sword",  /sword|jian|rapier|剑/i],
+  ["saber",  /sabre|saber|blade|cleaver|machete|\bdao\b|刀/i],
+];
+// The weapon family of an artifact key (meta = artifact row, needed for forged
+// customs). Returns null for anything that is not a weapon.
+export function weaponTypeOf(key, meta = null) {
+  if (key && Object.hasOwn(ARTIFACT_WEAPON_TYPE, key)) return ARTIFACT_WEAPON_TYPE[key];
+  const row = meta || (key ? ARTIFACT_BY_KEY[key] : null);
+  if (!row || row[2] !== "weapon") return null;
+  const explicit = row[7] || row.weaponType;
+  if (explicit && WEAPON_TYPES[explicit]) return explicit;
+  const name = String(row[1] || "");
+  for (const [type, re] of WEAPON_NAME_PATTERNS) if (re.test(name)) return type;
+  return "sword";   // a forged blade of no stated form is cast as a straight sword
+}
+export const TECH_WEAPON_REQ = {
+  sword_rain: "sword", flowing_light: "sword", azure_formation: "sword", heavensword_myriad: "sword",
+  heaven_slash: "saber", soul_reap: "scythe",
+};
+export const techWeaponReq = techKey => (techKey && TECH_WEAPON_REQ[techKey]) || null;
+
+// 6. Social actions by minimum age.
+export const SOCIAL_ACTION_AGE_MIN = {
+  talk: 0,
+  guidance: 5, mguidance: 5,
+  spar: 6, seekteaching: 6,
+  gift: 8, askmaster: 8,
+  askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
+  duel: 12, challenge: 12,
+  teach: 16, guide: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
+  court: 16, propose: 16, dual: 16, breakup: 16,
+  trychild: 18,
+};
+export const socialAgeMin = action => SOCIAL_ACTION_AGE_MIN[action] || 0;
