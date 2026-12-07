@@ -20,6 +20,8 @@ import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
 import * as W from "../web/world.js";
 import * as Meta from "../web/meta.js";
+import * as Codex from "../web/codex.js";
+import { CODEX_ARTICLES, GLOSSARY_TO_CODEX } from "../web/codex_lore.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -4465,6 +4467,73 @@ function testWorldSystemsOverhaul() {
   assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
 }
 
+function testGrandCodexWiki() {
+  const { getCodexEntry, listCodexCategories, entriesInCategory, searchCodex,
+    codexBacklinks, codexIdForGlossary, parseCodexText, validateCodexLinks } = Codex;
+  const broken = validateCodexLinks();
+  assert(broken.length === 0, `unresolved Codex links: ${JSON.stringify(broken)}`);
+
+  const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const glossary = ui.match(/const GLOSSARY = \{([\s\S]*?)\n\};/)[1];
+  const glossaryKeys = [...glossary.matchAll(/^  (\w+):/gm)].map(match => match[1]);
+  assert(glossaryKeys.length === 41 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
+    "the Codex maps every glossary hint");
+  for (const key of glossaryKeys) {
+    assert(getCodexEntry(codexIdForGlossary(key)), `glossary entry ${key} resolves`);
+  }
+
+  const categories = listCodexCategories();
+  const entries = categories.flatMap(cat => {
+    const list = entriesInCategory(cat.id);
+    assert(cat.count === list.length, `${cat.name} count matches its entries`);
+    return list;
+  });
+  assert(categories.length === 11 && new Set(entries.map(entry => entry.id)).size === entries.length &&
+    entries.length >= 250, "the category browser covers a unique index of 250+ entries");
+  for (const article of CODEX_ARTICLES) assert(getCodexEntry(article.id)?.kind === "guide", article.id);
+  const rowKeys = rows => rows.map(row => row[0]);
+  const keys = rows => rows.map(row => row.key);
+  const indices = rows => rows.map((_, i) => i);
+  const catalogs = {
+    realm: indices(D.REALMS), bodyrealm: [...indices(D.BODY_REALMS), 8],
+    root: rowKeys(D.ROOT_TYPES), physique: rowKeys(D.PHYSIQUES), bg: rowKeys(D.BACKGROUNDS),
+    destiny: keys(D.BIRTH_DESTINIES), omen: indices(D.BIRTH_OMENS), synergy: keys(D.BIRTH_SYNERGIES),
+    star: Object.keys(D.CONSTELLATION_BY_KEY), grade: keys(D.BIRTH_GRADES),
+    method: keys(D.CULTIVATION_METHODS), tech: Object.keys(D.TECHNIQUES), move: rowKeys(D.MOVEMENT_ARTS),
+    artifact: rowKeys(D.ARTIFACTS), sect: rowKeys(D.SECTS), dao: rowKeys(D.DAOS),
+    clanrank: indices(D.CLAN_RANKS), noble: indices(D.NOBILITY_RANKS), decree: keys(D.IMPERIAL_DECREES),
+    house: keys(D.RIVAL_CLANS), mortal: keys(D.MORTAL_OCCUPATIONS), region: rowKeys(D.REGIONS), era: rowKeys(D.ERAS),
+    bloodline: keys(D.BLOODLINES), beast: D.SPIRIT_BEASTS.map(name => name.toLowerCase().replace(/[^a-z0-9]+/g, "_")),
+    flame: keys(D.HEAVENLY_FLAMES), insect: keys(D.SPIRIT_INSECTS), pill: rowKeys(D.PILL_RECIPES),
+    talisman: Object.keys(D.TALISMANS), formation: keys([...D.BATTLE_ARRAYS, ...D.ABODE_WARDS]),
+    landmark: keys(D.WORLD_LANDMARKS), saga: Object.keys(Ev.ARC_META),
+  };
+  for (const [kind, ids] of Object.entries(catalogs)) {
+    for (const key of ids) {
+      assert(getCodexEntry(`${kind}:${key}`)?.id === `${kind}:${key}`, `missing ${kind}:${key}`);
+    }
+  }
+
+  const links = parseCodexText("[[guide_body]] or [[realm:0|Start here]]");
+  assert(links[0].label === getCodexEntry("guide_body").title && links[2].label === "Start here", "both wiki syntaxes parse");
+  assert(codexBacklinks("bodyrealm:8").some(entry => entry.id === "guide_body"), "lore links generate backlinks");
+  assert(codexBacklinks("realm:0").some(entry => entry.id === "realm:1"), "fact and body links generate backlinks");
+  for (const term of ["cloud mist sect", "云雾宗", "cultivation", "flicker of talent"]) {
+    assert(searchCodex(term).some(entry => entry.id === (term === "cultivation" ? "guide_cultivation" : "sect:cloudmist")),
+      `Codex search finds ${term}`);
+  }
+  assert(searchCodex("footwork").some(entry => entry.id === "move:windstep"), "search indexes movement tags");
+  assert(codexBacklinks("bloodline:void_star").some(entry => entry.id === "synergy:star_sovereign"),
+    "resonance links include bloodline components");
+  const c = L.bornCharacter(new E.RNG(91), "Reader", null, { rootKey: "heavenly" });
+  c.awakened = true;
+  const method = D.CULTIVATION_METHODS[0].key;
+  c.activeMethod = method;
+  const badges = getCodexEntry(`method:${method}`, c).badges;
+  assert(badges.some(badge => badge.label === "Active") &&
+    badges.some(badge => badge.label.includes(E.methodCompatibility(c, method).label)), "method badges use live player compatibility");
+}
+
 function testPolishInvariants() {
   const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const iconsSrc = readFileSync(new URL("../web/icons.js", import.meta.url), "utf8");
@@ -5292,6 +5361,7 @@ try {
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
