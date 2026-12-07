@@ -311,6 +311,92 @@ export function birthModifiers(c) {
   return m;
 }
 
+/* Single-source helpers so each birth field is applied exactly once per system. */
+// Material discount on formation work (battle arrays, abode/sect wards) from a
+// formation-gifted birth. Stacks additively with any minigame resonance discount,
+// and the combined discount is capped by payFormation at 50%.
+export const birthFormationDiscount = c => clamp((birthModifiers(c).arrayBonus || 0) * 0.5, 0, 0.15);
+// Inscription edge for talismans (arrays of script) — array mastery leads, forge craft assists.
+export const birthTalismanBonus = c => {
+  const bm = birthModifiers(c);
+  return clamp((bm.arrayBonus || 0) * 0.5 + (bm.forgeBonus || 0) * 0.25, 0, 0.15);
+};
+// Extra Starfall spawn chance when reading the stars under your own natal star
+// or with a star-touched appraising eye.
+export const birthStarfallBonus = c => {
+  const bm = birthModifiers(c);
+  return clamp((bm.natalActive ? 0.15 : 0) + (bm.appraisalBonus || 0) * 0.5, 0, 0.30);
+};
+// Command presence (Imperial Mandate & kin) — multiplies every ally unit ONCE.
+export const allyCommandMult = c => 1 + clamp(birthModifiers(c).allyBonus || 0, 0, 0.5);
+
+// Human-readable summary of every active birth modifier — the UI renders these
+// strings verbatim so it never re-derives any birth math.
+const BIRTH_MOD_LABELS = [
+  ["cultBonus", "Cultivation"], ["breakBonus", "Breakthrough"], ["atkBonus", "Attack"],
+  ["critBonus", "Crit"], ["dodgeBonus", "Dodge"], ["mitigBonus", "Mitigation"],
+  ["hpBonus", "Max HP"], ["qiPoolBonus", "Qi Pool"], ["bodyTemperBonus", "Body Tempering"],
+  ["daoInsightBonus", "Dao Insight"], ["alchemyBonus", "Alchemy"], ["arrayBonus", "Formations"],
+  ["forgeBonus", "Forging"], ["flameBonus", "Flame Taming"], ["marketDisc", "Market Discount"],
+  ["lootBonus", "Spoils"], ["fameBonus", "Fame"], ["socialBonus", "Social Bonds"],
+  ["sectJoinBonus", "Sect Admission"], ["sectContribBonus", "Sect Merit"], ["travelBonus", "Travel"],
+  ["beastTameBonus", "Beast Taming"], ["beastPowerBonus", "Beast Power"], ["clanStandBonus", "Clan Standing"],
+  ["bloodlineTemperBonus", "Bloodline Tempering"], ["tribSoften", "Tribulation Softening"],
+  ["weaponIntentBonus", "Weapon Intent"], ["appraisalBonus", "Appraisal"], ["gardenBonus", "Garden Yield"],
+  ["vowPotency", "Vow Potency"], ["grottoDisc", "Grotto/Abode Discount"], ["abyssBonus", "Abyssal Spoils"],
+  ["insectBonus", "Spirit Insects"], ["deathSaveBonus", "Death Save"], ["vsDemon", "vs Demons"],
+  ["allyBonus", "Ally Might"], ["solitaryCultBonus", "Solitary Cultivation"], ["veinCultBonus", "Rich-Vein Cultivation"],
+];
+export function describeBirthModifiers(c, opts = {}) {
+  if (!c) return [];
+  // A veiled root (Wheel of Fate before Awakening) must not leak root-driven bonuses.
+  const subject = opts.veilRoot ? { ...c, root: null } : c;
+  const bm = birthModifiers(subject);
+  const out = [];
+  if (bm.natalActive) {
+    const con = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+    out.push(`✦ Natal Star Resonance${con ? ` (${con.name})` : ""}: +${Math.round(12 * (1 + (bm.natalAmp || 0)))}% Cultivation, Alchemy, Forging & Attack surge`);
+  }
+  const sign = v => (v > 0 ? "+" : "−");
+  for (const [k, label] of BIRTH_MOD_LABELS) {
+    const v = bm[k] || 0;
+    if (Math.abs(v) < 0.005) continue;
+    out.push(`${sign(v)}${Math.round(Math.abs(v) * 100)}% ${label}`);
+  }
+  if (Math.abs(bm.toxMult - 1) >= 0.005) out.push(`${bm.toxMult < 1 ? "−" : "+"}${Math.round(Math.abs(1 - bm.toxMult) * 100)}% Pill Toxicity`);
+  if (Math.abs(bm.hazeMult - 1) >= 0.005) out.push(`${bm.hazeMult < 1 ? "−" : "+"}${Math.round(Math.abs(1 - bm.hazeMult) * 100)}% Heart-Demon Haze`);
+  if (bm.lifespanBonus) out.push(`${sign(bm.lifespanBonus)}${Math.abs(Math.round(bm.lifespanBonus))} yrs Lifespan`);
+  for (const sk of bm.activeSynergies || []) {
+    const s = D.BIRTH_SYNERGY_BY_KEY?.[sk];
+    if (s) out.push(`☯ ${s.name}`);
+  }
+  return out;
+}
+
+// Notable mythic birth marks that colour the player's dynamic portrait (auras).
+const PORTRAIT_DESTINY_AURAS = {
+  imperial_mandate: ["Purple Mandate Aura", "violet"],
+  bloodline_atavism: ["Ancestral Atavism", "crimson"],
+  ancient_reincarnator: ["Old Monster's Gaze", "gold"],
+  starfall_child: ["Starfall-Touched", "jade"],
+  crimson_karma: ["Karmic Blood-Star", "crimson"],
+  heaven_jealousy: ["Heaven-Defying Anomaly", "warn"],
+  sword_embryo: ["Sword-Heart Embryo", "element"],
+};
+export function birthPortraitAuras(c) {
+  if (!c) return [];
+  const out = [];
+  for (const dk of c.destinies || []) {
+    const a = PORTRAIT_DESTINY_AURAS[dk];
+    if (a) out.push({ key: dk, kind: "birth", label: a[0], tone: a[1] });
+  }
+  const grade = D.computeBirthGrade?.(c);
+  if (grade && (grade.key === "immortal" || grade.key === "chaos"))
+    out.push({ key: `grade_${grade.key}`, kind: "birth", label: grade.key === "chaos" ? "Chaos-Defying Fate" : "Immortal Sovereign Fate", tone: grade.key === "chaos" ? "violet" : "gold" });
+  if (isNatalStarActive(c)) out.push({ key: "natal_star", kind: "birth", label: "Natal Star Resonance", tone: "gold" });
+  return out;
+}
+
 export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const rootMult = c.root ? c.root.multiplier : 0.1;
   const comp = 0.55 + c.comprehension / 70.0;
@@ -2426,9 +2512,10 @@ export function inscribeTalisman(c, key, rng, opts = {}) {
   const bonusC = Number.isFinite(opts.bonusChance) ? clamp(opts.bonusChance, -0.25, 0.35) : 0;
   const bonusS = Number.isFinite(opts.bonusSkill) ? Math.floor(clamp(opts.bonusSkill, 0, 10)) : 0;
   const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
-  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004 + bonusC, 0.1, bonusC > 0 ? 0.98 : 0.97);
+  const birthT = birthTalismanBonus(c);
+  const chance = clamp(0.45 + c.soul / 200 + c.comprehension / 350 + (c.alchemySkill || 0) * 0.004 + (c.talismanSkill || 0) * 0.004 + bonusC + birthT, 0.1, bonusC > 0 ? 0.98 : 0.97);
   if (rng.random() <= chance) {
-    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4) + bonusS);
+    c.talismanSkill = Math.min(100, (c.talismanSkill || 0) + rng.randint(2, 4) + bonusS + (birthT >= 0.05 ? 1 : 0));
     const n = 1 + (rng.random() < 0.30 ? 1 : 0) + bonusY;
     c.talismans[key] = (c.talismans[key] || 0) + n;
     return [`Brush dancing in cinnabar and qi, you inscribe ${n} ${t.name}${n > 1 ? "s" : ""}. (${Math.floor(chance * 100)}% success · Talisman ${c.talismanSkill}/100)`];
@@ -3596,7 +3683,8 @@ export function bidAtAuction(c, key, bid, rng) {
   }
   if (!Number.isSafeInteger(bid) || bid < lot.minimum || bid > c.spiritStones)
     return [`The lot opens at ${lot.minimum} stones. Make an affordable bid.`];
-  if (lot.ceiling == null) lot.ceiling = Math.ceil(lot.minimum * rng.uniform(1.05, 1.55));
+  if (lot.ceiling == null)
+    lot.ceiling = Math.max(lot.minimum, Math.ceil(lot.minimum * rng.uniform(1.05, 1.55) * (1 - (birthModifiers(c).marketDisc || 0) * 0.4)));
   lot.attempts = (lot.attempts || 0) + 1;
   if (bid < lot.ceiling) {
     lot.minimum = Math.min(lot.ceiling, Math.max(bid + 10, Math.ceil(lot.minimum * 1.15)));
@@ -3702,7 +3790,7 @@ export function trainArray(c, rng, opts = {}) {
 function payFormation(c, spec, discount = 0) {
   if (!Object.hasOwn(spec || {}, "minSkill")) return "Unknown formation.";
   if ((c.arraySkill || 0) < spec.minSkill) return `Requires formation mastery ${spec.minSkill}.`;
-  const d = Number.isFinite(discount) ? clamp(discount, 0, 0.5) : 0;
+  const d = clamp((Number.isFinite(discount) ? clamp(discount, 0, 0.5) : 0) + birthFormationDiscount(c), 0, 0.5);
   const mult = clamp(1 - d, 0.5, 1);
   const stones = Math.max(0, Math.round(spec.stones * mult));
   const herbs = Math.max(0, Math.round(spec.herbs * mult));
@@ -3721,7 +3809,8 @@ export function craftBattleArray(c, key, opts = {}) {
   const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
   const count = 1 + bonusY;
   stock[key] = (stock[key] || 0) + count;
-  return [`You inscribe ${count > 1 ? `${count}× ` : "a "}${spec.name} for battle${d > 0 ? " (resonance discount!)" : ""}.`];
+  const birthD = birthFormationDiscount(c);
+  return [`You inscribe ${count > 1 ? `${count}× ` : "a "}${spec.name} for battle${d > 0 ? " (resonance discount!)" : ""}${birthD > 0 ? ` (−${Math.round(birthD * 100)}% innate formation gift)` : ""}.`];
 }
 
 function installWard(c, field, key) {
@@ -4290,19 +4379,23 @@ export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
   k.lastNurturedAge = c.age;
   k.loyalty = clamp((k.loyalty || 70) + 6, 0, 100);
   k.talent = clamp((k.talent || 50) + rng.randint(2, 5), 10, 100);
-  k.qiExp = (k.qiExp || 0) + 45 + clan.manuals.length * 6;
-  let broke = false;
+  // Shared blood answers a blood-gifted patriarch: bloodlineTemperBonus quickens kin, clanStandBonus lifts the house.
+  const bm = birthModifiers(c);
+  k.qiExp = (k.qiExp || 0) + Math.round((45 + clan.manuals.length * 6) * (1 + Math.max(0, bm.bloodlineTemperBonus || 0)));
+  const standMult = 1 + (bm.clanStandBonus || 0);
+  let broke = false, sg;
   if (k.qiExp >= 100 && k.realm < Math.min(7, c.realm + 1)) {
     k.qiExp -= 100;
     k.realm++;
-    clan.standing += 12;
+    sg = Math.round(12 * standMult);
     broke = true;
   } else {
-    clan.standing += 6;
+    sg = Math.round(6 * standMult);
   }
+  clan.standing += sg;
   return celestialResult(true, broke
-    ? `✦ Under your personal tutelage, ${k.name} breaks through to ${D.REALMS[k.realm][0]}! (+12 clan standing)`
-    : `You mentor ${k.name} with elixirs and scripture insights (Talent ${k.talent}, Progress ${k.qiExp}% · +6 standing).`, { kinsman: k, broke });
+    ? `✦ Under your personal tutelage, ${k.name} breaks through to ${D.REALMS[k.realm][0]}! (+${sg} clan standing)`
+    : `You mentor ${k.name} with elixirs and scripture insights (Talent ${k.talent}, Progress ${k.qiExp}% · +${sg} standing).`, { kinsman: k, broke, standing: sg });
 }
 
 export function recruitClanProdigy(c, kinsmanId) {
@@ -4367,13 +4460,17 @@ export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
   if (!paid) return celestialResult(false, "Hosting the Coming-of-Age Awakening Ceremony costs 80 stones (treasury + personal).");
   clan.lastAwakeningAge = c.age;
   const bonusS = Number.isFinite(opts.bonusStanding) ? Math.floor(clamp(opts.bonusStanding, 0, 20)) : 8;
-  clan.standing += 12 + bonusS;
+  const bm = birthModifiers(c);
+  const sg = Math.round((12 + bonusS) * (1 + (bm.clanStandBonus || 0)));
+  clan.standing += sg;
   World.shiftSentiment?.(World.locById(c, clan.seatLoc), 6);
   const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
   const living = clan.kinsmen.filter(k => k.alive);
   const pBonus = Number.isFinite(opts.prodigyBonus) ? clamp(opts.prodigyBonus, 0, 0.5) : 0;
+  // Potent ancestral blood stirs the young: bloodlineTemperBonus raises prodigy odds (capped).
+  const bloodOdds = clamp((bm.bloodlineTemperBonus || 0) * 0.5, 0, 0.15);
   let prodigy = null;
-  if (living.length < hall.maxKinsmen && rng.random() < 0.55 + clan.hallTier * 0.08 + pBonus) {
+  if (living.length < hall.maxKinsmen && rng.random() < 0.55 + clan.hallTier * 0.08 + pBonus + bloodOdds) {
     const surname = clan.name.split(/\s+/)[0];
     const given = CLAN_GIVEN_NAMES[(clan.kinsmen.length + rng.randint(0, 11)) % CLAN_GIVEN_NAMES.length];
     prodigy = {
@@ -4391,8 +4488,8 @@ export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
     clan.kinsmen.push(prodigy);
   }
   return celestialResult(true, prodigy
-    ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${12 + bonusS} standing)`
-    : `You preside over the ${clan.name} Coming-of-Age Ceremony, steadying your house's mortal roots (+${12 + bonusS} standing).`, { prodigy });
+    ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${sg} standing)`
+    : `You preside over the ${clan.name} Coming-of-Age Ceremony, steadying your house's mortal roots (+${sg} standing).`, { prodigy, standing: sg });
 }
 
 export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
@@ -4601,7 +4698,7 @@ export function barterOffers(c) {
   const biome = World.biomeKeyOf(World.currentLoc(c));
   const local = D.specialtiesForBiome(biome);
   return local.flatMap(receive => D.BIOME_SPECIALTIES.filter(give => give.biome !== biome).map(give => ({
-    id: `${give.key}:${receive.key}`, give: give.key, giveAmount: Math.max(1, Math.ceil(receive.basePrice / give.basePrice)),
+    id: `${give.key}:${receive.key}`, give: give.key, giveAmount: Math.max(1, Math.ceil(receive.basePrice / give.basePrice * (1 - (birthModifiers(c).marketDisc || 0)))),
     receive: receive.key, receiveAmount: 1,
   })));
 }
@@ -5432,7 +5529,7 @@ export function quellCalamity(c, locId, rng = new RNG(), opts = {}) {
   c.world.calamities = c.world.calamities.filter(event => event !== calamity);
   if (!opts.skipRewards) {
     c.karma += spec.karmaGain;
-    c.reputation += spec.repGain;
+    c.reputation += Math.max(0, Math.round(spec.repGain * (1 + (birthModifiers(c).fameBonus || 0))));
   }
   for (const id of calamity.locations) {
     const site = World.locById(c, id);
@@ -5512,9 +5609,10 @@ export function holdDaoLecture(c, rng = new RNG()) {
   if (c.lastDaoLectureAge === c.age) return ["You have already delivered a Dao lecture this year."];
   if (!c.daos?.length && !c.techniques?.some(key => techTier(c, key) >= 2)
     && !c.customTechs?.some(tech => tech.tier >= 2)) return ["You must know a Dao or a Tier 2 technique to teach."];
-  c.reputation += 10;
+  const bm = birthModifiers(c);
+  c.reputation += Math.max(0, Math.round(10 * (1 + (bm.fameBonus || 0))));
   c.karma += 12;
-  c.daoInsight += rng.randint(8, 12);
+  c.daoInsight += Math.max(1, Math.round(rng.randint(8, 12) * (1 + (bm.daoInsightBonus || 0))));
   return recordDaoLecture(c, rng);
 }
 
@@ -5758,7 +5856,7 @@ export function divineStarChart(c, rng = new RNG(), chosenKey = null, opts = {})
   c.omenSeal = { key: omen.key, age: c.age };
   if (omen.hazeReduce) shiftHeartDemonHaze(c, -omen.hazeReduce, omen.name);
   const starfall = activeStarfalls(c)[0] ||
-    (rng.random() < currentConstellation(c).starfallChance + clarity / 4 ? spawnStarfall(c, null, rng) : null);
+    (rng.random() < currentConstellation(c).starfallChance + clarity / 4 + birthStarfallBonus(c) ? spawnStarfall(c, null, rng) : null);
   return celestialResult(true, starfall
     ? `✦ ${omen.name} (${omen.cn}) settles across your star-chart — and a blazing Starfall glimmers over ${starfall.locName}!`
     : `✦ ${omen.name} (${omen.cn}) settles across your star-chart, guiding your fate for the coming year.`, { omen, starfall });
@@ -5975,7 +6073,8 @@ export function dualCultivate(c, npc, rng = new RNG()) {
   const key = celestialNpcId(npc);
   c.dualCultResonance = { ...c.dualCultResonance, [key]: { rank: resonance, age: c.age } };
   c.lastDualCultivationAge = c.age;
-  const gain = rng.randint(2, 4) + resonance;
+  // cultBonus already flows through cultivationSpeed(c); socialBonus deepens the shared heart-bond.
+  const gain = Math.max(1, Math.round((rng.randint(2, 4) + resonance) * Math.max(0.5, 1 + (birthModifiers(c).socialBonus || 0))));
   c.qi += cultivationSpeed(c) * (0.25 + resonance / 10);
   npc.qi = (npc.qi || 0) + Math.max(1, (D.REALMS[npc.realm || 0][4] * resonance) / 10);
   npc.cultProgress = (npc.cultProgress || 0) + resonance / 5;
@@ -6615,7 +6714,7 @@ export function consignRelic(c, kind, key, rng = new RNG()) {
   if (!c.alive) return celestialResult(false, "You cannot consign a relic.");
   if (c.lastConsignAge === c.age)
     return celestialResult(false, "The Auction House accepts only one consignment each year.");
-  let price, name, maxAllowed = Infinity;
+  let price, name, maxAllowed = Infinity, lootMult = 1;
   if (kind === "artifact") {
     ensureEquipment(c);
     const artifact = artifactMeta(c, key);
@@ -6623,6 +6722,8 @@ export function consignRelic(c, kind, key, rng = new RNG()) {
       return celestialResult(false, "Choose a spare unequipped artifact.");
     name = artifact[1];
     price = sellTreasureValue(c, key);
+    // specialtyPrice(selling) already folds lootBonus in — apply it here for artifacts only.
+    lootMult = 1 + Math.max(0, birthModifiers(c).lootBonus || 0) * 0.5;
     removeArtifact(c, key);
   } else if (kind === "specialty") {
     const specialty = celestialEntry(D.SPECIALTY_BY_KEY, key);
@@ -6637,7 +6738,7 @@ export function consignRelic(c, kind, key, rng = new RNG()) {
     return celestialResult(false, "Only artifacts and specialties can be consigned.");
   }
   c.lastConsignAge = c.age;
-  const rawBid = Math.max(price + 1, Math.round(price * rng.uniform(1.25, 1.55)));
+  const rawBid = Math.max(price + 1, Math.round(price * rng.uniform(1.25, 1.55) * lootMult));
   const stones = Math.min(rawBid, maxAllowed);
   c.spiritStones += stones;
   const fame = gainFame(c, 2);
@@ -6711,7 +6812,7 @@ export function engraveImmortalTalisman(c, key, rng = new RNG(), opts = {}) {
   c.spiritStones -= talisman.stones;
   const bonusS = Number.isFinite(opts.bonusSkill) ? Math.floor(clamp(opts.bonusSkill, 0, 10)) : 0;
   const bonusY = Number.isFinite(opts.bonusYield) ? Math.floor(clamp(opts.bonusYield, 0, 2)) : 0;
-  c.talismanSkill = Math.min(100, c.talismanSkill + rng.randint(3, 6) + bonusS);
+  c.talismanSkill = Math.min(100, c.talismanSkill + rng.randint(3, 6) + bonusS + Math.round(birthTalismanBonus(c) * 20));
   const stock = c.immortalTalismans ||= forbiddenArcanaDefaults().immortalTalismans;
   const count = 1 + bonusY;
   stock[key] += count;

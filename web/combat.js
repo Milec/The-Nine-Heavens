@@ -85,7 +85,8 @@ function bondedAlly(c, enemyDef) {
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0));
   if (!cand.length) return null;
   const a = cand[0];
-  return { name: a.name, affinity: a.affinity || 50, role: a.role };
+  // Birth command presence (allyBonus) is captured once here and applied once per strike.
+  return { name: a.name, affinity: a.affinity || 50, role: a.role, command: E.allyCommandMult ? E.allyCommandMult(c) : 1 };
 }
 
 /* --------------------------- enemy generation ---------------------------- */
@@ -759,7 +760,7 @@ function takeRound(B, actionId) {
   if (P.ally && En.hp > 0 && actionId !== "flee") {
     const affMult = 0.6 + (P.ally.affinity / 100) * 0.5;          // 0.6 .. 1.1
     const morale = 1 + (P.ref && P.ref.charm ? P.ref.charm : 0) / 300;   // up to ~1.5×
-    const ad = Math.round(P.atk * 0.09 * affMult * morale * B.rng.uniform(0.85, 1.15));
+    const ad = Math.round(P.atk * 0.09 * affMult * morale * (P.ally.command || 1) * B.rng.uniform(0.85, 1.15));
     En.hp -= ad; lines.push(`⚔ ${P.ally.name} ${P.ally.role === "companion" ? "fights at your side" : "strikes for the sect"} — ${ad} dmg.`);
   }
 

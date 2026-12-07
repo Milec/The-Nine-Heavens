@@ -252,7 +252,8 @@ function applyKarmaTheme(c) {
 function renderProfile() {
   const c = state.c;
   applyKarmaTheme(c);
-  $("pf-avatar").innerHTML = portraitForPlayer(c);
+  const pfDesc = describeBirthPortrait(c);
+  $("pf-avatar").innerHTML = renderDynamicPortrait(pfDesc, c.name, birthAuraClass(pfDesc));
   $("pf-name").textContent = c.name + (c.reincarnationCount ? `  ·  ☯${c.reincarnationCount}` : "");
   // The sub-line shows realm + standing — or, once the world has named you, the
   // grandest moniker you hold (the world's name for you) ahead of your realm.
@@ -357,6 +358,7 @@ function closeOverlay() {
   state.appMini = null;
   state.flameMini = null;
   state.clanMini = null;
+  state.fateRoll = null;
   if (state.brew?.ancientFormulaKey && state.brew.round === 1) state.brew = null;
   $("overlay").classList.add("hidden"); state.overlayBack = null;
 }
@@ -4458,13 +4460,13 @@ function openGlossary(backFn) {
 function openSheet() {
   const c = state.c;
   openOverlay("Character Sheet", body => {
-    const pDesc = describePlayerPortrait(c);
+    const pDesc = describeBirthPortrait(c);
     const ep = E.activeEpithet(c);
     const standingLine = c.awakened
       ? `${E.realmLabel(c)}${c.sectKey ? ` · ${E.rankName(c).split(" (")[0]}` : " · Rogue Cultivator"}`
       : `Unawakened · ${c.backgroundName.split(" (")[0]}`;
     const visage = el("div", "sheet-visage");
-    visage.innerHTML = `<div class="sheet-visage-art">${renderDynamicPortrait(pDesc, c.name)}</div>
+    visage.innerHTML = `<div class="sheet-visage-art">${renderDynamicPortrait(pDesc, c.name, birthAuraClass(pDesc))}</div>
       <div class="sheet-visage-info">
         <div class="sheet-visage-name">${escapeHtml(c.name)}</div>
         <div class="sheet-visage-sub">${ep ? `「${escapeHtml(ep.text)}」 · ` : ""}${escapeHtml(standingLine)}</div>
@@ -4501,6 +4503,7 @@ function openSheet() {
         ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen"],
       ];
       w.appendChild(infoRows(rows));
+      w.appendChild(birthModsSummary(c, { open: true }));
       if (bgProf?.originSummary) w.appendChild(el("p", "note", "⚑ Origin: " + bgProf.originSummary));
       if (imp?.desc) w.appendChild(el("p", "note", `✦ Omen (${imp.name}): ${imp.desc}`));
       if (c.awakened && rootEff?.desc) w.appendChild(el("p", "note", "✦ Root: " + rootEff.desc));
@@ -4797,6 +4800,32 @@ function renderDestinyCards(keys) {
   }
   return wrap;
 }
+// 'Active Birth Modifiers' pills — every line comes from E.describeBirthModifiers,
+// so the UI never re-derives birth math. A native <details> keeps it keyboard-collapsible.
+function birthModsSummary(c, opts = {}) {
+  const lines = E.describeBirthModifiers(c, { veilRoot: !!opts.veilRoot });
+  const det = el("details", "birth-mods");
+  if (opts.open) det.open = true;
+  det.appendChild(el("summary", "birth-mods-h", `Active Birth Modifiers 先天加持 <span class="birth-mods-n">${lines.length}</span>`));
+  const pills = el("div", "birth-mod-pills");
+  if (!lines.length) pills.appendChild(el("span", "birth-mod-pill muted", "No innate modifiers — a clean slate."));
+  for (const t of lines) {
+    const kind = t.startsWith("✦") ? " natal" : t.startsWith("☯") ? " syn" : "";
+    pills.appendChild(el("span", `birth-mod-pill${kind}`, escapeHtml(t)));
+  }
+  det.appendChild(pills);
+  if (opts.veilRoot) det.appendChild(el("p", "note birth-mods-veil", "Root-born gifts stay hidden until the Age-6 Awakening."));
+  return det;
+}
+// The player's dynamic portrait plus mythic birth auras (destinies, Fate Grade, Natal Star).
+function describeBirthPortrait(c) {
+  const desc = describePlayerPortrait(c);
+  const auras = E.birthPortraitAuras(c);
+  if (!auras.length) return desc;
+  return { ...desc, birthAuras: auras, traits: [...desc.traits, ...auras],
+    summary: `${desc.summary} · ${auras.map(a => a.label).join(" · ")}` };
+}
+const birthAuraClass = desc => desc?.birthAuras?.length ? `pt-birth-aura pt-aura-${desc.birthAuras[0].tone}` : "";
 function renderSynergyBanners(keys) {
   const wrap = el("div", "synergy-list");
   for (const k of keys || []) {
@@ -4912,6 +4941,8 @@ function openFateRoll(name, sex) {
     rolls: 0,
     peekRoot: false,
     candidate: null,
+    lockName: !!name,
+    lockSex: sex != null,
   };
   rollFateCandidate();
   renderFateRoll();
@@ -4920,15 +4951,37 @@ function rollFateCandidate() {
   const fr = state.fateRoll;
   fr.rolls += 1;
   fr.peekRoot = false;
-  fr.candidate = L.bornCharacter(new E.RNG(), fr.name || null, fr.sex || null, { favor: meta.favor() });
+  // Locked Name / Sex carry over from the current candidate; unlocked ones return to fate.
+  const prev = fr.candidate;
+  const name = fr.lockName ? (fr.name || prev?.name || null) : null;
+  const sex = fr.lockSex ? (fr.sex || prev?.sex || null) : null;
+  fr.candidate = L.bornCharacter(new E.RNG(), name, sex, { favor: meta.favor() });
 }
 function renderFateRoll() {
   const fr = state.fateRoll;
   const c = fr.candidate;
   const fav = meta.favor();
   openOverlay("Wheel of Fate · 天命轮回", body => {
-    body.appendChild(el("p", "note", `Roll #${fr.rolls}${fav > 0 ? ` · Heavenly Favor ${fav} gently lifts destiny rarity` : " · Your spiritual root stays veiled until Age 6 unless you peek"}.`));
+    body.appendChild(el("p", "note fate-turn", `<span class="fate-turn-n">Turn #${fr.rolls}</span>${fav > 0 ? ` · Heavenly Favor ${fav} gently lifts destiny rarity` : " · Your spiritual root stays veiled until Age 6 unless you peek"}.`));
     body.appendChild(creatorPreviewCard(c, { veilRoot: !fr.peekRoot }));
+
+    // Lock a chosen Name / Sex so the wheel only re-rolls the rest of fate.
+    const locks = el("div", "seg fate-locks");
+    const lockBtn = (key, label, val) => {
+      const on = !!fr[key];
+      const b = el("button", on ? "on" : "", `${on ? "🔒" : "🔓"} ${label}: ${escapeHtml(val)}`);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.onclick = () => {
+        fr[key] = !on;
+        if (key === "lockName") fr.name = fr[key] ? c.name : "";
+        if (key === "lockSex") fr.sex = fr[key] ? c.sex : null;
+        renderFateRoll();
+      };
+      locks.appendChild(b);
+    };
+    lockBtn("lockName", "Name", c.name);
+    lockBtn("lockSex", "Sex", c.sex === "female" ? "♀" : "♂");
+    body.appendChild(locks);
 
     const peek = el("button", "mbtn full");
     peek.innerHTML = fr.peekRoot
@@ -5059,11 +5112,11 @@ function creatorPreviewCard(c, opts = {}) {
     ...c, age: 22, maxAge: 180, awakened: true, realm: 2, daoHeart: 50,
     karma: c.backgroundKey === "demon" ? -120 : c.backgroundKey === "temple" ? 50 : c.karma || 0,
   };
-  const adultDesc = describePlayerPortrait(adultPreview);
+  const adultDesc = describeBirthPortrait(adultPreview);
   const visage = el("div", "cr-pv-visage");
   visage.innerHTML = `<div class="cr-pv-portraits">
       <div class="cr-pv-art">${portraitForPlayer(c, c.name, "", { compact: true })}<span class="cr-pv-art-cap">Child</span></div>
-      <div class="cr-pv-art">${renderDynamicPortrait(adultDesc, `${c.name} (grown)`, "", { compact: true })}<span class="cr-pv-art-cap">Grown</span></div>
+      <div class="cr-pv-art">${renderDynamicPortrait(adultDesc, `${c.name} (grown)`, birthAuraClass(adultDesc), { compact: true })}<span class="cr-pv-art-cap">Grown</span></div>
     </div>
     <div class="cr-pv-meta">
       <div class="cr-pv-top" style="margin-bottom:4px"><b>${escapeHtml(c.name)}</b> · ${c.sex === "female" ? "♀" : "♂"}</div>
@@ -5096,6 +5149,7 @@ function creatorPreviewCard(c, opts = {}) {
       wrap.appendChild(renderSynergyBanners(shownSyns));
     }
   }
+  wrap.appendChild(birthModsSummary(c, { veilRoot, open: !!opts.modsOpen }));
   if (bgProf?.originSummary) wrap.appendChild(el("p", "note", "⚑ " + bgProf.originSummary));
   if (imp?.desc) wrap.appendChild(el("p", "note", `✦ Omen: ${imp.desc}`));
   if (D.PHYSIQUE_EFFECTS[c.physiqueKey] && c.physiqueKey !== "ordinary")
