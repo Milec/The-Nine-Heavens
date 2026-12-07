@@ -471,17 +471,19 @@ export const CODEX_ARTICLES = [
     title: "Nobility, Imperial Blood & The Imperial Court",
     cn: "爵位朝堂",
     category: "clans",
-    summary: "Climbing the mortal dynasty's eight-tier peerage alongside sects and clans, taxing fiefs, issuing decrees, and claiming the Dragon Throne.",
+    summary: "Climbing the dynasty's eight-tier peerage seated at the Imperial Capital, taxing fiefs, issuing decrees, serving as State Preceptor, and ruling from the Dragon Throne.",
     body: [
-      "Running parallel to [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the mortal dynasty. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
-      "**Imperial Blood (皇族血脉)** — born to [[bg:imperial_heir|Imperial Heir]] or [[bg:royal|Imperial Bloodline]], inherited via [[guide_genetics|Genetics]], or claimed on the Dragon Throne — grants immediate court access (from age 14), starts Royal births as Viscount (and Imperial Heirs as Prince-Regent atop a Sovereign Dynasty Clan), speeds favor and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, grants resonance with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)**.",
-      "Every peerage rank channels **Dragon Qi** into a single-stacked bonus for both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]]. Titled peers govern a **Fief** (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees**, and interact with real [[guide_npc_world|NPC peers and the sitting Imperial Sovereign]] — whom an ambitious Prince-Regent may ultimately succeed or depose."
+      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the realm's ruling dynasty, anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
+      "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as Prince-Regent atop the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
+      "**Imperial Blood (皇族血脉)** grants court access from age 14, speeds favour and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, resonates with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)** — a single-stacked bonus to both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]].",
+      "Titled peers govern a **Fief** marked directly on the World Map (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees** that ripple across the realm's Annals and regional order, and may seek **Imperial Audience** with the Sovereign. Cultivators of Golden Core+ may instead take the seal of **State Preceptor (国师)** at the Imperial Capital. Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)** in your own name, elevate your Clan into the ruling dynasty, and may **Bestow Peerages (封爵)** upon spouses, children, kinsmen, and loyal allies."
     ],
     tips: [
-      "Commoners without Imperial Blood can still open the palace gates by reaching Golden Core (Realm 4+), becoming State Preceptor (国师), or restoring a Fallen Noble patent.",
+      "Visit the Imperial Capital on the World Map (or People → Clan & Court) to enter the Imperial Court, inspect the sitting Sovereign, or manage your Fief.",
+      "If the sitting Imperial Sovereign passes away, a Prince-Regent or designated Imperial Heir gains an immediate succession opening to claim the vacant Dragon Throne.",
       "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
     ],
-    related: ["guide_clans", "guide_family_tree", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
+    related: ["guide_clans", "guide_family_tree", "guide_world", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
   },
 
   /* =========================== World & Mortals ============================= */

@@ -113,6 +113,28 @@ const livingCompanion = c => rels(c).find(n => n.alive && n.role === "companion"
 const livingNemesis = c => rels(c).find(n => n.alive && n.role === "nemesis") || null;
 const livingDisciples = c => rels(c).filter(n => n.alive && n.role === "disciple");
 const realmName = r => D.REALMS[clampN(r || 0, 0, D.REALMS.length - 1)][0];
+const dynastyNameOf = c => {
+  if (typeof E.imperialDynastyName === "function") return E.imperialDynastyName(c);
+  if (c?.world?.dynastyName) return c.world.dynastyName;
+  const sur = c?.world?.imperialSurname || (c?.name || "Lin").split(/\s+/)[0];
+  return `Great ${sur} Dynasty`;
+};
+const capitalNameOf = c => {
+  if (typeof E.getImperialCapital === "function") {
+    const capLoc = E.getImperialCapital(c);
+    if (capLoc?.name) return capLoc.name;
+  }
+  const city = (c?.world?.locations || []).find(l => l.isCapital || l.type === "city");
+  return city?.name || locName(c);
+};
+const sovereignRefOf = c => {
+  if (typeof E.getSittingSovereign === "function") return E.getSittingSovereign(c);
+  if ((c?.nobility?.rank || 0) >= 7) return { isPlayer: true, person: c, kin: "Self" };
+  const relSov = rels(c).find(n => n.alive && n.nobilityRank === 7);
+  if (relSov) return { isPlayer: false, person: relSov, kin: relSov.kin || null };
+  const worldSov = (c?.world?.npcs || []).find(n => n.alive && n.nobilityRank === 7);
+  return worldSov ? { isPlayer: false, person: worldSov, kin: null } : null;
+};
 const sectName = c => c.ownSect ? (c.ownSect.name || "your sect")
   : (c.sectKey && D.SECT_BY_KEY[c.sectKey]) ? D.SECT_BY_KEY[c.sectKey][1].split(" (")[0] : "your sect";
 const sectMerit = (c, n) => { if (c.ownSect) c.ownSect.prestige = (c.ownSect.prestige || 0) + n; else if (c.sectKey) c.contribution = (c.contribution || 0) + n * 4; };
@@ -3299,8 +3321,9 @@ export const EVENTS = [
    * take an interest. All health changes stay on the 0-100 scale via A.heal(). */
   {
     id: "emperor_tribute", weight: 5, minRealm: 6, awakened: true, cooldown: 40,
+    cond: c => (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
     speaker: () => "An Imperial Herald",
-    text: c => `A procession a mile long winds up your mountain: banners, elephants, a hundred kneeling ministers. The Son of Heaven himself — a frightened old man in dragon-silk — kowtows at your gate. "Immortal ${c.name.split(" ")[0]}, the dynasty my ancestors founded is rotting from within. Be its guardian, and the empire's tribute is yours for as long as our line endures."`,
+    text: c => `A procession a mile long winds up your mountain: banners, elephants, a hundred kneeling ministers of the ${dynastyNameOf(c)}. The Son of Heaven himself — a frightened sovereign in dragon-silk — kowtows at your gate. "Immortal ${c.name.split(" ")[0]}, the dynasty my ancestors founded is rotting from within. Be its guardian, and the empire's tribute is yours for as long as our line endures."`,
     choices: [
       { label: "Become the dynasty's hidden guardian", result: (c, rng, A) => { const g = rng.randint(200, 500) * (c.realm - 4); A.stones(g); c.reputation += 6; A.karma(4); A.note("Swore to guard a mortal dynasty."); return [`You accept the jade seal of guardianship. Mortal treasuries pour ${g} spirit stones into your coffers — and somewhere in a palace, a dying dynasty sleeps soundly for the first time in a generation. You will outlive this emperor, and his grandson, and theirs.`]; } },
       { label: "Demand the imperial dragon-vein instead", result: (c, rng, A) => { A.qi(rng.uniform(0.6, 1.1)); A.karma(-10); c.reputation += 2; return ["You ask not for gold but for the dragon-vein that sleeps beneath the capital — the qi-root of the empire itself. The emperor's face turns ashen, but he cannot refuse. You drain it over a single winter. Within a decade, the dynasty falls. History will not remember why."]; } },
@@ -5251,8 +5274,9 @@ export const EVENTS = [
   },
   {
     id: "w3_mortal_court_kowtow", weight: 6, minRealm: 5, awakened: true, cooldown: 20,
+    cond: c => (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
     speaker: () => "The Young Mortal Emperor",
-    text: () => "Passing ten zhang above a walled mortal capital on a bank of autumn cloud, your Nascent Soul aura inadvertently parts the smog. Below, bronze bells toll nine times in sudden panic and awe. The imperial carriage halts on the Vermilion Avenue; a young emperor in dragon-silk steps barefoot onto the cobblestones and kowtows beside three hundred trembling ministers. \"Forefather of the Azure Clouds (元婴老祖)!\" his voice quavers upward. \"Three provinces wither in drought — spare one breath of grace for ten million mortals!\"",
+    text: c => `Passing ten zhang above ${capitalNameOf(c)} on a bank of autumn cloud, your Nascent Soul aura inadvertently parts the smog. Below, bronze bells toll nine times in sudden panic and awe. The imperial carriage of the ${dynastyNameOf(c)} halts on the Vermilion Avenue; its sovereign in dragon-silk steps barefoot onto the cobblestones and kowtows beside three hundred trembling ministers. "Forefather of the Azure Clouds (元婴老祖)!" their voice quavers upward. "Three provinces wither in drought — spare one breath of grace for ten million mortals!"`,
     choices: [
       { label: "Part your sleeve and summon three days of gentle spirit-rain", result: (c, rng, A) => {
         A.qi(-0.08); A.karma(18); c.reputation += 12; A.happy(8);
@@ -5943,9 +5967,9 @@ export const EVENTS = [
   //   cultivator to serve as State Preceptor (国师), weighing Karma vs attachment.
   {
     id: "mortalcrown_start", arc: true, weight: 7, minRealm: 5, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "mortalcrown") === 0,
-    speaker: () => "Crown Prince Zhao of the Fallen Banner",
-    text: () => "Three days of sleet have glazed your mountain stairs. At dusk, a gaunt mortal youth in torn dragon-brocade drags himself to your threshold on bleeding knees, flanked by two shivering old ministers clutching a cracked imperial jade seal. \"Great Ancestor,\" the prince gasps, forehead pressed to the frozen flagstones. \"Rebel dukes and a rogue demon-cultivator have ringed our capital. Ten million subjects wait behind crumbling brick. Descend as our State Preceptor (国师) — name any treasury, any mountain vein, only save the dynasty!\"",
+    cond: c => arcStage(c, "mortalcrown") === 0 && (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
+    speaker: c => `Imperial Envoy of the ${dynastyNameOf(c)}`,
+    text: c => `Three days of sleet have glazed your mountain stairs. At dusk, a gaunt young prince of the ${dynastyNameOf(c)} in torn dragon-brocade drags himself to your threshold on bleeding knees, flanked by two shivering old ministers from ${capitalNameOf(c)} clutching a cracked imperial jade seal. "Great Ancestor," the prince gasps, forehead pressed to the frozen flagstones. "Rebel dukes and a rogue demon-cultivator have ringed our capital. Ten million subjects wait behind crumbling brick. Descend as our State Preceptor (国师) — name any treasury, any mountain vein, only save the dynasty!"`,
     choices: [
       { label: "Accept the jade seal and descend openly as State Preceptor (国师)", result: (c, rng, A) => {
         if (!c.statePreceptor) {
@@ -6016,8 +6040,15 @@ export const EVENTS = [
   {
     id: "mortalcrown_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "mortalcrown") === 2 && arcYears(c, "mortalcrown") >= 2,
-    speaker: () => "Emperor Zhao",
-    text: () => "Peace returns to the river-plains. In the great Hall of Supreme Harmony, the young Emperor Zhao kneels before a towering gilded statue carved in your likeness, offering a golden decree: \"Because of you, our dynasty endures. Let every prefecture raise incense-shrines to our Eternal State Preceptor (国师) — binding the realm's mortal fate-luck (王朝气运) to your name forever!\" Yet as the incense smoke rises, you feel it curling like silk chains around your Nascent Soul: heavy with mortal karma, sweet and perilous.",
+    speaker: c => {
+      const sov = sovereignRefOf(c);
+      return (!sov || sov.isPlayer) ? `Sovereign of the ${dynastyNameOf(c)}` : `Imperial Sovereign ${sov.person.name}`;
+    },
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovLabel = (!sov || sov.isPlayer) ? `the young sovereign of the ${dynastyNameOf(c)}` : `Imperial Sovereign ${sov.person.name} of the ${dynastyNameOf(c)}`;
+      return `Peace returns to the river-plains around ${capitalNameOf(c)}. In the great Hall of Supreme Harmony, ${sovLabel} kneels before a towering gilded statue carved in your likeness, offering a golden decree: "Because of you, our dynasty endures. Let every prefecture raise incense-shrines to our Eternal State Preceptor (国师) — binding the realm's mortal fate-luck (王朝气运) to your name forever!" Yet as the incense smoke rises, you feel it curling like silk chains around your Nascent Soul: heavy with mortal karma, sweet and perilous.`;
+    },
     choices: [
       { label: "Shatter the golden statue and depart cleanly — let mortals rule mortals", result: (c, rng, A) => {
         arcSet(c, "mortalcrown", 99);
@@ -12130,9 +12161,19 @@ export const EVENTS = [
   // ── World Systems Narrative Pack (Gemini): Nobility & Imperial Court, Clan Rank, Mortals, Genetics & Arms ──
   {
     id: "noble_imperial_audience", weight: 6, minAge: 14, awakened: true, cooldown: 20,
-    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble" || c.backgroundKey === "imperial_heir",
     speaker: () => "Herald of the Vermilion Palace",
-    text: c => `Gold-tasseled lanterns line the white marble steps of the Imperial Court in ${locName(c)}. A silk-robed chamberlain announces your name before the jade dais, where rival dukes and court censors weigh your bearing with sharp eyes.`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const dyn = dynastyNameOf(c);
+      const capLoc = capitalNameOf(c);
+      if (sov?.isPlayer) return `Gold-tasseled lanterns line the white marble steps of your Imperial Court in ${capLoc}. From the Dragon Throne of the ${dyn}, you look down across bowed dukes and court censors awaiting your imperial verdict on border security and spirit-vein taxes.`;
+      const throneNote = sov?.person
+        ? (sov.kin === "Father" ? `your father, Imperial Sovereign ${sov.person.name}, watches closely from the Dragon Throne of the ${dyn}`
+          : `Imperial Sovereign ${sov.person.name} presides from the Dragon Throne of the ${dyn}`)
+        : `the jade dais of the ${dyn} rises ahead`;
+      return `Gold-tasseled lanterns line the white marble steps of the Imperial Court in ${capLoc}. A silk-robed chamberlain announces your name while ${throneNote}, and rival dukes and court censors weigh your bearing with sharp eyes.`;
+    },
     choices: [
       { label: "Present a measured memorial on border security and spirit-vein taxes", result: (c, rng, A) => {
         if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 14; c.nobility.mandate = (c.nobility.mandate || 0) + 6; }
@@ -12883,9 +12924,15 @@ export const EVENTS = [
   // ── Imperial Heir (皇储) Origin Narrative Events & Dialogue (Gemini) ──
   {
     id: "birth_orig_imperial_heir_coronation_rehearsal", weight: 7, minAge: 10, cooldown: 28,
-    cond: c => c.backgroundKey === "imperial_heir",
+    cond: c => c.backgroundKey === "imperial_heir" && (c.nobility?.rank || 0) < 7,
     speaker: () => "Veranda of the Immortal Dynasty Citadel",
-    text: c => `Golden dragon banners ripple across the nine marble terraces of ${ensureClanSafe(c).name}'s Immortal Dynasty Citadel. As the acknowledged Imperial Heir, ministers, palace guards, and clan elders bow as one when you step onto the sunlit gallery — yet behind silken fans, rival court factions already weigh whether the future Sovereign will rule with steel, mercy, or immortal detachment.`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const fatherLine = sov?.person && sov.kin === "Father"
+        ? ` Beside the dragon balustrade, your father — Imperial Sovereign ${sov.person.name} — watches silently to see how you carry the weight of the ${dynastyNameOf(c)}.`
+        : "";
+      return `Golden dragon banners ripple across the nine marble terraces of ${ensureClanSafe(c).name}'s Immortal Dynasty Citadel in ${capitalNameOf(c)}. As the acknowledged Imperial Heir, ministers, palace guards, and clan elders bow as one when you step onto the sunlit gallery — yet behind silken fans, rival court factions already weigh whether the future Sovereign will rule with steel, mercy, or immortal detachment.${fatherLine}`;
+    },
     choices: [
       { label: "Inspect the citadel's outer spirit-wards and drill with the imperial guard captains", result: (c, rng, A) => {
         const clan = ensureClanSafe(c);
@@ -12911,9 +12958,15 @@ export const EVENTS = [
   },
   {
     id: "birth_orig_imperial_heir_succession_test", weight: 6, minAge: 16, awakened: true, once: true,
-    cond: c => c.backgroundKey === "imperial_heir",
+    cond: c => c.backgroundKey === "imperial_heir" && (c.nobility?.rank || 0) < 7,
     speaker: () => "The Sovereign Ancestral Council",
-    text: c => `Inside the deepest jade sanctum of ${ensureClanSafe(c).name}, the Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovNote = sov?.person && sov.kin === "Father"
+        ? `With your father, Imperial Sovereign ${sov.person.name}, seated at the head of the hall, the`
+        : "The";
+      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
+    },
     choices: [
       { label: "\"The Dragon Throne rests on Immortal Strength — I shall reach Soul Transformation and beyond.\"", result: (c, rng, A) => {
         A.qi(0.55); bumpDaoInsight(c, 22); dh(c, 6);
@@ -12973,7 +13026,7 @@ export const EVENTS = [
     speaker: () => "Silk Scroll of the Family Tree",
     text: c => {
       const surname = (c.name || "Lin").split(/\s+/)[0];
-      const imp = c.nobility?.imperialBlood ? `Imperial House of ${surname}` : `House of ${surname}`;
+      const imp = c.nobility?.imperialBlood ? `${dynastyNameOf(c)} (${surname} Imperial Line)` : `House of ${surname}`;
       return `On a quiet rain-washed afternoon, the clan chronicler unrolls the crimson silk pedigree scroll of the ${imp} across the cedar table — ink-brushed boughs tracing ancestors, parents, siblings, spouses, and rising descendants across the generations.`;
     },
     choices: [
