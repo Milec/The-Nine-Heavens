@@ -4467,6 +4467,110 @@ function testWorldSystemsOverhaul() {
   assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
 }
 
+function testFamilyTreeAndCeilingGuidance() {
+  const rng = new E.RNG(8451);
+  const c = L.bornCharacter(rng, "Zhao Ming", "male", { backgroundKey: "imperial_heir" });
+  const father = c.relationships.find(n => n.kin === "Father");
+  const mother = c.relationships.find(n => n.kin === "Mother");
+  const royals = c.world.npcs.filter(n => n.imperialBlood || n.geno?.imperialBlood);
+  assert(c.world.imperialSurname === "Zhao" && c.world.dynastyName === "Imperial House of Zhao", "the world takes its heir's surname");
+  assert(royals.length && royals.every(n => n.surname === "Zhao"), "the Imperial Family shares the dynasty surname");
+  assert(c.world.npcs.filter(n => n.nobilityRank === 7).length === 1 &&
+    c.world.npcs.includes(father) && !c.world.npcs.some(n => n.nobilityRank === 6), "the sovereign is the heir's father and the regency is occupied by the player");
+  assert(mother.maidenSurname && mother.maidenSurname !== "Zhao" && mother.title === "Imperial Consort", "the Consort retains her natal surname");
+  for (const house of D.RIVAL_CLANS) {
+    const members = c.world.npcs.filter(n => n.clanKey === house.key);
+    assert(members.length && members.every(n => n.name.startsWith(house.name.split(" ")[1] + " ")), house.name);
+  }
+  const commoner = L.bornCharacter(new E.RNG(8452), "Common Ming", "male", { backgroundKey: "scholar" });
+  const dynasty = commoner.world.imperialSurname;
+  assert(D.SURNAMES.includes(dynasty) && commoner.world.npcs.filter(n => n.nobilityRank >= 6)
+    .every(n => n.name.startsWith(dynasty + " ")), "non-imperial starts share a single rolled court surname");
+
+  const couples = [true, false].flatMap((imperialBlood, i) => {
+    const nid = 2 * i + 1;
+    return [
+      { name: "Bai Jian", nid, imperialBlood, sex: "male", clanKey: "house_bai" },
+      { name: "Su Hua", nid: nid + 1, imperialBlood: false, sex: "female" },
+    ].map((n, index) => E.ensureNpcProfile({
+      ...n, alive: true, age: 30, realm: 1, role: "clan",
+      bonds: [{ kind: "spouse", nid: nid + (1 - index) }],
+    }, rng));
+  });
+  commoner.world.npcs = couples;
+  const birthRng = new E.RNG(8455);
+  birthRng.random = () => 0.1;
+  E.simulateSociety(commoner, birthRng);
+  const newborns = couples.filter(n => n.role === "heir");
+  assert(newborns.length === 2 && newborns.find(n => n.imperialBlood)?.surname === dynasty &&
+    newborns.find(n => !n.imperialBlood)?.surname === "Bai", "world births carry the imperial or clan surname");
+
+  const lineageRng = new E.RNG(8453);
+  const random = lineageRng.random.bind(lineageRng);
+  let forcedEvent = "have_child";
+  lineageRng.choices = function (pool, weights) {
+    return pool.find(e => e.id === forcedEvent) || E.RNG.prototype.choices.call(this, pool, weights);
+  };
+  c.age = 25;
+  c.awakened = true;
+  const spouse = E.ensureNpcProfile({ name: "Bai Yun", sex: "female", role: "companion", alive: true, affinity: 80 }, rng);
+  c.relationships.push(spouse);
+  L.doRelationAction(c, spouse, "propose", rng);
+  assert(c.familyTree.nodes.find(n => n.isPlayer).spouseIds.includes(spouse.familyId), "marriage stores a reciprocal link");
+  lineageRng.random = () => 0.1;
+  L.tryForChild(c, spouse, lineageRng);
+  lineageRng.random = random;
+  const child = L.childrenOf(c)[0];
+  assert(child && c.familyTree.nodes.find(n => n.id === child.familyId).generation === 1, "the Try for a Child deed adds a child");
+  const birthEvent = L.ageUp(c, lineageRng).events.find(e => e.id === "have_child");
+  assert(birthEvent, "the scripted child birth can be drawn");
+  birthEvent.choices[0].fn();
+  assert(c.familyTree.nodes.filter(n => n.generation === 1).length === 2, "the scripted birth adds a second child");
+  c.age = 48;
+  forcedEvent = "grandchild";
+  assert(L.ageUp(c, lineageRng).events.some(e => e.id === "grandchild"), "the grandchild event can be drawn");
+  const grandchild = c.familyTree.nodes.find(n => n.generation === 2);
+  const childNode = c.familyTree.nodes.find(n => n.id === child.familyId);
+  assert(childNode.fatherId === c.familyId && childNode.motherId === spouse.familyId &&
+    childNode.childIds.includes(grandchild?.id), "children and grandchildren point to their actual parents");
+  c.alive = false;
+  const heir = L.succeedAsHeir(c, child, rng);
+  const loaded = E.migrateSave(JSON.parse(JSON.stringify(heir)), rng);
+  const loadedNodes = new Map(loaded.familyTree.nodes.map(n => [n.id, n]));
+  assert(loadedNodes.get(child.familyId).isPlayer && loadedNodes.get(child.familyId).generation === 0 &&
+    !loadedNodes.get(c.familyId).alive && loadedNodes.get(c.familyId).generation === -1 &&
+    loadedNodes.get(father.familyId).generation === -2 && loadedNodes.get(grandchild.id).generation === 1,
+    "succession and load retain identities, living descendants and departed ancestors");
+  assert(loaded.world.imperialSurname === "Zhao", "succession preserves the world dynasty");
+
+  const mentor = { alive: true, age: 25, realm: 5, spiritStones: 1000, techniques: [] };
+  const student = E.ensureNpcProfile({
+    name: "Bai Xue", role: "disciple", alive: true, affinity: 10, realm: 3,
+    geno: { rootKey: "waste", potential: 50 },
+  }, rng);
+  const poor = { ...mentor, spiritStones: 0 };
+  E.guideNpcBeyondCeiling(poor, student, rng);
+  assert(E.npcRealmCap(student) === 3 && poor.spiritStones === 0, "a failed payment changes neither character");
+  const action = L.relationActions({ ...mentor, age: 16 }, student).find(a => a.id === "breakceiling");
+  assert(action && !L.relationActions({ ...mentor, age: 15 }, student).some(a => a.id === "breakceiling"), "guidance opens at sixteen");
+  L.doRelationAction(mentor, student, action.id, rng);
+  assert(E.npcRealmCap(student) === 4 && student.affinity === 22 && mentor.spiritStones === 800 &&
+    mentor.karma === 8 && mentor.daoInsight === 5 && mentor.log.length === 1, "a paid lesson raises the ceiling and grants the rewards");
+  E.guideNpcBeyondCeiling(mentor, student, rng, { free: true });
+  assert(E.npcRealmCap(student) === 5 && !E.canGuidePastCeiling(mentor, student).ok && mentor.spiritStones === 800,
+    "a free lesson cannot lift their ceiling above the mentor's realm");
+  const rootless = { name: "Ren Li", alive: true, role: "family", isMortal: true, realm: 0, geno: { rootKey: "none" } };
+  assert(!E.canGuidePastCeiling({ ...mentor, realm: 3 }, rootless).ok &&
+    !E.canGuidePastCeiling(mentor, { ...rootless, role: "friend" }).ok, "rootless guidance requires both Golden Core and a supported bond");
+  E.guideNpcBeyondCeiling(mentor, rootless, rng, { free: true });
+  assert(!E.isMortalNpc(rootless) && E.npcRealmCap(rootless) === 1 && E.npcMethodSpeedMult(rootless) > 0,
+    "a guided rootless relative can now cultivate");
+  assert(Codex.getCodexEntry("guide_family_tree") && Codex.validateCodexLinks().length === 0, "family guide and all Codex links resolve");
+  assert(Assets.eventSplashKey("fam_dynasty_pedigree_scroll") === "ev_family_tree" &&
+    Assets.eventSplashKey("mentor_shatter_ceiling_epiphany") === "ev_epiphany" &&
+    Assets.deedSplashKey("breakceiling") === "deed_teach_art", "the two events and guidance deed use their splash art");
+}
+
 function testGrandCodexWiki() {
   const { getCodexEntry, listCodexCategories, entriesInCategory, searchCodex,
     codexBacklinks, codexIdForGlossary, parseCodexText, validateCodexLinks } = Codex;
@@ -5407,6 +5511,7 @@ try {
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("imperial surnames, persistent family trees and NPC ceiling guidance", testFamilyTreeAndCeilingGuidance);
   test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);

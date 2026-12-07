@@ -2075,7 +2075,7 @@ export const SOCIAL_ACTION_AGE_MIN = {
   gift: 8, askmaster: 8,
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
   duel: 12, challenge: 12,
-  teach: 16, guide: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
+  teach: 16, guide: 16, breakceiling: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
   court: 16, propose: 16, dual: 16, breakup: 16, teachmethod: 16,
   trychild: 18,
 };

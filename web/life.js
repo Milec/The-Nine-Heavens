@@ -207,9 +207,20 @@ function generateFamily(c, rng) {
   const newKin = (kin, occ, realm, aff) => {
     const n = mkNpc("family", `${surname} ${E.givenName(rng)}`, aff);
     n.kin = kin; n.occupation = occ;
-    if (c.backgroundKey === "imperial_heir" && (kin === "Father" || kin === "Mother")) {
-      n.sex = kin === "Father" ? "male" : "female";
-      n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
+    if (kin === "Father" || kin === "Brother") n.sex = "male";
+    if (kin === "Mother" || kin === "Sister") n.sex = "female";
+    if (["imperial_heir", "royal"].includes(c.backgroundKey)) {
+      n.imperialBlood = c.backgroundKey === "imperial_heir" || kin !== "Mother";
+      E.setNpcSurname(n, c.world.imperialSurname);
+      if (c.backgroundKey === "imperial_heir" && ["Father", "Mother"].includes(kin)) {
+        n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
+        if (kin === "Father") {
+          Object.assign(n, { title: "Imperial Sovereign", nobilityRank: 7, courtFavor: 110, mandate: 70 });
+        } else {
+          n.maidenSurname = rng.choice(D.SURNAMES.filter(name => name !== surname));
+          n.title = "Imperial Consort";
+        }
+      }
     }
     E.ensureNpcProfile(n, rng, { realm });   // their own root, physique and arts
     return n;
@@ -235,6 +246,7 @@ function generateFamily(c, rng) {
     const sib = newKin(rng.random() < 0.5 ? "Brother" : "Sister", null, 0, rng.randint(40, 70));
     c.relationships.push(sib);
   }
+  E.syncFamilyTree(c);
 }
 
 /* ------------------------- vitals & helpers ------------------------------ */
@@ -260,6 +272,7 @@ function meetPerson(c, rng, role, opts = {}) {
   if (opts.kin) n.kin = opts.kin;
   if (opts.born != null) n.born = opts.born;
   if (opts.parent) n.parent = opts.parent;
+  if (child) n.coParentFamilyId = c.relationships.find(person => person.married && person.alive && person.name === opts.parent)?.familyId;
   // Romantic partners have a sex (mostly the opposite of yours; love is love).
   if (role === "companion") n.sex = opts.sex || (rng.random() < 0.82 ? (c.sex === "female" ? "male" : "female") : c.sex);
   if (child) { n.sex = opts.kin === "Son" ? "male" : "female"; n.power = 1; }   // a babe; its genome is set by its parents
@@ -290,6 +303,7 @@ export function marry(c, npc, rng) {
   E.linkWorldNpc(c, npc);
   npc.married = true;
   npc.kin = D.spouseLabel(npc);
+  E.syncFamilyTree(c);
   npc.affinity = clampN(npc.affinity + 15, -100, 100);
   c.happiness = clampN(c.happiness + 18, 0, 100);
   c.karma += 1; c.reputation += 3;
@@ -323,6 +337,10 @@ export function succeedAsHeir(old, child, rng) {
   if (geno.destinyKey) opts.destinyKey = geno.destinyKey;
   const c = E.generateCharacter(rng, child.name, opts);
   augment(c, rng, child.sex);
+  if (old.world?.imperialSurname) {
+    c.world.imperialSurname = old.world.imperialSurname;
+    c.world.dynastyName = old.world.dynastyName;
+  }
   // Layer the inherited attributes over the generated base (kept the higher of the two).
   for (const k of ["comprehension", "constitution", "soul", "luck", "charm"])
     c[k] = Math.min(160, Math.max(c[k], geno[k] || 0));
@@ -438,15 +456,47 @@ export function succeedAsHeir(old, child, rng) {
     }
     E.temperBody(c, rng, 0.5);
   }
-  // the heir's family: a revered ancestor, the surviving co-parent, and siblings
-  c.relationships = [];
-  c.relationships.push({ name: old.name, role: "family", kin: "Honoured Ancestor", affinity: 85, alive: false, power: 0, realm: old.realm });
-  const co = old.relationships.find(n => n.role === "companion" && n.alive && n.name === child.parent)
-    || old.relationships.find(n => n.role === "companion" && n.married && n.alive);
-  if (co) c.relationships.push({ name: co.name, role: "family", kin: co.sex === "female" ? "Mother" : "Father", affinity: 78, alive: true, power: co.power || 0, realm: 1 });
-  for (const sib of old.relationships)
-    if ((sib.kin === "Son" || sib.kin === "Daughter") && sib.alive && sib !== child)
-      c.relationships.push({ name: sib.name, role: "family", kin: sib.sex === "female" ? "Sister" : "Brother", affinity: rng.randint(45, 70), alive: true, power: sib.power || 1 });
+  // Keep the old pedigree and move the point of view to the heir.
+  // Older callers can supply an heir record independently of the relationship list.
+  const heirRecord = child.kin === "Son" || child.kin === "Daughter"
+    ? child : { ...child, kin: child.sex === "female" ? "Daughter" : "Son" };
+  const tree = E.syncFamilyTree(old, heirRecord);
+  const heirNode = tree.nodes.find(n => n.id === heirRecord.familyId);
+  c.familyTree = structuredClone(tree);
+  c.familyId = heirNode.id;
+  for (const node of c.familyTree.nodes) {
+    node.generation -= heirNode.generation;
+    node.isPlayer = false;
+    if (node.id === old.familyId) {
+      node.alive = false;
+      node.kin = "Honoured Ancestor";
+    }
+  }
+  const bornOffset = old.age - c.age;
+  const parentIds = [heirNode.fatherId, heirNode.motherId];
+  c.relationships = old.relationships.filter(n => n !== child && n.familyId).map(n => {
+    const kin = structuredClone(n);
+    // The heir's new population uses its own denizen IDs.
+    delete kin.nid;
+    delete kin.bonds;
+    kin.married = false;
+    kin.role = "family";
+    const node = c.familyTree.nodes.find(entry => entry.id === n.familyId);
+    if (parentIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Mother" : "Father";
+    else if (heirNode.childIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Daughter" : "Son";
+    else if ([node.fatherId, node.motherId].includes(old.familyId)) kin.kin = kin.sex === "female" ? "Sister" : "Brother";
+    else if ([node.fatherId, node.motherId].some(id => heirNode.childIds.includes(id))) kin.kin = kin.sex === "female" ? "Granddaughter" : "Grandson";
+    else kin.kin = node.generation <= -2 ? "Ancestor" : "Relative";
+    if (kin.born != null) kin.born -= bornOffset;
+    return kin;
+  });
+  c.relationships.push({
+    familyId: old.familyId, name: old.name, sex: old.sex, role: "family",
+    kin: "Honoured Ancestor", affinity: 85, alive: false, power: 0, realm: old.realm,
+    bodyRealm: old.bodyRealm, nobilityRank: old.nobility?.rank, imperialBlood: old.nobility?.imperialBlood,
+    clanRank: old.clan?.memberRank, title: old.titles?.[0],
+  });
+  E.syncFamilyTree(c);
   E.recomputeMaxAge(c); E.recomputeMaxHp(c);
   note(c, `Took up the legacy of ${old.name} as the ${ordinal(c.generation)} generation of the ${surname} line.`);
   if (c.ownSect) note(c, `Inherited leadership of the ${c.ownSect.name}.`);
@@ -462,7 +512,9 @@ export function tryForChild(c, npc, rng) {
     const son = rng.random() < 0.5;
     const child = meetPerson(c, rng, "family", { kin: son ? "Son" : "Daughter", affinity: 70, born: c.age, parent: npc.name });
     if (!npc.geno) npc.geno = E.rollGenome(rng);
+    child.coParentFamilyId = npc.familyId;
     child.geno = E.inheritGenome(E.playerGenome(c), npc.geno, rng);   // inherits from both parents
+    recordChild(c, child);
     npc.affinity = clampN(npc.affinity + 6, -100, 100);
     c.happiness = clampN(c.happiness + 12, 0, 100);
     const birth = `You and ${npc.name} welcome a ${son ? "son" : "daughter"} — ${child.name}.`;
@@ -471,6 +523,26 @@ export function tryForChild(c, npc, rng) {
   }
   c.happiness = clampN(c.happiness + 3, 0, 100);
   return [`A tender season with ${npc.name}, though no child comes of it just yet.`];
+}
+
+function recordChild(c, child) {
+  if (child.geno?.imperialBlood) E.setNpcSurname(child, c.world?.imperialSurname || c.name.split(" ")[0]);
+  E.syncFamilyTree(c);
+}
+
+function recordGrandchild(c, rng) {
+  const parent = childrenOf(c).find(n => childAge(c, n) >= 18);
+  if (!parent) return;
+  E.syncFamilyTree(c);
+  const sex = rng.random() < 0.5 ? "female" : "male";
+  const n = mkNpc("family", `${parent.name.split(" ")[0]} ${E.givenName(rng)}`, 65);
+  Object.assign(n, {
+    kin: sex === "female" ? "Granddaughter" : "Grandson", sex, born: c.age,
+    familyParentId: parent.familyId, parent: parent.name,
+    geno: E.inheritGenome(parent.geno || E.rollGenome(rng), E.rollGenome(rng), rng),
+  });
+  c.relationships.push(n);
+  recordChild(c, n);
 }
 
 function makeApi(c, rng) {
@@ -680,7 +752,7 @@ export function ageUp(c, rng) {
   let worldUp = null;
   for (const npc of c.relationships) {
     if (!npc.alive || npc.role === "nemesis") continue;        // the nemesis grows separately
-    const isKid = npc.kin === "Son" || npc.kin === "Daughter";
+    const isKid = (npc.born != null && npc.role === "family") || ["Son", "Daughter", "Grandson", "Granddaughter"].includes(npc.kin);
     if (isKid && !npc._awakened) {
       if (childAge(c, npc) >= D.AWAKENING_AGE) {
         const lines = awakenChild(c, npc, rng);
@@ -752,7 +824,21 @@ export function ageUp(c, rng) {
   if (!c.awakened && c.age >= D.AWAKENING_AGE) events.push(awakeningInstance(c, A));
 
   // Random life events.
-  for (const ev of rollYearEvents(c, rng, A)) events.push(ev);
+  for (const ev of rollYearEvents(c, rng, A)) {
+    if (ev.id === "grandchild") recordGrandchild(c, rng);
+    if (ev.id === "have_child") {
+      const choices = ev.choices.map(choice => ({
+        ...choice,
+        fn: () => {
+          const count = c.relationships.length;
+          const result = choice.fn();
+          for (const child of c.relationships.slice(count)) recordChild(c, child);
+          return result;
+        },
+      }));
+      events.push({ ...ev, choices });
+    } else events.push(ev);
+  }
 
   // The world may settle a new moniker on you as your fame and deeds grow.
   if (c.alive && c.awakened) {
@@ -773,6 +859,7 @@ export function ageUp(c, rng) {
   E.tickMarketDemand(c, rng);
   E.tickRoamingNpcs(c, rng);
   clampVitals(c);
+  E.syncFamilyTree(c);
   return { events };
 }
 
@@ -1015,7 +1102,10 @@ export const getDisciples = c => c.relationships.filter(n => n.role === "discipl
 // Every bond action carries a minimum age (D.SOCIAL_ACTION_AGE_MIN): a toddler can
 // babble at their mother, but cannot rebuke a disciple, court, or duel.
 export function relationActions(c, npc) {
-  return rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id));
+  const actions = rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id));
+  const guidance = E.canGuidePastCeiling(c, npc);
+  if (guidance.ok) actions.push({ id: "breakceiling", label: `Guide past realm ceiling (${guidance.costStones} stones)` });
+  return actions;
 }
 // True (with a reason) when you are too young for a social action.
 export function socialAgeBlock(c, action) {
@@ -1237,6 +1327,7 @@ export function doRelationAction(c, npc, action, rng) {
   const adj = d => { const scaled = d > 0 ? Math.max(1, Math.round(d * socialMult)) : d; npc.affinity = clampN(npc.affinity + scaled, -100, 100); };
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
   switch (action) {
+    case "breakceiling": return E.guideNpcBeyondCeiling(c, npc, rng);
     case "taunt": {
       adj(-rng.randint(2, 6)); happy(rng.random() < 0.5 ? 2 : -2);
       const grudge = npc.grudge || "the wrong neither of you will forget";
