@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v94";
+const CACHE = "nineheavens-v95";
 const ASSETS = [
   "./",
   "./index.html",
@@ -129,6 +129,7 @@ const ASSETS = [
   "./assets/events/ev_dao_lecture.webp",
   "./assets/events/ev_duel.webp",
   "./assets/events/ev_epiphany.webp",
+  "./assets/events/ev_family_tree.webp",
   "./assets/events/ev_festival.webp",
   "./assets/events/ev_formation_array.webp",
   "./assets/events/ev_grand_assembly.webp",

@@ -915,6 +915,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
   ensureNobility(c);
+  syncFamilyTree(c);
   seedWorldEchoes(c);
   if (legacy) c.saveVersion = 2;
   return c;
@@ -1380,14 +1381,62 @@ export const isMortalNpc = npc => !!(npc && (npc.isMortal || npc.role === "morta
 export function npcRealmCap(npc) {
   if (!npc?.geno || isMortalNpc(npc)) return 0;
   const g = npc.geno, rootKey = g.rootKey || "waste";
-  if (rootKey === "none") return 0;
-  let cap = NPC_REALM_CAP[rootKey] != null ? NPC_REALM_CAP[rootKey] : 4;
+  const bonus = Number(npc.ceilingBonus) || 0;
+  if (rootKey === "none") return clamp(bonus, 0, D.REALMS.length - 1);
+  let cap = NPC_REALM_CAP[rootKey] ?? 4;
   if (g.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, g.bloodlineKey)) cap += 1;
   const dest = g.destinyKey && D.DESTINY_BY_KEY[g.destinyKey];
   if (dest && (dest.tier === "heaven" || dest.tier === "immortal")) cap += 1;
   if ((g.potential || 0) >= 80) cap += 1;
-  return clamp(cap, 0, D.REALMS.length - 1);
+  return clamp(cap + bonus, 0, D.REALMS.length - 1);
 }
+
+export function canGuidePastCeiling(c, npc) {
+  const currentCap = npcRealmCap(npc);
+  const nextCap = Math.min(currentCap + 1, D.REALMS.length - 1);
+  const costStones = 40 * (nextCap + 1);
+  const realm = npc?.realm || 0;
+  const needsRoot = !npc?.geno || isMortalNpc(npc) || npc.geno.rootKey === "none";
+  const bonded = npc?.role === "family" || npc?.married || npc?.role === "disciple";
+  let reason = "";
+  if (!c?.alive || !npc?.alive) reason = "Both cultivators must be alive.";
+  else if ((c.age || 0) < D.socialAgeMin("breakceiling")) reason = "You can guide others from age 16.";
+  else if (npc._awakened === false || (["Son", "Daughter", "Grandson", "Granddaughter"].includes(npc.kin) && !npc._awakened))
+    reason = "They must reach their Spiritual Root Awakening first.";
+  else if (c.realm <= Math.max(realm, currentCap) || currentCap === nextCap)
+    reason = "Your realm must exceed both their realm and their ceiling.";
+  else if (realm < Math.max(0, currentCap - 1)) reason = "They are still too far from their current ceiling.";
+  else if (needsRoot && !npc.ceilingBonus && (c.realm < 4 || !bonded))
+    reason = "Opening a rootless meridian requires a Golden Core mentor and a family, marriage, or disciple bond.";
+  return { ok: !reason, reason, costStones, currentCap, nextCap };
+}
+
+export function guideNpcBeyondCeiling(c, npc, rng, opts = {}) {
+  const check = canGuidePastCeiling(c, npc);
+  if (!check.ok) return [check.reason];
+  if (!opts.free && c.spiritStones < check.costStones) return [`Guidance costs ${check.costStones} spirit stones.`];
+  if (!opts.free) c.spiritStones -= check.costStones;
+  npc.geno ??= { ...rollGenome(rng), rootKey: "none" };
+  npc.ceilingBonus = (Number(npc.ceilingBonus) || 0) + 1;
+  if (isMortalNpc(npc)) {
+    npc.isMortal = false;
+    if (npc.role === "mortal") npc.role = "world";
+  }
+  npc.realm ??= 0;
+  npc.stage ??= 0;
+  npc.techniques ??= ["basic_breathing"];
+  npc.methodKey ||= selectNpcMethod(npc, npcPublicMethods(npc, 1));
+  npc.cultProgress = Math.max(npc.cultProgress || 0, 0.9);
+  advanceNpc(npc, rng, c.world);
+  npc.affinity = clamp((npc.affinity || 0) + 12, -100, 100);
+  c.karma = (c.karma || 0) + 8;
+  meritTier(c);
+  c.daoInsight = (c.daoInsight || 0) + 5;
+  const line = `You guide ${npc.name} beyond their realm ceiling. They can now reach ${D.REALMS[check.nextCap][0]}.`;
+  (c.log ||= []).push([c.age, line]);
+  return [line];
+}
+
 // Multiplier on an NPC's yearly cultivation from their inherited gifts (≈1 for
 // an ordinary world denizen).
 export function npcGeneticSpeed(npc) {
@@ -1416,7 +1465,7 @@ export function npcRootElements(npc, rng = null) {
 function npcMethodUser(npc, rng = null) {
   return {
     realm: npc?.realm || 0,
-    root: { key: npc?.geno?.rootKey || "waste", elements: npcRootElements(npc, rng) },
+    root: { key: npc?.geno?.rootKey === "none" && npc.ceilingBonus ? "waste" : (npc?.geno?.rootKey || "waste"), elements: npcRootElements(npc, rng) },
     nobility: { imperialBlood: !!(npc?.imperialBlood || npc?.geno?.imperialBlood) },
   };
 }
@@ -1554,9 +1603,10 @@ function crownGeniuses(pop) {
 // People a freshly generated world: fill its sects top to bottom, scatter rogue
 // cultivators through its settlements (the deadlier the land, the stronger they
 // run), and add a few unaffiliated wanderers. Returns a flat array of NPCs.
-export function generatePopulation(rng, world) {
+export function generatePopulation(rng, world = {}, character = null) {
   const pop = [];
-  const locs = (world && world.locations) || [];
+  world ??= {};
+  const locs = world.locations || [];
   const dangerIdx = loc => Math.max(0, D.REGIONS.findIndex(r => r[0] === (loc && loc.biome)));
   const seats = new Map(locs.filter(l => l.sectKey).map(l => [l.sectKey, l]));
   // Fill each seated sect from the top down.
@@ -1609,17 +1659,125 @@ export function generatePopulation(rng, world) {
     pop.push(makeGenius(rng, null, loc?.id));
   }
   pop.push(makeWorldNpc(rng, { role: "recluse", rootKey: "none", physiqueKey: "titan", realm: 0, home: locs[0]?.id }));
-  seedNpcHouses(pop, locs, rng);
+  seedNpcHouses(pop, world, rng, character);
   crownGeniuses(pop);
   return pop;
 }
 
-function seedNpcHouses(pop, locs, rng, playerOnThrone = false) {
-  const court = locs.find(l => l.type === "city");
+function surnameOf(person) {
+  return person.surname || person.name.trim().split(/\s+/)[0];
+}
+
+export function ensureFamilyTree(c) {
+  if (c.familyTree) return c.familyTree;
+  const surname = surnameOf(c);
+  const nodes = (c.clan?.ancestralTablets || []).map((tablet, index) => ({
+    id: `tablet-${index}`, name: tablet.name, surname, sex: null, kin: "Ancestor", role: "family",
+    generation: -2, fatherId: null, motherId: null, spouseIds: [], childIds: [], alive: false,
+    realm: tablet.realm || 0, bodyRealm: 0, title: tablet.title, nobilityRank: 0,
+    imperialBlood: !!c.nobility?.imperialBlood, clanRank: 0, isPlayer: false,
+  }));
+  return (c.familyTree = { surname, dynastyName: "", nodes, nextId: 1 });
+}
+
+export function syncFamilyTree(c, additionalRelative = null) {
+  const tree = ensureFamilyTree(c);
+  tree.dynastyName = (c.nobility?.imperialBlood || ["imperial_heir", "royal"].includes(c.backgroundKey))
+    ? c.world?.dynastyName || `Imperial House of ${tree.surname}` : `House of ${tree.surname}`;
+  const nodes = new Map(tree.nodes.map(n => [n.id, n]));
+  const upsert = (person, generation) => {
+    person.familyId ??= `kin-${tree.nextId++}`;
+    let node = nodes.get(person.familyId);
+    if (!node) {
+      node = { id: person.familyId, generation, fatherId: null, motherId: null, spouseIds: [], childIds: [] };
+      tree.nodes.push(node);
+      nodes.set(node.id, node);
+    }
+    const isPlayer = person === c;
+    Object.assign(node, {
+      name: person.name, surname: surnameOf(person), maidenSurname: person.maidenSurname,
+      sex: person.sex ?? null, kin: isPlayer ? "You" : person.kin || "Family", role: isPlayer ? "player" : person.role,
+      alive: !!person.alive, realm: person.realm || 0, bodyRealm: person.bodyRealm || 0,
+      title: person.title || person.titles?.[0] || null,
+      nobilityRank: person.nobility?.rank ?? person.nobilityRank ?? 0,
+      imperialBlood: !!(person.nobility?.imperialBlood || person.imperialBlood || person.geno?.imperialBlood),
+      clanRank: person.clan?.memberRank ?? person.clanRank ?? 0, isPlayer,
+    });
+    return node;
+  };
+  const player = upsert(c, 0);
+  const family = (c.relationships || []).filter(n => n.role === "family" || n.married);
+  if (additionalRelative && !family.includes(additionalRelative)) family.push(additionalRelative);
+  const parents = family.filter(n => ["Father", "Mother", "Honoured Ancestor"].includes(n.kin));
+  const spouses = family.filter(n => n.married && n.role === "companion");
+  const attachSpouses = (a, b) => {
+    if (!a.spouseIds.includes(b.id)) a.spouseIds.push(b.id);
+    if (!b.spouseIds.includes(a.id)) b.spouseIds.push(a.id);
+  };
+  const attachParent = (child, parent, slot) => {
+    child[slot] ??= parent.id;
+    if (child[slot] === parent.id && !parent.childIds.includes(child.id)) parent.childIds.push(child.id);
+  };
+  for (const relative of family) {
+    const generation = parents.includes(relative) ? -1 : relative.familyParentId ? 2
+      : ["Son", "Daughter"].includes(relative.kin) ? 1 : 0;
+    upsert(relative, generation);
+  }
+  const father = parents.find(n => n.kin === "Father" || (n.kin === "Honoured Ancestor" && n.sex !== "female"));
+  const mother = parents.find(n => n.kin === "Mother" || (n.kin === "Honoured Ancestor" && n.sex === "female"));
+  if (father) attachParent(player, nodes.get(father.familyId), "fatherId");
+  if (mother) attachParent(player, nodes.get(mother.familyId), "motherId");
+  if (father && mother) attachSpouses(nodes.get(father.familyId), nodes.get(mother.familyId));
+  for (const spouse of spouses) attachSpouses(player, nodes.get(spouse.familyId));
+  for (const relative of family) {
+    const node = nodes.get(relative.familyId);
+    if (node.fatherId || node.motherId) continue;
+    if (["Brother", "Sister"].includes(relative.kin)) {
+      if (father) attachParent(node, nodes.get(father.familyId), "fatherId");
+      if (mother) attachParent(node, nodes.get(mother.familyId), "motherId");
+    } else if (relative.familyParentId && nodes.has(relative.familyParentId)) {
+      const parent = nodes.get(relative.familyParentId);
+      attachParent(node, parent, parent.sex === "female" ? "motherId" : "fatherId");
+    } else if (["Son", "Daughter"].includes(relative.kin)) {
+      const co = nodes.get(relative.coParentFamilyId) ||
+        nodes.get(spouses.find(n => n.name === relative.parent)?.familyId);
+      const slot = c.sex === "female" ? "motherId" : "fatherId";
+      attachParent(node, player, slot);
+      if (co) attachParent(node, co, slot === "fatherId" ? "motherId" : "fatherId");
+    }
+  }
+  return tree;
+}
+
+export function setNpcSurname(npc, surname) {
+  const parts = npc.name.trim().split(/\s+/);
+  npc.surname = surname;
+  npc.name = `${surname} ${(parts.length > 1 ? parts.slice(1) : parts).join(" ")}`;
+}
+
+function ensureImperialDynasty(world, rng, c) {
+  world.imperialSurname ||= ["imperial_heir", "royal"].includes(c?.backgroundKey)
+    ? surnameOf(c) : rng.choice(D.SURNAMES);
+  world.dynastyName ||= `Imperial House of ${world.imperialSurname}`;
+}
+
+function seedNpcHouses(pop, world, rng, c) {
+  const locs = world.locations || [];
+  ensureImperialDynasty(world, rng, c);
+  const father = c?.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Father");
+  const court = locs.find(l => l.id === world.start && l.type === "city") || locs.find(l => l.type === "city");
   for (const row of D.NOBILITY_RANKS.slice(1)) {
     const peer = makeWorldNpc(rng, { role: "court", realm: row.minRealm, home: court?.id, age: 30 + row.rank * 8 });
-    peer.nobilityRank = playerOnThrone && row.rank === 7 ? 6 : row.rank;
+    if (row.rank >= 6 && row.rank === (c?.nobility?.rank ?? (father ? 6 : 0))) continue;
+    if (row.rank === 7 && father) {
+      father.home = court?.id ?? c.location;
+      pop.push(father);
+      continue;
+    }
+    peer.nobilityRank = row.rank;
+    if (row.rank >= 6) peer.title = row.name;
     peer.imperialBlood = peer.geno.imperialBlood = row.rank >= 6;
+    if (peer.imperialBlood) setNpcSurname(peer, world.imperialSurname);
     peer.courtFavor = row.favorCost;
     peer.mandate = row.rank * 10;
     pop.push(peer);
@@ -1628,6 +1786,7 @@ function seedNpcHouses(pop, locs, rng, playerOnThrone = false) {
     const home = locs.find(l => l.biome === house.biome && World.LOC_TYPES[l.type]?.settle);
     for (const row of D.CLAN_RANKS.slice(0, 4)) {
       const kin = makeWorldNpc(rng, { role: "clan", realm: Math.max(1, row.minRealm + 1), home: home?.id, age: 18 + row.rank * 9 });
+      setNpcSurname(kin, house.name.split(" ")[1]);
       kin.clanKey = house.key;
       kin.clanRank = row.rank;
       kin.clanContrib = row.minContrib;
@@ -1640,6 +1799,8 @@ function seedNpcHouses(pop, locs, rng, playerOnThrone = false) {
 export function ensurePopulation(c, rng) {
   const world = c.world;
   if (!world) return;
+  const legacyDynasty = !world.imperialSurname;
+  ensureImperialDynasty(world, new RNG(hashStr(`imperial-dynasty|${rng.s}`)), c);
   const population = Object.getOwnPropertyDescriptor(world, "npcs");
   if (population?.get) return;
   if (!Array.isArray(world.npcs) || !world.npcs.length) {
@@ -1650,7 +1811,7 @@ export function ensurePopulation(c, rng) {
     Object.defineProperty(world, "npcs", {
       configurable: true, enumerable: true,
       get() {
-        const npcs = generatePopulation(new RNG(seed), world);
+        const npcs = generatePopulation(new RNG(seed), world, c);
         setPopulation(npcs);
         ensureNids(world);
         return npcs;
@@ -1660,6 +1821,35 @@ export function ensurePopulation(c, rng) {
     delete c.rankboard; // Legacy field, now subsumed.
   } else {
     ensureNids(world); // Backfill stable IDs when loading a legacy population.
+    if (legacyDynasty) {
+      const father = c.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Father");
+      const mother = c.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Mother");
+      if (mother) {
+        mother.maidenSurname ||= D.SURNAMES.find(name => name !== world.imperialSurname);
+        mother.title = "Imperial Consort";
+        mother.imperialBlood = true;
+        setNpcSurname(mother, world.imperialSurname);
+      }
+      if (father) {
+        const index = world.npcs.findIndex(n => n.nobilityRank === 7);
+        const sovereign = world.npcs[index];
+        father.nid ??= sovereign?.nid ?? world._nid++;
+        father.home ??= sovereign?.home ?? c.location;
+        father.nobilityRank = 7;
+        father.title = "Imperial Sovereign";
+        father.imperialBlood = true;
+        if (index >= 0) world.npcs[index] = father;
+        else world.npcs.push(father);
+      }
+      for (const npc of world.npcs) {
+        if (npc.imperialBlood || npc.geno?.imperialBlood) setNpcSurname(npc, world.imperialSurname);
+        else if (D.RIVAL_CLAN_BY_KEY[npc.clanKey]) setNpcSurname(npc, D.RIVAL_CLAN_BY_KEY[npc.clanKey].name.split(" ")[1]);
+        if (npc !== father && npc.nobilityRank >= 6 && npc.nobilityRank === c.nobility?.rank) {
+          npc.nobilityRank = 5;
+          npc.title = D.NOBILITY_RANKS[5].name;
+        }
+      }
+    }
   }
 }
 // Succeed a fallen denizen: a sect figure is replaced within their own ranks; a
@@ -1668,6 +1858,7 @@ function makeReplacement(rng, dead) {
   if (isMortalNpc(dead) || (dead.role === "heir" && dead.geno?.rootKey === "none")) return makeMortalNpc(rng, dead.home);
   if (dead.clanKey) {
     const successor = makeWorldNpc(rng, { role: "clan", home: dead.home, realm: Math.max(1, dead.realm - 1) });
+    setNpcSurname(successor, surnameOf(dead));
     successor.clanKey = dead.clanKey;
     successor.clanRank = 0;
     successor.clanContrib = 0;
@@ -1860,7 +2051,7 @@ function tickNpcMethods(c, npc, byNid, rng) {
   if (picked) npc.methodKey = picked;
 }
 
-function tickNpcCourt(npc, throneOccupied, record) {
+function tickNpcCourt(npc, throneOccupied, regentOccupied, imperialSurname, record) {
   const rank = npc.nobilityRank || 0;
   if (npc.age < D.COURT_MIN_AGE || (!rank && !npc.peerageClaim && !npc.imperialBlood && !npc.geno?.imperialBlood)) return false;
   npc.courtFavor = clamp((npc.courtFavor || 0) + 6 + rank, 0, 200);
@@ -1869,24 +2060,32 @@ function tickNpcCourt(npc, throneOccupied, record) {
   if (!next || npc.age < next.minAge || npc.realm < next.minRealm) return false;
   const inherited = next.rank <= (npc.peerageClaim || 0);
   if (!inherited && npc.courtFavor < next.favorCost) return false;
+  if (next.rank === 6 && regentOccupied) return false;
   if (next.rank === 7 && (throneOccupied || npc.courtFavor < 80 || npc.mandate < (npc.imperialBlood || npc.geno?.imperialBlood ? 70 : 95))) return false;
   npc.nobilityRank = next.rank;
   if (!inherited) npc.courtFavor -= next.rank === 7 ? 60 : next.favorCost;
-  if (next.rank === 7) npc.imperialBlood = npc.geno.imperialBlood = true;
+  if (next.rank >= 6) {
+    npc.imperialBlood = true;
+    if (npc.geno) npc.geno.imperialBlood = true;
+    npc.title = next.name;
+    setNpcSurname(npc, imperialSurname);
+  }
   if (next.rank >= 5) record("court", `${npc.name} ascended to ${next.name} (${next.rank === 7 ? "皇帝" : next.cn}).`, "nobility");
-  return next.rank === 7;
+  return true;
 }
 
 function tickWorldSociety(c, rng, record) {
   const world = c.world;
   if (!world.npcPopulationCap && world.npcs.length >= 96 && !world.npcs.some(n => n?.role === "court" || n?.clanKey)) {
-    seedNpcHouses(world.npcs, world.locations || [], rng, c.nobility?.rank === 7);
+    seedNpcHouses(world.npcs, world, rng, c);
     ensureNids(world);
   }
   const living = world.npcs.filter(n => n?.alive);
   const byNid = new Map(living.map(n => [n.nid, n]));
   const heads = new Set(living.filter(n => n.clanKey && n.clanRank === 4).map(n => n.clanKey));
   let throneOccupied = c.nobility?.rank === 7 || living.some(n => n.nobilityRank === 7);
+  let regentOccupied = c.nobility?.rank === 6 || living.some(n => n.nobilityRank === 6);
+  ensureImperialDynasty(world, rng, c);
   // Leave room for births in established saves and bound the growth of fresh worlds.
   world.npcPopulationCap ??= world.npcs.length + 96;
   for (const npc of living) {
@@ -1895,7 +2094,13 @@ function tickWorldSociety(c, rng, record) {
       heads.add(npc.clanKey);
       record("clan", `${npc.name} ascended as ${D.clanRankName(4, npc.sex)} of ${D.RIVAL_CLAN_BY_KEY[npc.clanKey]?.name || npc.clanName || "their clan"}.`, "clan");
     }
-    if (tickNpcCourt(npc, throneOccupied, record)) throneOccupied = true;
+    if (tickNpcCourt(npc, throneOccupied, regentOccupied, world.imperialSurname, record)) {
+      if (npc.nobilityRank === 7) {
+        throneOccupied = true;
+        regentOccupied = c.nobility?.rank === 6;
+      }
+      if (npc.nobilityRank === 6) regentOccupied = true;
+    }
     const birthAge = D.socialAgeMin("trychild");
     if (world.npcs.length >= world.npcPopulationCap || npc.age < birthAge || !npc.geno) continue;
     const spouse = anyBondKind(npc, "spouse").map(b => byNid.get(b.nid))
@@ -1912,6 +2117,7 @@ function tickWorldSociety(c, rng, record) {
       courtFavor: Math.min(30, Math.max(npc.nobilityRank || 0, spouse.nobilityRank || 0) * 5),
       parentNids: [npc.nid, spouse.nid], inheritedMethods: [npc.methodKey, spouse.methodKey].filter(Boolean),
     };
+    setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(npc.clanKey || !spouse.clanKey ? npc : spouse));
     rollNpcBirthTraits(child, rng);
     ensureNpcProfile(child, rng);
     world.npcs.push(child);
@@ -5286,6 +5492,7 @@ export function claimDragonThrone(c) {
   for (const peer of c.world?.npcs || []) {
     if (!peer.alive || peer.nobilityRank !== 7) continue;
     peer.nobilityRank = 6;
+    peer.title = D.NOBILITY_RANKS[6].name;
     peer.mandate = 0;
     appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text: `${peer.name} yielded the Dragon Throne to ${c.name}.` });
   }

@@ -1382,7 +1382,7 @@ function challengeGenius(g) {
 // glance. Any action not listed here falls into a trailing "Other" section.
 const REL_ACTION_CATS = [
   { label: "Warmth & Bonds", ids: ["talk", "gift", "court", "propose", "dual", "trychild", "reconcile"] },
-  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp"] },
+  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway"] },
   { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel"] },
@@ -1439,6 +1439,7 @@ function openPeople(filter = "All") {
       body.appendChild(el("div", "w3-callout danger", `<strong>因果血仇 · Blood-Feud Active (${openFeuds.length})</strong><p>${names} swore vengeance for their fallen kin. Settle the score, fortify your abode with a Concealment Array, or call in a friend's favor to mediate.</p>`));
     }
     segments(body, "People filters", ["All", "Family", "Loves", "Bonds"], filter, openPeople);
+    if (filter === "Family") familyTreeButton(body, () => openPeople("Family"));
     // Compact Ancestral Clan card inside All / Family with direct entry to the 4-tab Clan Hall
     if (filter === "All" || filter === "Family") {
       const clan = E.ensureClan(c);
@@ -1554,11 +1555,107 @@ function personTint(n) {
   const aff = n.affinity || 0;
   return aff < 0 ? "tint-red" : aff >= 75 ? "tint-jade" : "";
 }
-function openPerson(n) {
+function familyTreeButton(body, backFn) {
+  const button = el("button", "mbtn full", "Family Tree · 家族世系图");
+  button.onclick = () => openFamilyTree(backFn);
+  body.appendChild(button);
+}
+
+function openFamilyTree(backFn) {
   const c = state.c;
-  const isChild = n.kin === "Son" || n.kin === "Daughter";
-  if (n.alive && !isChild) E.ensureNpcProfile(n, state.rng);   // normalize older-save / event NPCs
+  const tree = E.syncFamilyTree(c);
+  const relatives = new Map(c.relationships.map(n => [n.familyId, n]));
+  const generations = new Map();
+  for (const node of tree.nodes) {
+    if (!generations.has(node.generation)) generations.set(node.generation, []);
+    generations.get(node.generation).push(node);
+  }
+  const refresh = () => openFamilyTree(backFn);
+  openOverlay("Family Tree · 家族世系图", body => {
+    body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_family_tree", tree.dynastyName, "ev-splash"));
+    body.appendChild(el("h2", "pedigree-banner", escapeHtml(tree.dynastyName)));
+    const chart = el("div", "pedigree");
+    const connectors = el("canvas", "pedigree-lines");
+    connectors.setAttribute("aria-hidden", "true");
+    chart.appendChild(connectors);
+    const cards = new Map();
+    const labels = { "-1": "Parents", 0: "Your generation", 1: "Children", 2: "Grandchildren" };
+    for (const [generation, members] of [...generations].sort((a, b) => a[0] - b[0])) {
+      const group = el("section", "pedigree-generation");
+      const label = labels[generation] || (generation < 0 ? `Ancestors · ${-generation} generations back` : `Descendants · Generation +${generation}`);
+      group.appendChild(el("h3", "", label));
+      const row = el("div", "pedigree-row");
+      members.sort((a, b) => Number(b.isPlayer) - Number(a.isPlayer));
+      for (const node of members) {
+        const realm = D.REALMS[node.realm]?.[0];
+        const badges = [node.alive ? "Living" : "Departed", realm,
+          node.bodyRealm ? D.bodyRealmName(node.bodyRealm) : null,
+          node.nobilityRank ? D.NOBILITY_RANKS[node.nobilityRank]?.name : null,
+          node.imperialBlood ? "Imperial Blood" : null].filter(Boolean);
+        const links = [node.fatherId, node.motherId].filter(Boolean)
+          .map(id => tree.nodes.find(person => person.id === id)?.name).filter(Boolean);
+        const card = el("button", "pedigree-person" + (node.isPlayer ? " pedigree-player" : ""));
+        card.innerHTML = `<strong>${escapeHtml(node.name)}</strong><span>${escapeHtml([node.kin, node.title, node.maidenSurname ? `née ${node.maidenSurname}` : null].filter(Boolean).join(" · "))}</span>
+          ${links.length ? `<span>Child of ${escapeHtml(links.join(" & "))}</span>` : ""}
+          <span class="pedigree-badges">${badges.map(badge => `<span>${escapeHtml(badge)}</span>`).join("")}</span>`;
+        card.onclick = () => node.isPlayer ? openSheet(refresh) : openPerson(relatives.get(node.id) || node, refresh, !relatives.has(node.id));
+        row.appendChild(card);
+        cards.set(node.id, card);
+      }
+      group.appendChild(row);
+      chart.appendChild(group);
+    }
+    body.appendChild(chart);
+    const draw = () => {
+      const frame = chart.getBoundingClientRect();
+      const scale = window.devicePixelRatio || 1;
+      connectors.width = Math.ceil(frame.width * scale);
+      connectors.height = Math.ceil(frame.height * scale);
+      const ctx = connectors.getContext("2d");
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = "rgba(202, 162, 87, .55)";
+      ctx.lineWidth = 1.5;
+      for (const node of tree.nodes) {
+        const child = cards.get(node.id).getBoundingClientRect();
+        for (const parentId of [node.fatherId, node.motherId]) {
+          if (!cards.has(parentId)) continue;
+          const parent = cards.get(parentId).getBoundingClientRect();
+          const x1 = parent.left + parent.width / 2 - frame.left;
+          const x2 = child.left + child.width / 2 - frame.left;
+          const y1 = parent.bottom - frame.top;
+          const y2 = child.top - frame.top;
+          const middle = (y1 + y2) / 2;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1, middle);
+          ctx.lineTo(x2, middle);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+      }
+    };
+    const observer = new ResizeObserver(draw);
+    observer.observe(chart);
+    state.mgCleanup = () => observer.disconnect();
+    sheetBack(backFn);
+  });
+}
+
+function openPerson(n, backFn = openPeople, archived = false) {
+  const c = state.c;
+  const isChild = ["Son", "Daughter", "Grandson", "Granddaughter"].includes(n.kin);
+  if (n.alive && !isChild && !archived) E.ensureNpcProfile(n, state.rng);   // normalize older-save / event NPCs
   openOverlay(n.name, body => {
+    if (archived || !n.alive) {
+      body.appendChild(infoRows([
+        ["Relation", relLabel(n)], ["Status", n.alive ? "Living" : "Departed"],
+        ["Realm", D.REALMS[n.realm || 0][0]],
+        ...(n.title ? [["Title", n.title]] : []),
+        ...(n.maidenSurname ? [["Maiden surname", n.maidenSurname]] : []),
+      ]));
+      sheetBack(() => backFn());
+      return;
+    }
     const rootName = k => { const r = D.ROOT_TYPES.find(x => x[0] === k); return r ? r[1] : "—"; };
     const physName = k => { const p = D.PHYSIQUES.find(x => x[0] === k); return p && k !== "ordinary" ? p[1] : null; };
     const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
@@ -1591,6 +1688,10 @@ function openPerson(n) {
       } else if (!hidden && !E.isMortalNpc(n) && n.geno && n.geno.rootKey !== "none") {
         cult.push(["Cultivation Method", "None learned", "cultivationMethod"]);
       }
+    }
+    if (n.geno && !hidden) {
+      const cap = D.REALMS[E.npcRealmCap(n)][0];
+      cult.push(["Realm Ceiling", `${cap}${n.ceilingBonus ? ` (+${n.ceilingBonus} guided)` : ""}`]);
     }
     if (!hidden) {
       const destiny = D.DESTINY_BY_KEY[n.geno?.destinyKey];
@@ -1643,7 +1744,7 @@ function openPerson(n) {
               else if (outcome === "lose" || outcome === "yield") { n.affinity = Math.max(-100, n.affinity + state.rng.randint(-3, 2)); logMessages([`${n.name} gets the better of you. Humbling, but instructive.`]); }
               logMessages(E.sparReward(c, state.rng, outcome));
             }
-            renderProfile(); if (!state.c.alive) checkDeath(); else openPerson(n);
+            renderProfile(); if (!state.c.alive) checkDeath(); else openPerson(n, backFn);
           });
           return;
         }
@@ -1666,7 +1767,7 @@ function openPerson(n) {
         logMessages(res); renderProfile();
         if (!c.alive) { closeOverlay(); checkDeath(); return; }
         if (!n.alive) { closeOverlay(); openPeople(); return; }
-        openPerson(n); toast(res);
+        openPerson(n, backFn); toast(res);
       };
       return b;
     };
@@ -1690,20 +1791,21 @@ function openPerson(n) {
       dbtn.innerHTML = `Dual Cultivate 双修合道<small>${canDual ? `1/yr · mutual Qi &amp; Dao Heart · −Haze${resRank >= 3 ? " · Battle Shield active!" : " · Rank 3 unlocks Battle Resonance Shield"}` : "already shared dual cultivation this year"}</small>`;
       applySplashBtn(dbtn, "deed_dual_cultivate");
       dbtn.disabled = !canDual;
-      dbtn.onclick = () => { logMessages(E.dualCultivate(c, n, state.rng)); renderProfile(); save(); openPerson(n); };
+      dbtn.onclick = () => { logMessages(E.dualCultivate(c, n, state.rng)); renderProfile(); save(); openPerson(n, backFn); };
       body.appendChild(dbtn);
     }
     const favorAmt = Math.floor((n.nid != null ? E.npcByNid(c, n.nid)?.favor : n.favor) || n.favor || 0);
     if (favorAmt >= 1 && n.alive) {
       body.appendChild(el("div", "section-h", `Favors Owed 人情 · ${favorAmt}`));
       const fg = leafGrid(body);
-      fg.mk("Call for Defense 助阵", "guard against ambushes", () => { logMessages(E.callFavor(c, n, "defense", state.rng)); renderProfile(); openPerson(n); });
-      fg.mk("Call for Delve 同行", "aid your next ruin delve", () => { logMessages(E.callFavor(c, n, "delve", state.rng)); renderProfile(); openPerson(n); });
+      fg.mk("Call for Defense 助阵", "guard against ambushes", () => { logMessages(E.callFavor(c, n, "defense", state.rng)); renderProfile(); openPerson(n, backFn); });
+      fg.mk("Call for Delve 同行", "aid your next ruin delve", () => { logMessages(E.callFavor(c, n, "delve", state.rng)); renderProfile(); openPerson(n, backFn); });
       if ((c.feuds || []).some(f => !f.resolved && !f.settled)) {
-        fg.mk("Mediate Blood-Feud 调解", "persuade an avenger to stand down", () => { logMessages(E.callFavor(c, n, "mediate", state.rng)); renderProfile(); openPerson(n); }, { full: true });
+        fg.mk("Mediate Blood-Feud 调解", "persuade an avenger to stand down", () => { logMessages(E.callFavor(c, n, "mediate", state.rng)); renderProfile(); openPerson(n, backFn); }, { full: true });
       }
     }
-    const back = el("button", "mbtn full"); back.innerHTML = "‹ Back"; back.onclick = () => openPeople(); body.appendChild(back);
+    const back = el("button", "mbtn full"); back.innerHTML = "‹ Back"; back.onclick = () => backFn(); body.appendChild(back);
+    sheetBack(() => backFn());
   });
 }
 
@@ -4871,7 +4973,7 @@ function openCodex(id = null, backFn = null, opts = {}) {
     }
   });
 }
-function openSheet() {
+function openSheet(backFn) {
   const c = state.c;
   openOverlay("Character Sheet", body => {
     const pDesc = describeBirthPortrait(c);
@@ -4890,6 +4992,8 @@ function openSheet() {
     const gloss = el("button", "mbtn full"); gloss.innerHTML = "Grand Codex · 万象典籍<small>Browse guides, game systems, and lore</small>";
     gloss.onclick = () => openCodex(null, openSheet);
     body.appendChild(applySplashBtn(gloss, "deed_codex"));
+    familyTreeButton(body, () => openSheet(backFn));
+    if (backFn) sheetBack(backFn);
     body.appendChild(infoRows([
       ["Name", `${c.name} (${c.sex === "female" ? "♀" : "♂"})${(c.generation || 1) > 1 ? ` · gen ${c.generation}` : ""}`],
       ["Age", `${c.age} / ${c.maxAge}`, "age"],
@@ -6591,6 +6695,7 @@ function openClanHall(tab = "Overview") {
     segments(body, "Ancestral Clan Hall", ["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"], tab, openClanHall);
     if (tab === "Overview") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_clan_council", `${clan.name} · 世家宗祠`, "ev-splash"));
     body.appendChild(el("p", "note clan-rank-strip", `<span class="clan-rank-badge r${myRank}">${escapeHtml(D.clanRankName(myRank, c.sex))} · ${escapeHtml(D.CLAN_RANKS[myRank].cn)}</span> ${clan.contribution || 0} contribution`));
+    familyTreeButton(body, () => openClanHall(tab));
 
     if (tab === "Kinsmen & Hall") {
       body.appendChild(infoRows([
