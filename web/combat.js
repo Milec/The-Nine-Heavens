@@ -79,6 +79,18 @@ export function skillWeaponBlocked(c, skill) {
   const req = skillWeaponReq(skill);
   return !!req && E.equippedWeaponType(c) !== req;
 }
+export function weaponReadyKit(kit, weaponType) {
+  const permitted = skill => {
+    const req = skillWeaponReq(skill);
+    return !req || req === weaponType;
+  };
+  return {
+    ...kit,
+    basic: permitted(kit.basic) ? kit.basic : { name: "Strike", dmg: 0.42 },
+    moves: (kit.moves || []).filter(({ m }) => permitted(m)),
+    support: permitted(kit.support) ? kit.support : undefined,
+  };
+}
 export const weaponReqLabel = skill => { const r = skillWeaponReq(skill); return r ? `Needs ${D.WEAPON_TYPES[r].name}` : ""; };
 
 export function playerSkills(c) {
@@ -151,7 +163,7 @@ export function makeEnemy(c, rng, opts = {}) {
   const power = opts.power != null ? opts.power : Math.max(5, E.basePower(c) * factor * rng.uniform(0.85, 1.15));
   const element = opts.element !== undefined ? opts.element : (BEAST_ELEM[name] || (rng.random() < 0.5 ? rng.choice(D.ELEMENTS) : null));
   const reward = opts.reward != null ? opts.reward : Math.floor((c.realm + 1) * Math.max(0.5, power / Math.max(1, E.basePower(c))) * rng.randint(3, 9));
-  return { name, kind, power, element, reward, kit: buildKit(kind, name), boss: !!opts.boss, tribulation: !!opts.tribulation, hpMult: opts.hpMult };
+  return { name, kind, power, element, reward, weaponType: opts.weaponType, weaponKey: opts.weaponKey, kit: buildKit(kind, name), boss: !!opts.boss, tribulation: !!opts.tribulation, hpMult: opts.hpMult };
 }
 
 // Build a fighting kit from an NPC's own learned techniques, so a cultivator you
@@ -172,7 +184,7 @@ export function makeEnemyFromNpc(c, npc, rng, opts = {}) {
     name: npc.name, kind: "rogue", power: npc.power || E.npcPower(npc),
     element: npc.element != null ? npc.element : null,
     reward: opts.reward != null ? opts.reward : (c.realm + 1) * 6,
-    kit: npcKit(npc), boss, hpMult: boss ? 2.8 : (opts.hpMult || 2.3),
+    kit: weaponReadyKit(npcKit(npc), npc.weaponType), weaponType: npc.weaponType, boss, hpMult: boss ? 2.8 : (opts.hpMult || 2.3),
     realm: npc.realm, demonic: npc.demonic, aggression: D.temperamentOf(E.npcTemperament(npc)).aggression,
   };
 }
@@ -452,7 +464,8 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
     atk: ep, mitig: 0.08 + (enemyDef.kind === "rogue" ? 0.04 : 0),
     crit: 0.15, dodge: enemyDef.tribulation ? 0 : 0.06, element: enemyDef.element || null,
     shield: 0, statuses: [],
-    kit: enemyDef.kit || buildKit(enemyDef.kind, enemyDef.name),
+    kit: weaponReadyKit(enemyDef.kit || buildKit(enemyDef.kind, enemyDef.name),
+      enemyDef.weaponType || D.weaponTypeOf(enemyDef.weaponKey) || (enemyDef.spiritOwner && E.equippedWeaponType(enemyDef.spiritOwner))),
     boss: !!enemyDef.boss, tribulation: !!enemyDef.tribulation, _enraged: false,
     phase: 1, ultName: enemyDef.ultName, ultElement: enemyDef.ultElement, _charging: false,
   };
