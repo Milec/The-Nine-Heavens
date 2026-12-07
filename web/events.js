@@ -12670,6 +12670,111 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Cross-System Integration Narrative Pack (Gemini) ──
+  {
+    id: "int_imperial_scripture_award", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 30,
+    cond: c => c.root && c.root.key !== "none" && ((c.nobility?.rank || 0) >= 2 || c.nobility?.imperialBlood),
+    speaker: () => "Envoy of the Imperial Scripture Archive",
+    text: c => `A gilded imperial carriage pauses outside your gate in ${locName(c)}. An archive-eunuch lifts a yellow-silk box sealed with dragon wax: "By grace of the court, a peer of your standing is permitted one transcription from the Palace Scripture Vault — a breathing canon worthy of Dragon Qi."`,
+    choices: [
+      { label: "Unseal the yellow silk and transcribe a high-tier court breathing method", result: (c, rng, A) => {
+        const g = grantFittingMethodSafe(c, rng, 3, 4, { source: "imperial scripture archive" });
+        if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 8; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 6; }
+        if (g) return ["Golden marginalia shimmer across the silk scroll as your meridians catch the majestic rhythm of the palace archive (+8 Mandate, +6 Court Favor).", ...g.msgs];
+        cap(c, "comprehension", 2); bumpDaoInsight(c, 22);
+        return ["You already surpass the vault's scrolls, yet studying the imperial annotations sharpens your breath and standing (+2 Comprehension, +22 Dao Insight, +8 Mandate, +6 Court Favor)."];
+      } },
+      { label: "Decline the scroll politely and ask instead for imperial patronage for your clan", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 18; clan.contribution = (clan.contribution || 0) + 20;
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 14; c.nobility.mandate = (c.nobility.mandate || 0) + 6; }
+        E.gainFame(c, 12);
+        return ["The envoy bows deeply at your filial humility; by sunset an imperial plaque hangs above your ancestral gate (+18 Clan Standing, +20 Clan Contribution, +14 Court Favor, +6 Mandate)."];
+      } },
+    ],
+  },
+  {
+    id: "int_heir_method_transmission", weight: 6, minAge: 22, awakened: true, cooldown: 24,
+    cond: c => !!c.activeMethod && (c.relationships || []).some(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none"),
+    speaker: () => "Lineage Breath Transmission",
+    text: c => {
+      const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+      const m = activeMethodMetaSafe(c);
+      return `Morning mist curls over the courtyard flagstones as ${kid ? kid.name : "your heir"} sits cross-legged across from you, eager to receive the cadence of ${m ? m.name : "your cultivation method"}. A bloodline endures not only by root and bone, but by the breathing scripture passed from parent to child.`;
+    },
+    choices: [
+      { label: "Guide their palm and impart your active cultivation method step by step", result: (c, rng, A) => {
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+        if (kid) {
+          kid.methodKey = c.activeMethod;
+          kid.affinity = clampN((kid.affinity || 50) + 12, -100, 100);
+          if (kid.geno) kid.geno.comprehension = Math.min(160, (kid.geno.comprehension || 15) + 3);
+        }
+        A.happy(8); dh(c, 5);
+        return [`${kid ? kid.name : "Your child"}'s dantian hums smoothly as your breathing rhythm settles into their meridians (+12 Affinity, heir learns your method, +3 child Comprehension, +5 Dao Heart).`];
+      } },
+      { label: "Let them adapt the cadence to their own root affinity while you watch", result: (c, rng, A) => {
+        const kid = (c.relationships || []).find(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && n._awakened && n.geno?.rootKey && n.geno.rootKey !== "none");
+        if (kid) {
+          kid.affinity = clampN((kid.affinity || 50) + 8, -100, 100);
+          if (kid.geno && Number.isFinite(kid.geno.potential)) kid.geno.potential = Math.min(100, kid.geno.potential + 2);
+        }
+        bumpDaoInsight(c, 16); cap(c, "comprehension", 1);
+        return ["Watching fresh eyes re-imagine your own breathing cadence reveals subtle grace notes you had overlooked (+16 Dao Insight, +1 Comprehension, +2 heir Genetic Potential)."];
+      } },
+    ],
+  },
+  {
+    id: "int_weapon_breath_harmony", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 24,
+    cond: c => !!c.activeMethod && !!c.equipped?.weapon,
+    speaker: () => "Unity of Breath and Steel",
+    text: c => {
+      const m = activeMethodMetaSafe(c);
+      const wKey = c.equipped?.weapon;
+      const wType = D.weaponTypeOf ? D.weaponTypeOf(wKey, E.artifactMeta?.(c, wKey)) : null;
+      const wName = (wType && D.WEAPON_TYPES?.[wType]?.name) || "weapon";
+      return `At twilight on the practice terrace, each exhale of ${m ? m.name : "your breathing style"} draws a faint answering hum from your equipped ${wName.toLowerCase()}. Breath and steel fall into a single unbroken pulse — meridian and edge moving as one.`;
+    },
+    choices: [
+      { label: "Channel your breathing cycle straight through the weapon's spine", result: (c, rng, A) => {
+        const wKey = c.equipped?.weapon;
+        const wType = D.weaponTypeOf ? D.weaponTypeOf(wKey, E.artifactMeta?.(c, wKey)) : "sword";
+        const wiMap = { sword: "sword", saber: "blade", spear: "spear", axe: "blade", whip: "sword", scythe: "blade" };
+        gainWeaponIntentSafe(c, 16, wiMap[wType] || "sword");
+        A.qi(0.35); bumpDaoInsight(c, 14);
+        return ["A bright ring shivers down your wrist as your weapon drinks the harmonic rhythm of your breath (+16 Weapon Intent, +14 Dao Insight, +Qi)."];
+      } },
+      { label: "Sheathe the weapon and preserve that razor stillness inside your Dao Heart", result: (c, rng, A) => {
+        dh(c, 7); cap(c, "soul", 2);
+        return ["Even with empty hands, the crisp clarity of drawn steel lingers calmly behind your ribs (+7 Dao Heart, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "int_clan_rank_breakthrough_ceremony", weight: 5, minAge: 16, minRealm: 2, awakened: true, cooldown: 26,
+    cond: c => !!c.clan && (E.clanRankOf ? E.clanRankOf(c) : (c.clan.memberRank || 0)) >= 2,
+    speaker: () => "Lantern Vigil of the Ancestral Hall",
+    text: c => {
+      const clan = ensureClanSafe(c);
+      const rk = E.clanRankOf ? E.clanRankOf(c) : (clan.memberRank || 0);
+      const rkName = D.clanRankName ? D.clanRankName(rk, c.sex) : "Deacon";
+      return `Red lanterns sway beneath the carved eaves of ${clan.name}. As a ${rkName} of the house, you are invited to light the chief incense cauldron — an honor watched closely by younger clansmen and visiting prefecture stewards alike.`;
+    },
+    choices: [
+      { label: "Dedicate the incense to lifting the house's standing in court and prefecture", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 16; clan.contribution = (clan.contribution || 0) + 22;
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 10; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
+        E.gainFame(c, 12);
+        return ["Warm applause ripples through the courtyard as visiting court clerks note your house's growing prestige (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
+      } },
+      { label: "Hold a quiet night vigil beside the ancestral tablets to steady your breath", result: (c, rng, A) => {
+        dh(c, 7); shiftHazeSafe(c, -10, "ancestral hall vigil"); bumpDaoInsight(c, 18); A.qi(0.30);
+        return ["Smoke curls calmly past generations of carved names, rinsing impatience and haze clean out of your dantian (+7 Dao Heart, −10 Haze, +18 Dao Insight, +Qi)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

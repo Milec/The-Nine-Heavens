@@ -961,6 +961,12 @@ export const EVENT_SPLASH_MAP = {
   method_ancient_jade_slip: "ev_cultivation_manual",
   dlg_method_breathing_hermit: "ev_cultivation_manual",
   dlg_method_pavilion_archivist: "ev_cultivation_manual",
+
+  // Cross-System Integration Narrative Pack
+  int_imperial_scripture_award: "ev_imperial_court",
+  int_heir_method_transmission: "ev_cultivation_manual",
+  int_weapon_breath_harmony: "ev_artifact_forge",
+  int_clan_rank_breakthrough_ceremony: "ev_clan_council",
 };
 
 const RELATION_DEED_MAP = {
