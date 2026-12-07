@@ -934,6 +934,21 @@ export const EVENT_SPLASH_MAP = {
   dlg_birth_stargazer: "ev_tianji_pavilion",
   dlg_birth_pastlife_monk: "ev_wandering_sage",
   dlg_birth_origin_envoy: "ev_sect_hall",
+
+  // World Systems Narrative Pack: Nobility & Imperial Court, Clan Rank, Mortals, Genetics & Arms
+  noble_imperial_audience: "ev_festival",
+  noble_fief_famine: "ev_calamity",
+  noble_imperial_blood_test: "ev_epiphany",
+  noble_fallen_petition: "ev_tianji_pavilion",
+  clan_rank_errand: "ev_sect_hall",
+  clan_elder_council: "ev_dao_debate",
+  mortal_village_hearth: "ev_twilight",
+  mortal_hidden_sprout: "ev_awakening",
+  mortal_rogue_rarity: "ev_wandering_sage",
+  child_genetic_spark: "ev_childhood",
+  weapon_armory_temper: "ev_artifact_forge",
+  dlg_noble_grand_chancellor: "ev_dao_lecture",
+  dlg_clan_patriarch_audience: "ev_sect_hall",
 };
 
 const RELATION_DEED_MAP = {
