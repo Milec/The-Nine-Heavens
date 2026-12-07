@@ -3978,6 +3978,266 @@ function testAncestralClanSystem() {
     "openClanHall 4-tab hub and startClanRitualMini wired in web/ui.js");
 }
 
+function testWorldSystemsOverhaul() {
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const swSrc = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+
+  /* ---------- 1. Clan rank gating ---------- */
+  assert(D.CLAN_RANKS.length === 5 && D.CLAN_RANKS.map(r => r.key).join() === "clansman,inner,deacon,elder,patriarch",
+    "five clan ranks: Clansman → Inner Clansman → Deacon → Elder → Patriarch/Matriarch");
+  for (const r of D.CLAN_RANKS) assert(["minRealm", "minContrib", "minStanding", "minAge"].every(k => Number.isFinite(r[k])), `clan rank ${r.key} carries its requirements`);
+  assert(D.clanRankName(4, "female") === "Matriarch" && D.clanRankName(4, "male") === "Patriarch", "rank 4 is Patriarch/Matriarch by sex");
+  const peasant = L.bornCharacter(new E.RNG(200001), "Han Shu", "male", { backgroundKey: "peasant" });
+  const martial = L.bornCharacter(new E.RNG(200002), "Wu Lan", "female", { backgroundKey: "martial" });
+  assert(E.ensureClan(peasant).memberRank === 0 && E.ensureClan(martial).memberRank === 1, "humble houses start rank 0; martial houses rank 1");
+  assert(E.clanRankOf(martial) === 0, "a martial-born child is only a Clansman while under 14");
+  martial.age = 14;
+  assert(E.clanRankOf(martial) === 1, "the Inner Clansman rank takes hold at 14");
+  // Rank 0 may remit, worship & patrol for contribution — but not touch the vault, treasury, hall or diplomacy.
+  peasant.age = 20; peasant.realm = 2; peasant.awakened = true; peasant.spiritStones = 5000;
+  const pc = E.ensureClan(peasant); pc.wealth = 500;
+  for (const a of ["remit", "worship", "patrol"]) assert(E.canClanAction(peasant, a), `rank 0 may ${a}`);
+  for (const a of ["vault", "nurtureKinsman", "drawClanTreasury", "hostClanAwakening", "upgradeClanHall", "recruitClanProdigy", "clanDiplomacy", "resolveClanDuel", "marriage_pact", "hallTier3"])
+    assert(!E.canClanAction(peasant, a), `rank 0 may NOT ${a}`);
+  assert(E.CLAN_ACTION_MIN_RANK.vault === 1 && E.CLAN_ACTION_MIN_RANK.drawClanTreasury === 2 && E.CLAN_ACTION_MIN_RANK.clanDiplomacy === 3 && E.CLAN_ACTION_MIN_RANK.marriage_pact === 4,
+    "CLAN_ACTION_MIN_RANK encodes the vault/treasury/diplomacy/marriage tiers");
+  assert(!E.upgradeClanHall(peasant).ok && !E.drawClanTreasury(peasant).ok && !E.hostClanAwakening(peasant, new E.RNG(1)).ok, "engine refuses gated clan actions at rank 0");
+  assert(!E.clanDiplomacy(peasant, D.RIVAL_CLANS[0].key, "gift", new E.RNG(1)).ok && !E.resolveClanDuel(peasant, D.RIVAL_CLANS[0].key, true).ok, "engine refuses diplomacy & duels at rank 0");
+  const c0 = pc.contribution;
+  E.clanAction(peasant, "remit");
+  assert(pc.contribution === c0 + 16, `remitting earns contribution (${c0} -> ${pc.contribution})`);
+  pc.lastAided = null; E.clanAction(peasant, "patrol");
+  assert(pc.contribution === c0 + 38, "patrolling the borders earns contribution");
+  assert(E.ancestralWorship(peasant, new E.RNG(2)).ok && pc.contribution > c0 + 38, "worship earns contribution at rank 0");
+  // Promotion needs contribution, realm, standing and age.
+  pc.contribution = 0;
+  assert(!E.promoteClanRank(peasant).ok, "promotion refused without contribution");
+  pc.contribution = 130; pc.standing = 30;
+  assert(E.promoteClanRank(peasant).ok && pc.memberRank === 1 && E.promoteClanRank(peasant).ok && pc.memberRank === 2, "contribution, realm & standing earn promotion to Deacon");
+  assert(!E.promoteClanRank(peasant).ok && pc.memberRank === 2, "Elder needs realm 3 & 300 contribution");
+  assert(E.canClanAction(peasant, "drawClanTreasury") && E.drawClanTreasury(peasant).ok, "a Deacon may draw the treasury stipend");
+  assert(!E.upgradeClanHall(peasant).ok, "a Deacon may not raise the hall");
+  // Clan leadership is age-gated: a held rank lapses for the young.
+  const kid = structuredClone(peasant); kid.age = 12;
+  assert(!E.canClanAction(kid, "drawClanTreasury") && /too young/.test(E.clanActionLockReason(kid, "drawClanTreasury")), "clan leadership is barred to a 12-year-old");
+  // The heir takes up the headship.
+  const heirSrc = L.bornCharacter(new E.RNG(200003), "Lin Feng", "male", { backgroundKey: "noble" });
+  heirSrc.age = 50; heirSrc.realm = 4; heirSrc.awakened = true;
+  E.ensureClan(heirSrc).contribution = 222;
+  const heirKid = { nid: 99601, name: "Lin Yue", kin: "Daughter", sex: "female", role: "family", alive: true, born: 30,
+    geno: { rootKey: "dual", physiqueKey: "ordinary", appearanceKey: "comely", comprehension: 30, constitution: 30, soul: 30, luck: 30, charm: 30, potential: 70, imperialBlood: false } };
+  heirSrc.relationships.push(heirKid);
+  const nh = E.ensureNobility(heirSrc); nh.rank = 3; nh.courtFavor = 50; nh.mandate = 40;
+  const heir = L.succeedAsHeir(heirSrc, heirKid, new E.RNG(200004));
+  assert(heir.clan.memberRank === 4 && E.clanRankOf(heir) === 4 && E.canClanAction(heir, "marriage_pact"), "succeedAsHeir seats the heir as Patriarch/Matriarch (rank 4)");
+  assert(uiSrc.includes("Seek Promotion 晋升") && uiSrc.includes('lock("upgradeClanHall")') && uiSrc.includes("E.clanActionLockReason(c, action)"), "openClanHall shows rank locks and a Promote action");
+
+  /* ---------- 2. Nobility & the Imperial Court ---------- */
+  assert(D.NOBILITY_RANKS.length === 8 && D.NOBILITY_RANKS[0].name === "Commoner" && D.NOBILITY_RANKS[7].name === "Imperial Sovereign", "eight peerage ranks Commoner..Imperial Sovereign");
+  assert(D.IMPERIAL_DECREES.length >= 5 && D.IMPERIAL_DECREES.every(d => d.key && d.minRank >= 1 && d.cooldown > 0), "imperial decrees are well-formed");
+  const royal = L.bornCharacter(new E.RNG(200010), "Long Xuan", "male", { backgroundKey: "royal" });
+  const noble = L.bornCharacter(new E.RNG(200011), "Su Ying", "female", { backgroundKey: "noble" });
+  const fallen = L.bornCharacter(new E.RNG(200012), "Gu Chen", "male", { backgroundKey: "fallen" });
+  const commoner = L.bornCharacter(new E.RNG(200013), "Zhang San", "male", { backgroundKey: "peasant" });
+  const keys = ["rank", "imperialBlood", "formerNoble", "fiefLocId", "courtFavor", "mandate", "lastCourtAge", "lastTaxAge", "lastDecreeAge", "taxMode"];
+  for (const ch of [royal, noble, fallen, commoner]) assert(keys.every(k => Object.hasOwn(ch.nobility, k)), `${ch.backgroundKey} carries the full nobility record`);
+  assert(royal.nobility.imperialBlood && royal.nobility.rank === 2 && royal.nobility.courtFavor === 35 && royal.nobility.mandate === 20, "royal: imperial blood, Viscount, 35 favour, 20 mandate");
+  assert(noble.nobility.rank === 1 && noble.nobility.courtFavor === 15 && noble.nobility.fiefLocId != null, "noble: Baron with a fief and 15 favour");
+  assert(fallen.nobility.formerNoble && fallen.nobility.rank === 0, "fallen house: formerNoble commoner");
+  assert(commoner.nobility.rank === 0 && !commoner.nobility.imperialBlood, "peasant: a plain commoner");
+  const mandateRoyal = L.bornCharacter(new E.RNG(200010), "Long Xuan", "male", { backgroundKey: "royal", destinyKey: "imperial_mandate" });
+  assert(mandateRoyal.nobility.courtFavor > royal.nobility.courtFavor && mandateRoyal.nobility.mandate > royal.nobility.mandate, "imperial_mandate lifts favour & mandate by 25%");
+  // Court is age-gated.
+  royal.age = 10;
+  assert(!E.attendImperialCourt(royal, new E.RNG(3)).ok && !E.courtAccess(royal).ok, "the Imperial Court refuses a child under 14");
+  royal.age = 20; royal.realm = 3; royal.awakened = true; royal.spiritStones = 2000;
+  commoner.age = 20; commoner.realm = 1;
+  assert(!E.attendImperialCourt(commoner, new E.RNG(3)).ok, "an untitled low-realm commoner cannot enter court");
+  const favBefore = royal.nobility.courtFavor;
+  assert(E.attendImperialCourt(royal, new E.RNG(4)).ok && royal.nobility.courtFavor > favBefore - 6, "attending court earns favour");
+  assert(!E.attendImperialCourt(royal, new E.RNG(4)).ok, "court once per year");
+  royal.nobility.courtFavor = 120;
+  assert(E.petitionPeerage(royal).ok && royal.nobility.rank === 3, "petitionPeerage raises Viscount → Earl");
+  assert(!E.petitionPeerage(royal).ok && royal.nobility.rank === 3, "Marquis demands Golden Core");
+  const sBefore = royal.spiritStones;
+  assert(E.collectFiefTax(royal, "heavy").ok && royal.spiritStones > sBefore && royal.nobility.taxMode === "heavy", "collectFiefTax pays the fief's levy");
+  assert(!E.collectFiefTax(royal).ok, "the fief is taxed once a year");
+  assert(E.issueImperialDecree(royal, "grain_relief").ok && !E.issueImperialDecree(royal, "grain_relief").ok, "decrees issue then cool down");
+  assert(!E.issueImperialDecree(royal, "dragon_rite").ok, "a decree above your rank is refused");
+  // Dragon Qi: single bonus on cultivation & breakthroughs.
+  const dq = E.nobilityDragonQiBonus(royal);
+  assert(dq.cult > 0 && dq.breakthrough > 0 && dq.breakthrough < dq.cult, "Dragon Qi grants a cultivation and a smaller breakthrough bonus");
+  const plainTwin = structuredClone(royal); plainTwin.nobility = { ...plainTwin.nobility, rank: 0, imperialBlood: false };
+  assert(E.cultivationSpeed(royal) > E.cultivationSpeed(plainTwin), "Dragon Qi quickens cultivationSpeed");
+  assert(E.breakthroughChance(royal) >= E.breakthroughChance(plainTwin), "Dragon Qi steadies breakthroughChance");
+  const ratio = E.cultivationSpeed(royal) / E.cultivationSpeed(plainTwin);
+  assert(Math.abs(ratio - 1) < E.nobilityDragonQiBonus(royal).cult + 0.001, `Dragon Qi is single-stacked (×${ratio.toFixed(3)})`);
+  // Dragon Throne.
+  assert(!E.claimDragonThrone(royal).ok, "the Dragon Throne is out of reach for an Earl");
+  Object.assign(royal.nobility, { rank: 6, courtFavor: 150, mandate: 90 }); royal.realm = 6; royal.age = 40;
+  assert(E.claimDragonThrone(royal).ok && royal.nobility.rank === 7 && royal.titles.includes("Imperial Sovereign"), "claimDragonThrone crowns an Imperial Sovereign");
+  // Yearly fief tick through ageUp; State Preceptor link.
+  const lord = L.bornCharacter(new E.RNG(200014), "Su Lord", "male", { backgroundKey: "noble" });
+  lord.age = 30; lord.awakened = true; lord.world.npcs = [];
+  const stLord = lord.spiritStones; L.ageUp(lord, new E.RNG(200015));
+  assert(lord.nobility.lastTaxAge === lord.age && lord.spiritStones >= stLord, "the yearly tick gathers the fief levy");
+  const sage = L.bornCharacter(new E.RNG(200016), "Bai Sage", "male", { backgroundKey: "peasant" });
+  sage.realm = 4; sage.age = 60; sage.awakened = true;
+  E.acceptStatePreceptor(sage);
+  assert(sage.statePreceptor && sage.nobility.courtFavor >= 20 && E.courtAccess(sage).ok, "a State Preceptor gains court favour & access");
+  assert(heir.nobility.rank === 3 && heir.nobility.courtFavor === 30 && heir.nobility.mandate === 28, "succeedAsHeir passes the peerage & a share of favour/mandate");
+  const legacy = { name: "Old Noble", age: 30, maxAge: 80, realm: 2, stage: 0, qi: 0, hp: 60, maxHp: 60, health: 90, happiness: 70, spiritStones: 50, herbs: 5, pills: 0, artifacts: [], techniques: ["basic_breathing"], relationships: [], log: [], backgroundKey: "royal" };
+  E.migrateSave(legacy);
+  assert(legacy.nobility && legacy.nobility.imperialBlood && legacy.nobility.rank === 2, "migrateSave backfills nobility from the background");
+  assert(uiSrc.includes("function openNobilityCourt(") && /\bnobility: \[/.test(uiSrc) && /\bclanRank: \[/.test(uiSrc), "openNobilityCourt UI and Glossary nobility/clanRank entries exist");
+  assert(!swSrc.includes("nineheavens-v86"), "sw.js cache version bumped");
+
+  /* ---------- 3. Child genetics ---------- */
+  const great = { rootKey: "chaos", physiqueKey: "dragon", appearanceKey: "peerless", comprehension: 60, constitution: 60, soul: 60, luck: 55, charm: 55, destinyKey: "sword_embryo", bloodlineKey: D.BLOODLINES[0].key, bloodlinePurity: 80, imperialBlood: true };
+  const poor = { rootKey: "waste", physiqueKey: "ordinary", appearanceKey: "plain", comprehension: 12, constitution: 12, soul: 12, luck: 12, charm: 12, destinyKey: null };
+  let gp = 0, pp = 0, gt = 0, pt = 0, gPhys = 0, pPhys = 0, gComp = 0, pComp = 0, gBlood = 0;
+  const N = 300;
+  for (let i = 0; i < N; i++) {
+    const a = E.inheritGenome(great, great, new E.RNG(201000 + i));
+    const b = E.inheritGenome(poor, poor, new E.RNG(201000 + i));
+    gp += a.potential; pp += b.potential; gt += D.ROOT_TIER[a.rootKey] || 0; pt += D.ROOT_TIER[b.rootKey] || 0;
+    gPhys += a.physiqueKey !== "ordinary"; pPhys += b.physiqueKey !== "ordinary"; gComp += a.comprehension; pComp += b.comprehension;
+    gBlood += !!a.bloodlineKey;
+    assert(a.potential >= 0 && a.potential <= 100 && b.potential >= 0 && b.potential <= 100, "potential stays within 0..100");
+    assert(a.imperialBlood === true && b.imperialBlood === false, "imperial blood passes down");
+  }
+  assert(gp / N > pp / N + 25, `fine parents lift Genetic Potential (${(gp / N).toFixed(1)} vs ${(pp / N).toFixed(1)})`);
+  assert(gt / N > pt / N + 3, `fine parents lift root tier (${(gt / N).toFixed(2)} vs ${(pt / N).toFixed(2)})`);
+  assert(gPhys > pPhys * 3, `fine parents pass special physiques (${gPhys} vs ${pPhys})`);
+  assert(gComp > pComp, "fine parents lift inherited attributes");
+  assert(gBlood > N * 0.6, `a bloodline carried by both parents usually runs true (${gBlood}/${N})`);
+  assert(typeof D.geneticPotentialLabel(90) === "string" && D.geneticPotentialLabel(90) !== D.geneticPotentialLabel(5), "geneticPotentialLabel distinguishes tiers");
+  const pg = E.playerGenome(royal);
+  assert(Number.isFinite(pg.potential) && pg.imperialBlood === true && "bloodlineKey" in pg, "playerGenome carries potential, bloodline & imperial blood");
+  // advanceNpc reads the inherited genome.
+  const mk = (geno, extra = {}) => Object.assign({ name: "K", role: "family", alive: true, realm: 0, stage: 0, age: 10, maxAge: 80, geno, ...extra });
+  const rootlessPlain = mk({ ...poor, rootKey: "none", physiqueKey: "ordinary" });
+  const rootlessTitan = mk({ ...poor, rootKey: "none", physiqueKey: "titan" }, { physiqueKey: "titan" });
+  for (let y = 0; y < 400; y++) { E.advanceNpc(rootlessPlain, new E.RNG(202000 + y)); E.advanceNpc(rootlessTitan, new E.RNG(202000 + y)); }
+  assert(rootlessPlain.realm === 0 && rootlessTitan.realm >= 1, `a body physique lets a rootless child climb (${rootlessTitan.realm}) while a plain rootless one cannot`);
+  const capBase = E.npcRealmCap(mk({ ...poor, rootKey: "triple" }));
+  const capGifted = E.npcRealmCap(mk({ ...poor, rootKey: "triple", bloodlineKey: D.BLOODLINES[0].key, destinyKey: "sword_embryo", potential: 90 }));
+  assert(capGifted > capBase, `bloodline, destiny & potential raise the realm ceiling (${capBase} → ${capGifted})`);
+  assert(E.npcGeneticSpeed(mk({ ...great, potential: 90 })) > E.npcGeneticSpeed(mk({ ...poor, potential: 10 })), "inherited gifts quicken an NPC's cultivation");
+  // A child auto-awakens at 6, revealing root, physique, potential & traits.
+  const parent = L.bornCharacter(new E.RNG(203000), "Mu Qing", "female", { backgroundKey: "noble" });
+  parent.age = 30; parent.awakened = true; parent.world.npcs = [];
+  const babe = { name: "Mu Xiao", kin: "Son", sex: "male", role: "family", affinity: 70, alive: true, born: 25, power: 1,
+    geno: E.inheritGenome(great, great, new E.RNG(203001)) };
+  parent.relationships.push(babe);
+  let awakenText = null;
+  for (let y = 0; y < 3 && !babe._awakened; y++) {
+    const { events } = L.ageUp(parent, new E.RNG(203010 + y));
+    const ev = events.find(e => /^child_awaken_/.test(e.id));
+    if (ev) awakenText = ev.text.join(" ");
+  }
+  assert(babe._awakened && L.childAge(parent, babe) === 6 && babe.realm === 0, "a child awakens automatically at age 6 and begins cultivating");
+  assert(awakenText && /Genetic Potential/.test(awakenText) && awakenText.includes(String(babe.geno.potential)), "the awakening reveals the child's Genetic Potential");
+  assert(uiSrc.includes('"Genetic Potential"') && uiSrc.includes("E.inheritedTraits(n.geno)"), "the child dossier shows genetics");
+  assert(heir.geneticPotential === 70 && heir.comprehension >= 30, "succeedAsHeir carries the child's Genetic Potential");
+
+  /* ---------- 4. Mortal-majority world ---------- */
+  assert(D.MORTAL_OCCUPATIONS.length >= 10 && D.MORTAL_OCCUPATIONS.every(o => o.key && o.name && o.weight > 0), "mortal occupations are well-formed");
+  const wc = L.bornCharacter(new E.RNG(204000), "Watcher", null);
+  const pop = wc.world.npcs, locs = wc.world.locations;
+  assert(locs.length === 30 && pop.length >= 750, `30 locations with a population of ${pop.length} (>= 750)`);
+  const mortals = pop.filter(n => E.isMortalNpc(n));
+  assert(mortals.every(n => n.role === "mortal" && n.isMortal && n.realm === 0 && n.maxAge >= 60 && n.maxAge <= 85 && n.occupation), "mortals: role mortal, realm 0, lifespan 60-85, an occupation");
+  const settleIds = new Set(locs.filter(l => W.LOC_TYPES[l.type]?.settle && l.type !== "sect").map(l => l.id));
+  const settlers = pop.filter(n => settleIds.has(n.home) && n.role !== "genius" && !n.sectKey);   // a sect's own disciples are not townsfolk
+  const share = settlers.filter(n => E.isMortalNpc(n)).length / settlers.length;
+  assert(share >= 0.72 && share <= 0.88, `non-sect settlements are ~75-85% mortal (got ${(share * 100).toFixed(1)}%)`);
+  const wanderers = pop.filter(n => n.role === "genius").length;
+  assert(wanderers >= 14 && wanderers <= 18, `only ~14-18 wandering geniuses (got ${wanderers})`);
+  for (const sect of D.SECTS) {
+    const seat = locs.find(l => l.sectKey === sect[0]);
+    if (seat) assert(pop.filter(n => n.sectKey === sect[0] && !E.isMortalNpc(n)).length >= 40, `sect ${sect[0]} stays richly populated`);
+  }
+  const st = E.rankboardStanding(wc);
+  assert(st.worldTotal === pop.filter(n => n.alive && !E.isMortalNpc(n)).length + 1 && st.ranked.every(r => r.you || !E.isMortalNpc(r.ref)), "mortals are excluded from the Heaven Board");
+  wc.awakened = true; wc.age = 30; wc.realm = 3;
+  const m0 = mortals[0]; wc.location = m0.home;
+  assert(!L.denizenActions(wc, m0).some(a => a.id === "challenge"), "a mortal cannot be challenged to a cultivator's duel");
+  assert(E.advanceNpc(m0, new E.RNG(5)) === null && m0.realm === 0, "mortals never cultivate");
+  for (let y = 0; y < 30; y++) E.simulateSociety(wc, new E.RNG(204100 + y));
+  assert(wc.world.npcs.filter(n => E.isMortalNpc(n)).every(n => !(n.bonds || []).length && !n.deeds && !n.demonic), "mortals stay out of the cultivators' feuds, duels and demonic falls");
+  const mortalsBefore = wc.world.npcs.filter(n => n.alive && E.isMortalNpc(n)).length;
+  for (let y = 0; y < 90; y++) E.agePopulation(wc, new E.RNG(204200 + y));
+  const mortalsAfter = wc.world.npcs.filter(n => n.alive && E.isMortalNpc(n)).length;
+  assert(mortalsAfter === mortalsBefore && wc.world.npcs.some(n => E.isMortalNpc(n) && n.nid >= pop.length),
+    `dead mortals are succeeded by mortals (${mortalsBefore} -> ${mortalsAfter} after 90 years)`);
+  assert(uiSrc.includes("kindBadgeHtml") && uiSrc.includes('label: "Mortals"') && uiSrc.includes('label: "Cultivators"'), "ui.js badges Mortals vs Cultivators");
+
+  /* ---------- 5. Weapon-gated techniques ---------- */
+  assert(Object.keys(D.WEAPON_TYPES).join() === "sword,saber,spear,whip,axe,scythe", "six weapon families");
+  const exp = { azure_sword: "sword", bronze_saber: "saber", green_spear: "spear", python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe", thunder_halberd: "spear" };
+  for (const [k, t] of Object.entries(exp)) assert(D.weaponTypeOf(k) === t, `${k} is a ${t}`);
+  for (const row of D.ARTIFACTS.filter(a => a[2] === "weapon")) assert(D.WEAPON_TYPES[D.weaponTypeOf(row[0])], `weapon ${row[0]} has a weapon family`);
+  assert(D.weaponTypeOf("jade_pendant_x", ["x", "Moon Scythe", "weapon"]) === "scythe" && D.weaponTypeOf(null, ["x", "Frost Blade", "weapon"]) === "saber"
+    && D.weaponTypeOf(null, ["x", "Ember Lance", "weapon"]) === "spear" && D.weaponTypeOf(null, ["x", "Odd Weapon", "weapon", "Mortal", {}, "", null, "whip"]) === "whip",
+    "forged weapons infer their family from name or weaponType");
+  assert(D.weaponTypeOf(null, ["x", "Robe", "robe"]) === null, "non-weapons have no weapon family");
+  assert(D.TECH_WEAPON_REQ.sword_rain === "sword" && D.TECH_WEAPON_REQ.flowing_light === "sword" && D.TECH_WEAPON_REQ.azure_formation === "sword"
+    && D.TECH_WEAPON_REQ.heavensword_myriad === "sword" && D.TECH_WEAPON_REQ.heaven_slash === "saber" && D.TECH_WEAPON_REQ.soul_reap === "scythe", "TECH_WEAPON_REQ maps the six weapon arts");
+  assert(C.skillWeaponReq(C.SKILLS.palm || C.SKILLS.strike) === null && C.skillWeaponReq(C.SKILLS.sword_rain) === "sword" && C.skillWeaponReq(C.SKILLS.soul_reap) === "scythe", "spell/palm/body arts need no weapon");
+  const sw = L.bornCharacter(new E.RNG(205000), "Jian", null);
+  sw.awakened = true; sw.realm = 4; sw.techniques = ["basic_breathing", "sword_rain", "soul_reap", "heaven_slash"];
+  const unarm = ch => { E.ensureEquipment(ch); delete ch.equipment.weapon; ch.equippedArtifact = null; E.ensureEquipment(ch); };
+  unarm(sw);
+  assert(E.equippedWeaponType(sw) === null && C.skillWeaponBlocked(sw, C.SKILLS.sword_rain), "bare-handed, a sword art is blocked");
+  const B1 = C.createBattle(sw, C.makeEnemy(sw, new E.RNG(205001), { factor: 0.3 }), new E.RNG(205002), {});
+  const swAct = B1.actions().find(a => a.id === C.SKILLS.sword_rain.id);
+  assert(swAct.disabled && /Needs Sword/.test(swAct.needs), "battle menu disables a blocked art with 'Needs Sword'");
+  const qi0 = B1.player.qi; const r1 = B1.act(C.SKILLS.sword_rain.id);
+  assert(r1.lines.some(l => /Needs Sword/.test(l)) && B1.player.qi >= qi0 - 1, "a blocked art falls back on a basic strike without spending its qi");
+  armWith(sw, "azure_sword");
+  assert(E.equippedWeaponType(sw) === "sword" && !C.skillWeaponBlocked(sw, C.SKILLS.sword_rain) && C.skillWeaponBlocked(sw, C.SKILLS.soul_reap) && C.skillWeaponBlocked(sw, C.SKILLS.heaven_slash),
+    "a sword unlocks sword arts but not saber/scythe arts");
+  armWith(sw, "blood_scythe");
+  assert(!C.skillWeaponBlocked(sw, C.SKILLS.soul_reap) && C.skillWeaponBlocked(sw, C.SKILLS.sword_rain), "a scythe unlocks Soul-Reaping");
+  // Grid combat enforces it too.
+  unarm(sw);
+  const GB = G.createGridBattle(sw, { enemies: [C.makeEnemy(sw, new E.RNG(205003), { factor: 0.3 })], danger: 0 }, new E.RNG(205004));
+  let gst = G.advance(GB); while (!gst.over && GB.cur.side !== "player") gst = G.endPlayerTurn(GB);
+  if (!GB.over) {
+    const foe = GB.units.find(u => u.side === "enemy" && u.alive);
+    const res = G.playerAct(GB, C.SKILLS.sword_rain, foe.x, foe.y);
+    assert(res.lines.some(l => /Needs Sword/.test(l)), "grid combat refuses a sword art bare-handed");
+  }
+  assert(uiSrc.includes("C.skillWeaponBlocked(c, s)") && uiSrc.includes("cs-weapon-lock"), "ui.js disables weapon-blocked skills with a 'Needs …' tag");
+  const forger = L.bornCharacter(new E.RNG(205010), "Smith", null);
+  forger.realm = 4; forger.spiritStones = 5000; forger.herbs = 20; forger.specialties = { cloud_jade: 2 };
+  E.forgeArtifact(forger, new E.RNG(205011), "cloud_jade", "weapon", "Storm Scythe");
+  const fk = forger.artifacts[forger.artifacts.length - 1];
+  assert(D.weaponTypeOf(fk, E.artifactMeta(forger, fk)) === "scythe", "a forged 'Storm Scythe' is a scythe");
+
+  /* ---------- 6. Social age gating ---------- */
+  const SA = D.SOCIAL_ACTION_AGE_MIN;
+  assert(SA.talk === 0 && SA.guidance === 5 && SA.spar === 6 && SA.gift === 8 && SA.harsh === 10 && SA.duel === 12 && SA.court === 16 && SA.teach === 16 && SA.trychild === 18, "SOCIAL_ACTION_AGE_MIN thresholds");
+  const tot = L.bornCharacter(new E.RNG(206000), "Little Bao", null);
+  const mom = tot.relationships.find(n => n.role === "family" && n.alive) || (tot.relationships.push({ name: "Mother", role: "family", kin: "Mother", affinity: 60, alive: true, realm: 2, power: 5 }), tot.relationships[tot.relationships.length - 1]);
+  tot.age = 3;
+  const acts3 = L.relationActions(tot, mom).map(a => a.id);
+  assert(acts3.includes("talk") && !acts3.includes("gift") && !acts3.includes("harsh") && !acts3.includes("guidance"), `a toddler can only talk (${acts3})`);
+  assert(/babble|toddle|squeal|sleep/.test(L.doRelationAction(tot, mom, "talk", new E.RNG(1)).join(" ")), "an infant's talk is infant prose");
+  assert(/too young/i.test(L.doRelationAction(tot, mom, "gift", new E.RNG(1)).join(" ")), "doRelationAction refuses a gift from a 3-year-old");
+  tot.age = 10;
+  const acts10 = L.relationActions(tot, mom).map(a => a.id);
+  assert(acts10.includes("gift") && acts10.includes("harsh"), "a 10-year-old may give gifts and speak harshly");
+  const foe = { name: "Bully", role: "enemy", affinity: -50, alive: true, power: 3, realm: 0 };
+  assert(!L.relationActions(tot, foe).some(a => a.id === "duel"), "a 10-year-old cannot duel");
+  tot.age = 12;
+  assert(L.relationActions(tot, foe).some(a => a.id === "duel"), "duels open at 12");
+  const sweet = { name: "Lan", role: "companion", affinity: 70, alive: true, power: 2 };
+  tot.age = 15;
+  assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
+}
+
 function testPolishInvariants() {
   const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const iconsSrc = readFileSync(new URL("../web/icons.js", import.meta.url), "utf8");
@@ -4443,6 +4703,7 @@ try {
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
+  test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

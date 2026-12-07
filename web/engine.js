@@ -587,6 +587,7 @@ export function migrateSave(c, rng = new RNG()) {
     c.daoHeart ??= Math.round((c.soul || 30) * 0.25);
     const defaults = newCharacter();
     for (const [field, value] of Object.entries(defaults)) {
+      if (field === "nobility") continue;          // derived from the background by ensureNobility below
       if (c[field] === undefined || (typeof value === "number" && !Number.isFinite(c[field]))) c[field] = value;
     }
     c.root ??= rollRoot(rng, "none");

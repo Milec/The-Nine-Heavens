@@ -42,6 +42,8 @@ const GLOSSARY = {
   realm: ["Realm 境界", "Your cultivation stage — from Mortal up the eleven realms to Immortal Ascension. Each realm lengthens your lifespan."],
   abode: ["Cave Abode 洞府", "A home on a spirit vein that yields herbs and stones, boosts cultivation, and unlocks seclusion. Manage it in Pursuits → Cave Abode."],
   body: ["Body Cultivation 炼体", "A path parallel to qi: temper your flesh into something monstrous. It needs no spiritual root — the salvation of the rootless — and stacks atop qi cultivation. Driven by Constitution and physique, it grants raw power, stamina, damage-reduction and long life. Temper it from the Cultivate tab."],
+  clanRank: ["Clan Rank 族中地位", "Your place in your own house: Clansman → Inner Clansman → Deacon → Elder → Patriarch/Matriarch. Remitting stones, worship, patrols and other deeds earn contribution; promotion also needs realm, clan standing and age. The vault opens to Inner Clansmen, the treasury and kinsmen to Deacons, hall-raising and diplomacy to Elders, and marriage pacts and the Grand Manor to the head of the house. Clan leadership (Deacon+) opens at 16."],
+  nobility: ["Nobility & Imperial Court 爵位朝堂", "The mortal dynasty's peerage: Commoner → Baron → Viscount → Earl → Marquis → Duke → Prince-Regent → Imperial Sovereign. Attend court (from age 14) to earn favour, petition for higher titles, tax your fief and issue decrees. Every rank draws on the dynasty's Dragon Qi (龙气), lending a single bonus to cultivation speed and breakthroughs; imperial blood and a high mandate deepen it."],
   clan: ["Ancestral Clan 世家", "Your generational noble house. Upgrade your Ancestral Hall, store heirlooms in the Clan Vault, mentor Clan Prodigies, forge Marriage Alliances, and pass your dynasty down to your heirs."],
   bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened in Cultivate → Ascend & Legacy and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
   grotto: ["Pocket Grotto 洞天", "A folded inner cave-heaven inside your Cave Abode that dilates time for seclusion, accelerates spirit gardens, nurtures beasts, and suppresses foes in battle."],
@@ -1301,7 +1303,9 @@ function openPeople(filter = "All") {
           ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
         ]));
         const cg = leafGrid(w);
-        cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : "hall upgrades, kinsmen, heirloom vault & noble houses", () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
+        cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : `${D.clanRankName(E.clanRankOf(c), c.sex)} · hall, kinsmen, vault & noble houses`, () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
+        const acc = E.courtAccess(c);
+        cg.mk("Imperial Court 朝堂", acc.ok ? `${E.nobilityRankName(c)} · peerage, fief & decrees` : `🔒 ${acc.reason}`, () => openNobilityCourt("Court"), { full: true });
         if (c.realm >= 4) {
           if (!c.statePreceptor) {
             cg.mk("Accept State Preceptor 国师", "mortal court homage · +20 💎/yr", () => { logMessages(E.acceptStatePreceptor(c)); renderProfile(); openPeople(filter); }, { full: true });
@@ -1320,10 +1324,12 @@ function openPeople(filter = "All") {
       } else if (filter === label) body.appendChild(el("p", "note", `No living ${label.toLowerCase()} yet.`));
     }
     if (filter === "All") {
-      const here = (c.world?.npcs || []).filter(n => n.alive && n.home === c.location)
-        .sort((a, b) => (b.power || 0) - (a.power || 0));
+      const residents = (c.world?.npcs || []).filter(n => n.alive && n.home === c.location);
+      const here = residents.filter(n => !E.isMortalNpc(n)).sort((a, b) => (b.power || 0) - (a.power || 0));
+      const mortalsHere = residents.length - here.length;
       if (here.length) {
         const locals = menuSection(body, "Cultivators Here");
+        if (mortalsHere) locals.appendChild(el("p", "note", `${kindBadgeHtml({ isMortal: true })} ${mortalsHere} mortals also live here — farmers, artisans and merchants who never touch qi.`));
         here.slice(0, 6).forEach(n => locals.appendChild(denizenRow(n)));
         if (here.length > 6) {
           const more = el("button", "mbtn full", `See all ${here.length} local cultivators`);
@@ -1406,10 +1412,18 @@ function openPerson(n) {
     if (n.geno && !hidden) {
       cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root"]);
       const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique"]);
+      if (isChild) {
+        const pot = Number.isFinite(n.geno.potential) ? n.geno.potential : E.genomeQuality(n.geno);
+        cult.push(["Genetic Potential", `${pot}/100 · ${D.geneticPotentialLabel(pot)}`]);
+        const traits = E.inheritedTraits(n.geno).filter(t => t !== rootName(n.geno.rootKey) && t !== ph);
+        if (traits.length) cult.push(["Inherited Traits", traits.join(", ")]);
+        cult.push(["Realm Ceiling", D.REALMS[E.npcRealmCap(n)]?.[0] || "Mortal"]);
+      }
     } else if (isChild && hidden) {
       cult.push(["Spiritual Root", "Unrevealed (awakens at 6)", "root"]);
+      cult.push(["Genetic Potential", "Unrevealed until the Awakening"]);
     }
-    if (n.realm != null && !isChild) cult.push(["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"]);
+    if (n.realm != null && (!isChild || n._awakened)) cult.push(["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"]);
     if (n.techniques && n.techniques.length > 1 && !hidden) {
       const arts = n.techniques.filter(t => t !== "basic_breathing").map(t => D.TECHNIQUES[t][0]);
       if (arts.length) cult.push(["Arts", arts.join(", ")]);
@@ -1519,7 +1533,11 @@ function openPerson(n) {
 
 // A world denizen — a population NPC you don't personally know. Tapping the row
 // opens a read-only dossier (you have no relationship actions with a stranger).
-const DENIZEN_ROLE_LABEL = { sectmaster: "Sect Master", elder: "Elder", disciple: "Sect Disciple", rogue: "Rogue Cultivator", genius: "Wandering Genius", world: "Cultivator" };
+const DENIZEN_ROLE_LABEL = { sectmaster: "Sect Master", elder: "Elder", disciple: "Sect Disciple", rogue: "Rogue Cultivator", genius: "Wandering Genius", world: "Cultivator", scholar: "Academy Scholar", recluse: "Recluse", mortal: "Mortal" };
+// A small badge telling the realm's mortal majority apart from its rare cultivators.
+const kindBadgeHtml = n => E.isMortalNpc(n)
+  ? `<span class="kind-badge mortal" title="A mortal — no qi, no realm">凡 Mortal</span>`
+  : `<span class="kind-badge cultivator" title="A cultivator">修 Cultivator</span>`;
 // How an NPC-to-NPC bond reads in a dossier's Ties (缘) list.
 const BOND_LABEL = {
   rival: { label: "Rival", glyph: "fist", tint: "" }, nemesis: { label: "Sworn enemy", glyph: "flame", tint: "tint-jade" },
@@ -1538,10 +1556,13 @@ function npcAttrRows(n) {
   });
 }
 function denizenRow(n) {
-  const row = el("div", "listrow");
-  const sub = `${(n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
+  const mortal = E.isMortalNpc(n);
+  const row = el("div", "listrow" + (mortal ? " mortal-row" : ""));
+  const sub = mortal
+    ? `${n.occupation || "Commoner"}${n.age != null ? ` · age ${n.age}` : ""}`
+    : `${(n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
   row.innerHTML = `<div class="lr-ava ${n.demonic ? "tint-jade" : n.sectKey ? "tint-gold" : ""}">${portraitForNpc(n, n.name, "", { compact: true })}</div><div class="lr-main">
-    <div class="lr-title">${escapeHtml(n.name)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
+    <div class="lr-title">${escapeHtml(n.name)} ${kindBadgeHtml(n)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
   row.onclick = () => openDenizen(n);
   return row;
 }
@@ -1557,6 +1578,7 @@ function openDenizen(n) {
     const arts = (n.techniques || []).filter(t => t !== "basic_breathing").map(t => D.TECHNIQUES[t][0]);
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
+      ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
       ["Standing", (n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
       ["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"],
@@ -3584,9 +3606,10 @@ function openLocationCard(id) {
     const denizens = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.home === id)
       .sort((a, b) => (b.power || 0) - (a.power || 0));
     if (denizens.length) {
+      const mortalCount = denizens.filter(n => E.isMortalNpc(n)).length;
       const hdr = loc.sectKey && D.SECT_BY_KEY[loc.sectKey]
         ? `The ${D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0]} · ${denizens.length}`
-        : `Cultivators Dwelling Here · ${denizens.length}`;
+        : `Residents Here · ${denizens.length - mortalCount} cultivators · ${mortalCount} mortals`;
       body.appendChild(el("div", "section-h", hdr));
 
       const GENIUS_ROOTS = new Set(["heavenly", "swordroot", "variant", "thunderroot", "iceroot", "voidroot", "chaos"]);
@@ -3596,6 +3619,8 @@ function openLocationCard(id) {
 
       const matchTier = (n, f) => {
         if (f === "all") return true;
+        if (f === "cultivators") return !E.isMortalNpc(n);
+        if (f === "mortals") return E.isMortalNpc(n);
         if (f === "high") return isHighRealm(n);
         if (f === "geniuses") return isGenius(n);
         if (f === "locals") return isLocal(n);
@@ -3607,6 +3632,8 @@ function openLocationCard(id) {
         high: denizens.filter(isHighRealm).length,
         geniuses: denizens.filter(isGenius).length,
         locals: denizens.filter(isLocal).length,
+        cultivators: denizens.length - mortalCount,
+        mortals: mortalCount,
       };
       const PAGE_SIZE = 20;
       let tier = "all";
@@ -3615,6 +3642,8 @@ function openLocationCard(id) {
 
       const pills = pillBar(body, "Filter cultivators dwelling here", [
         { key: "all", label: "All", count: counts.all },
+        { key: "cultivators", label: "Cultivators", count: counts.cultivators },
+        { key: "mortals", label: "Mortals", count: counts.mortals },
         { key: "high", label: "High Realm", count: counts.high },
         { key: "geniuses", label: "Geniuses", count: counts.geniuses },
         { key: "locals", label: "Locals", count: counts.locals },
@@ -3641,7 +3670,7 @@ function openLocationCard(id) {
         const filtered = denizens.filter(n => {
           if (!matchTier(n, tier)) return false;
           if (!q) return true;
-          const hay = `${n.name} ${n.title || ""} ${DENIZEN_ROLE_LABEL[n.role] || ""} ${E.npcRealmName(n)}`.toLowerCase();
+          const hay = `${n.name} ${n.title || ""} ${DENIZEN_ROLE_LABEL[n.role] || ""} ${n.occupation || ""} ${E.npcRealmName(n)}`.toLowerCase();
           return hay.includes(q);
         });
         if (!filtered.length) {
@@ -6045,6 +6074,79 @@ function renderFlameMini() {
   }, T.round === 1);
 }
 
+/* 9. Nobility & the Imperial Court (爵位朝堂) — peerage, fief levies, decrees, Dragon Throne */
+function openNobilityCourt(tab = "Court") {
+  if (typeof tab !== "string") tab = "Court";
+  const c = state.c;
+  const nob = E.ensureNobility(c);
+  const row = D.NOBILITY_RANKS[nob.rank];
+  const fief = nob.fiefLocId != null ? W.locById(c, nob.fiefLocId) : null;
+  const acc = E.courtAccess(c);
+  const dq = E.nobilityDragonQiBonus(c);
+  const act = (fn, back = tab) => { const r = fn(); logMessages(r); toast(r); renderProfile(); save(); openNobilityCourt(back); };
+  openOverlay("Imperial Court 朝堂", body => {
+    segments(body, "Imperial Court", ["Court", "Fief", "Decrees"], tab, openNobilityCourt);
+    body.appendChild(infoRows([
+      ["Peerage", `${row.name} (${row.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`, "nobility"],
+      ["Court Favour · Mandate", `${nob.courtFavor} favour · ${nob.mandate}/100 mandate`],
+      ["Dragon Qi 龙气", dq.cult > 0 ? `+${Math.round(dq.cult * 100)}% cultivation · +${(dq.breakthrough * 100).toFixed(1)}% breakthrough` : "none — the dynasty does not know your name"],
+    ]));
+    if (!acc.ok) body.appendChild(el("p", "note", `🔒 The palace gates are shut to you: ${escapeHtml(acc.reason)}.`));
+    if (tab === "Fief") {
+      if (nob.rank < 1) { body.appendChild(el("p", "note", "Only a titled peer holds a fief. Earn court favour and petition for a barony.")); sheetBack(() => openNobilityCourt("Court")); return; }
+      body.appendChild(infoRows([
+        ["Fief", fief ? `${fief.name} · prosperity ${Math.round(fief.prosperity ?? 50)} · unrest ${Math.round(fief.unrest || 0)}` : "unassigned"],
+        ["Base Levy", `${row.stipend} 💎/yr · ${D.FIEF_TAX_MODES[nob.taxMode].name}`],
+      ]));
+      const pills = el("div", "w3-pills");
+      for (const m of Object.values(D.FIEF_TAX_MODES)) {
+        const b = el("button", "pill-btn" + (nob.taxMode === m.key ? " active" : ""), `${m.name} ${m.cn} ×${m.mult}`);
+        b.onclick = () => act(() => E.setFiefTaxMode(c, m.key), "Fief");
+        pills.appendChild(b);
+      }
+      body.appendChild(pills);
+      const g = leafGrid(body);
+      g.mk("Collect the Levy 征税", nob.lastTaxAge === c.age ? "already gathered this year" : `${D.FIEF_TAX_MODES[nob.taxMode].name} · mandate ${D.FIEF_TAX_MODES[nob.taxMode].mandate >= 0 ? "+" : ""}${D.FIEF_TAX_MODES[nob.taxMode].mandate}`,
+        () => act(() => E.collectFiefTax(c), "Fief"), { full: true, primary: true, disabled: nob.lastTaxAge === c.age || c.age < D.COURT_MIN_AGE });
+      body.appendChild(el("p", "note", "Uncollected levies are gathered automatically at year's end by your stewards."));
+      sheetBack(() => openNobilityCourt("Court"));
+      return;
+    }
+    if (tab === "Decrees") {
+      const cd = (nob.lastDecreeAge ?? -99);
+      for (const dec of D.IMPERIAL_DECREES) {
+        const wait = dec.cooldown - (c.age - cd);
+        const reason = nob.rank < dec.minRank ? `needs ${D.NOBILITY_RANKS[dec.minRank].name}` : c.age < D.COURT_MIN_AGE ? "too young" : wait > 0 ? `chancery ready in ${wait} yr` : (dec.stones < 0 && c.spiritStones < -dec.stones) ? `needs ${-dec.stones} 💎` : "";
+        const r = el("div", "listrow" + (reason ? " disabled" : ""));
+        r.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(dec.name)} (${escapeHtml(dec.cn)})</div><div class="lr-sub">${reason ? `🔒 ${escapeHtml(reason)}` : escapeHtml(dec.blurb)}</div></div>`;
+        if (!reason) r.onclick = () => act(() => E.issueImperialDecree(c, dec.key), "Decrees");
+        body.appendChild(r);
+      }
+      sheetBack(() => openNobilityCourt("Court"));
+      return;
+    }
+    // Court tab
+    const g = leafGrid(body);
+    g.mk("Attend Court 上朝", nob.lastCourtAge === c.age ? "already attended this year" : "+court favour & mandate", () => act(() => E.attendImperialCourt(c, state.rng)), { primary: acc.ok && nob.lastCourtAge !== c.age, disabled: !acc.ok || nob.lastCourtAge === c.age });
+    const next = D.NOBILITY_RANKS[nob.rank + 1];
+    if (next && next.rank < 7) {
+      const cost = Math.round(next.favorCost / (nob.imperialBlood ? 1.15 : 1));
+      const ready = acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
+      g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready });
+    }
+    if (nob.rank === 6) {
+      const ts = E.dragonThroneStatus(c);
+      g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: ts.ready, disabled: !ts.ready });
+    }
+    body.appendChild(el("div", "section-h", "Ranks of the Peerage 爵位"));
+    for (const r of D.NOBILITY_RANKS) {
+      const p = el("p", "note" + (r.rank === nob.rank ? " current-rank" : ""), `${r.rank === nob.rank ? "▶ " : ""}<b>${escapeHtml(r.name)}</b> (${escapeHtml(r.cn)}) — ${escapeHtml(r.blurb)}`);
+      body.appendChild(p);
+    }
+    sheetBack(() => openPeople("Family"));
+  });
+}
+
 /* 8. Ancestral Clan Hall (世家宗祠 · 4-Tab Generational Hub) & Resonance Ritual */
 function openClanHall(tab = "Overview") {
   if (typeof tab !== "string") tab = "Overview";
@@ -6054,8 +6156,12 @@ function openClanHall(tab = "Overview") {
   const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
   const nextHall = D.CLAN_HALL_BY_TIER[(clan.hallTier || 0) + 1] || null;
   const seat = W.locById(c, clan.seatLoc);
+  // Clan rank gating: each action names the rank it needs; locked ones say why.
+  const lock = action => E.clanActionLockReason(c, action);
+  const myRank = E.clanRankOf(c);
   openOverlay(`${clan.name} · Ancestral Hall 世家`, body => {
     segments(body, "Ancestral Clan Hall", ["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"], tab, openClanHall);
+    body.appendChild(el("p", "note clan-rank-strip", `<span class="clan-rank-badge r${myRank}">${escapeHtml(D.clanRankName(myRank, c.sex))} · ${escapeHtml(D.CLAN_RANKS[myRank].cn)}</span> ${clan.contribution || 0} contribution`));
 
     if (tab === "Kinsmen & Hall") {
       body.appendChild(infoRows([
@@ -6065,9 +6171,10 @@ function openClanHall(tab = "Overview") {
       ]));
       if (nextHall) {
         const afford = (clan.wealth + c.spiritStones) >= nextHall.cost;
-        const ub = el("button", "mbtn full" + (afford ? " primary" : ""));
-        ub.innerHTML = `Upgrade to ${escapeHtml(nextHall.name)} (${escapeHtml(nextHall.cn)})<small>${nextHall.cost} 💎 (uses Clan Treasury first) · ${escapeHtml(nextHall.blurb)}</small>`;
-        ub.disabled = !afford;
+        const hallLock = lock("upgradeClanHall") || (nextHall.tier >= 3 ? lock("hallTier3") : "");
+        const ub = el("button", "mbtn full" + (afford && !hallLock ? " primary" : ""));
+        ub.innerHTML = `Upgrade to ${escapeHtml(nextHall.name)} (${escapeHtml(nextHall.cn)})<small>${hallLock ? `🔒 ${escapeHtml(hallLock)}` : `${nextHall.cost} 💎 (uses Clan Treasury first) · ${escapeHtml(nextHall.blurb)}`}</small>`;
+        ub.disabled = !afford || !!hallLock;
         ub.onclick = () => { const r = E.upgradeClanHall(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
         body.appendChild(ub);
       } else {
@@ -6078,20 +6185,22 @@ function openClanHall(tab = "Overview") {
       for (const k of clan.kinsmen.filter(x => x.alive)) {
         const rm = D.CLAN_ROLE_BY_KEY[k.role] || D.CLAN_ROLES[0];
         const cost = 40 + k.realm * 25;
-        const canNurture = k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
+        const nurtureLock = lock("nurtureKinsman");
+        const canNurture = !nurtureLock && k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
         const row = el("div", "listrow");
         row.innerHTML = `<div class="lr-ava tint-gold">${icon(k.role === "captain" ? "blade" : k.role === "prodigy" ? "lotus" : "people", { size: 16 })}</div>
           <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
           <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · Talent ${k.talent} · Loyalty ${k.loyalty} · Progress ${k.qiExp || 0}%${k.recruited ? " · Direct Disciple" : ""}</div></div>`;
         body.appendChild(row);
         const actions = el("div", "w3-pills");
-        const nb = el("button", "pill-btn" + (canNurture ? " active" : ""), k.lastNurturedAge === c.age ? "Nurtured this yr" : `Nurture (${cost} 💎)`);
+        const nb = el("button", "pill-btn" + (canNurture ? " active" : ""), nurtureLock ? `🔒 ${nurtureLock}` : k.lastNurturedAge === c.age ? "Nurtured this yr" : `Nurture (${cost} 💎)`);
         nb.disabled = !canNurture;
         nb.onclick = () => { const r = E.nurtureKinsman(c, k.id, state.rng); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
         actions.appendChild(nb);
         if (k.role === "prodigy" && !k.recruited) {
-          const canRec = k.realm >= 2 && (c.relationships || []).filter(n => n.alive && n.role === "disciple").length < 3;
-          const rb = el("button", "pill-btn" + (canRec ? " active" : ""), k.realm < 2 ? "Needs Foundation" : "Recruit as Disciple");
+          const recLock = lock("recruitClanProdigy");
+          const canRec = !recLock && k.realm >= 2 && (c.relationships || []).filter(n => n.alive && n.role === "disciple").length < 3;
+          const rb = el("button", "pill-btn" + (canRec ? " active" : ""), recLock ? `🔒 ${recLock}` : k.realm < 2 ? "Needs Foundation" : "Recruit as Disciple");
           rb.disabled = !canRec;
           rb.onclick = () => { const r = E.recruitClanProdigy(c, k.id); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
           actions.appendChild(rb);
@@ -6106,14 +6215,16 @@ function openClanHall(tab = "Overview") {
       body.appendChild(el("div", "section-h", `Clan Heirloom Vault 世家宝库 (${clan.vault.length}/${hall.vaultCap})`));
       body.appendChild(el("p", "note", "Heirlooms stored here strengthen your clan's martial power and pass safely to future heirs on succession, refinement intact."));
       if (!clan.vault.length) body.appendChild(el("p", "note", "No heirlooms currently enshrined in the Clan Vault."));
+      const vaultLock = lock("vault");
+      if (vaultLock) body.appendChild(el("p", "note", `🔒 Vault access ${escapeHtml(vaultLock)} — earn contribution and seek promotion.`));
       for (const item of clan.vault) {
-        const r = el("div", "listrow bound");
-        r.innerHTML = `<div class="lr-ava tint-gold">${itemIconHtml("artifact", item.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)}${item.refinement ? ` +${item.refinement}` : ""} (${escapeHtml(item.grade || "Spirit")})</div><div class="lr-sub">Tap to withdraw into your inventory</div></div>`;
-        r.onclick = () => { const res = E.claimClanHeirloom(c, item.id); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+        const r = el("div", "listrow bound" + (vaultLock ? " disabled" : ""));
+        r.innerHTML = `<div class="lr-ava tint-gold">${itemIconHtml("artifact", item.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(item.label)}${item.refinement ? ` +${item.refinement}` : ""} (${escapeHtml(item.grade || "Spirit")})</div><div class="lr-sub">${vaultLock ? "Locked by clan rank" : "Tap to withdraw into your inventory"}</div></div>`;
+        if (!vaultLock) r.onclick = () => { const res = E.claimClanHeirloom(c, item.id); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
         body.appendChild(r);
       }
       const spares = (c.artifacts || []).filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
-      if (spares.length && clan.vault.length < hall.vaultCap) {
+      if (spares.length && clan.vault.length < hall.vaultCap && !vaultLock) {
         body.appendChild(el("div", "section-h", "Enshrine Spare Treasure 存宝入库"));
         for (const ak of spares.slice(0, 6)) {
           const am = E.artifactMeta(c, ak);
@@ -6132,7 +6243,8 @@ function openClanHall(tab = "Overview") {
         body.appendChild(el("p", "note", "<b>Enshrined Manuals:</b> " + clan.manuals.map(k => escapeHtml(E.techName(c, k))).join(", ")));
       }
       const unbestowed = (c.techniques || []).filter(t => t !== "basic_breathing" && !clan.manuals.includes(t));
-      const aided = clan.lastAided === c.age;
+      const aided = clan.lastAided === c.age || !!lock("bestow_manual");
+      if (lock("bestow_manual")) body.appendChild(el("p", "note", `🔒 Bestowing scriptures ${escapeHtml(lock("bestow_manual"))}.`));
       if (!unbestowed.length) {
         body.appendChild(el("p", "note", "You have already bestowed all your learned techniques to the clan."));
       } else {
@@ -6158,20 +6270,23 @@ function openClanHall(tab = "Overview") {
           <div class="lr-sub">${escapeHtml(h.element)} · ${escapeHtml(h.blurb)}</div></div>`;
         body.appendChild(row);
         const pills = el("div", "w3-pills");
-        const canGift = (clan.wealth + c.spiritStones) >= 70;
-        const gb = el("button", "pill-btn", "Send Gifts (70 💎 · +20 rel)");
+        const dipLock = lock("clanDiplomacy");
+        const canGift = !dipLock && (clan.wealth + c.spiritStones) >= 70;
+        const gb = el("button", "pill-btn", dipLock ? `🔒 ${dipLock}` : "Send Gifts (70 💎 · +20 rel)");
         gb.disabled = !canGift;
         gb.onclick = () => { const res = E.clanDiplomacy(c, h.key, "gift", state.rng); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Noble Houses"); };
         pills.appendChild(gb);
         if (st.status !== "marriage_pact") {
-          const canMarry = st.rel >= 20 && (clan.wealth + c.spiritStones) >= 120;
-          const mb = el("button", "pill-btn" + (canMarry ? " active" : ""), st.rel < 20 ? `Marriage (needs +20 rel)` : "Marriage Alliance (120 💎)");
+          const marLock = dipLock || lock("marriage_pact");
+          const canMarry = !marLock && st.rel >= 20 && (clan.wealth + c.spiritStones) >= 120;
+          const mb = el("button", "pill-btn" + (canMarry ? " active" : ""), marLock ? `🔒 Marriage ${marLock}` : st.rel < 20 ? `Marriage (needs +20 rel)` : "Marriage Alliance (120 💎)");
           mb.disabled = !canMarry;
           mb.onclick = () => { const res = E.clanDiplomacy(c, h.key, "marriage", state.rng); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Noble Houses"); };
           pills.appendChild(mb);
         }
-        const canDuel = c.realm >= 2 && clan.lastDuelAge !== c.age;
-        const db = el("button", "pill-btn", clan.lastDuelAge === c.age ? "Dueled this yr" : "Challenge Champion 演武");
+        const duelLock = lock("resolveClanDuel");
+        const canDuel = !duelLock && c.realm >= 2 && clan.lastDuelAge !== c.age;
+        const db = el("button", "pill-btn", duelLock ? `🔒 ${duelLock}` : clan.lastDuelAge === c.age ? "Dueled this yr" : "Challenge Champion 演武");
         db.disabled = !canDuel;
         db.onclick = () => {
           closeOverlay();
@@ -6205,15 +6320,16 @@ function openClanHall(tab = "Overview") {
           logMessages(res); toast(res); renderProfile(); save();
         });
       }, { primary: true });
-      cg.mk("Dispatch Clan Retainers 族兵退敌", `Clan Martial Power ${E.clanMartialPower(c)}`, () => {
+      cg.mk("Dispatch Clan Retainers 族兵退敌", lock("crisis_retainers") ? `🔒 ${lock("crisis_retainers")}` : `Clan Martial Power ${E.clanMartialPower(c)}`, () => {
         const res = E.resolveClanCrisis(c, "retainers", null, state.rng);
         logMessages(res); toast(res); renderProfile(); save(); openClanHall("Overview");
-      });
+      }, { disabled: !!lock("crisis_retainers") });
     }
 
     const pacts = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
     body.appendChild(infoRows([
       ["Clan Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
+      ["Your Clan Rank", `${D.clanRankName(myRank, c.sex)} (${D.CLAN_RANKS[myRank].cn}) · ${clan.contribution || 0} contribution`, "clanRank"],
       ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`],
       ["Clan Treasury & Power", `${clan.wealth} 💎 treasury · Martial Power ${E.clanMartialPower(c)}`],
       ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${pacts ? ` (+${pacts * 15} 💎 alliances)` : ""}${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
@@ -6221,19 +6337,30 @@ function openClanHall(tab = "Overview") {
     ]));
 
     const g = leafGrid(body);
-    const canWorship = clan.lastWorshipAge !== c.age;
+    const promo = E.clanPromotionStatus(c);
+    if (promo.next) {
+      const missing = promo.reqs.filter(r => !r.ok).map(r => r.label).join(", ");
+      g.mk(`Seek Promotion 晋升 → ${D.clanRankName(promo.next.rank, c.sex)}`, promo.ready ? `${promo.next.cn} · ${promo.next.blurb}` : `needs ${missing}`,
+        () => { const r = E.promoteClanRank(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); },
+        { full: true, primary: promo.ready, disabled: !promo.ready });
+    }
+    const canWorship = clan.lastWorshipAge !== c.age && !lock("worship");
     g.mk("Ancestral Shrine Worship 祭祖祈福", canWorship ? "interactive ritual · +standing, +Dao Heart & bloodline" : "already worshipped this year", () => startClanRitualMini("worship"), { primary: canWorship, disabled: !canWorship });
     const awakeCd = 5 - (c.age - (clan.lastAwakeningAge ?? -99));
-    const canAwake = awakeCd <= 0 && (clan.wealth + c.spiritStones) >= 80;
-    g.mk("Coming-of-Age Trial 开灵大典", awakeCd > 0 ? `opens in ${awakeCd} yr` : "80 💎 · interactive ceremony · discover Clan Prodigy", () => startClanRitualMini("awakening"), { disabled: !canAwake });
+    const awakeLock = lock("hostClanAwakening");
+    const canAwake = !awakeLock && awakeCd <= 0 && (clan.wealth + c.spiritStones) >= 80;
+    g.mk("Coming-of-Age Trial 开灵大典", awakeLock ? `🔒 ${awakeLock}` : awakeCd > 0 ? `opens in ${awakeCd} yr` : "80 💎 · interactive ceremony · discover Clan Prodigy", () => startClanRitualMini("awakening"), { disabled: !canAwake });
 
     const aided = clan.lastAided === c.age;
-    g.mk("Remit Stones 资助", aided ? "already aided this year" : "60 stones · +16 standing & +60 treasury", () => { const r = E.clanAction(c, "remit"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.spiritStones < 60, splash: "deed_clan" });
-    g.mk("Rebuild House 重振", aided ? "already aided this year" : "150 stones · +30 standing & +prosperity", () => { const r = E.clanAction(c, "rebuild"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.spiritStones < 150, splash: "deed_clan" });
+    g.mk("Remit Stones 资助", aided ? "already aided this year" : "60 stones · +16 standing & contribution", () => { const r = E.clanAction(c, "remit"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.spiritStones < 60, splash: "deed_clan" });
+    const rebuildLock = lock("rebuild");
+    g.mk("Rebuild House 重振", rebuildLock ? `🔒 ${rebuildLock}` : aided ? "already aided this year" : "150 stones · +30 standing & +prosperity", () => { const r = E.clanAction(c, "rebuild"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || !!rebuildLock || c.spiritStones < 150, splash: "deed_clan" });
 
-    const canDraw = clan.lastDrawAge !== c.age && (clan.wealth || 0) >= 40;
-    g.mk("Draw Treasury Stipend 支取族库", clan.lastDrawAge === c.age ? "already drew this year" : `take 30% (${Math.max(20, Math.floor((clan.wealth || 0) * 0.3))} 💎) · −6 standing`, () => { const r = E.drawClanTreasury(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: !canDraw });
-    g.mk("Patrol Ancestral Borders 巡护族地", c.realm < 2 ? "needs Realm 2+" : aided ? "already aided this year" : "+22 standing · +5 karma · −unrest", () => { const r = E.clanAction(c, "defend"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.realm < 2 });
+    const drawLock = lock("drawClanTreasury");
+    const canDraw = !drawLock && clan.lastDrawAge !== c.age && (clan.wealth || 0) >= 40;
+    g.mk("Draw Treasury Stipend 支取族库", drawLock ? `🔒 ${drawLock}` : clan.lastDrawAge === c.age ? "already drew this year" : `take 30% (${Math.max(20, Math.floor((clan.wealth || 0) * 0.3))} 💎) · −6 standing`, () => { const r = E.drawClanTreasury(c); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: !canDraw });
+    g.mk("Patrol Ancestral Borders 巡护族地", c.realm < 2 ? "needs Realm 2+" : aided ? "already aided this year" : "+22 standing & contribution · +5 karma", () => { const r = E.clanAction(c, "patrol"); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Overview"); }, { disabled: aided || c.realm < 2 });
+    g.mk("Imperial Court 朝堂", `${E.nobilityRankName(c)} · peerage, fief & decrees`, () => openNobilityCourt("Court"), { full: true });
 
     if (clan.ancestralTablets.length) {
       body.appendChild(el("div", "section-h", `Ancestral Tablets 祖宗牌位 (${clan.ancestralTablets.length})`));
