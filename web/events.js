@@ -27,6 +27,7 @@ function grantFittingMethodSafe(c, rng, minTier = 1, maxTier = 2, opts = {}) {
   if (!catalog.length || typeof E.learnCultivationMethod !== "function") return null;
   const owned = new Set(c.cultivationMethods || []);
   let pool = catalog.filter(m => m && !owned.has(m.key) && (m.tier || 1) >= minTier && (m.tier || 1) <= maxTier);
+  if (!opts.allowImperial) pool = pool.filter(m => !m.imperial);
   if (opts.darkOnly) pool = pool.filter(m => (m.affinities || []).includes("Dark"));
   else if (!opts.allowDark) pool = pool.filter(m => !(m.affinities || []).includes("Dark"));
   if (opts.sectKey) {
@@ -12679,7 +12680,7 @@ export const EVENTS = [
     text: c => `A gilded imperial carriage pauses outside your gate in ${locName(c)}. An archive-eunuch lifts a yellow-silk box sealed with dragon wax: "By grace of the court, a peer of your standing is permitted one transcription from the Palace Scripture Vault — a breathing canon worthy of Dragon Qi."`,
     choices: [
       { label: "Unseal the yellow silk and transcribe a high-tier court breathing method", result: (c, rng, A) => {
-        const g = grantFittingMethodSafe(c, rng, 3, 4, { source: "imperial scripture archive" });
+        const g = grantFittingMethodSafe(c, rng, 3, 4, { allowImperial: true, source: "imperial scripture archive" });
         if (c.nobility) { c.nobility.mandate = (c.nobility.mandate || 0) + 8; c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 6; }
         if (g) return ["Golden marginalia shimmer across the silk scroll as your meridians catch the majestic rhythm of the palace archive (+8 Mandate, +6 Court Favor).", ...g.msgs];
         cap(c, "comprehension", 2); bumpDaoInsight(c, 22);

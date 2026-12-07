@@ -973,6 +973,7 @@ const RELATION_DEED_MAP = {
   court: "deed_courtship", propose: "deed_courtship", trychild: "deed_courtship",
   dual: "deed_dual_cultivate",
   teach: "deed_teach_art", seekteaching: "deed_teach_art",
+  teachmethod: "deed_breathing_art", seekmethod: "deed_breathing_art",
   guide: "deed_teach_art", mguidance: "deed_teach_art", guidance: "deed_teach_art",
   spar: "deed_arena",
   duel: "deed_feud_duel", challenge: "deed_feud_duel",
