@@ -27,6 +27,15 @@ let passed = 0;
 function assert(cond, msg) {
   if (!cond) throw new Error("Assertion failed: " + (msg || ""));
 }
+// Weapon-gated arts need the matching weapon in hand: arm a test character.
+function armWith(c, key) {
+  if (!c.artifacts.includes(key)) c.artifacts.push(key);
+  E.ensureEquipment(c);
+  c.equipment.weapon = key;
+  E.ensureEquipment(c);
+  return c;
+}
+
 function test(name, fn) {
   fn();
   passed += 1;
@@ -349,7 +358,7 @@ function testCombatVerbsAndMovement() {
   const r = new E.RNG(2); const p = L.bornCharacter(r, "Reaper", null);
   p.realm = 6; p.stage = 2; p.comprehension = p.soul = p.constitution = 140; p.awakened = true;
   p.root = { key: "heavenly", name: "H", multiplier: 2.6, purity: 1, elements: ["Dark"] };
-  p.techniques = ["basic_breathing", "soul_reap"]; E.recomputeMaxHp(p); p.hp = p.maxHp;
+  p.techniques = ["basic_breathing", "soul_reap"]; armWith(p, "blood_scythe"); E.recomputeMaxHp(p); p.hp = p.maxHp;
   const B = C.createBattle(p, C.makeEnemy(p, r, { factor: 3.0 }), r, {});
   B.enemy.hp = B.enemy.maxHp * 0.25; B.enemy.dodge = 0;   // ensure the reaping blow lands
   const res = B.act("soul_reap");
@@ -767,7 +776,7 @@ function testWorldPopulationAndDenizens() {
 
   // The Heaven Board reports a true standing among the whole population.
   const st = E.rankboardStanding(c);
-  assert(st.worldTotal === pop.filter(n => n.alive).length + 1, "world standing counts every living cultivator");
+  assert(st.worldTotal === pop.filter(n => n.alive && !E.isMortalNpc(n)).length + 1, "world standing counts every living cultivator (mortals excluded)");
   assert(st.worldRank >= 1 && st.worldRank <= st.worldTotal, "world rank is within range");
 
   // A denizen where you stand can be won over — and moves into your relationships.
@@ -1054,7 +1063,7 @@ function testPlayerInSectWars() {
 function testGridCombat() {
   const rng = new E.RNG(7);
   const c = L.bornCharacter(rng, "Grid", null);
-  c.awakened = true; c.realm = 4; c.techniques = ["basic_breathing", "sword_rain", "mountain_seal", "great_void", "frost_lotus"];
+  c.awakened = true; c.realm = 4; c.techniques = ["basic_breathing", "sword_rain", "mountain_seal", "great_void", "frost_lotus"]; armWith(c, "iron_sword");
   const enemies = [C.makeEnemy(c, rng, { factor: 0.5 }), C.makeEnemy(c, rng, { factor: 0.5 })];
   const B = G.createGridBattle(c, { enemies, danger: 3 }, rng);
   assert(B.cells.length === G.GW * G.GH, "the field is a proper grid");
@@ -1068,7 +1077,7 @@ function testGridCombat() {
   if (!B.over) { const reach = G.reachable(B); assert(reach.size > 0, "you can step onto open ground"); for (const v of reach.values()) assert(v <= B.cur.move, "movement never exceeds your range"); }
 
   // A blast art strikes every foe clustered in its footprint.
-  { const r = new E.RNG(3), c2 = L.bornCharacter(r, "A", null); c2.awakened = true; c2.realm = 5; c2.techniques = ["basic_breathing", "sword_rain"];
+  { const r = new E.RNG(3), c2 = L.bornCharacter(r, "A", null); c2.awakened = true; c2.realm = 5; c2.techniques = ["basic_breathing", "sword_rain"]; armWith(c2, "iron_sword");
     const es = [C.makeEnemy(c2, r, { factor: 0.5 }), C.makeEnemy(c2, r, { factor: 0.5 })];
     const B2 = G.createGridBattle(c2, { enemies: es, danger: 0 }, r); B2.cells = new Array(G.GW * G.GH).fill("floor");
     let st = G.advance(B2); while (!st.over && B2.cur.side !== "player") st = G.endPlayerTurn(B2);
@@ -1121,7 +1130,7 @@ function testGridCombat() {
   let resolved = 0;
   for (let i = 0; i < battles; i++) {
     const r = new E.RNG(i + 500), cc = L.bornCharacter(r, "R", null);
-    cc.awakened = true; cc.realm = 4; cc.luck = 60; cc.healingPills = 1; cc.techniques = ["basic_breathing", "azure_cloud", "sword_rain", "mountain_seal"];
+    cc.awakened = true; cc.realm = 4; cc.luck = 60; cc.healingPills = 1; cc.techniques = ["basic_breathing", "azure_cloud", "sword_rain", "mountain_seal"]; armWith(cc, "iron_sword");
     const es = []; const ne = 2 + r.randint(0, 2); for (let k = 0; k < ne; k++) es.push(C.makeEnemy(cc, r, { factor: 0.45 }));
     const BB = G.createGridBattle(cc, { enemies: es, danger: r.randint(0, 4) }, r);
     let st = G.advance(BB), g = 0;
@@ -3802,6 +3811,13 @@ function testAncestralClanSystem() {
   royal.awakened = true; royal.age = 40; royal.realm = 5; royal.spiritStones = 2000; royal.herbs = 80;
   royal.specialties = { ...(royal.specialties || {}), cloud_jade: 2, beast_core: 3 };
   royal.techniques = ["basic_breathing", "azure_cloud", "frost_lotus"];
+  // Clan rank gating: an Inner Clansman cannot raise the hall — earn contribution and rise to Patriarch first.
+  assert(rClan.memberRank === 1 && E.clanRankOf(royal) === 1 && pClan.memberRank === 0, "royal starts Inner Clansman, peasant a plain Clansman");
+  assert(!E.upgradeClanHall(royal).ok && rClan.hallTier === 2 && rClan.wealth === 400, "an Inner Clansman cannot raise the Clan Hall");
+  assert(!E.drawClanTreasury(royal).ok, "an Inner Clansman cannot draw the treasury stipend");
+  rClan.contribution = 700;
+  while (E.promoteClanRank(royal).ok) { /* climb rank by rank */ }
+  assert(rClan.memberRank === 4 && E.canClanAction(royal, "marriage_pact"), `promoteClanRank climbs to Patriarch (rank ${rClan.memberRank})`);
   const stonesBeforeUp = royal.spiritStones;
   const upRes = E.upgradeClanHall(royal); // tier 2 -> 3 costs 950 (400 treasury + 550 personal)
   assert(upRes.ok && rClan.hallTier === 3 && rClan.wealth === 0 && stonesBeforeUp - royal.spiritStones === 550,
@@ -3939,6 +3955,8 @@ function testAncestralClanSystem() {
   E.migrateSave(oldSave);
   assert(oldSave.clan.standing === 55 && Array.isArray(oldSave.clan.vault) && Array.isArray(oldSave.clan.kinsmen) && oldSave.clan.kinsmen.length === 3 && oldSave.clan.rivalClans.house_bai,
     "migrateSave backfills rich clan fields without losing legacy standing/wealth");
+  assert(Number.isInteger(oldSave.clan.memberRank) && Number.isFinite(oldSave.clan.contribution) && oldSave.nobility && oldSave.nobility.rank === 0,
+    "migrateSave backfills clan memberRank/contribution and a commoner's nobility");
 
   const w8Ids = ["w8_clan_prodigy_awakening", "w8_clan_marriage_envoy", "w8_clan_branch_schism", "w8_clan_ancestral_tablet_glow", "w8_clan_rival_encroachment", "w8_clan_heirloom_rediscovery"];
   for (const id of w8Ids) {
@@ -4300,7 +4318,7 @@ function testBirthDeepWiring(uiSrc) {
   // 7. Clan: Awakening & Nurture standing / bloodline-tempered kin growth.
   const clanRun = destinies => {
     const t = twin(destinies);
-    const clan = E.ensureClan(t); clan.lastAwakeningAge = -99;
+    const clan = E.ensureClan(t); clan.lastAwakeningAge = -99; clan.memberRank = 4;   // a house head may host & nurture
     const aw = E.hostClanAwakening(t, new E.RNG(125500), { bonusStanding: 8 });
     const kin = { id: "k_probe", name: "Probe Kin", role: "prodigy", realm: 1, talent: 70, loyalty: 80, qiExp: 0, alive: true, lastNurturedAge: -99 };
     clan.kinsmen.push(kin);

@@ -6857,7 +6857,8 @@ function renderGridBattle(B, onDone) {
         const clearFoeEl = foeElements.length === 1 ? foeElements[0] : null;
         const acts = el("div", "cbt-actions gc-acts");
         for (const s of GC.playerSkills(c)) {
-          const sh = GC.shapeOf(s), disabled = B.cur.acted || (B.player.qi || 0) < (s.qi || 0);
+          const weaponLock = C.skillWeaponBlocked(c, s) ? C.weaponReqLabel(s) : "";
+          const sh = GC.shapeOf(s), disabled = B.cur.acted || (B.player.qi || 0) < (s.qi || 0) || !!weaponLock;
           const baseTag = sh.self ? "self" : sh.shape === "blast" ? `blast r${sh.range}` : sh.shape === "line" ? `line ${sh.range}` : sh.range > 1 ? `ranged ${sh.range}` : "melee";
           const tag = sh.push ? `${baseTag} · push ${sh.push}` : baseTag;
           let matchup = "";
@@ -6867,9 +6868,10 @@ function renderGridBattle(B, onDone) {
             if (mult > 1.05) matchup = `<span class="cs-matchup adv">▲ Advantage</span>`;
             else if (mult < 0.95) matchup = `<span class="cs-matchup res">▼ Resisted</span>`;
           }
-          const b = el("button", "cbt-skill" + (disabled ? " off" : ""));
+          const b = el("button", "cbt-skill" + (disabled ? " off" : "") + (weaponLock ? " weapon-locked" : ""));
           b.disabled = disabled;
-          b.innerHTML = `<span class="cs-name">${techIconHtml(s)}${escapeHtml(s.name)}</span><span class="cs-desc">${escapeHtml(s.desc || "")}</span><span class="cs-foot"><span class="cs-cost">${s.qi ? "⊙" + s.qi : "free"} · ${tag}</span>${matchup}</span>`;
+          if (weaponLock) b.title = `${weaponLock} equipped to use this art`;
+          b.innerHTML = `<span class="cs-name">${techIconHtml(s)}${escapeHtml(s.name)}</span><span class="cs-desc">${escapeHtml(s.desc || "")}</span><span class="cs-foot"><span class="cs-cost">${s.qi ? "⊙" + s.qi : "free"} · ${tag}</span>${weaponLock ? `<span class="cs-weapon-lock">⚔ ${escapeHtml(weaponLock)}</span>` : matchup}</span>`;
           if (!disabled) b.onclick = () => onSkillPick(B, s, onDone);
           acts.appendChild(b);
         }
