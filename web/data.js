@@ -2063,7 +2063,7 @@ export const SOCIAL_ACTION_AGE_MIN = {
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
   duel: 12, challenge: 12,
   teach: 16, guide: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
-  court: 16, propose: 16, dual: 16, breakup: 16,
+  court: 16, propose: 16, dual: 16, breakup: 16, teachmethod: 16,
   trychild: 18,
 };
 export const socialAgeMin = action => SOCIAL_ACTION_AGE_MIN[action] || 0;
@@ -2094,7 +2094,7 @@ const CM = (key, name, cn, tier, speedMult, affinities, opts = {}) => ({
   key, name, cn, tier, speedMult, affinities, strict: !!opts.strict, rootBonus: opts.rootBonus || {},
   sectKey: opts.sectKey || null, buyPrice: opts.buyPrice ?? [0, 14, 90, 520, 2100, 7200][tier],
   minRealm: opts.minRealm ?? [0, 0, 0, 2, 3, 4][tier], maxRealmHint: opts.maxRealmHint ?? [0, 3, 5, 7, 9, 10][tier],
-  perk: opts.perk || "", blurb: opts.blurb || "",
+  perk: opts.perk || "", blurb: opts.blurb || "", imperial: !!opts.imperial,
 });
 export const CULTIVATION_METHODS = [
   // ---- Tier 1 · Mortal (凡阶) ----
@@ -2192,6 +2192,9 @@ export const CULTIVATION_METHODS = [
     perk: "Void immortal canon.", blurb: "The scripture of one who walked out of the world through the gaps between moments." }),
   CM("chaos_genesis", "Primordial Chaos Genesis Art", "混沌开天诀", 5, 3.20, ["Chaos"], { strict: true, rootBonus: { chaos: 0.30 },
     perk: "Strict Chaos; only a Chaos root may begin.", blurb: "The art that split heaven from earth. Any root but Chaos is torn apart on the first breath." }),
+  // ---- Imperial Court (宫廷) · the dynasty's guarded Heaven canon ----
+  CM("imperial_dragon_canon", "Imperial Dragon Sovereign Canon", "皇极真龙经", 4, 2.05, ["Any"], { imperial: true, minRealm: 2, maxRealmHint: 9, buyPrice: 2400,
+    perk: "Universal; resonates with Imperial Blood.", blurb: "Kept in the Forbidden Archive and granted only to peers of the Dragon Throne. Those of Imperial Blood feel the dynasty's Dragon Qi coil in answer to every breath." }),
 ];
 export const CULTIVATION_METHOD_BY_KEY = Object.fromEntries(CULTIVATION_METHODS.map(m => [m.key, m]));
 
@@ -2227,4 +2230,16 @@ export const ELEMENT_CLASH = {
   Wood: ["Metal", "Earth"], Earth: ["Wood", "Water"], Dark: ["Light"], Light: ["Dark"],
 };
 // Kindred elements resonate partially (Ice is a child of Water, etc.).
+// Imperial Court: the dynasty's canon is claimed for court favour by titled peers
+// (Earl+), or by those of Imperial Blood from Viscount up.
+export const IMPERIAL_METHOD_KEY = "imperial_dragon_canon";
+export const IMPERIAL_METHOD_COST = 60;          // court favour
+export const IMPERIAL_METHOD_MIN_RANK = 3;       // Earl
+export const IMPERIAL_METHOD_BLOOD_MIN_RANK = 2; // Viscount, with Imperial Blood
+// Cultivation Method → breakthrough: a deeper canon steadies the assault.
+export const METHOD_BREAKTHROUGH_TIER_BONUS = { 1: 0, 2: 0, 3: 0.02, 4: 0.05, 5: 0.09 };
+export const METHOD_BREAKTHROUGH_SUPREME_BONUS = 0.03;
+export const METHOD_BREAKTHROUGH_CEILING_DRAG = 0.06;
+// Calm orthodox canons ease Heart-Demon Haze each year; devil arts feed it when karma sours.
+export const CALM_METHOD_KEYS = ["lotus_breath", "still_water", "azure_wood", "myriad_wood", "dao_heart_canon", "cloud_sea", "cloud_mist_breath", "great_void_sutra", "immortal_canon"];
 export const ELEMENT_KIN = { Ice: ["Water"], Water: ["Ice"], Lightning: ["Thunder"], Thunder: ["Lightning"], Wind: ["Wood"] };

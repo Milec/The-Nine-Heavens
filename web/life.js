@@ -419,8 +419,8 @@ export function succeedAsHeir(old, child, rng) {
   // scriptures and the clan's ancestral method. Inherited before the heir's youth
   // is simulated, so the heir has truly been circulating them since childhood.
   {
-    const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : [])].filter(Boolean);
-    E.inheritCultivationMethods(c, famMethods, old.activeMethod);
+    const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : []), child?.methodKey].filter(Boolean);
+    E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod);   // the method you imparted to them is the one they breathe
   }
   // The heir has cultivated since their own childhood — simulate that youth so
   // they begin at a realm befitting their age and talent (no tribulation risk).
@@ -985,6 +985,23 @@ export function masterMethodFor(c, npc) {
   if (!pool.length) return null;
   return pool.sort((a, b) => E.methodEffectiveMult(c, b.key) - E.methodEffectiveMult(c, a.key))[0].key;
 }
+// Imparting your active Cultivation Method (功法) to a rooted, awakened child
+// (age 6+) or a disciple: they circulate it from then on (npc.methodKey), which
+// quickens their own climb (E.npcMethodSpeedMult) and deepens the bond.
+export const TEACH_METHOD_CHILD_MIN_AGE = 6;
+export function methodTeachTarget(c, npc) {
+  if (!npc || !npc.alive) return { ok: false, reason: "They are beyond any teaching now." };
+  const isChild = npc.kin === "Son" || npc.kin === "Daughter";
+  if (!isChild && npc.role !== "disciple") return { ok: false, reason: "Only your own children and disciples receive your breathing method." };
+  const gate = E.canCultivateQi(c);
+  if (!gate.ok) return { ok: false, reason: "You circulate no usable breathing method to impart." };
+  if (isChild) {
+    if (childAge(c, npc) < TEACH_METHOD_CHILD_MIN_AGE || !npc._awakened) return { ok: false, reason: `${npc.name} has not yet sat their Awakening (age ${TEACH_METHOD_CHILD_MIN_AGE}).` };
+  }
+  if (!npc.geno || E.isMortalNpc(npc) || npc.geno.rootKey === "none") return { ok: false, reason: `${npc.name} has no spiritual root to draw qi through.` };
+  if (npc.methodKey === gate.method.key) return { ok: false, reason: `${npc.name} already circulates the ${gate.method.name}.` };
+  return { ok: true, reason: "", method: gate.method };
+}
 export const MAX_DISCIPLES = 3;
 export const getDisciples = c => c.relationships.filter(n => n.role === "disciple" && n.alive);
 
@@ -1008,6 +1025,7 @@ function rawRelationActions(c, npc) {
   if (npc.role === "disciple") {
     const acts = [{ id: "talk", label: "Check on your disciple" }];
     if (teachableTechs(c).length) acts.push({ id: "teach", label: "Teach a technique" });
+    if (methodTeachTarget(c, npc).ok) acts.push({ id: "teachmethod", label: "Impart your breathing method (功法)" });
     acts.push({ id: "guide", label: "Impart cultivation insight" });
     acts.push({ id: "mission", label: "Send on a trial mission" });
     if (c.artifacts && c.artifacts.some(k => !E.isEquipped(c, k))) acts.push({ id: "bestow", label: "Bestow a treasure" });
@@ -1022,6 +1040,8 @@ function rawRelationActions(c, npc) {
   acts.push({ id: "talk", label: npc.role === "family" ? "Spend time together" : "Converse" });
   if ((npc.role === "companion" || npc.kin === "Son" || npc.kin === "Daughter") && teachableTechs(c).length)
     acts.push({ id: "teach", label: "Teach a technique" });
+  if ((npc.kin === "Son" || npc.kin === "Daughter") && methodTeachTarget(c, npc).ok)
+    acts.push({ id: "teachmethod", label: "Impart your breathing method (功法)" });
   if (npc.role !== "enemy") acts.push({ id: "gift", label: "Give a gift (5 stones)" });
   if (npc.role === "master") {
     if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
@@ -1306,6 +1326,20 @@ export function doRelationAction(c, npc, action, rng) {
       }
       adj(-2); return [`${npc.name} swats the back of your head. "A cultivator earns their own fortune."`];
     }
+    case "teachmethod": {
+      const tgt = methodTeachTarget(c, npc);
+      if (!tgt.ok) return [tgt.reason];
+      const m = tgt.method;
+      const prev = E.methodOf(npc.methodKey);
+      npc.methodKey = m.key;
+      const comp = E.npcMethodCompatibility(npc, m.key, rng);
+      adj(4 + m.tier * 2); happy(3);
+      note(c, `Imparted the ${m.name} to ${npc.name}.`);
+      const pace = E.npcMethodSpeedMult(npc);
+      const lines = [`☯ Breath by breath, you walk ${npc.name} through the ${m.name} (${m.cn})${prev ? `, replacing their ${prev.name}` : ""}. Root resonance: ${comp.label} (${comp.cn}).`];
+      lines.push(comp.usable ? `Their cultivation now runs ×${pace.toFixed(2)} as fast, and their gratitude runs deeper still.` : `But it fights their root — they keep the chant out of love, not progress.`);
+      return lines;
+    }
     // ---- with your disciple ----
     case "guide": {
       npc.power = (npc.power || 1) * rng.uniform(1.05, 1.12); adj(rng.randint(3, 7)); happy(2);
@@ -1452,11 +1486,20 @@ const atYourLocation = (c, npc) => !!(npc && npc.alive && npc.home != null && np
 const hasBond = (c, npc) => c.relationships.some(n => n === npc || (npc.nid != null && n.nid === npc.nid));
 
 // The interactions available with a world denizen (only where you both stand).
+// A small child (under 6) does not strike up acquaintances with, or recruit, grown strangers.
+export const DENIZEN_CHILD_MIN_AGE = 6;
+export const DENIZEN_ADULT_AGE = 16;
+export function denizenAgeBlock(c, npc) {
+  if ((c.age || 0) >= DENIZEN_CHILD_MIN_AGE) return "";
+  if ((npc?.age ?? DENIZEN_ADULT_AGE) < DENIZEN_ADULT_AGE) return "";
+  return `You are too young to approach a grown stranger — wait until you are ${DENIZEN_CHILD_MIN_AGE}.`;
+}
 export function denizenActions(c, npc) {
   const acts = [];
   if (!atYourLocation(c, npc)) return acts;
-  if (!hasBond(c, npc)) acts.push({ id: "acquaint", label: "Seek their acquaintance" });
-  if (c.ownSect && !npc.sectKey && !npc.married) acts.push({ id: "recruit", label: "Recruit to your sect" });
+  const tooYoung = !!denizenAgeBlock(c, npc);
+  if (!hasBond(c, npc) && !tooYoung) acts.push({ id: "acquaint", label: "Seek their acquaintance" });
+  if (c.ownSect && !npc.sectKey && !npc.married && !tooYoung) acts.push({ id: "recruit", label: "Recruit to your sect" });
   if (c.awakened && !E.isMortalNpc(npc) && c.age >= D.socialAgeMin("challenge") && c.age >= D.ageMin("duel") && (npc.power || 0) <= E.power(c) * 3.2)
     acts.push({ id: "challenge", label: "Challenge to a duel" });
   return acts;
@@ -1468,6 +1511,7 @@ export function denizenActions(c, npc) {
 export function acquaintDenizen(c, npc, rng) {
   if (!atYourLocation(c, npc)) return [`${npc.name} is not here to be met.`];
   if (hasBond(c, npc)) return [`You already know ${npc.name}.`];
+  { const young = denizenAgeBlock(c, npc); if (young) return [young]; }
   E.ensureNpcProfile(npc, rng);
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 15 : 0);
   const gap = (npc.realm || 0) - (c.realm || 0);
@@ -1497,6 +1541,7 @@ export function acquaintDenizen(c, npc, rng) {
 export function recruitDenizen(c, npc, rng) {
   if (!c.ownSect) return ["You lead no sect to recruit into."];
   if (!atYourLocation(c, npc)) return [`${npc.name} is not here.`];
+  { const young = denizenAgeBlock(c, npc); if (young) return [young]; }
   if (npc.sectKey) return [`${npc.name} already wears a sect crest.`];
   if (npc.married) return [`${npc.name} is already your Dao companion.`];
   const cap = sectCapacity(c);

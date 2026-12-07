@@ -252,6 +252,27 @@ function applyKarmaTheme(c) {
   for (const t of KARMA_THEMES) b.classList.toggle(t, t === cls);
 }
 
+// Compact cross-system status chips for the HUD (only when relevant): the active
+// Cultivation Method (or an amber "No Method" alert), Peerage / Imperial Blood and
+// Clan Rank. Each opens its own hub.
+function profileSystemChips(c) {
+  const out = [];
+  if (c.awakened && c.root && c.root.key !== "none") {
+    const gate = E.canCultivateQi(c);
+    if (gate.ok) out.push({ key: "method", label: "功法", val: escapeHtml(gate.method.name.split(" ").slice(0, 2).join(" ")), cls: "hud-chip hud-method", open: () => openCultivationMethods() });
+    else out.push({ key: "method", label: "⚠ No Method", val: "功法", cls: "warn hud-chip hud-method", open: () => openCultivationMethods() });
+  }
+  const nob = c.nobility;
+  if (nob && (nob.rank >= 1 || nob.imperialBlood)) {
+    const row = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
+    out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : "爵", val: escapeHtml(nob.rank >= 1 ? row.name : "Imperial Blood"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt("Court") });
+  }
+  if (c.awakened && c.clan) {
+    const r = E.clanRankOf(c);
+    out.push({ key: "clan", label: "族", val: escapeHtml(D.clanRankName(r, c.sex)), cls: "hud-chip hud-clan", open: () => openClanHall("Overview") });
+  }
+  return out;
+}
 function renderProfile() {
   const c = state.c;
   applyKarmaTheme(c);
@@ -321,6 +342,7 @@ function renderProfile() {
   if (c.era) add("", D.eraAt(c.era)[1], "", "era");
   if (c.awakened && E.isNatalStarActive(c)) add("✦ Natal Star", D.CONSTELLATION_BY_KEY[c.natalConstellation]?.cn || "Resonance", "good", openSheet);
   if (c.ascended) add("✸", "Ascended Immortal", "good", () => openHeavenlyGate());
+  for (const hc of profileSystemChips(c)) add(hc.label, hc.val, hc.cls, hc.open);
   if (c.awakened && E.canBreakthrough(c)) add("⚑ Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}%`, "warn", () => openCultivate("Cultivate"));
   if (c.clan?.crisis) add("⚠ Clan Crisis", D.CLAN_CRISIS_BY_KEY[c.clan.crisis.key]?.cn || "Alert", "warn", () => openClanHall("Overview"));
   const liveAsm = E.currentAssembly(c);
@@ -609,6 +631,42 @@ const METHOD_PATHS = [
   "Claim your clan's ancestral method in the Clan Hall.",
   "Plunder ancient ruins and Secret Realms, where lost scriptures (Profound → Immortal) still lie sealed.",
 ];
+// Weapon-gated arts: the family badge on a weapon, and a "Needs X" / "X equipped"
+// badge on any technique that demands a particular weapon in hand.
+function weaponFamilyOf(c, key) {
+  const meta = key ? E.artifactMeta(c, key) : null;
+  return meta && meta[2] === "weapon" ? D.weaponTypeOf(key, meta) : null;
+}
+function weaponFamilyBadge(c, key) {
+  const t = weaponFamilyOf(c, key);
+  const wt = t && D.WEAPON_TYPES[t];
+  return wt ? `<span class="wpn-badge wpn-${t}" title="Weapon family">⚔ ${escapeHtml(wt.name)} ${escapeHtml(wt.cn)}</span>` : "";
+}
+function techWeaponReqOf(techKey, skill = null) {
+  return (skill && C.skillWeaponReq(skill)) || D.techWeaponReq(techKey) || null;
+}
+function techWeaponBadge(c, techKey, skill = null) {
+  const req = techWeaponReqOf(techKey, skill);
+  const wt = req && D.WEAPON_TYPES[req];
+  if (!wt) return "";
+  const have = E.equippedWeaponType(c) === req;
+  return `<span class="wpn-badge ${have ? "wpn-ok" : "wpn-need"}">${have ? `✓ ${escapeHtml(wt.name)} equipped` : `Needs ${escapeHtml(wt.name)} ${escapeHtml(wt.cn)}`}</span>`;
+}
+// The active method's breakthrough modifier, as compact text ("" when none).
+function methodBreakText(c) {
+  const info = E.methodBreakthroughInfo(c);
+  if (!info.method || !info.total && !info.ceiling) return "";
+  const pct = v => `${v >= 0 ? "+" : "−"}${Math.round(Math.abs(v) * 100)}%`;
+  const parts = [];
+  if (info.tier) parts.push(`${D.METHOD_TIERS[info.method.tier].name} canon ${pct(info.tier)}`);
+  if (info.supreme) parts.push(`Supreme ${pct(info.supreme)}`);
+  if (info.ceiling) parts.push(`past its ceiling ${pct(info.ceiling)}`);
+  return parts.join(", ");
+}
+function methodHazeText(c) {
+  const d = E.methodHazeDelta(c);
+  return d < 0 ? `calms Heart-Demon Haze ${d}/yr` : d > 0 ? `feeds Heart-Demon Haze +${d}/yr (negative karma)` : "";
+}
 function methodCard(parent, c, gate = E.canCultivateQi(c)) {
   const m = E.methodOf(c.activeMethod);
   const card = el("div", "cm-card" + (gate.ok ? "" : " cm-locked"));
@@ -619,6 +677,7 @@ function methodCard(parent, c, gate = E.canCultivateQi(c)) {
     card.innerHTML = `<div class="cm-head">${icon("scroll", { size: 16 })} <b>${escapeHtml(m.name)}</b> <span class="cm-cn">${escapeHtml(m.cn)}</span> ${methodTierHtml(m)}</div>
       <div class="cm-sub">Affinity: ${escapeHtml(methodAffinityText(m))} · Your root: ${escapeHtml((c.root.elements || []).join("/") || c.root.display)}</div>
       <div class="cm-sub">Compatibility: ${methodGradeHtml(comp)} · Method speed <b>×${mult.toFixed(2)}</b>${taper ? ` <span class="cm-warn">(its ceiling is ${escapeHtml(D.REALMS[m.maxRealmHint][0])} — progress chokes beyond it)</span>` : ""}</div>
+      ${gate.ok && (methodBreakText(c) || methodHazeText(c)) ? `<div class="cm-sub cm-break">${methodBreakText(c) ? `Breakthrough: <b class="${E.methodBreakthroughBonus(c) < 0 ? "cm-warn" : "cm-good"}">${escapeHtml(methodBreakText(c))}</b>` : ""}${methodBreakText(c) && methodHazeText(c) ? " · " : ""}${methodHazeText(c) ? `Dao Heart: ${escapeHtml(methodHazeText(c))}` : ""}</div>` : ""}
       <div class="cm-sub cm-perk">${escapeHtml(m.perk)} ${escapeHtml(m.blurb)}</div>`;
   } else {
     card.innerHTML = `<div class="cm-head">${icon("scroll", { size: 16 })} <b>No Cultivation Method</b> <span class="cm-cn">无功法</span></div>`;
@@ -702,7 +761,8 @@ function openCultivate(tab = "Cultivate") {
         body.appendChild(stWrap);
       }
       const cta = el("div", "menu-grid");
-      addBtn(cta, "Attempt Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}% chance${c.realm >= 3 ? " · Heavenly Tribulation" : ""}${wall ? " · −20% heart-wall" : ""}`, doBreakthrough, { full: true, primary: true });
+      const mbt = methodBreakText(c);
+      addBtn(cta, "Attempt Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}% chance${c.realm >= 3 ? " · Heavenly Tribulation" : ""}${wall ? " · −20% heart-wall" : ""}${mbt ? ` · 功法 ${mbt}` : ""}`, doBreakthrough, { full: true, primary: true });
       body.appendChild(cta);
       if (wall) {
         body.appendChild(el("div", "w3-callout warn", `<strong>心境瓶颈 · ${escapeHtml(wall.name)} (${escapeHtml(wall.cn)})</strong><p>${escapeHtml(wall.hint)}</p>`));
@@ -1503,6 +1563,15 @@ function openPerson(n) {
       if (arts.length) cult.push(["Arts", arts.join(", ")]);
     }
     if (n.power && !isChild) cult.push(["Power", Math.floor(n.power), "power"]);
+    {
+      const nm = E.methodOf(n.methodKey);
+      if (nm && !hidden) {
+        const comp = E.npcMethodCompatibility(n, nm.key);
+        cult.push(["Cultivation Method", `${nm.name} (${nm.cn}) · ${D.METHOD_TIERS[nm.tier].name} · ${comp.label} · ×${E.npcMethodSpeedMult(n).toFixed(2)} pace`, "cultivationMethod"]);
+      } else if (((isChild && n._awakened) || n.role === "disciple") && n.geno && n.geno.rootKey !== "none") {
+        cult.push(["Cultivation Method", "None imparted — teach them yours (功法)", "cultivationMethod"]);
+      }
+    }
     const ageVal = isChild ? L.childAge(c, n) : n.age;
     const pSub = { ...n, age: ageVal };
     const pDesc = describePortrait(pSub);
@@ -1527,7 +1596,7 @@ function openPerson(n) {
     }
     const mkActBtn = (act) => {
       const b = el("button", "mbtn full"); b.innerHTML = `${escapeHtml(act.label)}<small>${deedTag("social")}</small>`;
-      applySplashBtn(b, act.id);
+      applySplashBtn(b, act.id === "teachmethod" ? "deed_breathing_art" : act.id);
       b.onclick = () => {
         if (act.id === "teach") { openTeachPicker(n); return; }   // picker spends the deed on teach
         if (act.id === "spar") {  // a friendly, non-lethal bout — fought in the combat menu
@@ -1687,9 +1756,10 @@ function openDenizen(n) {
     body.appendChild(el("p", "note", acts.length
       ? "A cultivator of the realm, dwelling where you now stand. Seek them out and they may enter your life — as a friend, a rival, even a master — or cross blades to make your name."
       : "A cultivator of the wider realm, walking their own road. Travel to where they dwell to seek them out, or test yourself against the realm's strongest on the Heaven Board."));
+    { const young = L.denizenAgeBlock(c, n); if (young && n.home === c.location) body.appendChild(el("p", "note", `🔒 ${escapeHtml(young)}`)); }
     for (const act of acts) {
       const b = el("button", "mbtn full"); b.innerHTML = `${escapeHtml(act.label)}<small>${deedTag("social")}</small>`;
-      applySplashBtn(b, act.id);
+      applySplashBtn(b, act.id === "teachmethod" ? "deed_breathing_art" : act.id);
       b.onclick = () => {
         if (act.id === "challenge") {
           if (!ageAllows("duel") || !useAction("social")) return;
@@ -1730,7 +1800,7 @@ function renderTechniques(body, refresh) {
     const eff = s.type === "heal" ? `heal ${Math.round(s.heal * 100)}%+` : s.type === "defend" ? "shield" : `${Math.round(s.dmg * 100)}% power dmg`;
     const row = el("div", "listrow");
     row.innerHTML = `<div class="lr-ava">${techIconHtml(s)}</div><div class="lr-main">
-      <div class="lr-title">${escapeHtml(s.name)}${forged ? " ✦" : ""} <span class="lr-sub" style="display:inline">· ${rank[0]} (+${Math.round(rank[2] * 100)}%)</span></div>
+      <div class="lr-title">${escapeHtml(s.name)}${forged ? " ✦" : ""} <span class="lr-sub" style="display:inline">· ${rank[0]} (+${Math.round(rank[2] * 100)}%)</span> ${techWeaponBadge(c, t, s)}</div>
       <div class="lr-sub">${deedTag("cult")} · ${eff}${s.qi ? ` · ⊙${s.qi} qi` : " · free"}${next ? ` · ${pts}/${next[1]} → ${next[0]}` : " · perfected"}</div>
       <div class="affbar"><div style="width:${pctTo}%;background:var(--gold2)"></div></div></div>`;
     applySplashRow(row, "deed_drill_art");
@@ -2675,9 +2745,9 @@ function openMarket(tab = "Market") {
   openOverlay(overlayTitle, body => {
     segments(body, "Market & Pavilion", ["Market", "Trade & Relics", "Secrets & Bounties"], tab, openMarket);
     marketHeader(c, body);
-    const row = (wrap, art, title, sub, can, fn) => {
+    const row = (wrap, art, title, sub, can, fn, badge = "") => {
       const r = el("div", "listrow" + (can ? "" : " disabled"));
-      r.innerHTML = `<div class="lr-ava">${art}</div><div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
+      r.innerHTML = `<div class="lr-ava">${art}</div><div class="lr-main"><div class="lr-title">${escapeHtml(title)}${badge ? " " + badge : ""}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
       if (can) r.onclick = () => marketDo(fn, () => openMarket(tab));
       wrap.appendChild(r);
     };
@@ -2828,7 +2898,7 @@ function openMarket(tab = "Market") {
         if (!secondHand.length) { w.appendChild(el("p", "note", "The wandering curio-brokers have sold out for this season.")); return; }
         for (const lot of secondHand) {
           const meta = E.artifactMeta(c, lot.key); if (!meta) continue;
-          row(w, itemIconHtml("artifact", lot.key), `${meta[1]}${lot.refinement ? ` +${lot.refinement}` : ""} (${meta[3]})`, `${lot.price} stones (second-hand) · ${E.artifactEffectText(lot.key, c)}`, c.spiritStones >= lot.price, () => E.buySecondHand(c, lot.key));
+          row(w, itemIconHtml("artifact", lot.key), `${meta[1]}${lot.refinement ? ` +${lot.refinement}` : ""} (${meta[3]})`, `${lot.price} stones (second-hand) · ${E.artifactEffectText(lot.key, c)}`, c.spiritStones >= lot.price, () => E.buySecondHand(c, lot.key), weaponFamilyBadge(c, lot.key));
         }
       }, { count: secondHand.length, startCollapsed: true });
 
@@ -2869,13 +2939,13 @@ function openMarket(tab = "Market") {
       }, { count: fresh, startCollapsed: E.canCultivateQi(c).ok }); }
     { const tech = M.tech && !c.techniques.includes(M.tech), move = M.move && !(c.movementArts || []).includes(M.move);
       collapsibleSection(body, "Manuals & Arts 功法", "market.arts", w => {
-        if (tech) { const price = E.priceTech(c, D.TECHNIQUES[M.tech][1]); row(w, itemIconHtml("manual", M.tech), D.TECHNIQUES[M.tech][0] + " (manual)", `${price} stones · ${D.TECHNIQUES[M.tech][4]}`, c.spiritStones >= price, () => E.buyTech(c, M.tech, state.rng)); }
+        if (tech) { const price = E.priceTech(c, D.TECHNIQUES[M.tech][1]); row(w, itemIconHtml("manual", M.tech), D.TECHNIQUES[M.tech][0] + " (manual)", `${price} stones · ${D.TECHNIQUES[M.tech][4]}`, c.spiritStones >= price, () => E.buyTech(c, M.tech, state.rng), techWeaponBadge(c, M.tech)); }
         if (move) { const m = D.MOVEMENT_BY_KEY[M.move], price = E.priceMovement(c, M.move); row(w, techIconHtml(M.move), `${m[1]} · 轻功 (${m[2]})`, `${price} stones · +${m[4]} stages/deed · ${m[5]}`, c.spiritStones >= price, () => E.buyMovementArt(c, M.move)); }
         if (!tech && !move) w.appendChild(el("p", "note", "Nothing in stock this year — come back another year, or in another town."));
       }, { count: (tech ? 1 : 0) + (move ? 1 : 0), startCollapsed: !tech && !move }); }
     { const treasures = M.treasures.filter(k => !M.sold[k]);
       collapsibleSection(body, "Treasures 法宝", "market.treasures", w => {
-        for (const k of treasures) { const meta = E.artifactMeta(c, k); if (!meta) continue; const price = E.priceTreasure(c, k), si = D.EQUIP_SLOT_BY_KEY[meta[2]]; row(w, itemIconHtml("artifact", k), meta[1] + ` (${meta[3]} ${si ? si[1] : ""})`, `${price} stones · ${E.artifactEffectText(k, c)} · ${meta[5]}`, c.spiritStones >= price, () => { M.sold[k] = true; return E.buyTreasure(c, k); }); }
+        for (const k of treasures) { const meta = E.artifactMeta(c, k); if (!meta) continue; const price = E.priceTreasure(c, k), si = D.EQUIP_SLOT_BY_KEY[meta[2]]; row(w, itemIconHtml("artifact", k), meta[1] + ` (${meta[3]} ${si ? si[1] : ""})`, `${price} stones · ${E.artifactEffectText(k, c)} · ${meta[5]}`, c.spiritStones >= price, () => { M.sold[k] = true; return E.buyTreasure(c, k); }, weaponFamilyBadge(c, k)); }
         if (!treasures.length) w.appendChild(el("p", "note", "Nothing in stock this year — come back another year, or in another town."));
       }, { count: treasures.length, startCollapsed: !treasures.length }); }
     collapsibleSection(body, "Herbs & Stones", "market.herbs", w => {
@@ -4012,7 +4082,7 @@ function openAssets() {
         const lv = E.refineLevel(c, key), art = E.artifactMeta(c, key);
         const isNatal = E.isNatalTreasure(c, key);
         if (art) {
-          btn.innerHTML = `<span class="ds-icon">${itemIconHtml("artifact", key)}</span><span class="ds-cn">${isNatal ? "本命" : cn}</span><span class="ds-name">${escapeHtml(art[1])}${lv ? " +" + lv : ""}</span>`;
+          btn.innerHTML = `<span class="ds-icon">${itemIconHtml("artifact", key)}</span><span class="ds-cn">${isNatal ? "本命" : cn}</span><span class="ds-name">${escapeHtml(art[1])}${lv ? " +" + lv : ""}</span>${weaponFamilyBadge(c, key)}`;
           btn.onclick = () => openTreasureCard(key);
         }
       } else {
@@ -4032,6 +4102,13 @@ function openAssets() {
     }
     const setLines = E.setBonusLines(c);
     if (setLines.length) for (const line of setLines) body.appendChild(el("p", "note", "套 " + line));
+    { const wt = E.equippedWeaponType(c);
+      const gated = (c.techniques || []).filter(t => D.techWeaponReq(t));
+      if (wt || gated.length) {
+        const ready = gated.filter(t => D.techWeaponReq(t) === wt).map(t => D.TECHNIQUES[t][0]);
+        const idle = gated.filter(t => D.techWeaponReq(t) !== wt).map(t => `${D.TECHNIQUES[t][0]} (needs ${D.WEAPON_TYPES[D.techWeaponReq(t)].name})`);
+        body.appendChild(el("p", "note wpn-note", `⚔ Wielding: <b>${wt ? `${escapeHtml(D.WEAPON_TYPES[wt].name)} ${escapeHtml(D.WEAPON_TYPES[wt].cn)}` : "bare hands"}</b>${ready.length ? ` · ready: ${escapeHtml(ready.join(", "))}` : ""}${idle.length ? ` · <span class="cm-warn">sealed: ${escapeHtml(idle.join(", "))}</span>` : ""}`));
+      } }
     const gearEls = E.equipmentElements(c);
     if (gearEls.length) body.appendChild(el("p", "note", "灵 Attuned: " + gearEls.map(e => `${C.elementIcon(e)} ${e}`).join(" · ") + " — matching arts strike harder; you resist these elements."));
     if (c.natalTreasure) {
@@ -4061,7 +4138,7 @@ function openAssets() {
         const grade = art[3];
         const natal = E.isNatalTreasure(c, key);
         const cell = el("div", "trove-cell" + (equipped ? " equipped" : " filled") + (natal ? " natal" : ""));
-        cell.innerHTML = `<span class="tc-icon">${itemIconHtml("artifact", key)}</span><span class="tc-name">${escapeHtml(art[1])}</span><span class="grade-cn">${natal ? "本命" : lv ? "+" + lv : (GRADE_CN[grade] || grade)}</span>`;
+        cell.innerHTML = `<span class="tc-icon">${itemIconHtml("artifact", key)}</span><span class="tc-name">${escapeHtml(art[1])}</span><span class="grade-cn">${natal ? "本命" : lv ? "+" + lv : (GRADE_CN[grade] || grade)}</span>${weaponFamilyBadge(c, key)}`;
         cell.onclick = () => openTreasureCard(key);
         grid.appendChild(cell);
       }
@@ -4157,7 +4234,7 @@ function openSlotPicker(slot) {
     for (const key of owned) {
       const m = E.artifactMeta(c, key); if (!m) continue;
       const lv = E.refineLevel(c, key), row = el("div", "listrow");
-      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m[1])} (${m[3]}${lv ? ` +${lv}` : ""}${E.isNatalTreasure(c, key) ? " · 本命" : ""})</div><div class="lr-sub">${escapeHtml(E.artifactEffectText(key, c))} · ${escapeHtml(m[5])}</div></div>`;
+      row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m[1])} (${m[3]}${lv ? ` +${lv}` : ""}${E.isNatalTreasure(c, key) ? " · 本命" : ""}) ${weaponFamilyBadge(c, key)}</div><div class="lr-sub">${escapeHtml(E.artifactEffectText(key, c))} · ${escapeHtml(m[5])}</div></div>`;
       row.onclick = () => { runQuiet(() => E.equipArtifact(c, key)); renderProfile(); openAssets(); };
       body.appendChild(row);
     }
@@ -4181,6 +4258,7 @@ function openTreasureCard(key) {
       ["Effects", E.artifactEffectText(key, c)],
     ];
     if (elem) rows.push(["Attunement", `${C.elementIcon(elem)} ${elem}`]);
+    { const wf = weaponFamilyOf(c, key); if (wf) rows.push(["Weapon Family", `${D.WEAPON_TYPES[wf].name} (${D.WEAPON_TYPES[wf].cn}) — powers ${D.WEAPON_TYPES[wf].name.toLowerCase()} arts`]); }
     rows.push(["Status", equipped ? "★ Equipped" : owned ? "In your trove" : "Not owned"]);
     body.appendChild(infoRows(rows));
     body.appendChild(el("p", "note", art[5]));
@@ -4377,7 +4455,7 @@ function openSectLibrary() {
       const rankOk = c.sectRank >= minRank, afford = c.contribution >= cost, can = !known && rankOk && afford;
       const gate = known ? "✓ learned" : !rankOk ? `needs ${D.SECT_RANKS[minRank][0].split(" (")[0]}` : !afford ? `${cost} contrib (have ${c.contribution})` : `${cost} contribution`;
       const row = el("div", "listrow" + (known ? " bound" : can ? "" : " disabled"));
-      row.innerHTML = `<div class="lr-ava">${techIconHtml(key)}</div><div class="lr-main"><div class="lr-title">${t[0]}${key === sigKey ? " ✦" : ""}</div><div class="lr-sub">${gate} · tier ${t[1]}<br>${t[4]}</div></div>`;
+      row.innerHTML = `<div class="lr-ava">${techIconHtml(key)}</div><div class="lr-main"><div class="lr-title">${t[0]}${key === sigKey ? " ✦" : ""} ${techWeaponBadge(c, key)}</div><div class="lr-sub">${gate} · tier ${t[1]}<br>${t[4]}</div></div>`;
       if (can) row.onclick = () => learn(key);
       body.appendChild(row);
     }
@@ -5238,6 +5316,19 @@ function birthVerdict(c, veilRoot = false) {
   if (score > 42) return "An unremarkable start. The climb will be steep, yet far from closed.";
   return "The dao has dealt you ashes. Only sheer will could forge a legend from this.";
 }
+// Cross-system birth summary: starting breathing method, peerage and clan rank.
+function creatorSystemRows(c, veilRoot = false) {
+  const m = E.methodOf(c.activeMethod) || E.methodOf((c.cultivationMethods || [])[0]);
+  const methodTxt = m
+    ? `${m.name} (${m.cn}) · ${D.METHOD_TIERS[m.tier].name}${veilRoot || !c.root || c.root.key === "none" ? "" : ` · ${E.methodCompatibility(c, m.key).label}`}`
+    : "None — acquire after Awakening";
+  const nob = E.ensureNobility(c);
+  const peer = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
+  const peerTxt = `${peer.name} (${peer.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`;
+  const rank = E.clanRankOf(c);
+  const clanTxt = `${D.clanRankName(rank, c.sex)} (${D.CLAN_RANKS[rank].cn}) of the ${E.ensureClan(c).name}`;
+  return [["Cultivation Method", methodTxt], ["Peerage", peerTxt], ["Clan Rank", clanTxt]];
+}
 function creatorPreviewCard(c, opts = {}) {
   if (!c) return el("div");
   const veilRoot = !!opts.veilRoot;
@@ -5271,6 +5362,7 @@ function creatorPreviewCard(c, opts = {}) {
     ["Spiritual Root", veilRoot ? "Veiled until Age 6 Awakening (未测)" : `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}`],
     ["Natal Star", natal ? `${natal.name} (${natal.cn}) · ${natal.element}` : "—"],
     ["Physique", c.physiqueName], ["Appearance", c.appearanceName], ["Standing", c.backgroundName],
+    ...creatorSystemRows(c, veilRoot),
     ["Birth Era", c.era ? `${D.eraAt(c.era)[1]} (${D.eraAt(c.era)[2]})` : "—"],
     ["Omen", `${imp.name} (${imp.cn})`],
     ["Comprehension", tg("comprehension", "comprehension")], ["Constitution", tg("constitution", "constitution")],
@@ -6245,6 +6337,13 @@ function openNobilityCourt(tab = "Court") {
       const cost = Math.round(next.favorCost / (nob.imperialBlood ? 1.15 : 1));
       const ready = acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
       g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready, splash: "deed_nobility" });
+    }
+    // Imperial Court → Cultivation Methods: the dynasty's dragon canon, for favour.
+    const ims = E.imperialMethodStatus(c);
+    if (ims.method) {
+      const syn = ims.compat.imperialSynergy ? " · 🐉 Imperial Blood resonance" : "";
+      g.mk(`Claim the ${ims.method.name} ${ims.method.cn}`, ims.owned ? "✓ already in your meridians" : ims.ok ? `${ims.cost} favour · ${D.METHOD_TIERS[ims.method.tier].name} canon · ${ims.compat.label}${syn}` : `🔒 ${ims.reason}`,
+        () => act(() => E.claimImperialMethod(c)), { full: true, primary: ims.ok, disabled: !ims.ok, splash: "deed_breathing_art" });
     }
     if (nob.rank === 6) {
       const ts = E.dragonThroneStatus(c);
