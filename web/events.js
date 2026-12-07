@@ -12774,6 +12774,111 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Living-NPC Simulation Reactive Events (Gemini) ──
+  {
+    id: "npc_peer_court_encounter", weight: 5, minAge: 14, awakened: true, cooldown: 26,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && (n.nobilityRank || 0) >= 2),
+    speaker: c => {
+      const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+      const rk = D.NOBILITY_RANKS?.[p?.nobilityRank || 2]?.name || "Noble Peer";
+      return p ? `${rk} ${p.name}` : "Titled Court Peer";
+    },
+    text: c => {
+      const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+      const rk = D.NOBILITY_RANKS?.[p?.nobilityRank || 2]?.name || "Noble Peer";
+      const imp = p?.imperialBlood ? " carrying unmistakable imperial blood" : "";
+      return `Bronze carriage bells chime down the main avenue of ${locName(c)} as ${rk} ${p ? p.name : "a court peer"}${imp} steps down beneath brocade umbrellas. Even among cultivators, peers who climb the mortal court command quiet respect and trails of golden Dragon Qi.`;
+    },
+    choices: [
+      { label: "Exchange formal court courtesies and discuss provincial affairs over tea", result: (c, rng, A) => {
+        const p = (c.world?.npcs || []).find(n => n?.alive && (n.nobilityRank || 0) >= 2);
+        if (p) p.affinity = clampN((p.affinity || 0) + 12, -100, 100);
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 12; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
+        E.gainFame(c, 8);
+        return [`${p ? p.name : "The peer"} inclines their jade tablet warmly — your name will be spoken favorably at the next palace assembly (+12 Court Favor, +5 Mandate, +Fame).`];
+      } },
+      { label: "Observe how Dragon Qi braids into their breathing cadence from afar", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); cap(c, "comprehension", 1);
+        return ["Watching a titled cultivator balance worldly authority with inner stillness opens a quiet window in your own mind (+16 Dao Insight, +1 Comprehension)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_rival_clan_elder_visit", weight: 5, minAge: 14, awakened: true, cooldown: 26,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3),
+    speaker: c => {
+      const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+      const rk = D.clanRankName ? D.clanRankName(e?.clanRank || 3, e?.sex) : "Clan Elder";
+      return e ? `${rk} ${e.name}` : "Visiting Clan Elder";
+    },
+    text: c => {
+      const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+      const house = D.RIVAL_CLAN_BY_KEY?.[e?.clanKey]?.name || "a neighboring noble house";
+      const rk = D.clanRankName ? D.clanRankName(e?.clanRank || 3, e?.sex) : "Clan Elder";
+      return `At the crossroads pavilion outside ${locName(c)}, ${rk} ${e ? e.name : "a silver-haired elder"} of ${house} pauses their escort to study your lineage seal. Like your own house, rival clans rise and fall by the discipline of their elders and the scriptures in their ancestral vaults.`;
+    },
+    choices: [
+      { label: "Salute cleanly as a fellow house scion and trade notes on clan stewardship", result: (c, rng, A) => {
+        const e = (c.world?.npcs || []).find(n => n?.alive && n.clanKey && (n.clanRank || 0) >= 3);
+        const clan = ensureClanSafe(c);
+        clan.standing += 12; clan.contribution = (clan.contribution || 0) + 16;
+        if (e) e.affinity = clampN((e.affinity || 0) + 10, -100, 100);
+        return [`${e ? e.name : "The visiting elder"} nods in measured approval — dignified bearing reflects honor back on ${clan.name} (+12 Clan Standing, +16 Clan Contribution).`];
+      } },
+      { label: "Ask respectfully what breathing scriptures have kept their lineage strong", result: (c, rng, A) => {
+        bumpDaoInsight(c, 18); cap(c, "comprehension", 1); dh(c, 4);
+        return ["Over a brief cup of pine-needle tea, the elder shares three hard-won maxims on matching root affinity to ancestral manuals (+18 Dao Insight, +1 Comprehension, +4 Dao Heart)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_prodigy_child_awakens", weight: 5, minAge: 16, minRealm: 1, awakened: true, cooldown: 28,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60),
+    speaker: () => "Awakening in the Square",
+    text: c => {
+      const y = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60);
+      return `A ring of townsfolk parts with gasps around the market testing-stone in ${locName(c)} as young ${y ? y.name : "a child of strong lineage"} (age ${y ? y.age : 8}) makes the jade glow bright emerald! Another generation of gifted bloodlines is already stepping onto the immortal road.`;
+    },
+    choices: [
+      { label: "Offer a warm blessing and point them toward finding a compatible breathing style", result: (c, rng, A) => {
+        const y = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && (n.age || 99) <= 16 && (n.geno?.potential || 0) >= 60);
+        if (y) y.affinity = clampN((y.affinity || 0) + 16, -100, 100);
+        A.karma(16); E.gainFame(c, 8); dh(c, 5);
+        return [`Wide-eyed, ${y ? y.name : "the young prodigy"} bows deep into the dust — a quiet seed of goodwill planted in the next generation (+16 Karma, +Fame, +5 Dao Heart).`];
+      } },
+      { label: "Watch quietly — the Nine Heavens always raise new stars to challenge the old", result: (c, rng, A) => {
+        dh(c, 6); bumpDaoInsight(c, 14);
+        return ["Seeing fresh prodigies rise keeps your own spirit sharp and free of complacency (+6 Dao Heart, +14 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "npc_armed_method_spar", weight: 5, minAge: 14, minRealm: 1, awakened: true, cooldown: 24,
+    cond: c => (c.world?.npcs || []).some(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey),
+    speaker: c => {
+      const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+      return f ? f.name : "Wandering Weapon Cultivator";
+    },
+    text: c => {
+      const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+      const wName = (f?.weaponType && D.WEAPON_TYPES?.[f.weaponType]?.name) || "blade";
+      const mName = D.CULTIVATION_METHOD_BY_KEY?.[f?.methodKey]?.name || "a disciplined breathing art";
+      return `By the willow bank outside ${locName(c)}, ${f ? f.name : "a fellow cultivator"} sweeps a gleaming ${wName.toLowerCase()} through falling petals while circulating ${mName}. Seeing your spirit sense linger, they salute cleanly with their weapon: "Care to exchange three non-lethal forms?"`;
+    },
+    choices: [
+      { label: "Accept the friendly exchange and test your breath against their weapon cadence", result: (c, rng, A) => {
+        const f = (c.world?.npcs || []).find(n => n?.alive && !E.isMortalNpc?.(n) && n.weaponType && n.methodKey);
+        if (f) f.affinity = clampN((f.affinity || 0) + 12, -100, 100);
+        gainWeaponIntentSafe(c, 14); cap(c, "comprehension", 1); A.qi(0.25);
+        return [`Steel rings three crisp times over the creek before you both laugh and step back with cupped fists (+14 Weapon Intent, +1 Comprehension, +Qi).`];
+      } },
+      { label: "Watch their breathing rhythm from the bank and study their footwork", result: (c, rng, A) => {
+        bumpDaoInsight(c, 16); dh(c, 4);
+        return ["Studying how another cultivator pairs weapon reach with breath-flow leaves two clean refinements in your mind (+16 Dao Insight, +4 Dao Heart)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

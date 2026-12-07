@@ -967,6 +967,12 @@ export const EVENT_SPLASH_MAP = {
   int_heir_method_transmission: "ev_cultivation_manual",
   int_weapon_breath_harmony: "ev_artifact_forge",
   int_clan_rank_breakthrough_ceremony: "ev_clan_council",
+
+  // Living-NPC Simulation Reactive Events
+  npc_peer_court_encounter: "ev_imperial_court",
+  npc_rival_clan_elder_visit: "ev_clan_council",
+  npc_prodigy_child_awakens: "ev_awakening",
+  npc_armed_method_spar: "ev_duel",
 };
 
 const RELATION_DEED_MAP = {
