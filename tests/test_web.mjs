@@ -3709,7 +3709,8 @@ function testInteractiveMinigames() {
   const stonesBefore = c.spiritStones;
   const specArr = D.BATTLE_ARRAYS[0];
   E.craftBattleArray(c, specArr.key, { discount: arrSum.discount, bonusYield: 1 });
-  assert(stonesBefore - c.spiritStones === Math.round(specArr.stones * 0.75), "craftBattleArray honors 25% resonance discount");
+  assert(stonesBefore - c.spiritStones === Math.round(specArr.stones * (1 - Math.min(0.5, 0.25 + E.birthFormationDiscount(c)))),
+    "craftBattleArray honors 25% resonance discount (plus any innate formation gift, applied once)");
 
   // 5. Celestial Star-Chart Astrolabe (100% solvability across 50 random seeds + omen choice)
   for (let s = 1; s <= 50; s++) {
@@ -4002,6 +4003,364 @@ function testPolishInvariants() {
     "style.css includes focus-visible, reduced-motion, and mobile 2-column .game-seg wrap polish");
 }
 
+function testBirthSystemOverhaul() {
+  // 1. Catalog completeness: 24 destinies, 17 backgrounds, 20 omen imprints, 12 roots, 10 synergies
+  assert(D.BIRTH_DESTINIES.length >= 24, `expected >= 24 Innate Destinies, got ${D.BIRTH_DESTINIES.length}`);
+  assert(D.BIRTH_OMEN_IMPRINTS.length === D.BIRTH_OMENS.length, "every birth omen has a lasting imprint");
+  for (const bg of D.BACKGROUNDS) {
+    assert(D.BACKGROUND_PROFILES[bg[0]]?.originSummary, `background ${bg[0]} has an origin profile`);
+  }
+  for (const r of D.ROOT_TYPES) {
+    assert(D.ROOT_EFFECTS[r[0]] !== undefined, `root ${r[0]} has a ROOT_EFFECTS entry`);
+  }
+  for (const d of D.BIRTH_DESTINIES) {
+    assert(D.DESTINY_TIERS[d.tier] && d.blurb && d.cn, `destiny ${d.key} is well-formed`);
+    const c = L.bornCharacter(new E.RNG(110001), "DestTest", null, { destinyKey: d.key });
+    assert(c.destinies.includes(d.key), `opts.destinyKey honors ${d.key}`);
+  }
+
+  // 2. Random birth spread: Natal Star, 2-3 Destinies, Birthplace matching biome, Fate Grade
+  const seenDest = new Set(), seenNatal = new Set(), seenGrades = new Set();
+  for (let s = 0; s < 80; s++) {
+    const c = L.bornCharacter(new E.RNG(120000 + s), `Soul ${s}`, null);
+    assert(c.destinies.length >= 2 && c.destinies.length <= 3, `birth rolls 2-3 destinies (got ${c.destinies.length})`);
+    assert(D.CONSTELLATION_BY_KEY[c.natalConstellation], "birth rolls valid Natal Constellation");
+    assert(c.birthplace && c.birthLocId != null, "birth places soul at a named birthplace");
+    for (const dk of c.destinies) seenDest.add(dk);
+    seenNatal.add(c.natalConstellation);
+    seenGrades.add(D.computeBirthGrade(c).key);
+  }
+  assert(seenDest.size >= 15, `random births spread across destinies (got ${seenDest.size})`);
+  assert(seenNatal.size >= 6, `random births spread across constellations (got ${seenNatal.size})`);
+  assert(seenGrades.size >= 2, `random births span multiple Fate Grades (got ${seenGrades.size})`);
+
+  // Background birthplace biome & starting kit wiring
+  const demonC = L.bornCharacter(new E.RNG(121001), "Mo Yu", "male", { backgroundKey: "demon" });
+  assert(demonC.region === "demonwastes" && demonC.techniques.includes("blood_refine") && demonC.karma < 0,
+    "demon background starts in Demon Wastes with Blood Refining Manual and negative karma");
+  const nomadC = L.bornCharacter(new E.RNG(121002), "Ba Tu", "male", { backgroundKey: "nomad" });
+  assert(nomadC.region === "starfall" && nomadC.movementArts.includes("windstep"),
+    "nomad background starts on Starfall Frontier with Wind-Treading Step");
+  const sectC = L.bornCharacter(new E.RNG(121003), "Qing Yun", "female", { backgroundKey: "sect" });
+  assert(sectC.pills >= 1 && sectC._scouted && sectC.inventory.includes("Jade Recommendation Token"),
+    "sect background begins with Qi Pill and Jade Recommendation Token");
+
+  // 3. Cross-system wiring & Natal Star Resonance (no double-stack!)
+  const swordSoul = L.bornCharacter(new E.RNG(122001), "Jian Xin", "male", {
+    rootKey: "swordroot", physiqueKey: "swordheart", backgroundKey: "martial",
+    constellationKey: "white_tiger", destinyKey: "sword_embryo", omenIndex: 3,
+  });
+  swordSoul.awakened = true; swordSoul.realm = 4; swordSoul.age = 24;
+  assert(D.evaluateBirthSynergies(swordSoul).includes("peerless_sword"), "Peerless Sword Embryo synergy activates");
+  const baseWiExp = swordSoul.weaponIntent?.exp || 0;
+  E.gainWeaponIntent(swordSoul, 20, "sword");
+  assert(swordSoul.weaponIntent.exp - baseWiExp > 20, "swordroot + sword_embryo + synergy accelerates Weapon Intent gain");
+
+  // Natal Star Resonance toggles cleanly and does not double-stack atkBonus
+  swordSoul.world.constellation = "void_eclipse"; // inactive (same 0.02 base cultBonus as white_tiger)
+  const spdOff = E.cultivationSpeed(swordSoul);
+  const atkOff = C.playerCombatStats(swordSoul).atk;
+  const powOff = E.basePower(swordSoul, true);
+  swordSoul.world.constellation = "white_tiger"; // matches natalConstellation!
+  assert(E.isNatalStarActive(swordSoul), "Natal Star Resonance active when world constellation matches");
+  const spdOn = E.cultivationSpeed(swordSoul);
+  const atkOn = C.playerCombatStats(swordSoul).atk;
+  const powOn = E.basePower(swordSoul, true);
+  assert(spdOn > spdOff * 1.08, `Natal Star Resonance accelerates cultivation (${spdOff.toFixed(1)} -> ${spdOn.toFixed(1)})`);
+  assert(atkOn > atkOff && powOn > powOff, "Natal Star Resonance boosts combat attack");
+  const atkRatio = atkOn / atkOff;
+  assert(atkRatio < 1.25, `combat atk does not double-stack Natal Star + birth atkBonus (ratio ${atkRatio.toFixed(3)})`);
+
+  // Rootless Body Sovereign synergy + lifespan + tempering
+  const bodyKing = L.bornCharacter(new E.RNG(122002), "Tie Gu", "male", {
+    rootKey: "none", physiqueKey: "titan", backgroundKey: "slave", destinyKey: "iron_will", omenIndex: 9,
+  });
+  assert(D.evaluateBirthSynergies(bodyKing).includes("body_sovereign"), "Heaven-Defying Body Sovereign synergy triggers");
+  assert(bodyKing.maxAge > D.REALMS[0][3] + 20, `omen + synergy lifespan bonus extends maxAge (${bodyKing.maxAge})`);
+
+  // Alchemy, Toxicity, Market, Grotto/Abode discounts, Flames, Arrays, Appraisal, Abyss, Vows, Bloodline Atavism
+  const pillSage = L.bornCharacter(new E.RNG(122003), "Dan Sheng", "female", {
+    backgroundKey: "physician", destinyKey: "pill_tongue", constellationKey: "vermilion_phoenix", omenIndex: 10,
+  });
+  assert(D.evaluateBirthSynergies(pillSage).includes("born_pill_sage"), "Alchemical Grandmaster Born synergy activates");
+  assert(E.alchemyAssistBonus(pillSage) > 0.20, "physician + pill_tongue + synergy raises alchemyAssistBonus");
+  E.addPillToxicity(pillSage, "crude");
+  assert(pillSage.pillToxicity < 6, `pill toxicity reduced by birth toxMult (${pillSage.pillToxicity})`);
+
+  const grottoSoul = L.bornCharacter(new E.RNG(122004), "Dong Tian", "male", { rootKey: "voidroot", destinyKey: "grotto_embryo" });
+  assert(L.abodeUpgradeCost(grottoSoul) < D.ABODES[0][3], "grotto_embryo + voidroot discounts Abode upgrade cost");
+
+  const flameSoul = L.bornCharacter(new E.RNG(122005), "Yan Zi", "male", { destinyKey: "flame_kissed" });
+  assert(flameSoul.discoveredFlames.includes("earth_core"), "flame_kissed starts with Earth-Core Flame trail");
+  const flameTrial = MG.createFlameTrial(flameSoul, "earth_core", new E.RNG(122006));
+  const plainSoul = L.bornCharacter(new E.RNG(122005), "Plain", "male", { backgroundKey: "peasant", destinyKey: "silver_tongue", omenIndex: 6 });
+  const plainFlameTrial = MG.createFlameTrial(plainSoul, "earth_core", new E.RNG(122006));
+  assert(flameTrial.control > plainFlameTrial.control, "flame_kissed starts with higher Flame Subjugation control");
+
+  const starSoul = L.bornCharacter(new E.RNG(122007), "Xing Zi", "female", { destinyKey: "starfall_child" });
+  assert(starSoul.starCores >= 1, "starfall_child starts with 1 Star-Core");
+  assert(MG.createAppraisalTrial(starSoul, "cracked_embryo", new E.RNG(122008)).probesLeft >= 4, "starfall_child gains extra Appraisal probe");
+
+  const bloodSoul = L.bornCharacter(new E.RNG(122009), "Long Xue", "male", { physiqueKey: "dragon", destinyKey: "bloodline_atavism" });
+  assert(bloodSoul.latentBloodline === "azure_dragon" && !bloodSoul.bloodline, "bloodline_atavism seeds dormant matching bloodline before Age 6");
+  bloodSoul.age = D.AWAKENING_AGE - 1;
+  L.ageUp(bloodSoul, new E.RNG(122010));
+  assert(bloodSoul.awakened && bloodSoul.bloodline?.key === "azure_dragon", "Age-6 Awakening awakens dormant bloodline_atavism bloodline");
+
+  // Tribulation softening vs Heaven-Defying Anomaly
+  const thunderC = L.bornCharacter(new E.RNG(122011), "Lei", "male", { rootKey: "thunderroot", omenIndex: 3, backgroundKey: "temple", destinyKey: "vow_keeper" });
+  const jealousC = L.bornCharacter(new E.RNG(122011), "Ni Tian", "male", { rootKey: "quad", omenIndex: 5, backgroundKey: "demon", destinyKey: "heaven_jealousy" });
+  thunderC.realm = 4; jealousC.realm = 4; thunderC.awakened = true; jealousC.awakened = true;
+  assert(MG.createTribulationTrial(thunderC, new E.RNG(122012)).integrity > MG.createTribulationTrial(jealousC, new E.RNG(122012)).integrity,
+    "thunderroot/temple softens Tribulation Trial while heaven_jealousy intensifies it");
+
+  // 4. Heir Destiny Inheritance, Reincarnation Bias & Legacy Save Migration
+  const parent = L.bornCharacter(new E.RNG(123001), "Lin Patriarch", "male", { destinyKey: "sword_embryo", backgroundKey: "noble" });
+  assert(E.playerGenome(parent).destinyKey === "sword_embryo", "playerGenome carries heritable destiny");
+  let inheritedDest = false;
+  for (let i = 0; i < 12; i++) {
+    const g = E.inheritGenome(E.playerGenome(parent), E.rollGenome(new E.RNG(123100 + i)), new E.RNG(123200 + i));
+    if (g.destinyKey === "sword_embryo") { inheritedDest = true; break; }
+  }
+  assert(inheritedDest, "children can inherit a parent's heritable Innate Destiny");
+  const child = { name: "Lin Heir", kin: "Son", sex: "male", alive: true, born: 0, geno: { rootKey: "dual", physiqueKey: "swordheart", appearanceKey: "comely", destinyKey: "sword_embryo" } };
+  parent.age = 36;
+  const heir = L.succeedAsHeir(parent, child, new E.RNG(123005));
+  assert(heir.destinies.includes("sword_embryo"), "succeedAsHeir preserves child's inherited destiny");
+
+  const oldSage = L.bornCharacter(new E.RNG(123010), "Old Sage", "female");
+  oldSage.realm = 6; oldSage.karma = 120; oldSage.daos = ["sword", "karma"];
+  const reborn = L.reincarnateLife(oldSage, new E.RNG(123011), "Reborn Sage");
+  assert(reborn.destinies.length >= 2 && D.CONSTELLATION_BY_KEY[reborn.natalConstellation] && reborn.birthGrade,
+    "reincarnated soul rolls full birth destinies, natal star & Fate Grade");
+
+  const legacySave = { saveVersion: 1, name: "Ancient Save", age: 20, realm: 2, omen: D.BIRTH_OMENS[3][0] };
+  E.migrateSave(legacySave, new E.RNG(123020));
+  assert(legacySave.omenIndex === 3 && legacySave.omenKey === "clear_lightning" && D.CONSTELLATION_BY_KEY[legacySave.natalConstellation] && Array.isArray(legacySave.destinies),
+    "migrateSave backfills omenIndex, omenKey, natalConstellation & destinies cleanly");
+
+  // 5. New birth events resolve cleanly & UI/Glossary integrity
+  const newEvIds = ["birth_natal_star_vigil", "birth_omen_echo", "birth_destiny_manifest", "birth_origin_calling"];
+  for (const id of newEvIds) {
+    const ev = EVENTS.find(e => e.id === id);
+    assert(ev, `birth event ${id} registered in EVENTS`);
+    assert(Assets.EVENT_SPLASH_MAP[id], `birth event ${id} mapped in EVENT_SPLASH_MAP`);
+    for (const ch of ev.choices) {
+      const tc = L.bornCharacter(new E.RNG(124001), "EvSoul", "female", { destinyKey: "sword_embryo", backgroundKey: "fallen", omenIndex: 14 });
+      tc.awakened = true; tc.age = 16; tc.realm = 2;
+      const out = ch.result(tc, new E.RNG(124002), {
+        qi: () => {}, happy: () => {}, heal: () => {}, stones: n => { tc.spiritStones += n; },
+        herbs: n => { tc.herbs += n; }, karma: n => { tc.karma += n; }, note: () => {},
+      });
+      assert(Array.isArray(out) && out.length > 0, `choice in ${id} resolves cleanly`);
+    }
+  }
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(uiSrc.includes("function openFateRoll") && uiSrc.includes("✦ Natal Star") && uiSrc.includes("Primary Destiny 主命格"),
+    "ui.js exposes Wheel of Fate roll ceremony, HUD Natal Star chip, and creator destiny/constellation selectors");
+  for (const gk of ["destinies", "natalStar", "omen", "birthGrade", "birthSynergy"]) {
+    assert(uiSrc.includes(`${gk}: [`), `GLOSSARY documents ${gk}`);
+  }
+
+  testBirthDeepWiring(uiSrc);
+}
+
+// Deep cross-system wiring pass: every newly wired system responds to birth
+// modifiers exactly once (no double-stacking), and the UI renders engine summaries.
+function testBirthDeepWiring(uiSrc) {
+  const base = L.bornCharacter(new E.RNG(125001), "Wiring Probe", "male", { rootKey: "heavenly" });
+  base.awakened = true; base.age = 40; base.realm = 6; base.stage = 0;
+  base.spiritStones = 50000; base.herbs = 2000; base.soul = 20; base.comprehension = 20; base.luck = 20; base.charm = 30;
+  base.alchemySkill = 0; base.talismanSkill = 60; base.arraySkill = 80; base.abode = 3; base.abodeLocation = base.location;
+  base.daos = ["sword"]; base.daoLevels = { sword: 2 };
+  W.ensureWorld(base, new E.RNG(125002));
+  // A "plain" twin: identical except every birth source is stripped.
+  const strip = c => Object.assign(c, { destinies: [], backgroundKey: "__plain__", omenIndex: null, omenKey: null,
+    natalConstellation: "__none__", root: { ...c.root, key: "__plain__" }, latentBloodline: null });
+  const twin = (destinies = [], extra = {}) => Object.assign(strip(structuredClone(base)), { destinies }, extra);
+  const plain = twin();
+  const pm = E.birthModifiers(plain);
+  for (const [k, v] of Object.entries(pm)) {
+    if (k === "activeSynergies") assert(v.length === 0, "stripped twin has no synergies");
+    else if (k === "toxMult" || k === "hazeMult") assert(v === 1, `stripped twin ${k} is neutral`);
+    else if (k !== "natalActive") assert(!v, `stripped twin ${k} is zero (got ${v})`);
+  }
+  assert(E.describeBirthModifiers(plain).length === 0, "describeBirthModifiers is empty for a stripped birth");
+
+  // 1. Formations: payFormation (battle arrays, abode wards) — birth discount stacks once, capped at 50%.
+  const arrayKid = twin(["array_eyes"]);
+  const bd = E.birthFormationDiscount(arrayKid);
+  assert(Math.abs(bd - 0.08) < 1e-9 && E.birthFormationDiscount(plain) === 0, `array_eyes grants 8% formation discount (${bd})`);
+  const spec = D.BATTLE_ARRAYS[0];
+  let before = arrayKid.spiritStones;
+  E.craftBattleArray(arrayKid, spec.key);
+  assert(before - arrayKid.spiritStones === Math.round(spec.stones * (1 - bd)), "craftBattleArray applies innate formation discount once");
+  before = arrayKid.spiritStones;
+  E.craftBattleArray(arrayKid, spec.key, { discount: 0.5 });
+  assert(before - arrayKid.spiritStones === Math.round(spec.stones * 0.5), "resonance + innate formation discount is capped at 50% (no runaway stacking)");
+  const ward = D.ABODE_WARDS ? D.ABODE_WARDS.find(w => w.stones > 0) : D.ABODE_WARD_BY_KEY.spirit_gather;
+  const wPlain = twin(), wKid = twin(["array_eyes"]);
+  const pb = wPlain.spiritStones, kb = wKid.spiritStones;
+  E.setAbodeWard(wPlain, ward.key); E.setAbodeWard(wKid, ward.key);
+  assert(wKid.abodeWard === ward.key && kb - wKid.spiritStones < pb - wPlain.spiritStones, "setAbodeWard costs less for a formation-gifted birth");
+
+  // 2. Talismans: inscription chance & immortal engraving skill (yield untouched).
+  const tKey = D.TALISMAN_ORDER[0];
+  const pct = lines => Number(/\((\d+)% success/.exec(lines.join(" "))?.[1]);
+  const tPlain = twin(), tKid = twin(["array_eyes", "starfall_child"]);
+  assert(E.birthTalismanBonus(tKid) > 0 && E.birthTalismanBonus(plain) === 0, "birthTalismanBonus reads arrayBonus/forgeBonus");
+  const cp = pct(E.inscribeTalisman(tPlain, tKey, new E.RNG(125010)));
+  const ck = pct(E.inscribeTalisman(tKid, tKey, new E.RNG(125010)));
+  assert(ck > cp && ck <= 97, `inscribeTalisman chance rises with innate formation/forge gifts (${cp}% -> ${ck}%)`);
+  const imm = D.IMMORTAL_TALISMANS ? D.IMMORTAL_TALISMANS[0].key : "golden_aegis";
+  const iPlain = twin(), iKid = twin(["array_eyes", "starfall_child"]);
+  const sp0 = iPlain.talismanSkill, sk0 = iKid.talismanSkill;
+  E.engraveImmortalTalisman(iPlain, imm, new E.RNG(125011)); E.engraveImmortalTalisman(iKid, imm, new E.RNG(125011));
+  assert(iKid.talismanSkill - sk0 > iPlain.talismanSkill - sp0, "engraveImmortalTalisman grows talisman skill faster for gifted births");
+  assert(iKid.immortalTalismans[imm] === iPlain.immortalTalismans[imm], "engraving yield is not inflated by birth (no double-stack with brushwork yield)");
+
+  // 3. Divination: Natal Star Resonance / appraisal raise Starfall spawn odds.
+  const star = twin(["starfall_child"]);
+  star.natalConstellation = star.world.constellation;
+  assert(E.isNatalStarActive(star) && E.birthStarfallBonus(star) > 0.15 && E.birthStarfallBonus(plain) === 0, "birthStarfallBonus active under Natal Star");
+  let spPlain = 0, spStar = 0;
+  for (let s = 0; s < 60; s++) {
+    for (const [who, inc] of [[twin(), () => spPlain++], [star, () => spStar++]]) {
+      who.world.starfalls = []; who.lastDivinationAge = -1;
+      if (E.divineStarChart(who, new E.RNG(125100 + s), "auspice_blade").starfall) inc();
+    }
+  }
+  assert(spStar > spPlain, `divineStarChart spawns more Starfalls under Natal Star Resonance (${spPlain} -> ${spStar})`);
+
+  // 4. Market: auction ceiling, barter & consignment (ceiling invariant preserved).
+  const mkLot = () => [{ id: "auc_birth", type: "auction", locId: base.location, name: "Grand Auction", announceAge: base.age - 1,
+    startAge: base.age, endAge: base.age + 2, lots: [{ key: "jade_pendant", minimum: 100, attempts: 0, sold: false }], resolved: false, attendees: [] }];
+  const aPlain = twin(), aKid = twin(["gilded_abacus"]);
+  aPlain.world.gatherings = mkLot(); aKid.world.gatherings = mkLot();
+  E.bidAtAuction(aPlain, "jade_pendant", 100, new E.RNG(125200)); E.bidAtAuction(aKid, "jade_pendant", 100, new E.RNG(125200));
+  const cPlain = aPlain.world.gatherings[0].lots[0], cKid = aKid.world.gatherings[0].lots[0];
+  if (!cPlain.sold && !cKid.sold) assert(cKid.ceiling <= cPlain.ceiling && cKid.ceiling >= 100, `marketDisc trims rival auction ceiling (${cPlain.ceiling} -> ${cKid.ceiling}) but never below the minimum`);
+  const preset = twin(["gilded_abacus"]);
+  preset.world.gatherings = mkLot(); preset.world.gatherings[0].lots[0].ceiling = 180;
+  E.bidAtAuction(preset, "jade_pendant", 100, new E.RNG(125201));
+  assert(preset.world.gatherings[0].lots[0].ceiling === 180, "a persisted auction ceiling is never re-rolled by birth discounts");
+  const bPlain = twin(), bKid = twin(["gilded_abacus"]);
+  const offP = E.barterOffers(bPlain), offK = E.barterOffers(bKid);
+  if (offP.length) assert(offK.every((o, i) => o.giveAmount <= offP[i].giveAmount), "barterOffers ask no more goods of a shrewd-born trader");
+  const artKey = Object.keys(D.ARTIFACT_BY_KEY).find(k => !base.artifacts.includes(k));
+  const consign = destinies => {
+    const t = twin(destinies);
+    t.artifacts.push(artKey);
+    return E.consignRelic(t, "artifact", artKey, new E.RNG(125210)).stones;
+  };
+  assert(consign(["vagabond_steps"]) > consign([]), "consignRelic artifact bids rise with lootBonus");
+  const sKid = twin(["vagabond_steps", "gilded_abacus"]);
+  const foreign = D.BIOME_SPECIALTIES.find(sp => sp.biome !== W.biomeKeyOf(W.currentLoc(sKid)));
+  if (foreign) {
+    const buyP = E.specialtyPrice(sKid, foreign.key, false);
+    sKid.specialties = { ...(sKid.specialties || {}), [foreign.key]: 1 };
+    const con = E.consignRelic(sKid, "specialty", foreign.key, new E.RNG(125211));
+    assert(con.ok && con.stones < buyP, `specialty consignment stays below local buy even with lootBonus (${con.stones} < ${buyP})`);
+  }
+
+  // 5. Dual cultivation: socialBonus deepens the bond; cultBonus flows only via cultivationSpeed.
+  const dual = destinies => {
+    const t = twin(destinies);
+    const mate = { nid: 99551, name: "Bai Lian", role: "companion", married: true, alive: true, realm: 4, qi: 0, daoHeart: 20, affinity: 80 };
+    t.relationships.push(mate); t.daoHeart = 10;
+    const spd = E.cultivationSpeed(t), q0 = t.qi, h0 = t.daoHeart;
+    const r = E.dualCultivate(t, mate, new E.RNG(125300));
+    return { dq: t.qi - q0, dh: t.daoHeart - h0, expect: spd * (0.25 + r.resonance / 10), spd };
+  };
+  const dP = dual([]), dK = dual(["silver_tongue", "jade_meridians"]);
+  assert(dK.dh > dP.dh, `dualCultivate Dao Heart gain grows with socialBonus (${dP.dh} -> ${dK.dh})`);
+  assert(Math.abs(dK.dq - dK.expect) < 1e-6 && dK.spd > dP.spd, "dualCultivate qi uses cultivationSpeed once (cultBonus not double-applied)");
+
+  // 6. Dao Lecture & Calamity: fameBonus / daoInsightBonus.
+  const settle = base.world.locations.find(l => W.typeOf(l).settle);
+  const lecture = (destinies, bg) => {
+    const t = twin(destinies, bg ? { backgroundKey: bg } : {});
+    t.location = settle.id; W.syncLocation(t);
+    const r0 = t.reputation, i0 = t.daoInsight;
+    E.holdDaoLecture(t, new E.RNG(125400));
+    return { rep: t.reputation - r0, ins: t.daoInsight - i0 };
+  };
+  const lP = lecture([]), lK = lecture(["imperial_mandate"], "hermit");
+  assert(lP.rep === 10 && lK.rep > lP.rep && lK.ins > lP.ins, `holdDaoLecture scales fame & Dao insight with birth (${JSON.stringify(lP)} -> ${JSON.stringify(lK)})`);
+  const quell = destinies => {
+    const t = twin(destinies);
+    const node = t.world.locations.find(l => !W.isProtectedByPagoda(t, l.id));
+    t.world.calamities = [{ key: "drought_plague", locId: node.id, locations: [node.id], startAge: t.age, endAge: t.age + 4 }];
+    const r0 = t.reputation;
+    E.quellCalamity(t, node.id, new E.RNG(125410), { free: true });
+    return t.reputation - r0;
+  };
+  assert(quell(["imperial_mandate"]) > quell([]), "quellCalamity renown scales with fameBonus");
+
+  // 7. Clan: Awakening & Nurture standing / bloodline-tempered kin growth.
+  const clanRun = destinies => {
+    const t = twin(destinies);
+    const clan = E.ensureClan(t); clan.lastAwakeningAge = -99;
+    const aw = E.hostClanAwakening(t, new E.RNG(125500), { bonusStanding: 8 });
+    const kin = { id: "k_probe", name: "Probe Kin", role: "prodigy", realm: 1, talent: 70, loyalty: 80, qiExp: 0, alive: true, lastNurturedAge: -99 };
+    clan.kinsmen.push(kin);
+    const nu = E.nurtureKinsman(t, kin.id, new E.RNG(125501));
+    return { aw: aw.standing, nu: nu.standing, exp: kin.qiExp };
+  };
+  const kP = clanRun([]), kK = clanRun(["imperial_mandate", "bloodline_atavism"]);
+  assert(kP.aw === 20 && kK.aw === Math.round(20 * (1 + E.birthModifiers(twin(["imperial_mandate", "bloodline_atavism"])).clanStandBonus)),
+    `hostClanAwakening standing scales once by clanStandBonus (${kP.aw} -> ${kK.aw})`);
+  assert(kK.nu > kP.nu && kK.exp > kP.exp, "nurtureKinsman: clanStandBonus lifts standing, bloodlineTemperBonus quickens kin");
+
+  // 8. Allies: Imperial Mandate command scales every ally unit exactly once.
+  const allyRig = destinies => {
+    const t = twin(destinies);
+    t.beast = { name: "Probe Wolf", species: "wolf", alive: true, power: 400, bond: 50, rank: 1, element: "Metal" };
+    t.relationships.push({ nid: 99661, name: "Shi Yu", role: "companion", alive: true, resides: true, affinity: 70, realm: 4 });
+    const enemy = C.makeEnemy(t, new E.RNG(125600));
+    const B = G.createGridBattle(t, { enemies: [enemy], map: "plain" }, new E.RNG(125601));
+    const duel = C.createBattle(t, enemy, new E.RNG(125602));
+    return { beast: B.units.find(u => u.kind === "beast"), comp: B.units.find(u => u.kind === "companion"), duelAlly: duel.player.ally };
+  };
+  const alP = allyRig([]), alK = allyRig(["imperial_mandate"]);
+  const cmd = E.allyCommandMult(twin(["imperial_mandate"]));
+  assert(Math.abs(cmd - 1.10) < 1e-9 && E.allyCommandMult(plain) === 1, "allyCommandMult reads imperial_mandate allyBonus");
+  assert(alP.beast && Math.abs(alK.beast.atk / alP.beast.atk - cmd) < 1e-6, `grid beast ally atk scaled exactly once by command (${(alK.beast.atk / alP.beast.atk).toFixed(4)})`);
+  assert(alP.comp && Math.abs(alK.comp.atk / alP.comp.atk - cmd) < 1e-6, `grid companion atk scaled exactly once by command (${(alK.comp.atk / alP.comp.atk).toFixed(4)})`);
+  assert(alP.duelAlly?.command === 1 && Math.abs(alK.duelAlly.command - cmd) < 1e-9, "duel bonded ally carries a single command multiplier");
+
+  // 9. describeBirthModifiers & portrait auras.
+  const mandate = twin(["imperial_mandate", "starfall_child"]);
+  mandate.natalConstellation = mandate.world.constellation;
+  const lines = E.describeBirthModifiers(mandate);
+  assert(lines[0].startsWith("✦ Natal Star Resonance") && lines.some(l => l.includes("Ally Might")) && lines.some(l => l.includes("Fame")),
+    `describeBirthModifiers lists Natal Star Resonance and active bonuses (${lines.join(" | ")})`);
+  mandate.world.constellation = D.CONSTELLATIONS.find(k => k.key !== mandate.natalConstellation).key;
+  assert(!E.describeBirthModifiers(mandate).some(l => l.includes("Natal Star")), "Natal Star line disappears when the star is not reigning");
+  const rooted = twin([], { root: { ...base.root, key: "swordroot" } });
+  assert(E.describeBirthModifiers(rooted).length > 0 && E.describeBirthModifiers(rooted, { veilRoot: true }).length === 0,
+    "veiled root hides root-born modifiers on the Wheel of Fate");
+  const auras = E.birthPortraitAuras(twin(["imperial_mandate", "bloodline_atavism", "ancient_reincarnator", "starfall_child", "crimson_karma"]));
+  for (const lbl of ["Purple Mandate Aura", "Ancestral Atavism", "Old Monster's Gaze", "Starfall-Touched", "Karmic Blood-Star"])
+    assert(auras.some(a => a.label === lbl), `birthPortraitAuras surfaces ${lbl}`);
+  assert(auras.some(a => a.key === "grade_immortal" || a.key === "grade_chaos"), "mythic Fate Grade appears as a portrait aura");
+  assert(E.birthPortraitAuras(plain).length === 0, "a plain birth carries no portrait aura");
+  const pd = Assets.describePlayerPortrait(mandate);
+  assert(pd.traits.every(t => t.kind !== "birth"), "assets describePlayerPortrait stays untouched (auras layered in ui.js)");
+
+  // 10. UI wiring: closeOverlay sweep, live summaries, wheel locks & turn counter, CSS.
+  const closeBody = uiSrc.slice(uiSrc.indexOf("function closeOverlay()"), uiSrc.indexOf("function armHistory()"));
+  assert(closeBody.includes("state.fateRoll = null;"), "closeOverlay sweeps state.fateRoll");
+  assert(uiSrc.includes("E.describeBirthModifiers(c") && (uiSrc.match(/birthModsSummary\(c/g) || []).length >= 2,
+    "Character Sheet & creator/Wheel preview render E.describeBirthModifiers");
+  assert(uiSrc.includes("Turn #${fr.rolls}") && uiSrc.includes("lockName") && uiSrc.includes("lockSex") && uiSrc.includes('setAttribute("aria-pressed"'),
+    "Wheel of Fate shows Turn #N and accessible Name/Sex locks");
+  assert(uiSrc.includes("E.birthPortraitAuras(c)") && uiSrc.includes("describeBirthPortrait(adultPreview)"), "dynamic portraits layer birth auras");
+  const cssSrc = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert(cssSrc.includes(".birth-mod-pill") && cssSrc.includes(".pt-birth-aura") && cssSrc.includes(".birth-mods-h:focus-visible"),
+    "style.css styles birth modifier pills, focus ring and portrait auras");
+}
+
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -4065,6 +4424,7 @@ try {
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
+  test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

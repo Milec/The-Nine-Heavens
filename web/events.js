@@ -11578,6 +11578,517 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Birth Overhaul: Natal Star, Omen Echo, Innate Destiny, Origins, Synergies & Dialogues ──
+  {
+    id: "birth_natal_star_vigil", weight: 9, minAge: 8, awakened: true, cooldown: 8,
+    cond: c => E.isNatalStarActive(c),
+    speaker: () => "Beneath Your Natal Constellation",
+    text: c => {
+      const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+      return `The night air stills to glass over ${locName(c)}. Straight overhead, your natal star — ${natal ? `${natal.name} (${natal.cn})` : "your birth constellation"} — burns brighter than the moon, pouring cool threads of ${natal ? natal.element : "celestial"} starlight down onto your roof tiles.`;
+    },
+    choices: [
+      { label: "Sit in lotus posture and drink the natal starlight into your dantian", result: (c, rng, A) => {
+        A.qi(0.6);
+        bumpDaoInsight(c, rng.randint(10, 18));
+        dh(c, 5);
+        return ["Threads of silver star-qi spiral down through your crown aperture like mountain meltwater — every meridian hums in clear natal resonance (+Qi, +Dao Insight, +5 Dao Heart)."];
+      } },
+      { label: "Temper your craft and martial edge beneath the aligned stars", result: (c, rng, A) => {
+        bumpArray(c, 5);
+        c.alchemySkill = (c.alchemySkill || 0) + 4;
+        gainWeaponIntentSafe(c, 10);
+        return ["Guided by your birth star's rhythm, you trace array seals in the courtyard dust and draw a single razor-clean arc through the night air (+5 Array, +4 Alchemy, +Weapon Intent)."];
+      } },
+      { label: "Cast a quiet divination to read what the turning sky owes you", result: (c, rng, A) => {
+        cap(c, "luck", 2);
+        const gotCore = rng.random() < 0.28 + (E.birthModifiers(c).appraisalBonus || 0);
+        if (gotCore) {
+          c.starCores = (c.starCores || 0) + 1;
+          A.note("Caught a falling Star-Core during a Natal Star vigil.");
+          return ["A hair-thin mote detaches from your natal star and cools in your palm into a luminous Star-Core! (+2 Fortune, +1 Star-Core)"];
+        }
+        const gain = 36 + c.realm * 20;
+        A.stones(gain);
+        return [`The star-chart gleams with bright clarity; following its slant before dawn, you unearth a forgotten cultivator's cache beneath an old pine (+2 Fortune, +${gain} spirit stones).`];
+      } },
+    ],
+  },
+  {
+    id: "birth_omen_echo", weight: 7, minAge: 3, maxAge: 14, once: true,
+    cond: c => c.omenIndex != null && D.BIRTH_OMENS[c.omenIndex],
+    speaker: () => "An Old Wayfarer on the Road",
+    text: c => {
+      const imp = D.omenImprintAt(c.omenIndex);
+      return `At a misty crossroads near ${c.birthplace || "home"}, a barefoot wayfarer halts mid-stride and studies the faint glimmer between your brows. "Ah — ${imp.name} (${imp.cn}). I heard the wind carry it the night you were born: '${c.omen}' Tell me, little one, how does a portent sit upon young shoulders?"`;
+    },
+    choices: [
+      { label: "Bow respectfully and ask how to carry such an omen", result: (c, rng, A) => {
+        const imp = D.omenImprintAt(c.omenIndex);
+        dh(c, 6);
+        cap(c, "comprehension", 1);
+        A.happy(6);
+        return [`"Treat it as a lantern, not a leash — ${imp.desc}" The wayfarer taps your brow with two cool fingers and melts into the mist (+6 Dao Heart, +1 Comprehension).`];
+      } },
+      { label: "Square your shoulders — omens do not rule you; your own will does", result: (c, rng, A) => {
+        dh(c, 8);
+        cap(c, "constitution", 1);
+        cap(c, "soul", 1);
+        return ["The wayfarer throws his head back and laughs until the roadside sparrows scatter. \"Even better! Heaven loves a child who talks back.\" (+8 Dao Heart, +1 Constitution, +1 Soul)"];
+      } },
+    ],
+  },
+  {
+    id: "birth_destiny_manifest", weight: 7, minAge: 10, maxAge: 28, awakened: true, once: true,
+    cond: c => Array.isArray(c.destinies) && c.destinies.length > 0,
+    speaker: () => "Stirring of Innate Fate",
+    text: c => {
+      const top = c.destinies.map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)
+        .sort((a, b) => (D.DESTINY_TIERS[b.tier]?.score || 0) - (D.DESTINY_TIERS[a.tier]?.score || 0))[0];
+      return `In the hush before dawn, dust motes freeze mid-air across your chamber. Deep within your spirit sea, your innate destiny — ${top.name} (${top.cn}) — unfurls like an unfurling scroll of gold leaf, ringing softly against your bones.`;
+    },
+    choices: [
+      { label: "Open your meridians and let your innate fate bloom in full", result: (c, rng, A) => {
+        const top = c.destinies.map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)
+          .sort((a, b) => (D.DESTINY_TIERS[b.tier]?.score || 0) - (D.DESTINY_TIERS[a.tier]?.score || 0))[0];
+        A.qi(0.5);
+        dh(c, 6);
+        if (top.key === "sword_embryo") gainWeaponIntentSafe(c, 16, "sword");
+        else if (top.key === "pill_tongue") { c.alchemySkill = (c.alchemySkill || 0) + 6; A.herbs(7); }
+        else if (top.key === "array_eyes") bumpArray(c, 8);
+        else if (top.key === "gilded_abacus") A.stones(100);
+        else if (top.key === "bloodline_atavism" && c.bloodline) {
+          c.bloodline.purity = Math.min(100, (c.bloodline.purity || 0) + 12);
+          c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+          E.recomputeMaxHp(c);
+        } else {
+          cap(c, "soul", 2);
+        }
+        A.note(`Felt the full bloom of ${top.name} (${top.cn}).`);
+        return [`Your ${top.name} settles like molten jade into your foundation, sharpening every breath (+Qi, +6 Dao Heart).`];
+      } },
+      { label: "Compress the surge into sinew and marrow to forge an iron frame", result: (c, rng, A) => {
+        const msgs = E.temperBody(c, rng, 1.6);
+        cap(c, "constitution", 2);
+        return ["You clamp your teeth and fold the blazing fate-qi straight into flesh and bone (+2 Constitution).", ...msgs];
+      } },
+    ],
+  },
+  {
+    id: "birth_origin_calling", weight: 6, minAge: 14, maxAge: 36, awakened: true, once: true,
+    cond: c => !!D.BACKGROUND_PROFILES?.[c.backgroundKey],
+    speaker: () => "Word From Your Birthplace",
+    text: c => {
+      const place = c.birthplace || "your native province";
+      return `A rain-streaked courier delivers a waxed parcel from ${place}, stamped with a humble seal of your upbringing as ${c.backgroundName}. The voices of your earliest years reach across ten thousand li of road.`;
+    },
+    choices: [
+      { label: "Honor your roots and answer the old tie in person", result: (c, rng, A) => {
+        const bk = c.backgroundKey;
+        const clan = ensureClanSafe(c);
+        if (["noble", "royal", "fallen", "martial"].includes(bk)) {
+          clan.standing += 18; clan.wealth += 80; E.gainFame(c, 10);
+          return [`You ride back through the gates of ${c.birthplace || "the ancestral compound"} and settle old ledgers with calm authority (+18 Clan Standing, +80 Clan Treasury, +Fame).`];
+        }
+        if (bk === "temple") { A.karma(20); dh(c, 8); shiftHazeSafe(c, -10, "mountain monastery bells"); return ["The bronze bells of your childhood monastery still toll clear through the snow; you repair the sutra hall and leave with a heart like still glass (+20 Karma, +8 Dao Heart, −10 Haze)."]; }
+        if (bk === "physician") { c.alchemySkill = (c.alchemySkill || 0) + 6; A.herbs(10); A.karma(12); return ["Tucked inside your family's old herb-press lies a yellowing prescription margin-note that deepens your furnace craft (+6 Alchemy, +10 Herbs, +12 Karma)."]; }
+        if (bk === "merchant") { A.stones(120); return ["Your kin's caravan steward bows low and remits your annual dividend in bright spirit stones (+120 stones)."]; }
+        if (bk === "demon") { A.qi(0.55); gainWeaponIntentSafe(c, 12); A.karma(-10); return ["A scarred elder from your devil-path cradle leaves a blood-jade slip on a milestone — ruthless, razor-clean, and potent (+Qi, +Weapon Intent, −10 Karma)."]; }
+        if (bk === "corsair" || bk === "nomad") { A.stones(75); cap(c, "luck", 2); return ["Old comrades pass along a weather-beaten smuggling chart and a leather purse of spirit stones (+75 stones, +2 Fortune)."]; }
+        A.stones(50); A.herbs(6); A.karma(10);
+        return ["You walk the muddy lanes that raised you, leave a quiet gift of silver and herbs, and depart with an unclouded heart (+50 stones, +6 herbs, +10 Karma)."];
+      } },
+      { label: "Burn the wax seal to ash — a cultivator walks free of mortal dust", result: (c, rng, A) => {
+        dh(c, 9);
+        A.qi(0.45);
+        return ["Pale smoke curls up into the eaves. Whatever cradle rocked you, your road now belongs solely to the Nine Heavens (+9 Dao Heart, +Qi)."];
+      } },
+    ],
+  },
+
+  // ── Origin Vignettes (tailored to specific Birth Standings) ──
+  {
+    id: "birth_orig_humble_grit", weight: 6, minAge: 7, maxAge: 18, once: true,
+    cond: c => ["slave", "beggar", "peasant"].includes(c.backgroundKey),
+    speaker: () => "Hard Lessons in the Dust",
+    text: c => `Winter bites deep across ${c.birthplace || "the lower quarter"}. A swaggering outer-sect steward kicks over an old woman's charcoal basket while a glint of a dropped spirit-jade chip rolls straight to your worn sandal.`,
+    choices: [
+      { label: "Help the old woman gather her coals and return the jade chip quietly", result: (c, rng, A) => {
+        A.karma(14); dh(c, 5); cap(c, "luck", 2); A.happy(5);
+        return ["The old woman presses a warm sweet-potato and a faded warding charm into your palm. Heaven remembers kindness shown when you had nothing to spare (+14 Karma, +5 Dao Heart, +2 Fortune)."];
+      } },
+      { label: "Palm the spirit-jade chip into your sleeve — survival comes first", result: (c, rng, A) => {
+        A.stones(28); A.qi(0.3); A.karma(-4);
+        return ["Under a gutter eave that night you draw every last wisp of cool qi out of the chip. Hunger taught you never to waste a gift (+28 stones, +Qi, −4 Karma)."];
+      } },
+      { label: "Stand between the steward and the basket, refusing to budge an inch", result: (c, rng, A) => {
+        A.heal(-6); dh(c, 8); cap(c, "constitution", 2); E.gainFame(c, 5);
+        return ["You take a stinging backhand across the ribs without letting out a sound. The steward mutters and stalks off; your spine feels forged of iron (+8 Dao Heart, +2 Constitution, +Fame)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_noble_banquet", weight: 6, minAge: 12, maxAge: 28, awakened: true, once: true,
+    cond: c => ["noble", "royal", "fallen"].includes(c.backgroundKey),
+    speaker: () => "Lantern Banquet of the Great Houses",
+    text: c => `Under crimson silk awnings, a smug young master from a rival house raises his jade cup toward you. "Ah, a scion of the ${ensureClanSafe(c).name}! Tell the hall — does your lineage still cultivate with spirit stones, or merely old stories?"`,
+    choices: [
+      { label: "Return a razor-polite barb that leaves the whole pavilion roaring with laughter", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 14; E.gainFame(c, 12); cap(c, "charm", 2);
+        return ["Your composure never slips by a hair; the rival scion flushes crimson while three elders nod approvingly toward your seat (+14 Clan Standing, +Fame, +2 Charm)."];
+      } },
+      { label: "Step onto the courtyard tiles and invite him to test three moves", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        gainWeaponIntentSafe(c, 12); clan.standing += 18; E.gainFame(c, 14);
+        return ["Three crisp exchanges later his fan lies split in two on the flagstones. No one whispers behind your clan's back for the rest of the evening (+18 Clan Standing, +Weapon Intent, +Fame)."];
+      } },
+      { label: "Sip your wine in silence and note every ally and schemer in the room", result: (c, rng, A) => {
+        dh(c, 6); cap(c, "comprehension", 2); A.stones(40);
+        return ["A quiet merchant patriarch later sends a pouch of tribute to your quarters, impressed by an heir who knows when not to draw steel (+6 Dao Heart, +2 Comprehension, +40 stones)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_temple_bell", weight: 6, minAge: 10, maxAge: 30, once: true,
+    cond: c => c.backgroundKey === "temple",
+    speaker: () => "The Hundred-and-Eighth Bell",
+    text: () => "Snow drifts silently across the mountain courtyard at the third watch. As the abbot strikes the great bronze bell, a faint, resonant overtone lingers in your chest — a forgotten rhythm hidden between the sutras.",
+    choices: [
+      { label: "Breathe in time with the bronze hum until dawn breaks", result: (c, rng, A) => {
+        dh(c, 8); shiftHazeSafe(c, -14, "temple bell meditation"); A.qi(0.4); cap(c, "soul", 2);
+        return ["Each toll strips away restlessness like snow sliding off pine boughs (+8 Dao Heart, −14 Haze, +2 Soul, +Qi)."];
+      } },
+      { label: "Sweep the frozen stone steps bare before morning prayers", result: (c, rng, A) => {
+        A.karma(16); const msgs = E.temperBody(c, rng, 1.3);
+        return ["Hard labor in bitter mountain air leaves your palms raw and your heart bright as a lamp (+16 Karma).", ...msgs];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_corsair_chart", weight: 6, minAge: 12, maxAge: 32, awakened: true, once: true,
+    cond: c => ["corsair", "nomad"].includes(c.backgroundKey),
+    speaker: () => "A Salt-and-Wind Keepsake",
+    text: c => c.backgroundKey === "corsair"
+      ? "Inside the hollowed pommel of your old cutlass you pry loose a tightly rolled oiled-skin chart — marking a sunken reaver skiff off the misty reeds."
+      : "An old steppe outrider leaves a knotted horsehair cord on your saddle-horn, marking a forgotten stone cairn where an ancient warrior buried his spoils.",
+    choices: [
+      { label: "Follow the secret marks at nightfall and claim the cache", result: (c, rng, A) => {
+        A.stones(85); A.herbs(6); cap(c, "luck", 1);
+        const loot = rng.random() < 0.45 ? A.giveArtifact("Spirit") : [];
+        return ["Beneath wet stone and reeds you uncover a sealed iron coffer humming with lingering qi (+85 stones, +6 herbs, +1 Fortune).", ...loot];
+      } },
+      { label: "Sell the coordinates to a frontier guild for clean coin", result: (c, rng, A) => {
+        A.stones(135); E.gainFame(c, 6);
+        return ["The guild factor pays in crisp spirit stones without asking where you learned the frontier's secrets (+135 stones, +Fame)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_physician_pestilence", weight: 6, minAge: 11, maxAge: 32, once: true,
+    cond: c => c.backgroundKey === "physician",
+    speaker: () => "Green Miasma in the Valley",
+    text: () => "A damp spirit-miasma creeps down from the marsh hills, laying half a woodcutters' hamlet low with fever. Your nose immediately picks out the bitter trace of rotten yin-moss beneath the chill.",
+    choices: [
+      { label: "Boil a cauldron of purifying spirit-decoction and tend the sick through the night", result: (c, rng, A) => {
+        c.alchemySkill = (c.alchemySkill || 0) + 7; A.karma(22); E.gainFame(c, 10); A.herbs(6);
+        return ["By sunrise the fevers break; grateful villagers press fresh mountain herbs into your satchel (+7 Alchemy, +22 Karma, +Fame, +6 herbs)."];
+      } },
+      { label: "Distill a vial of the yin-miasma to study its alchemical structure", result: (c, rng, A) => {
+        c.alchemySkill = (c.alchemySkill || 0) + 9; bumpDaoInsight(c, 14); A.karma(-4);
+        return ["Watching the venom crystallize under silver needles teaches you a subtle truth about toxicity and balance (+9 Alchemy, +14 Dao Insight, −4 Karma)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_demon_bloodseal", weight: 6, minAge: 12, maxAge: 32, awakened: true, once: true,
+    cond: c => c.backgroundKey === "demon",
+    speaker: () => "A Crimson Seal at Midnight",
+    text: () => "A black crow drops a lacquered bone tube onto your windowsill before vanishing into the mist. Inside lies a blood-ink manual fragment from your hunted lineage — pulsing with fierce, impatient power.",
+    choices: [
+      { label: "Absorb the crimson intent and sharpen your killing edge", result: (c, rng, A) => {
+        A.qi(0.6); gainWeaponIntentSafe(c, 16, "blade"); A.karma(-14); shiftHazeSafe(c, 8, "crimson bone scroll");
+        return ["Hot, razor-keen qi surges through your meridians as your shadow lengthens across the floor (+Qi, +16 Weapon Intent, −14 Karma, +8 Haze)."];
+      } },
+      { label: "Extract only its meridian principles and burn the blood-ink away", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); dh(c, 6); bumpDaoInsight(c, 14);
+        return ["You strip the cunning craft free of its madness — proving you command your lineage rather than serving it (+2 Comprehension, +6 Dao Heart, +14 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_hermit_riddle", weight: 6, minAge: 10, maxAge: 30, once: true,
+    cond: c => ["hermit", "scholar"].includes(c.backgroundKey),
+    speaker: () => "Ink Notes in the Margin",
+    text: () => "Leafing through an ink-stained classic from your childhood, you notice tiny annotations written in pale cinnabar along the inner binding — an unspoken lesson hidden for the day your eyes grew sharp enough to see it.",
+    choices: [
+      { label: "Copy every character by candlelight until the pattern clicks", result: (c, rng, A) => {
+        cap(c, "comprehension", 2); bumpArray(c, 7); bumpDaoInsight(c, 16);
+        return ["The cinnabar strokes interlock into a miniature qi-circulation diagram (+2 Comprehension, +7 Array Mastery, +16 Dao Insight)."];
+      } },
+      { label: "Close the volume and meditate on the silence between the lines", result: (c, rng, A) => {
+        dh(c, 7); cap(c, "soul", 2); A.qi(0.4);
+        return ["True meaning lives beyond brush and paper; a serene stillness widens your sea of consciousness (+7 Dao Heart, +2 Soul, +Qi)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_martial_duel", weight: 6, minAge: 12, maxAge: 30, awakened: true, once: true,
+    cond: c => ["martial", "hunter"].includes(c.backgroundKey),
+    speaker: () => "An Iron-Palm Traveller",
+    text: () => "A broad-shouldered martial wanderer pauses outside the training yard, eyeing the calluses across your knuckles. \"Good stance! Spare ten breaths with an old road-dog — no qi tricks, just bone and balance?\"",
+    choices: [
+      { label: "Accept the bare-handed exchange with a grin", result: (c, rng, A) => {
+        const msgs = E.temperBody(c, rng, 1.8);
+        gainWeaponIntentSafe(c, 12, "blade"); E.gainFame(c, 8);
+        return ["Knuckles crack like dry bamboo across the dirt yard. When you both step back breathless, the wanderer salutes you as an equal (+Weapon Intent, +Fame).", ...msgs];
+      } },
+      { label: "Invite him for coarse wine and trade stories of mountain beasts", result: (c, rng, A) => {
+        A.herbs(6); cap(c, "constitution", 1); A.happy(7);
+        return ["Over two jugs of millet wine he sketches the weak points of three frontier beasts and leaves you a tin of bone-mending salve (+6 herbs, +1 Constitution)."];
+      } },
+    ],
+  },
+
+  // ── Innate Destiny & Synergy Manifestation Vignettes ──
+  {
+    id: "birth_dest_sword_hum", weight: 6, minAge: 12, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("sword_embryo") || c.root?.key === "swordroot",
+    speaker: () => "Resonance of Ten Thousand Blades",
+    text: () => "Passing a blacksmith's lane at first light, every hanging saber and unfinished sword-blank suddenly shivers against its rack — humming in clear, bright unison with the killing edge asleep inside your bones.",
+    choices: [
+      { label: "Draw a single finger-sword through the air and answer their call", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 18, "sword"); bumpDaoInsight(c, 15); E.gainFame(c, 8);
+        return ["A hair-thin thread of white sword-qi parts the morning mist for thirty paces! The stunned smiths drop to one knee (+18 Weapon Intent, +15 Dao Insight, +Fame)."];
+      } },
+      { label: "Sheathe your intent inward and temper your Dao Heart to mirror-stillness", result: (c, rng, A) => {
+        dh(c, 7); cap(c, "soul", 2); A.qi(0.45);
+        return ["The humming blades fall dead silent at once — the sharpest sword is the one that never leaks a single breath (+7 Dao Heart, +2 Soul, +Qi)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_pill_fragrance", weight: 6, minAge: 12, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("pill_tongue") || (c.destinies || []).includes("flame_kissed"),
+    speaker: () => "Scent of Hidden Spirit-Fire",
+    text: () => "Walking past a dry ravine, your innate alchemical senses twitch — beneath a pile of scorched slate drifts the unmistakable fragrance of century-old spirit herbs warmed by a thread of earth-fire.",
+    choices: [
+      { label: "Harvest the sun-warmed spirit herbs and refine a quick furnace batch", result: (c, rng, A) => {
+        c.alchemySkill = (c.alchemySkill || 0) + 6; A.herbs(10); c.pills = (c.pills || 0) + 1;
+        return ["Your fingers move with uncanny ease over the warm stone, yielding rich herbs and a gleaming Qi-Gathering Pill (+6 Alchemy, +10 herbs, +1 Qi Pill)."];
+      } },
+      { label: "Draw the stray ember into your dantian to nourish your forging craft", result: (c, rng, A) => {
+        A.qi(0.45); cap(c, "soul", 2); E.discoverFlame(c, "earth_core");
+        return ["A tame ribbon of amber heat coils peacefully around your meridians, sharpening your eye for heavenly flames (+Qi, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_array_leyline", weight: 6, minAge: 12, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("array_eyes") || (c.destinies || []).includes("grotto_embryo"),
+    speaker: () => "Veins Beneath the Flagstones",
+    text: () => "Looking down across an abandoned courtyard in the dusk, your eyes suddenly perceive glowing threads of earth-qi knotted beneath the moss — a half-erased ancient Bagua formation humming with trapped spirit.",
+    choices: [
+      { label: "Mend the missing corner-stone and harvest its stored formation insight", result: (c, rng, A) => {
+        bumpArray(c, 9); A.qi(0.5); A.stones(55);
+        return ["With one deft tap of your heel the ancient nodes click into harmony, releasing a cool surge of qi and loose spirit stones (+9 Array Mastery, +Qi, +55 stones)."];
+      } },
+      { label: "Study how it folds space to deepen your inner dantian", result: (c, rng, A) => {
+        bumpDaoInsight(c, 18); cap(c, "comprehension", 2);
+        return ["The geometry of folded space prints itself behind your eyes (+18 Dao Insight, +2 Comprehension)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_starfall_dream", weight: 6, minAge: 12, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("starfall_child") || c.root?.key === "voidroot",
+    speaker: () => "Waking With Starlight on Your Sleeves",
+    text: () => "You dream of drifting weightless between nine silver rivers of stars. When you blink awake before cockcrow, fine pale star-dust shimmers across your sleeves — and a clear note rings in the northern sky.",
+    choices: [
+      { label: "Gather the pale star-dust into a jade vial", result: (c, rng, A) => {
+        c.starCores = (c.starCores || 0) + 1; cap(c, "luck", 2);
+        return ["The chilled motes coalesce with a soft chime into a thumb-sized Star-Core! (+1 Star-Core, +2 Fortune)"];
+      } },
+      { label: "Trace the dream's constellation path into Dao insight", result: (c, rng, A) => {
+        bumpDaoInsight(c, 22); cap(c, "soul", 2); A.qi(0.45);
+        return ["For one breathless instant you glimpse the curvature of the upper heavens (+22 Dao Insight, +2 Soul, +Qi)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_karmic_trial", weight: 6, minAge: 14, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("crimson_karma") || (c.destinies || []).includes("heaven_jealousy"),
+    speaker: () => "A Cloudless Noon Thunderclap",
+    text: () => "Without a single cloud overhead, a single dry crack of crimson lightning splits an old locust tree ten paces away — a quiet, unmistakable warning from the heavens to a soul bearing a defiant karmic fate.",
+    choices: [
+      { label: "Raise your chin to the empty blue sky and laugh in defiance", result: (c, rng, A) => {
+        dh(c, 9); gainWeaponIntentSafe(c, 14); A.qi(0.55);
+        return ["The air crackles with ozone and killing intent. If heaven envies your talent, let it send real thunder next time (+9 Dao Heart, +14 Weapon Intent, +Qi)."];
+      } },
+      { label: "Kneel and burn a stick of sandalwood to settle your karmic debt", result: (c, rng, A) => {
+        A.karma(18); shiftHazeSafe(c, -14, "karmic incense"); cap(c, "luck", 1);
+        return ["Thin grey smoke climbs straight upward without wavering, easing the sharp tension in the sky (+18 Karma, −14 Haze, +1 Fortune)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_reincarnator_flash", weight: 6, minAge: 14, awakened: true, cooldown: 30,
+    cond: c => (c.destinies || []).includes("ancient_reincarnator") || (c.reincarnationCount || 0) >= 1,
+    speaker: () => "Echo Across Ten Thousand Years",
+    text: () => "Pausing beneath an ordinary stone arch worn smooth by rain, a sudden vertigo grips you — for three heartbeats you remember standing here in another body, wearing robes of vanished imperial silk, listening to a voice whose name escapes you.",
+    choices: [
+      { label: "Hold the fading vision still and salvage the forgotten cultivation rhythm", result: (c, rng, A) => {
+        A.qi(0.7); bumpDaoInsight(c, 22); cap(c, "comprehension", 2);
+        return ["Before the dream dissolves, a sublime circulation rhythm settles cleanly into your dantian (+Qi, +22 Dao Insight, +2 Comprehension)."];
+      } },
+      { label: "Let the past drift away — this life belongs to who you are now", result: (c, rng, A) => {
+        dh(c, 10); shiftHazeSafe(c, -16, "released past-life echo"); A.happy(8);
+        return ["You breathe out slowly. The old ghost bows and fades into clear sunlight, leaving your Dao Heart unshakably whole (+10 Dao Heart, −16 Haze)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_dest_wild_kinship", weight: 6, minAge: 10, awakened: true, cooldown: 28,
+    cond: c => (c.destinies || []).includes("beast_whisperer") || (c.destinies || []).includes("insect_sage"),
+    speaker: () => "Voices in the Pines",
+    text: () => "At twilight along the forest verge, a pair of white mountain cranes alight fearlessly beside your lantern while pale luminous moths dance above your sleeve, dropping fresh dew-pearled spirit herbs at your boots.",
+    choices: [
+      { label: "Share a handful of grain and listen to the wild valley's murmur", result: (c, rng, A) => {
+        A.herbs(12); A.happy(8); cap(c, "charm", 1);
+        if (c.beast && c.beast.alive) { c.beast.bond = Math.min(100, (c.beast.bond || 50) + 12); c.beast.exp = (c.beast.exp || 0) + 18; }
+        return ["The cranes bow twice before lifting into the mist; your spirit-kin grow visibly livelier (+12 herbs, +1 Charm, beast bond & exp surged)."];
+      } },
+      { label: "Follow the luminous moths to a hidden hollow in an ancient cedar", result: (c, rng, A) => {
+        A.stones(60); A.herbs(8); cap(c, "luck", 2);
+        return ["Inside the fragrant hollow gleam amber spirit-honey droplets and a lost jade pouch (+60 stones, +8 herbs, +2 Fortune)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_synergy_awakening", weight: 8, minAge: 16, minRealm: 2, awakened: true, once: true,
+    cond: c => D.evaluateBirthSynergies(c).length > 0,
+    speaker: () => "Phenomenon of Innate Resonance",
+    text: c => {
+      const syns = D.evaluateBirthSynergies(c).map(k => D.BIRTH_SYNERGY_BY_KEY[k]).filter(Boolean);
+      const lead = syns[0];
+      return `As your cultivation deepens, a rare celestial phenomenon gathers above ${locName(c)} — your innate traits lock together into 「${lead.name} · ${lead.cn}」! Passing cultivators halt in the road and whisper of a once-in-an-era prodigy.`;
+    },
+    choices: [
+      { label: "Embrace the phenomenon openly and stamp your name across the province", result: (c, rng, A) => {
+        E.gainFame(c, 22); A.qi(0.65); dh(c, 8);
+        const clan = ensureClanSafe(c); clan.standing += 16;
+        return ["Golden ripples roll outward for ten li; storytellers in every teahouse learn your name before nightfall (+Fame, +Qi, +8 Dao Heart, +16 Clan Standing)."];
+      } },
+      { label: "Fold the aura tightly inward — let rivals underestimate you", result: (c, rng, A) => {
+        bumpDaoInsight(c, 26); cap(c, "soul", 3); dh(c, 7);
+        return ["You swallow the blazing halo back into your dantian without leaking a spark, turning spectacle into pure hidden depth (+26 Dao Insight, +3 Soul, +7 Dao Heart)."];
+      } },
+    ],
+  },
+
+  // ── Branching Birth Dialogues (dlg_birth_*) ──
+  {
+    id: "dlg_birth_stargazer", weight: 6, minAge: 10, awakened: true, cooldown: 28,
+    speaker: () => "The Blind Astrologer on the Lantern Bridge",
+    text: c => {
+      const grade = D.computeBirthGrade(c);
+      const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+      return `Halfway across a mist-hung stone bridge sits a blind imperial astrologer behind a bronze astrolabe. Without turning his head he taps the rim as you pass. "Stop a breath, young cultivator. ${natal ? natal.name : "A strange star"} clings to your sleeves, and your fate-plate rings like ${grade.name} (${grade.cn}). Care to hear what the sky wrote on your cradle?"`;
+    },
+    choices: [
+      { label: "Sit beside the bronze astrolabe and listen", result: c => {
+        const imp = D.omenImprintAt(c.omenIndex ?? 6);
+        return {
+          speaker: "The Blind Astrologer",
+          text: `His pale fingers trace cold brass rings. "I hear the night you drew breath — ${imp.name} (${imp.cn}). Many cultivators spend a century begging heaven for a clearer chart, yet forget whether they want heaven's blessing or heaven's throne. Which do you seek?"`,
+          choices: [
+            { label: "\"Harmony with my natal star — to ride heaven's tide cleanly.\"", result: (c2, rng, A) => {
+              bumpDaoInsight(c2, 18); cap(c2, "luck", 2); dh(c2, 5);
+              return ["He smiles softly and spins the inner ring once. \"A wise answer. When your natal star returns every eighth year, remember tonight.\" (+18 Dao Insight, +2 Fortune, +5 Dao Heart)"];
+            } },
+            { label: "\"Neither blessing nor leash — I walk to shatter every sky above me.\"", result: (c2, rng, A) => {
+              dh(c2, 9); gainWeaponIntentSafe(c2, 14); cap(c2, "soul", 2);
+              return ["The bronze astrolabe lets out a sharp, ringing chime. \"Bold! Heaven's thunder will remember those words — and so will history.\" (+9 Dao Heart, +14 Weapon Intent, +2 Soul)"];
+            } },
+            { label: "Offer 30 spirit stones to ask for a secret star-omen", cond: c2 => (c2.spiritStones || 0) >= 30, result: (c2, rng, A) => {
+              A.stones(-30);
+              const omen = setOmenSafe(c2, "auspice_break");
+              cap(c2, "comprehension", 2);
+              return [`He slips your stones aside and presses a warm jade token into your palm. "May ${omen.name} (${omen.cn}) steady your next ascent." (+2 Comprehension, active Star-Omen sealed)`];
+            } },
+          ],
+        };
+      } },
+      { label: "Drop a polite coin and keep walking through the lantern mist", result: (c, rng, A) => {
+        A.karma(4); cap(c, "soul", 1);
+        return ["\"Wise enough to keep your own counsel,\" the astrologer murmurs behind you as the bridge lanterns sway (+4 Karma, +1 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "dlg_birth_pastlife_monk", weight: 5, minAge: 14, awakened: true, cooldown: 30,
+    cond: c => Array.isArray(c.destinies) && c.destinies.length > 0,
+    speaker: () => "The Monk of Nine Bronze Bells",
+    text: c => {
+      const top = c.destinies.map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)[0];
+      const rebornNote = (c.reincarnationCount || 0) >= 1 ? " Even the dust of a former turning of the Wheel still clings to your hem." : "";
+      return `Beneath an old ginkgo tree, a smiling monk in patched saffron robes rings a tiny brass bell. "Amitabha. I see 「${top.name} · ${top.cn}」 shining behind your eyes.${rebornNote} Tell this poor monk — is an innate destiny a gift, or a debt?"`;
+    },
+    choices: [
+      { label: "\"A seed — worthless until watered by a lifetime of bitter work.\"", result: () => ({
+        speaker: "The Monk of Nine Bells",
+        text: "The monk's eyes crinkle with genuine delight. \"Well spoken! Then tell me, benefactor: when a cultivator's innate fate clashes with their heart, which should yield?\"",
+        choices: [
+          { label: "\"Fate must yield to the Dao Heart.\"", result: (c2, rng, A) => {
+            dh(c2, 10); shiftHazeSafe(c2, -16, "monk's bell"); A.karma(10);
+            return ["He strikes his brass bell once; a wave of pure golden calm washes through your spirit sea (+10 Dao Heart, −16 Haze, +10 Karma)."];
+          } },
+          { label: "\"Neither — bend both into one unbroken road.\"", result: (c2, rng, A) => {
+            bumpDaoInsight(c2, 20); cap(c2, "comprehension", 2); A.qi(0.5);
+            return ["\"Hoho! A sovereign's answer.\" He bows deeply and leaves a single golden ginkgo leaf burning softly with qi in your sleeve (+20 Dao Insight, +2 Comprehension, +Qi)."];
+          } },
+        ],
+      }) },
+      { label: "\"A weapon lent by heaven — and I intend to sharpen it.\"", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 14); A.qi(0.45);
+        return ["The monk chuckles and shakes his sleeve. \"Sharp as autumn frost! Mind it does not cut the hand that holds it.\" (+14 Weapon Intent, +Qi)"];
+      } },
+    ],
+  },
+  {
+    id: "dlg_birth_origin_envoy", weight: 5, minAge: 16, awakened: true, cooldown: 32,
+    cond: c => !!D.BACKGROUND_PROFILES?.[c.backgroundKey],
+    speaker: () => "An Emissary From Your Native Land",
+    text: c => `At a roadside tea-stall, a travel-worn messenger rises and bows deeply. "Forgive the intrusion — I have ridden twelve days from ${c.birthplace || "your native province"}. Word of your rise reached those who knew you as ${c.backgroundName}, and they sent a lacquered box in my care."`,
+    choices: [
+      { label: "Break the wax seal and hear the message from home", result: c => ({
+        speaker: "The Emissary",
+        text: `"They ask nothing you cannot spare," the emissary says softly, opening the box to reveal neat parcels of local herbs, travel coin, and an old family token. "Only whether you still count ${c.birthplace || "your birthplace"} among the places under your shelter."`,
+        choices: [
+          { label: "Pledge your name as protector of your birthplace", result: (c2, rng, A) => {
+            const clan = ensureClanSafe(c2);
+            clan.standing += 16; E.gainFame(c2, 14); A.karma(16); A.herbs(8);
+            const loc = c2.birthLocId != null ? World.locById(c2, c2.birthLocId) : World.currentLoc(c2);
+            if (loc && World.shiftSentiment) World.shiftSentiment(loc, 12);
+            return [`The emissary bows until his forehead touches the floorboards. Your name will be spoken with pride across ${c2.birthplace || "your native province"} (+16 Clan Standing, +Fame, +16 Karma, +8 herbs).`];
+          } },
+          { label: "Accept the gifts graciously and send back a generous purse of stones", cond: c2 => (c2.spiritStones || 0) >= 40, result: (c2, rng, A) => {
+            A.stones(-40); A.karma(22); dh(c2, 6); cap(c2, "luck", 2);
+            return ["You press forty gleaming spirit stones into the emissary's hands for the elders back home. Merit settles warmly around your soul (+22 Karma, +6 Dao Heart, +2 Fortune)."];
+          } },
+          { label: "Take the supplies in silence — your path lies far ahead", result: (c2, rng, A) => {
+            A.stones(65); A.herbs(6);
+            return ["You pocket the road-stones and herbs without making promises you may outlive (+65 stones, +6 herbs)."];
+          } },
+        ],
+      }) },
+      { label: "Decline the box politely and wish the emissary safe roads", result: (c, rng, A) => {
+        dh(c, 6); cap(c, "soul", 1);
+        return ["The emissary bows once more and turns back toward the dusty highway, leaving your conscience light and unentangled (+6 Dao Heart, +1 Soul)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

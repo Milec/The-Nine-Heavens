@@ -345,10 +345,40 @@ export function syncLocation(c) {
   if (l) { c.region = l.biome; c.priceMult = locPriceMult(c); }
 }
 
+// Pick a fitting birthplace on the map matching the soul's background biome & type.
+export function pickBirthLocation(world, backgroundKey, rng) {
+  const locs = world?.locations || [];
+  if (!locs.length) return null;
+  const prof = D.BACKGROUND_PROFILES?.[backgroundKey];
+  if (!prof) return locs.find(l => l.id === world.start) || locs[0];
+  const types = prof.locTypes || [];
+  const exact = locs.filter(l => l.biome === prof.biome && (!types.length || types.includes(l.type)));
+  if (exact.length) return rng ? rng.choice(exact) : exact[0];
+  const sameBiome = locs.filter(l => l.biome === prof.biome);
+  if (sameBiome.length) return rng ? rng.choice(sameBiome) : sameBiome[0];
+  const sameType = types.length ? locs.filter(l => types.includes(l.type)) : [];
+  if (sameType.length) return rng ? rng.choice(sameType) : sameType[0];
+  return locs.find(l => l.id === world.start) || locs[0];
+}
+
+export function placeAtBirthplace(c, rng) {
+  if (!c?.world?.locations?.length) return null;
+  const loc = pickBirthLocation(c.world, c.backgroundKey, rng);
+  if (loc) {
+    c.location = loc.id;
+    c.birthLocId = loc.id;
+    c.birthplace = loc.name;
+    syncLocation(c);
+  }
+  return loc;
+}
+
 // Set the known starting location immediately and draw the map on its first
 // read. Creating a lineage profile alone does not need to allocate roads.
 export function seedWorld(c, rng) {
-  const start = { biome: D.REGIONS[0][0], trait: TYPE_TRAITS.city };
+  const prof = D.BACKGROUND_PROFILES?.[c.backgroundKey];
+  const startBiome = prof?.biome || D.REGIONS[0][0];
+  const start = { biome: startBiome, trait: TYPE_TRAITS.city };
   c.location = 0;
   c.journeyTo = null;
   c.region = start.biome;
@@ -358,14 +388,20 @@ export function seedWorld(c, rng) {
   };
   Object.defineProperty(c, "world", {
     configurable: true, enumerable: true,
-    get() { const world = ensureCelestialWorld(generateWorld(rng), c.age); setWorld(world); return world; },
+    get() {
+      const world = ensureCelestialWorld(generateWorld(rng), c.age);
+      setWorld(world);
+      if (c.birthLocId == null && c.age === 0) placeAtBirthplace(c, rng);
+      return world;
+    },
     set: setWorld,
   });
 }
 
 function ensureCelestialWorld(world, age = 0) {
-  if (!Object.hasOwn(D.CONSTELLATION_BY_KEY, world.constellation))
+  if (!Object.hasOwn(D.CONSTELLATION_BY_KEY, world.constellation)) {
     world.constellation = D.CONSTELLATIONS[age % D.CONSTELLATIONS.length].key;
+  }
   if (!Array.isArray(world.starfalls)) world.starfalls = [];
   const defaults = {
     nextYear: (Math.floor(age / 12) + 1) * 12, locId: null, locName: null,
@@ -429,6 +465,10 @@ export function ensureWorld(c, rng, fresh = false) {
   ensureLivingWorld(c.world);
   ensureCelestialWorld(c.world, c.age);
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
+  if (!c.birthplace) {
+    const bl = locById(c, c.birthLocId ?? c.location) || locById(c, c.world.start);
+    if (bl) { c.birthplace = bl.name; if (c.birthLocId == null) c.birthLocId = bl.id; }
+  }
   // Backfill roads for any world saved before the network existed.
   if (c.world.locations[0] && !c.world.locations[0].links) buildLinks(c.world.locations);
   // Seat any newly added sects onto an existing legacy map without disturbing

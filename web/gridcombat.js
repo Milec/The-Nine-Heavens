@@ -112,6 +112,8 @@ function buildPlayerUnit(c, S, startHpFrac) {
   if (S.daoRegen) u.statuses.push({ type: "regen", turns: 99, value: S.daoRegen });
   return u;
 }
+// Birth command presence (allyBonus) — one multiplier per ally unit, never stacked twice.
+const allyCmd = c => (E.allyCommandMult ? E.allyCommandMult(c) : 1);
 // The player's spirit beast as a true ally on the field.
 function buildBeastUnit(c) {
   if (!(c.beast && c.beast.alive)) return null;
@@ -123,7 +125,7 @@ function buildBeastUnit(c) {
   return {
     side: "ally", name: c.beast.name, kind: "beast", alive: true, statuses: [], shield: 0,
     hp: bp * 2.2, maxHp: bp * 2.2, qi: 0, maxQi: 0,
-    atk: bp * (0.7 + bond / 100 * 0.6) * (E.beastTraitOf(c.beast) === "ferocious" ? 1.3 : 1),
+    atk: bp * (0.7 + bond / 100 * 0.6) * (E.beastTraitOf(c.beast) === "ferocious" ? 1.3 : 1) * allyCmd(c),
     mitig: 0.1, crit: 0.12, dodge: E.beastTraitOf(c.beast) === "nimble" ? 0.12 : 0.07,
     element: c.beast.element || null, rootElements: c.beast.element ? [c.beast.element] : [], attune: 0.1,
     move: 4, ai: "beast",
@@ -144,7 +146,7 @@ function buildPuppetUnit(c, player) {
   return {
     side: "ally", kind: "puppet", name: puppet.name || tier.name, alive: true, statuses: [], shield: 0,
     hp: Math.max(1, Math.round(maxHp * frac)), maxHp, qi: 0, maxQi: 0,
-    atk: puppet.power ?? player.atk * tier.powerMult, mitig: 0.1, crit: 0.1, dodge: 0.05,
+    atk: (puppet.power ?? player.atk * tier.powerMult) * allyCmd(c), mitig: 0.1, crit: 0.1, dodge: 0.05,
     move: 2, element: "Metal",
     kit: { basic: { name: "Puppet Strike", dmg: 0.55, element: "Metal" } },
   };
@@ -159,7 +161,7 @@ function buildAvatarUnit(c, player) {
   const maxHp = player.maxHp * arch.hpMult * scale;
   return {
     side: "ally", kind: "avatar", name: arch.name, element: arch.element, alive: true,
-    hp: maxHp, maxHp, atk: player.atk * arch.atkMult * scale, shield: 0, statuses: [],
+    hp: maxHp, maxHp, atk: player.atk * arch.atkMult * scale * allyCmd(c), shield: 0, statuses: [],
     mitig: 0.1, crit: 0.1, dodge: 0.05, move: 3,
     kit: { basic: { name: "Avatar Strike", dmg: 0.55, element: arch.element } },
   };
@@ -171,7 +173,8 @@ function buildCompanionUnit(c, enemyDef) {
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0));
   if (!cand.length) return null;
   const a = cand[0], aff = a.affinity || 50;
-  const morale = 1 + (c.charm || 0) / 300;
+  // Charm rallies the companion; birth command (allyBonus) is applied once via allyCommandMult.
+  const morale = (1 + (c.charm || 0) / 300) * allyCmd(c);
   const base = E.power(c) * (0.32 + aff / 100 * 0.18) * morale;
   return {
     side: "ally", name: a.name, kind: "companion", alive: true, statuses: [], shield: 0,
@@ -1495,7 +1498,7 @@ export function finishGridBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils from the field.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12, B.fatalBoss ? "dao_fissure" : null, rng)); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0) + (E.birthModifiers ? E.birthModifiers(c).deathSaveBonus || 0 : 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12, B.fatalBoss ? "dao_fissure" : null, rng)); }
     else { c.alive = false; c.causeOfDeath = `cut down on the field of battle`; c.hp = 0; c.log.push([c.age, "Killed in a pitched battle."]); lines.push("☠ You fall upon the field. Your journey ends here."); }
   }
   if (c.alive) E.recomputeMaxHp(c);

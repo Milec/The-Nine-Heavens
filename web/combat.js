@@ -85,7 +85,8 @@ function bondedAlly(c, enemyDef) {
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0));
   if (!cand.length) return null;
   const a = cand[0];
-  return { name: a.name, affinity: a.affinity || 50, role: a.role };
+  // Birth command presence (allyBonus) is captured once here and applied once per strike.
+  return { name: a.name, affinity: a.affinity || 50, role: a.role, command: E.allyCommandMult ? E.allyCommandMult(c) : 1 };
 }
 
 /* --------------------------- enemy generation ---------------------------- */
@@ -197,8 +198,10 @@ export function makeTribulation(c, rng) {
   const karmic = tier === "karma_fire";
   const karmaMult = karmic ? 1.12 : tier === "halo" ? 0.90 : 1;
   const name = karmic ? "Karmic Blood-Lightning Tribulation" : "Heavenly Tribulation";
+  const bm = E.birthModifiers ? E.birthModifiers(c) : {};
   const power = E.power(c) * (0.70 + c.realm * 0.04) * (stance?.tribPowerMult ?? 1) * karmaMult
-    * (1 - (activeEpithetBoon(c)?.tribSoften || 0)) * (1 - (activeOmen(c)?.tribSoften ?? 0));
+    * (1 - (activeEpithetBoon(c)?.tribSoften || 0)) * (1 - (activeOmen(c)?.tribSoften ?? 0))
+    * clampN(1 - (bm.tribSoften || 0), 0.55, 1.40);
   const e = makeEnemy(c, rng, { kind: "tribulation", name, power, element: "Lightning", boss: true, tribulation: true, hpMult: 5.0, reward: 0 });
   e.karmic = karmic;
   e.tribulationStance = stance?.key || "standard";
@@ -365,7 +368,8 @@ export function playerCombatStats(c) {
   // A deeply-comprehended Dao (Great Mastery+) manifests in the fight: keener
   // crits, blurred footwork, void-piercing strikes, killing intent and the like.
   const dm = E.daoBattleMods(c);
-  const maxQi = (40 + c.soul * 0.4 + c.realm * 6) * (1 + (ph.qiPool || 0) + (eq.qiMax || 0));
+  const bm = E.birthModifiers ? E.birthModifiers(c) : {};
+  const maxQi = (40 + c.soul * 0.4 + c.realm * 6) * (1 + (ph.qiPool || 0) + (eq.qiMax || 0) + (bm.qiPoolBonus || 0));
   const bloodline = D.BLOODLINE_BY_KEY[c.bloodline?.key];
   const rank = c.bloodline?.rank ?? 0;
   const constellation = D.CONSTELLATION_BY_KEY[c.world?.constellation];
@@ -373,7 +377,7 @@ export function playerCombatStats(c) {
   const vowAtk = c.vows?.reduce((sum, v) => sum + (D.VOW_BY_KEY[typeof v === "string" ? v : v?.key]?.atkBonus ?? 0), 0) ?? 0;
   const corpseAtk = c.severedCorpses?.reduce((sum, key) => sum + (D.CORPSE_BY_KEY[key]?.atkBonus ?? 0), 0) ?? 0;
   const waveAtk = rank * (bloodline?.atkPerRank ?? 0) + (constellation?.atkBonus ?? 0)
-    + (activeOmen(c)?.atkBonus ?? 0) + (tenet?.atkBonus ?? 0) + vowAtk + corpseAtk;
+    + (activeOmen(c)?.atkBonus ?? 0) + (tenet?.atkBonus ?? 0) + vowAtk * (1 + (bm.vowPotency || 0)) + corpseAtk + (bm.atkBonus || 0);
   const haze = c.heartDemonHaze ?? 0;
   const focus = haze >= 85 ? 0.88 : haze >= 60 ? 0.94 : 1;
   const wi = D.weaponIntentTierOf(c.weaponIntent?.exp || 0);
@@ -382,17 +386,17 @@ export function playerCombatStats(c) {
   const insectMitig = (insect?.spec.mitigBonus || 0) * insectScale;
   const insectDodge = (insect?.spec.dodgeBonus || 0) * insectScale;
   return {
-    maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
+    maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0) + (bm.hpBonus || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
     maxQi,
     atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0) + waveAtk) * focus,
-    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig, 0, 0.8),
-    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0) + wi.crit, 0, 0.85),
+    mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig + (bm.mitigBonus || 0), 0, 0.8),
+    crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0) + wi.crit + (bm.critBonus || 0), 0, 0.85),
     // A trained movement art (轻功) lends real evasion in battle, not just on the road.
-    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge, 0, 0.7),
+    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge + (bm.dodgeBonus || 0), 0, 0.7),
     equipLifesteal: (eq.life || 0) + (dm.lifesteal || 0),
     daoPierce: (dm.pierce || 0) + wi.pierce,
     weaponExecBonus: wi.execBonus,
-    healBonus: ph.healBonus || 0, vsDemon: ph.vsDemon || 0, burnImmune: !!ph.burnImmune,
+    healBonus: ph.healBonus || 0, vsDemon: (ph.vsDemon || 0) + (bm.vsDemon || 0), burnImmune: !!ph.burnImmune,
     // A tempered Dao Heart shrugs off mind-afflictions (stun/weaken) in battle.
     mentalResist: clampN(E.mentalResist(c) + dm.mentalResist, 0, 1),
     element: rootEls.length ? rootEls[0] : null, rootElements: rootEls, attune,
@@ -756,7 +760,7 @@ function takeRound(B, actionId) {
   if (P.ally && En.hp > 0 && actionId !== "flee") {
     const affMult = 0.6 + (P.ally.affinity / 100) * 0.5;          // 0.6 .. 1.1
     const morale = 1 + (P.ref && P.ref.charm ? P.ref.charm : 0) / 300;   // up to ~1.5×
-    const ad = Math.round(P.atk * 0.09 * affMult * morale * B.rng.uniform(0.85, 1.15));
+    const ad = Math.round(P.atk * 0.09 * affMult * morale * (P.ally.command || 1) * B.rng.uniform(0.85, 1.15));
     En.hp -= ad; lines.push(`⚔ ${P.ally.name} ${P.ally.role === "companion" ? "fights at your side" : "strikes for the sect"} — ${ad} dmg.`);
   }
 
@@ -839,7 +843,7 @@ export function resolveTribulationOutcome(c, outcome, frac, rng, karmic = c.karm
     }
   } else {
     lines.push(...(E.consumeTribulationStance?.(c, false, rng, stanceKey) || []));
-    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
+    if (rng.random() < c.luck / 320 + (D.physEffect(c).deathSave || 0) + (E.birthModifiers ? E.birthModifiers(c).deathSaveBonus || 0 : 0)) { lines.push(recoverFromFatalBlow(c, 0.1, "dao_fissure", rng)); }
     else { c.alive = false; c.causeOfDeath = `struck down by the ${E.realmName(c)} tribulation`; c.hp = 0; c.log.push([c.age, "Died crossing the Heavenly Tribulation."]); lines.push("☠ The tribulation lightning scatters your soul. You die crossing the heavens."); }
   }
   if (c.alive) E.recomputeMaxHp(c);
@@ -887,7 +891,7 @@ function finishBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(recoverFromFatalBlow(c, 0.12, En.boss ? "dao_fissure" : null, rng)); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0) + (E.birthModifiers ? E.birthModifiers(c).deathSaveBonus || 0 : 0)) { lines.push(recoverFromFatalBlow(c, 0.12, En.boss ? "dao_fissure" : null, rng)); }
     else { c.alive = false; c.causeOfDeath = `slain by ${D.withIndef(En.name)}`; c.hp = 0; c.log.push([c.age, `Killed in battle by ${D.withIndef(En.name)}.`]); lines.push(`☠ The ${D.stripThe(En.name)} strikes you down. Your journey ends here.`); }
   }
   if (c.alive) E.recomputeMaxHp(c);

@@ -2550,3 +2550,132 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .brew-cauldron.brew-danger, .mg-bolt-arc { animation: none !important; transition: none !important; }
 }
+
+/* ==================== Birth System Overhaul (Wheel of Fate) ==================== */
+.birth-grade {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; margin-bottom: 10px;
+  border: 1px solid var(--line2); background: rgba(12, 16, 28, .65);
+}
+.birth-grade .bg-seal {
+  font-family: var(--font-engrave); font-size: .8rem; font-weight: 700;
+  padding: 2px 7px; border: 1px solid currentColor; letter-spacing: .08em;
+}
+.birth-grade .bg-name { font-weight: 700; font-size: .88rem; }
+.birth-grade .bg-place { margin-left: auto; font-size: .74rem; color: var(--muted); }
+.birth-grade.bg-mortal   { color: #b8c2d8; border-color: rgba(184, 194, 216, .28); }
+.birth-grade.bg-earth    { color: #74dcb4; border-color: rgba(116, 220, 180, .38); }
+.birth-grade.bg-heaven   { color: #7ec2ff; border-color: rgba(126, 194, 255, .45); }
+.birth-grade.bg-immortal { color: #f6cc70; border-color: rgba(246, 204, 112, .55); background: linear-gradient(90deg, rgba(246, 204, 112, .12), rgba(16, 20, 34, .7)); }
+.birth-grade.bg-chaos    { color: #f2a4ff; border-color: rgba(242, 164, 255, .6); background: linear-gradient(90deg, rgba(196, 120, 255, .18), rgba(246, 204, 112, .1)); }
+
+.cr-subh {
+  margin: 10px 0 6px; font-size: .72rem; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--gold); font-weight: 700;
+}
+.destiny-list, .synergy-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.destiny-card {
+  padding: 8px 10px; border: 1px solid var(--line2);
+  background: rgba(14, 19, 32, .62);
+}
+.destiny-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.destiny-name { font-weight: 700; font-size: .84rem; color: var(--ink); }
+.destiny-name small { font-weight: 400; color: var(--muted); margin-left: 3px; }
+.destiny-badge {
+  font-size: .66rem; letter-spacing: .06em; text-transform: uppercase;
+  padding: 1px 6px; border: 1px solid currentColor; white-space: nowrap;
+}
+.destiny-blurb { font-size: .76rem; color: var(--muted); line-height: 1.38; }
+.destiny-tier-mortal   { border-left: 3px solid #96a4be; }
+.destiny-tier-mortal .destiny-badge   { color: #b8c2d8; }
+.destiny-tier-earth    { border-left: 3px solid #6bd6ac; }
+.destiny-tier-earth .destiny-badge    { color: #74dcb4; }
+.destiny-tier-heaven   { border-left: 3px solid #74b9ff; }
+.destiny-tier-heaven .destiny-badge   { color: #7ec2ff; }
+.destiny-tier-immortal { border-left: 3px solid #f6cc70; background: rgba(246, 204, 112, .07); }
+.destiny-tier-immortal .destiny-badge { color: #f6cc70; }
+.destiny-tier-karmic   { border-left: 3px solid #e87285; background: rgba(232, 114, 133, .07); }
+.destiny-tier-karmic .destiny-badge   { color: #f08a9a; }
+
+.synergy-banner {
+  padding: 8px 10px; border: 1px solid rgba(246, 204, 112, .5);
+  background: linear-gradient(90deg, rgba(246, 204, 112, .12), rgba(24, 30, 48, .7));
+}
+.synergy-banner .syn-head { font-weight: 700; font-size: .84rem; color: #f6cc70; margin-bottom: 2px; }
+.synergy-banner .syn-head small { font-weight: 400; color: #e2cfa0; }
+.synergy-banner .syn-desc { font-size: .76rem; color: var(--ink); line-height: 1.35; }
+
+/* ---------- Birth overhaul polish: active modifiers, fate locks & birth auras ---------- */
+.birth-mods {
+  margin: 8px 0 4px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: rgba(20,27,44,.55);
+  padding: 4px 8px 6px;
+}
+.birth-mods-h {
+  cursor: pointer;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--gold);
+  padding: 3px 0;
+  list-style-position: inside;
+}
+.birth-mods-h:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+.birth-mods-n {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(230,197,133,.16);
+  color: var(--gold);
+  font-size: .68rem;
+  text-align: center;
+}
+.birth-mod-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.birth-mod-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 600;
+  color: var(--jade);
+  border: 1px solid rgba(116,220,180,.38);
+  background: rgba(116,220,180,.08);
+}
+.birth-mod-pill.natal { color: var(--gold); border-color: rgba(230,197,133,.55); background: rgba(230,197,133,.14); }
+.birth-mod-pill.syn   { color: var(--purple); border-color: rgba(183,155,232,.5); background: rgba(183,155,232,.12); }
+.birth-mod-pill.muted { color: var(--muted); border-color: var(--line2); background: transparent; }
+.birth-mods-veil { margin: 4px 0 0; font-size: .7rem; }
+.fate-turn-n {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--gold);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.fate-locks { margin: 6px 0; }
+.fate-locks button { font-size: .78rem; }
+/* Mythic birth auras on the player's dynamic portrait (Imperial Mandate, Atavism, Immortal/Chaos Fate…) */
+.dyn-portrait.pt-birth-aura { --pt-aura: rgba(230,197,133,.55); box-shadow: 0 0 0 1px var(--pt-aura), 0 0 14px 2px var(--pt-aura); }
+.dyn-portrait.pt-aura-violet  { --pt-aura: rgba(183,155,232,.6); }
+.dyn-portrait.pt-aura-crimson { --pt-aura: rgba(226,78,94,.55); }
+.dyn-portrait.pt-aura-jade    { --pt-aura: rgba(116,220,180,.55); }
+.dyn-portrait.pt-aura-warn    { --pt-aura: rgba(236,174,84,.55); }
+.dyn-portrait.pt-aura-element { --pt-aura: color-mix(in srgb, var(--pt-el, #6fd6b3) 55%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .dyn-portrait.pt-birth-aura { animation: birthAuraPulse 4.5s ease-in-out infinite; }
+}
+@keyframes birthAuraPulse {
+  0%, 100% { box-shadow: 0 0 0 1px var(--pt-aura), 0 0 10px 1px var(--pt-aura); }
+  50%      { box-shadow: 0 0 0 1px var(--pt-aura), 0 0 18px 4px var(--pt-aura); }
+}
+@media (max-width: 440px) {
+  .birth-mod-pill { font-size: .64rem; padding: 2px 6px; }
+  .fate-locks button { min-width: 0; font-size: .72rem; }
+}

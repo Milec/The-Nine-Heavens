@@ -909,6 +909,31 @@ export const EVENT_SPLASH_MAP = {
   rival_reconcile: "ev_twilight", abode_guest: "ev_twilight", shunned: "ev_twilight",
   childhood_village: "ev_twilight", last_mortal_spring: "ev_twilight",
   dlg_mortal_kin_farewell: "ev_twilight", dlg_fallen_patriarch: "ev_twilight",
+
+  // Birth Overhaul: natal star, omen echo, innate destiny, origins, synergies & dialogues
+  birth_natal_star_vigil: "ev_starfall_crater",
+  birth_omen_echo: "ev_childhood",
+  birth_destiny_manifest: "ev_epiphany",
+  birth_origin_calling: "ev_wandering_sage",
+  birth_orig_humble_grit: "ev_childhood",
+  birth_orig_noble_banquet: "ev_festival",
+  birth_orig_temple_bell: "ev_twilight",
+  birth_orig_corsair_chart: "ev_ruin",
+  birth_orig_physician_pestilence: "ev_illness",
+  birth_orig_demon_bloodseal: "ev_heart_demon",
+  birth_orig_hermit_riddle: "ev_wandering_sage",
+  birth_orig_martial_duel: "ev_duel",
+  birth_dest_sword_hum: "ev_artifact_forge",
+  birth_dest_pill_fragrance: "ev_spirit_spring",
+  birth_dest_array_leyline: "ev_formation_array",
+  birth_dest_starfall_dream: "ev_starfall_crater",
+  birth_dest_karmic_trial: "ev_heart_demon",
+  birth_dest_reincarnator_flash: "ev_twilight",
+  birth_dest_wild_kinship: "ev_wild_beast",
+  birth_synergy_awakening: "ev_epiphany",
+  dlg_birth_stargazer: "ev_tianji_pavilion",
+  dlg_birth_pastlife_monk: "ev_wandering_sage",
+  dlg_birth_origin_envoy: "ev_sect_hall",
 };
 
 const RELATION_DEED_MAP = {
