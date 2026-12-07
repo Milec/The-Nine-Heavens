@@ -12879,6 +12879,92 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Imperial Heir (皇储) Origin Narrative Events & Dialogue (Gemini) ──
+  {
+    id: "birth_orig_imperial_heir_coronation_rehearsal", weight: 7, minAge: 10, cooldown: 28,
+    cond: c => c.backgroundKey === "imperial_heir",
+    speaker: () => "Veranda of the Immortal Dynasty Citadel",
+    text: c => `Golden dragon banners ripple across the nine marble terraces of ${ensureClanSafe(c).name}'s Immortal Dynasty Citadel. As the acknowledged Imperial Heir, ministers, palace guards, and clan elders bow as one when you step onto the sunlit gallery — yet behind silken fans, rival court factions already weigh whether the future Sovereign will rule with steel, mercy, or immortal detachment.`,
+    choices: [
+      { label: "Inspect the citadel's outer spirit-wards and drill with the imperial guard captains", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.contribution = (clan.contribution || 0) + 25;
+        clan.standing += 15;
+        gainWeaponIntentSafe(c, 14, "sword");
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 6);
+        return ["Armor rings in crisp salute as you walk the battlements beside your house's captains (+25 Clan Contribution, +15 Clan Standing, +14 Sword Intent, +6 Mandate)."];
+      } },
+      { label: "Open an imperial granary disbursement across the capital prefectures (100 stones)", cond: c => (c.spiritStones || 0) >= 100, result: (c, rng, A) => {
+        A.stones(-100); A.karma(24); E.gainFame(c, 18);
+        if (c.nobility) {
+          c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 16;
+          c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 10);
+        }
+        return ["Ten thousand lanterns light the lower avenues in praise of the Crown Heir; golden Dragon Qi thickens above the citadel eaves (+24 Karma, +Fame, +16 Court Favor, +10 Mandate)."];
+      } },
+      { label: "Slip away from court flattery to meditate alone beside the founding ancestor's tablet", result: (c, rng, A) => {
+        dh(c, 8); cap(c, "comprehension", 2); shiftHazeSafe(c, -10, "imperial stillness");
+        return ["Crowns fade faster than autumn dew; only the Great Dao endures. Your Dao Heart rings clean as temple jade (+8 Dao Heart, +2 Comprehension, −10 Haze)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_orig_imperial_heir_succession_test", weight: 6, minAge: 16, awakened: true, once: true,
+    cond: c => c.backgroundKey === "imperial_heir",
+    speaker: () => "The Sovereign Ancestral Council",
+    text: c => `Inside the deepest jade sanctum of ${ensureClanSafe(c).name}, the Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`,
+    choices: [
+      { label: "\"The Dragon Throne rests on Immortal Strength — I shall reach Soul Transformation and beyond.\"", result: (c, rng, A) => {
+        A.qi(0.55); bumpDaoInsight(c, 22); dh(c, 6);
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 10);
+        return ["Golden scales shimmer along the Dragon Stele as the elders bow in solemn assent (+Qi, +22 Dao Insight, +6 Dao Heart, +10 Mandate)."];
+      } },
+      { label: "\"The Throne rests on our Sovereign Dynasty Clan — bloodline and realm rise as one.\"", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 25; clan.contribution = (clan.contribution || 0) + 35;
+        if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 18; c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 8); }
+        return ["Every ancestral tablet in the hall hums in resonant chorus — your house stands ironclad behind your banner (+25 Clan Standing, +35 Clan Contribution, +18 Court Favor, +8 Mandate)."];
+      } },
+      { label: "\"The Throne rests on the Peace of Ten Million Mortals — Mandate follows virtue.\"", result: (c, rng, A) => {
+        A.karma(28); cap(c, "charm", 2);
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 14);
+        E.gainFame(c, 20);
+        return ["The Grand Chancellor lowers his brush with glistening eyes and stamps the charter in vermilion dragon-wax (+28 Karma, +2 Charm, +14 Mandate, +Fame)."];
+      } },
+    ],
+  },
+  {
+    id: "dlg_birth_imperial_heir_tutor", weight: 6, minAge: 12, awakened: true, cooldown: 30,
+    cond: c => c.backgroundKey === "imperial_heir",
+    speaker: () => "Imperial Preceptor (太傅) of the Dragon Pavilion",
+    text: () => "Beneath fragrant cedar rafters overlooking the imperial gardens, your aged Imperial Preceptor sets down a jade brush and studies your posture. \"Every child of a mortal emperor thinks a golden cradle makes the immortal road easy. Tell me, Your Highness — what is the greatest peril awaiting an Imperial Heir?\"",
+    choices: [
+      { label: "\"Complacency — mistaking borrowed Dragon Qi and clan wealth for one's own Dao.\"", result: () => ({
+        speaker: "The Imperial Preceptor",
+        text: "The old sage smiles for the first time all season and lifts a lacquered box from beside his sleeve. \"Well spoken! Treasures and citadels shelter your youth, yet only your own meridians face Heavenly Tribulation. How shall we spend today's lesson?\"",
+        choices: [
+          { label: "\"Expound the deep cadence of the Imperial Dragon Sovereign Canon.\"", result: (c2, rng, A) => {
+            cap(c2, "comprehension", 2); bumpDaoInsight(c2, 24); dh(c2, 5);
+            if (c2.nobility) c2.nobility.mandate = Math.min(100, (c2.nobility.mandate || 0) + 6);
+            return ["Until twilight the Preceptor traces how Dragon Qi coils into every breath without staining the Dao Heart (+2 Comprehension, +24 Dao Insight, +5 Dao Heart, +6 Mandate)."];
+          } },
+          { label: "\"Teach me how to command dukes, rival houses, and clan elders without losing them.\"", result: (c2, rng, A) => {
+            cap(c2, "charm", 2);
+            const clan = ensureClanSafe(c2);
+            clan.contribution = (clan.contribution || 0) + 25;
+            if (c2.nobility) c2.nobility.courtFavor = (c2.nobility.courtFavor || 0) + 16;
+            return ["His counsel on statecraft and clan governance sharpens your bearing overnight (+2 Charm, +25 Clan Contribution, +16 Court Favor)."];
+          } },
+        ],
+      }) },
+      { label: "\"Hesitation — a Crown Heir who shrinks from claiming the Throne invites chaos.\"", result: (c, rng, A) => {
+        gainWeaponIntentSafe(c, 15, "sword"); dh(c, 6);
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 8);
+        return ["The Preceptor strokes his silver beard thoughtfully. \"A sovereign's edge! Keep it tempered with wisdom.\" (+15 Sword Intent, +6 Dao Heart, +8 Mandate)"];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

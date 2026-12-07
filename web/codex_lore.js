@@ -248,16 +248,16 @@ export const CODEX_ARTICLES = [
     title: "Origin Backgrounds (出身)",
     cn: "世俗出身",
     category: "birth",
-    summary: "Seventeen starting origins shaping your wealth, reputation, clan rank, nobility status, and whether you begin with a Cultivation Method.",
+    summary: "Eighteen starting origins shaping your wealth, reputation, clan rank, nobility status, and whether you begin with a Cultivation Method.",
     body: [
-      "Where you are born sets your opening chapter in the Nine Heavens. Institutional and lineage births — [[bg:sect|Sect Disciple]], [[bg:noble|Noble Clan]], [[bg:royal|Imperial Bloodline]], [[bg:demon|Demonic Scion]], [[bg:hermit|Hidden Master's Heir]], [[bg:temple|Temple Foundling]], [[bg:scholar|Scholar House]], [[bg:fallen|Fallen Noble]], and [[bg:physician|Physician's Child]] — begin with a fitting Tier 1–2 [[guide_methods|Cultivation Method]].",
+      "Where you are born sets your opening chapter in the Nine Heavens. Institutional and lineage births — [[bg:imperial_heir|Imperial Heir]], [[bg:royal|Imperial Bloodline]], [[bg:noble|Noble Clan]], [[bg:sect|Sect Disciple]], [[bg:demon|Demonic Scion]], [[bg:hermit|Hidden Master's Heir]], [[bg:temple|Temple Foundling]], [[bg:scholar|Scholar House]], [[bg:fallen|Fallen Noble]], and [[bg:physician|Physician's Child]] — begin with a fitting [[guide_methods|Cultivation Method]].",
       "Humble and unaffiliated births — [[bg:peasant|Peasant]], [[bg:beggar|Orphan]], [[bg:slave|Bond-Slave]], [[bg:hunter|Hunter]], [[bg:nomad|Nomad]], [[bg:corsair|Corsair]], [[bg:merchant|Merchant]], and [[bg:martial|Martial Clan]] — start with **no qi method** and must earn or buy their first breathing scripture after Awakening.",
-      "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] (cultivating houses begin as Inner Clansmen once of age) and [[guide_nobility|Nobility & Imperial Blood]] (Imperial Bloodline begins at Viscount rank with Dragon Qi)."
+      "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] and [[guide_nobility|Nobility & Imperial Blood]]: [[bg:royal|Imperial Bloodline]] begins as Viscount with a Jade-Tile Compound, while the ultra-rare [[bg:imperial_heir|Imperial Heir]] begins as **Prince-Regent** atop a **Max-Tier Sovereign Dynasty Clan** (Immortal Dynasty Citadel) with the dynasty's vaulted heirlooms and the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] awaiting Realm 2."
     ],
     tips: [
       "Humble births can obtain a cheap Mortal Breathing Primer at any town Market, claim their clan's ancestral method, study under a Master, or seize one from a roadside bookstall event."
     ],
-    related: ["guide_methods", "guide_clans", "guide_nobility", "bg:royal", "bg:noble", "bg:peasant"]
+    related: ["guide_methods", "guide_clans", "guide_nobility", "bg:imperial_heir", "bg:royal", "bg:noble", "bg:peasant"]
   },
   {
     id: "guide_genetics",
@@ -457,7 +457,7 @@ export const CODEX_ARTICLES = [
     summary: "Climbing the mortal dynasty's eight-tier peerage alongside sects and clans, taxing fiefs, issuing decrees, and claiming the Dragon Throne.",
     body: [
       "Running parallel to [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the mortal dynasty. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
-      "**Imperial Blood (皇族血脉)** — born to the [[bg:royal|Imperial Bloodline]] background, inherited via [[guide_genetics|Genetics]], or claimed on the Dragon Throne — grants immediate court access (from age 14), starts Royal births as Viscount, speeds favor and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, grants resonance with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)**.",
+      "**Imperial Blood (皇族血脉)** — born to [[bg:imperial_heir|Imperial Heir]] or [[bg:royal|Imperial Bloodline]], inherited via [[guide_genetics|Genetics]], or claimed on the Dragon Throne — grants immediate court access (from age 14), starts Royal births as Viscount (and Imperial Heirs as Prince-Regent atop a Sovereign Dynasty Clan), speeds favor and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, grants resonance with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)**.",
       "Every peerage rank channels **Dragon Qi** into a single-stacked bonus for both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]]. Titled peers govern a **Fief** (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees**, and interact with real [[guide_npc_world|NPC peers and the sitting Imperial Sovereign]] — whom an ambitious Prince-Regent may ultimately succeed or depose."
     ],
     tips: [

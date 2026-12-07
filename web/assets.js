@@ -186,7 +186,7 @@ export function describePortrait(subject = {}) {
   const isSword = s.sectKey === "heavensword" || rootKey === "swordroot"
     || /sword|sabre|saber|blade/i.test(identity)
     || (Array.isArray(s.techniques) && s.techniques.some(key => /sword|flowing_light/.test(key)));
-  const isNoble = bgKey === "royal" || bgKey === "noble"
+  const isNoble = bgKey === "royal" || bgKey === "imperial_heir" || bgKey === "noble"
     || (s.reputation || 0) >= 85
     || /imperial|royal|prince|princess|marquis|emperor|empress|noble/i.test(identity);
   const isRogueLike = appearanceKey === "roguish"
@@ -973,6 +973,11 @@ export const EVENT_SPLASH_MAP = {
   npc_rival_clan_elder_visit: "ev_clan_council",
   npc_prodigy_child_awakens: "ev_awakening",
   npc_armed_method_spar: "ev_duel",
+
+  // Imperial Heir Origin Events
+  birth_orig_imperial_heir_coronation_rehearsal: "ev_imperial_court",
+  birth_orig_imperial_heir_succession_test: "ev_clan_council",
+  dlg_birth_imperial_heir_tutor: "ev_imperial_court",
 };
 
 const RELATION_DEED_MAP = {
