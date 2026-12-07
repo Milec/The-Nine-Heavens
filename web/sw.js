@@ -1,10 +1,12 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v92";
+const CACHE = "nineheavens-v93";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./ui.js",
+  "./codex.js",
+  "./codex_lore.js",
   "./assets.js",
   "./icons.js",
   "./world.js",
@@ -130,6 +132,7 @@ const ASSETS = [
   "./assets/events/ev_festival.webp",
   "./assets/events/ev_formation_array.webp",
   "./assets/events/ev_grand_assembly.webp",
+  "./assets/events/ev_grand_codex.webp",
   "./assets/events/ev_heart_demon.webp",
   "./assets/events/ev_illness.webp",
   "./assets/events/ev_imperial_court.webp",
@@ -190,6 +193,7 @@ const ASSETS = [
   "./assets/deeds/deed_call_to_arms.webp",
   "./assets/deeds/deed_caravan.webp",
   "./assets/deeds/deed_clan.webp",
+  "./assets/deeds/deed_codex.webp",
   "./assets/deeds/deed_comprehend_dao.webp",
   "./assets/deeds/deed_courtship.webp",
   "./assets/deeds/deed_cultivate.webp",

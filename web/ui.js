@@ -8,6 +8,10 @@ import * as MG from "./minigames.js";
 import * as meta from "./meta.js";
 import * as W from "./world.js";
 import * as Ev from "./events.js";
+import {
+  codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
+  listCodexCategories, parseCodexText, searchCodex,
+} from "./codex.js";
 import { icon } from "./icons.js";
 import {
   describePortrait, describePlayerPortrait, renderDynamicPortrait,
@@ -15,7 +19,7 @@ import {
   itemIconHtml, techIconHtml, eventSplashHtml, deedSplashBgHtml, EVENT_SPLASH_MAP,
 } from "./assets.js";
 
-/* Plain-language explanations for every stat, shown as tap hints + a glossary. */
+/* Plain-language explanations for every stat, shown as tap hints with Codex links. */
 const GLOSSARY = {
   age: ["Age", "Your years lived, and your lifespan ceiling. Reaching a new realm extends how long you can live."],
   deeds: ["Deeds", "Each year you have three separate budgets of deeds — Cultivation, Pursuit and Social — three of each. They never pass time; only Age Up passes a year, fires life events, and refreshes all your deeds."],
@@ -62,10 +66,26 @@ const GLOSSARY = {
 function showTip(key) {
   const g = GLOSSARY[key]; if (!g) return;
   let t = $("tip");
-  if (!t) { t = el("div"); t.id = "tip"; ($("app") || document.body).appendChild(t); t.addEventListener("click", () => t.classList.remove("show")); }
+  if (!t) { t = el("div"); t.id = "tip"; ($("app") || document.body).appendChild(t); }
+  const dismiss = () => { t.classList.remove("show"); t.inert = true; };
+  t.onclick = dismiss;
   t.innerHTML = `<b>${escapeHtml(g[0])}</b><br>${escapeHtml(g[1])}<div class="tip-x">tap to dismiss</div>`;
+  const id = codexIdForGlossary(key);
+  if (id) {
+    const link = el("button", "codex-link", "Open in Codex →");
+    link.type = "button";
+    link.onclick = e => {
+      e.stopPropagation();
+      dismiss();
+      const fromSheet = !$("overlay").classList.contains("hidden") && $("overlay-title").textContent === "Character Sheet";
+      openCodex(id, fromSheet ? openSheet : null);
+    };
+    t.insertBefore(link, t.lastElementChild);
+  }
+  t.inert = false;
   t.classList.add("show");
-  clearTimeout(state.tipTimer); state.tipTimer = setTimeout(() => t.classList.remove("show"), 7000);
+  clearTimeout(state.tipTimer);
+  state.tipTimer = setTimeout(dismiss, 7000);
 }
 
 const regionMult = c => (D.REGION_BY_KEY[c.region || "azuredomain"] || [, , , 1])[3] || 1;
@@ -4677,13 +4697,178 @@ function openQuests() {
 
 /* --------------------------- character sheet ----------------------------- */
 function openGlossary(backFn) {
-  openOverlay("Glossary — what the stats mean", body => {
-    body.appendChild(el("p", "note", "In-game, tap any stat chip up top, any vital bar, or any ⓘ row in your sheet for the same quick hint."));
-    for (const k in GLOSSARY) {
-      const g = GLOSSARY[k];
-      body.appendChild(el("div", "listrow", `<div class="lr-main"><div class="lr-title">${escapeHtml(g[0])}</div><div class="lr-sub">${escapeHtml(g[1])}</div></div>`));
-    }
+  openCodex(null, backFn);
+}
+
+function openCodex(id = null, backFn = null, opts = {}) {
+  const categories = listCodexCategories();
+  const initial = getCodexEntry(id);
+  const history = [{ page: initial?.id ?? null, query: opts.query || "", scroll: 0 }];
+  let cursor = 0;
+
+  openOverlay("Grand Codex · 万象典籍", body => {
+    const codex = el("section", "codex");
+    const nav = el("nav", "codex-nav");
+    nav.setAttribute("aria-label", "Codex history");
+    const back = button("← Back", () => step(-1));
+    const forward = button("Forward →", () => step(1));
+    nav.append(back, forward);
+
+    const crumbs = el("nav", "codex-crumbs");
+    crumbs.setAttribute("aria-label", "Codex breadcrumbs");
+    const search = el("input", "txtfield codex-search");
+    search.type = "search";
+    search.placeholder = "Search the Codex";
+    search.setAttribute("aria-label", "Search the Codex");
+    search.addEventListener("input", () => {
+      history[cursor].query = search.value;
+      body.scrollTop = 0;
+      render();
+    });
+    const view = el("div", "codex-view");
+    codex.append(nav, crumbs, search, view);
+    body.append(codex);
     if (backFn) sheetBack(backFn);
+    render();
+
+    function button(label, action, cls = "codex-button") {
+      const node = el("button", cls);
+      node.type = "button";
+      node.textContent = label;
+      node.onclick = action;
+      return node;
+    }
+
+    function navigate(page) {
+      const current = history[cursor];
+      if (current.page === page && !current.query.trim()) return;
+      current.scroll = body.scrollTop;
+      history.splice(cursor + 1, history.length, { page, query: "", scroll: 0 });
+      step(1);
+    }
+
+    function step(direction) {
+      const target = cursor + direction;
+      if (!history[target]) return;
+      history[cursor].scroll = body.scrollTop;
+      cursor = target;
+      render();
+      body.scrollTop = history[cursor].scroll;
+      view.querySelector("h3")?.focus({ preventScroll: true });
+    }
+
+    function heading(title) {
+      const node = el("h3");
+      node.textContent = title;
+      node.tabIndex = -1;
+      return node;
+    }
+
+    function richText(node, value) {
+      let target = node;
+      for (const part of parseCodexText(value)) {
+        if (part.type === "link") {
+          target.append(part.ok ? button(part.label, () => navigate(part.id), "codex-link") : part.label);
+          continue;
+        }
+        const chunks = part.text.split("**");
+        target.append(chunks[0]);
+        for (const chunk of chunks.slice(1)) {
+          if (target === node) {
+            target = el("strong");
+            node.append(target);
+          } else {
+            target = node;
+          }
+          target.append(chunk);
+        }
+      }
+      return node;
+    }
+
+    function entryList(entries) {
+      const list = el("div", "codex-grid");
+      for (const entry of entries) {
+        const item = button(entry.title, () => navigate(entry.id), "codex-button codex-card");
+        const subtitle = el("small");
+        subtitle.textContent = [entry.cn, entry.kindLabel].filter(Boolean).join(" · ");
+        item.append(subtitle);
+        list.append(item);
+      }
+      return list;
+    }
+
+    function linkGroup(title, entries) {
+      if (!entries.length) return;
+      const group = el("div", "codex-chips");
+      for (const entry of entries) group.append(button(entry.title, () => navigate(entry.id)));
+      view.append(heading(title), group);
+    }
+
+    function render() {
+      const { page, query } = history[cursor];
+      const entry = getCodexEntry(page, state.c);
+      const category = categories.find(cat => cat.id === (entry?.category ?? page));
+      back.disabled = cursor === 0;
+      forward.disabled = cursor === history.length - 1;
+      search.value = query;
+      view.replaceChildren();
+      crumbs.replaceChildren(button("Home", () => navigate(null)));
+      if (query.trim()) {
+        crumbs.append(" / Search");
+        const results = searchCodex(query);
+        const status = heading(results.length ? "Search results" : "No entries found");
+        status.setAttribute("aria-live", "polite");
+        view.append(status, entryList(results));
+        return;
+      }
+      if (category) {
+        crumbs.append(" / ", entry ? button(category.name, () => navigate(category.id)) : category.name);
+      }
+      if (entry) {
+        crumbs.append(" / ", entry.title);
+        view.append(heading([entry.title, entry.cn].filter(Boolean).join(" · ")));
+        const badges = el("div", "codex-chips");
+        for (const { label, tone } of entry.badges || []) {
+          const badge = el("span", `codex-badge codex-badge-${tone}`);
+          badge.textContent = label;
+          badges.append(badge);
+        }
+        if (badges.childElementCount) view.append(badges);
+        if (entry.summary) view.append(richText(el("p", "note"), entry.summary));
+        if (entry.facts.length) {
+          const facts = el("dl", "codex-facts");
+          for (const [label, value] of entry.facts) {
+            if (value == null) continue;
+            const term = el("dt");
+            term.textContent = label;
+            facts.append(term, richText(el("dd"), value));
+          }
+          view.append(facts);
+        }
+        for (const paragraph of entry.body.filter(Boolean)) view.append(richText(el("p"), paragraph));
+        if (entry.tips.length) {
+          const tips = el("ul");
+          for (const tip of entry.tips) tips.append(richText(el("li"), tip));
+          view.append(heading("Tips"), tips);
+        }
+        linkGroup("See Also", entry.related.map(key => getCodexEntry(key)).filter(Boolean));
+        linkGroup("Referenced By", codexBacklinks(entry.id));
+      } else if (category) {
+        view.append(heading(`${category.name} · ${category.cn}`), entryList(entriesInCategory(category.id)));
+      } else {
+        view.append(el("div", "codex-hero", eventSplashHtml("ev_grand_codex")), heading("Categories"));
+        const grid = el("div", "codex-grid");
+        for (const cat of categories) {
+          const item = button(`${cat.name} (${cat.count})`, () => navigate(cat.id), "codex-button codex-card");
+          const subtitle = el("small");
+          subtitle.textContent = `${cat.cn} · ${cat.blurb}`;
+          item.append(subtitle);
+          grid.append(item);
+        }
+        view.append(grid);
+      }
+    }
   });
 }
 function openSheet() {
@@ -4702,8 +4887,9 @@ function openSheet() {
         ${portraitTraitsHtml(pDesc)}
       </div>`;
     body.appendChild(visage);
-    const gloss = el("button", "mbtn full"); gloss.innerHTML = "ⓘ Glossary<small>tap any stat below, or here, to learn what it means</small>";
-    gloss.onclick = () => openGlossary(openSheet); body.appendChild(gloss);
+    const gloss = el("button", "mbtn full"); gloss.innerHTML = "Grand Codex · 万象典籍<small>Browse guides, game systems, and lore</small>";
+    gloss.onclick = () => openCodex(null, openSheet);
+    body.appendChild(applySplashBtn(gloss, "deed_codex"));
     body.appendChild(infoRows([
       ["Name", `${c.name} (${c.sex === "female" ? "♀" : "♂"})${(c.generation || 1) > 1 ? ` · gen ${c.generation}` : ""}`],
       ["Age", `${c.age} / ${c.maxAge}`, "age"],
@@ -5109,7 +5295,7 @@ function renderBirth(c) {
   lines.push(
     `Your spiritual root is still a mystery. The Awakening Ceremony comes at age ${D.AWAKENING_AGE}.`,
     `Each year grants 3 Cultivation, 3 Pursuit, and 3 Social deeds. Tap Age Up to pass a year, trigger life events, and refresh your deeds.`,
-    "ⓘ Tip: tap any stat (Age, Karma, Fame…) or the ⓘ Glossary in your sheet to learn what it means.",
+    "ⓘ Tip: tap a stat for a quick explanation, or open the Grand Codex from your Character Sheet to explore related entries.",
   );
   logMessages(lines);
 }

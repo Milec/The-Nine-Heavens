@@ -57,11 +57,6 @@ function effectsText(eff) {
 /* ------------------------------ registry --------------------------------- */
 const ENTRIES = new Map();         // id -> entry
 const ORDER = [];                  // insertion order
-// Legacy / lore-side aliases that resolve to a canonical entry. The lore names
-// "nine" body realms (bodyrealm:8 = the summit); the game models eight stages
-// (0..7), so the summit link resolves to the Indestructible God-Body.
-const ALIASES = { [`bodyrealm:${D.BODY_REALMS.length}`]: `bodyrealm:${D.BODY_REALMS.length - 1}` };
-
 const KIND_LABEL = {
   guide: "Guide", realm: "Qi Realm", bodyrealm: "Body Realm", root: "Spiritual Root", physique: "Physique", bg: "Origin",
   destiny: "Innate Destiny", omen: "Birth Omen", synergy: "Birth Resonance", star: "Natal Constellation", grade: "Fate Grade",
@@ -103,6 +98,7 @@ function synergyComponents(s) {
     else if (/omenKey/.test(seg)) kind = "omen";
     else if (/natalConstellation/.test(seg)) kind = "star";
     else if (/hasDest/.test(seg)) kind = "destiny";
+    else if (/bloodline\??\.key|latentBloodline/.test(seg)) kind = "bloodline";
     for (const k of strs) {
       if (kind === "omen") { if (k in OMEN_KEY_TO_IDX) push(`omen:${OMEN_KEY_TO_IDX[k]}`); }
       else if (kind) push(`${kind}:${k}`);
@@ -217,6 +213,15 @@ D.BODY_REALMS.forEach(([name, cn, req, martial, hpFrac, lifeBonus, mitig], i) =>
     tags: ["body", "realm", "tempering"], order: i });
 });
 
+// The guide names a ninth stage beyond the eight implemented body realms.
+if (D.BODY_REALMS.length === 8) {
+  const summit = L("bodyrealm:7");
+  add({ id: "bodyrealm:8", title: "Immortal Sovereign Flesh", category: "realms",
+    summary: "A body cultivation stage described in lore.",
+    body: [`The ${L("guide_body", "Body Cultivation guide")} describes this ninth stage. The playable body path culminates in ${summit}.`],
+    facts: [["Availability", "Lore"]], related: ["guide_body", "bodyrealm:7"], tags: ["body", "realm", "lore"] });
+}
+
 /* ======================= 3. birth & destiny =============================== */
 const ROOT_TOTAL = D.ROOT_TYPES.reduce((s, r) => s + r[4], 0);
 for (const [key, display, mult, comp, weight, blurb] of D.ROOT_TYPES) {
@@ -229,7 +234,7 @@ for (const [key, display, mult, comp, weight, blurb] of D.ROOT_TYPES) {
   const elText = key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
     els.length === 1 ? `${els[0].join("")}` : `${els[0].length} of the five elements, rolled at birth`;
   const body = [blurb,
-    `Rolled at the ${L("guide_awakening", "Age-6 Awakening")}: **${(p * 100).toFixed(2)}%** of births (about 1 in ${Math.round(1 / p)}). ` +
+    `Rolled at the ${L("guide_awakening", "Age-6 Awakening")}: **${(p * 100).toFixed(2)}%** of standard random births (about 1 in ${Math.round(1 / p)}). ` +
     `It multiplies qi cultivation ×${mult}, ${comp >= 0 ? "adds" : "costs"} ${Math.abs(comp)} Comprehension and carries ${elText}.`];
   if (fx?.desc) body.push(`**Lifelong passive:** ${fx.desc}`);
   if (key === "none") body.push(`No ${L("guide_methods", "breathing method")} can draw qi through mortal veins — walk the ${L("guide_body", "Body Cultivation")} road instead, from ${L("bodyrealm:1", D.BODY_REALMS[1][0])} upward.`);
@@ -237,7 +242,7 @@ for (const [key, display, mult, comp, weight, blurb] of D.ROOT_TYPES) {
   if (syns.length) body.push(`Part of the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `root:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
     body, facts: [["Root tier", D.ROOT_TIER[key] ?? 0], ["Cultivation ×", mult], ["Comprehension", `${comp >= 0 ? "+" : ""}${comp}`],
-      ["Roll chance", `${(p * 100).toFixed(2)}%`], ["Rarity", `~1 in ${Math.round(1 / p)}`], ["Elements", cap(elText)],
+      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ["Rarity", `~1 in ${Math.round(1 / p)}`], ["Elements", cap(elText)],
       ...(fx ? [["Passive", effectsText(fx)]] : [])],
     related: ["guide_roots", "guide_awakening", "guide_methods_compat", ...methods.slice(0, 3).map(x => `method:${x.m.key}`), ...syns],
     tags: ["root", "birth", ...els.flat().map(e => e.toLowerCase())], order: D.ROOT_TIER[key] ?? 0 });
@@ -257,7 +262,7 @@ for (const [key, display, blurb, bodyM, qiM, soulM, luck, weight] of D.PHYSIQUES
   if (syns.length) body.push(`Unlocks the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `physique:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · body cap ${D.BODY_REALMS[bcap][0]}.`,
     body, facts: [["Constitution ×", bodyM], ["Qi ×", qiM], ["Soul Sense ×", soulM], ["Fortune", `+${luck}`], ["Body cap", L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])],
-      ["Roll chance", `${(p * 100).toFixed(2)}%`], ...(fx.element ? [["Innate element", fx.element]] : [])],
+      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ...(fx.element ? [["Innate element", fx.element]] : [])],
     related: ["guide_physiques", "guide_body", `bodyrealm:${bcap}`, ...syns], tags: ["physique", "birth", ...(fx.element ? [fx.element.toLowerCase()] : [])] });
 }
 
@@ -325,12 +330,11 @@ D.BIRTH_OMENS.forEach(([text, comp, bodyB, soul, luck, weight], i) => {
 
 for (const s of D.BIRTH_SYNERGIES) {
   const parts = SYNERGY_PARTS[s.key];
-  const label = id => { const e = ENTRIES.get(id); return e ? e.title : id; };
   add({ id: `synergy:${s.key}`, title: s.name, cn: s.cn, category: "birth", summary: s.desc,
-    body: [s.desc, `A rare ${L("guide_birth", "Birth Resonance")} that awakens when its traits align: ${parts.map(id => L(id, label(id))).join(", ") || "special conditions"}.`,
+    body: [s.desc, `A rare ${L("guide_birth", "Birth Resonance")} that awakens with these possible contributing traits: ${parts.map(id => L(id)).join(", ") || "special conditions"}.`,
       `Each resonance adds 24 points to your ${L("grade:mortal", "Fate Grade")} score.`],
     facts: [["Effects", effectsText(s.effects)], ["Components", String(parts.length)]],
-    related: ["guide_birth", ...parts.slice(0, 8)], tags: ["synergy", "resonance", "birth"] });
+    related: ["guide_birth", ...parts], tags: ["synergy", "resonance", "birth"] });
 }
 
 for (const st of D.CONSTELLATIONS) {
@@ -454,12 +458,18 @@ for (const [key, display, power, brk, blurb] of D.DAOS) {
   const [title, cn] = splitCn(display);
   const dom = D.DAO_DOMAINS?.[key];
   const dests = D.BIRTH_DESTINIES.filter(d => (d.daoBias || []).includes(key));
-  const body = [blurb, `One of the ${L("guide_daos", "Eleven Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.map(t => t[0]).join(" → ")}.`];
+  const body = [blurb, `One of the ${L("guide_daos", "Eleven Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.filter(Boolean).map(t => t[0]).join(" → ")}.`];
   if (dom) body.push(`At its height it manifests the **${dom.name} (${dom.cn})**: ${dom.desc}`);
   if (dests.length) body.push(`Destinies drawn to it: ${dests.map(d => L(`destiny:${d.key}`, d.name)).join(", ")}.`);
   add({ id: `dao:${key}`, title, cn, category: "daos", summary: blurb, body,
     facts: [["Power", pct(power)], ["Breakthrough", pct(brk)], ...(dom ? [["Domain", `${dom.name} (${dom.element})`]] : [])],
     related: ["guide_daos", ...dests.map(d => `destiny:${d.key}`)], tags: ["dao", "law", dom?.element?.toLowerCase()].filter(Boolean) });
+}
+if (!D.DAO_BY_KEY.chaos) {
+  add({ id: "dao:chaos", title: "Dao of Chaos", category: "daos",
+    summary: "A law described in the Great Daos guide.",
+    body: [`The ${L("guide_daos", "Great Daos guide")} names the Dao of Chaos in its account of cosmic laws. In play, Chaos appears as a ${L("root:chaos", "Spiritual Root")} affinity.`],
+    facts: [["Availability", "Lore"]], related: ["guide_daos", "root:chaos"], tags: ["dao", "chaos", "lore"] });
 }
 for (const b of D.BLOODLINES) {
   const star = D.CONSTELLATION_BY_KEY[b.key];
@@ -590,7 +600,7 @@ for (const [key, m] of Object.entries(ARC_META)) {
 
 /* ========================== link parsing ================================== */
 const LINK_RE = /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g;
-const resolveId = id => (ENTRIES.has(id) ? id : (ALIASES[id] && ENTRIES.has(ALIASES[id]) ? ALIASES[id] : null));
+const resolveId = id => ENTRIES.has(id) ? id : null;
 // Split a text into plain text and link segments.
 export function parseCodexText(text) {
   const out = [];
@@ -688,7 +698,7 @@ export function codexPlayerBadges(id, c) {
   return out;
 }
 
-// One entry by id (aliases resolve). With a character, adds live badges.
+// One entry by id. With a character, adds live badges.
 export function getCodexEntry(id, c = null) {
   const rid = resolveId(id);
   if (!rid) return null;
