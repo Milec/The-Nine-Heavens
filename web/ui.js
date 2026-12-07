@@ -19,6 +19,7 @@ import {
 const GLOSSARY = {
   age: ["Age", "Your years lived, and your lifespan ceiling. Reaching a new realm extends how long you can live."],
   deeds: ["Deeds", "Each year you have three separate budgets of deeds — Cultivation, Pursuit and Social — three of each. They never pass time; only Age Up passes a year, fires life events, and refreshes all your deeds."],
+  cultivationMethod: ["Cultivation Method 功法·吐纳法", "The breathing style that draws heaven-and-earth qi through your spiritual root — without one, qi cultivation is sealed (body cultivation is not). Tiers run Mortal 凡 → Profound 玄 → Earth 地 → Heaven 天 → Immortal 仙. Root compatibility multiplies its speed: Supreme ×1.38, Harmonious ×1.18, Compatible ×1.00, Strained ×0.60, Incompatible (cannot circulate). Get one from a sect, market, auction, master, clan hall, ruin or Secret Realm; heirs and sealed spirit-wills carry them on."],
   cultivation: ["Cultivation (Qi)", "Progress toward your next stage. Fills as you cultivate; at a realm's peak you attempt a breakthrough to the next realm."],
   power: ["Power ✦", "Your overall combat strength, drawn from your realm, body, soul, techniques, bound treasure, beast and Daos."],
   health: ["Health", "Your physical condition (0–100). Wounds and illness lower it; rest, pills and spirit springs restore it. Hit zero and you die."],
@@ -272,8 +273,9 @@ function renderProfile() {
 
   const qiOpen = c.awakened && c.root.key !== "none";
   const qiGoal = qiOpen ? E.qiToNext(c) : 1;
+  const qiFlowing = qiOpen && E.canCultivateQi(c).ok;
   const bars = [vbar("Qi", qiOpen ? c.qi : 0, qiGoal, "qi",
-    qiOpen ? `${Math.floor(clampPct(c.qi, qiGoal))}%` : c.awakened ? "Rootless" : "Locked", "cultivation")];
+    qiOpen ? (qiFlowing ? `${Math.floor(clampPct(c.qi, qiGoal))}%` : "No Method") : c.awakened ? "Rootless" : "Locked", qiFlowing || !qiOpen ? "cultivation" : "cultivationMethod")];
   bars.push(vbar("Health", c.health, 100, "health", null, "health"));
   bars.push(vbar("Happiness", c.happiness, 100, "happy", null, "happiness"));
   $("pf-bars").innerHTML = bars.join("");
@@ -588,6 +590,72 @@ function menuSection(parent, title) {
   wrap.appendChild(el("h3", "section-h", title));
   parent.appendChild(wrap);
   return wrap;
+}
+
+/* ---------------- cultivation methods / breathing styles (功法·吐纳法) ---------------- */
+function methodGradeHtml(comp, mult = null) {
+  return `<span class="cm-grade cm-${comp.grade}">${escapeHtml(comp.label)} ${escapeHtml(comp.cn)} · ×${(mult ?? comp.mult).toFixed(2)}</span>`;
+}
+function methodTierHtml(m) {
+  const t = D.METHOD_TIERS[m.tier] || D.METHOD_TIERS[1];
+  return `<span class="cm-tier cm-tier-${m.tier}">${escapeHtml(t.name)} ${escapeHtml(t.cn)}</span>`;
+}
+const methodAffinityText = m => m.affinities.includes("Any") ? "Universal (any root)" : m.affinities.includes("Balanced") ? "Five-Element (balanced)" : `${m.affinities.join(" / ")}${m.strict ? " · strict" : ""}`;
+// Where a methodless cultivator can find a breathing method.
+const METHOD_PATHS = [
+  "Join a sect — every sect hands new disciples its entry breathing style; its Scripture Pavilion sells higher methods for contribution.",
+  "Buy a manual at a town Market (Mortal & Profound tiers; Earth tier in rich cities) — or bid for one at a Treasure Auction.",
+  "Ask your Master — a master never leaves a rooted disciple without a method.",
+  "Claim your clan's ancestral method in the Clan Hall.",
+  "Plunder ancient ruins and Secret Realms, where lost scriptures (Profound → Immortal) still lie sealed.",
+];
+function methodCard(parent, c, gate = E.canCultivateQi(c)) {
+  const m = E.methodOf(c.activeMethod);
+  const card = el("div", "cm-card" + (gate.ok ? "" : " cm-locked"));
+  if (m) {
+    const comp = E.methodCompatibility(c, m.key);
+    const mult = E.cultivationMethodSpeedMult(c);
+    const taper = (c.realm || 0) > m.maxRealmHint;
+    card.innerHTML = `<div class="cm-head">${icon("scroll", { size: 16 })} <b>${escapeHtml(m.name)}</b> <span class="cm-cn">${escapeHtml(m.cn)}</span> ${methodTierHtml(m)}</div>
+      <div class="cm-sub">Affinity: ${escapeHtml(methodAffinityText(m))} · Your root: ${escapeHtml((c.root.elements || []).join("/") || c.root.display)}</div>
+      <div class="cm-sub">Compatibility: ${methodGradeHtml(comp)} · Method speed <b>×${mult.toFixed(2)}</b>${taper ? ` <span class="cm-warn">(its ceiling is ${escapeHtml(D.REALMS[m.maxRealmHint][0])} — progress chokes beyond it)</span>` : ""}</div>
+      <div class="cm-sub cm-perk">${escapeHtml(m.perk)} ${escapeHtml(m.blurb)}</div>`;
+  } else {
+    card.innerHTML = `<div class="cm-head">${icon("scroll", { size: 16 })} <b>No Cultivation Method</b> <span class="cm-cn">无功法</span></div>`;
+  }
+  if (!gate.ok) {
+    const call = el("div", "cm-callout");
+    call.innerHTML = `<b>🔒 Qi cultivation is sealed.</b> ${escapeHtml(gate.reason)}<ul>${METHOD_PATHS.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul><i>Body cultivation below needs no method.</i>`;
+    card.appendChild(call);
+  }
+  const b = el("button", "mbtn full");
+  b.innerHTML = `Cultivation Methods 功法<small>${(c.cultivationMethods || []).length} known · switch your breathing style</small>`;
+  b.onclick = () => openCultivationMethods();
+  card.appendChild(b);
+  parent.appendChild(card);
+}
+function openCultivationMethods() {
+  const c = state.c;
+  openOverlay("Cultivation Methods 功法", body => {
+    body.appendChild(el("p", "note", `A breathing method (吐纳法) draws heaven-and-earth qi through your root. Its tier sets its raw speed; how well it suits your <b>${escapeHtml(c.root ? c.root.display : "root")}</b> decides the rest. Switching is free, but only one method circulates at a time.`));
+    const owned = E.ownedMethods(c);
+    if (!owned.length) body.appendChild(el("p", "note", "You know no breathing methods yet."));
+    for (const o of owned.sort((a, b) => b.mult - a.mult)) {
+      const m = o.method;
+      const can = !o.active && o.compat.usable && o.realmOk;
+      const r = el("div", "listrow" + (o.active ? " bound" : can ? "" : " disabled"));
+      const why = o.active ? "✦ Circulating" : !o.compat.usable ? o.compat.reason : !o.realmOk ? `Needs ${D.REALMS[m.minRealm][0]}` : "Tap to circulate";
+      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
+      if (can) r.onclick = () => { const res = E.setActiveMethod(c, m.key); logMessages(res); toast(res); renderProfile(); save(); openCultivationMethods(); };
+      body.appendChild(r);
+    }
+    if (!E.canCultivateQi(c).ok) {
+      const call = el("div", "cm-callout");
+      call.innerHTML = `<b>Seeking a method?</b><ul>${METHOD_PATHS.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`;
+      body.appendChild(call);
+    }
+    sheetBack(() => openCultivate("Cultivate"));
+  });
 }
 
 function openCultivate(tab = "Cultivate") {
@@ -918,9 +986,13 @@ function openCultivate(tab = "Cultivate") {
       if (brew.key) {
         w.appendChild(el("p", "note", `✦ Savoring <b>${escapeHtml(brew.name)}</b> (${escapeHtml(brew.cn)}) until age ${c.activeBrew.untilAge} — ${escapeHtml(brew.blurb || brew.desc || "")}`));
       }
+      // ---- Active Cultivation Method (功法·吐纳法) ----
+      const qiGate = E.canCultivateQi(c);
+      methodCard(w, c, qiGate);
       const g = el("div", "menu-grid");
-      addBtn(g, "Focused Cultivation", "deepen your qi", () => runTimed(() => E.gainQi(c, state.rng, 0.15), "cult", { stay: openCultivate }), { deed: "cult", splash: "deed_cultivate" });
-      addBtn(g, "Use a Qi Pill", `${c.pills} left`, () => runTimed(() => E.gainQi(c, state.rng, 0.15, true), "cult", { stay: openCultivate }), { disabled: c.pills <= 0, deed: "cult", splash: "deed_qi_pill" });
+      const lockNote = qiGate.ok ? "" : "🔒 needs a breathing method";
+      addBtn(g, "Focused Cultivation", qiGate.ok ? "deepen your qi" : lockNote, () => runTimed(() => E.gainQi(c, state.rng, 0.15), "cult", { stay: openCultivate }), { disabled: !qiGate.ok, deed: "cult", splash: "deed_cultivate" });
+      addBtn(g, "Use a Qi Pill", qiGate.ok ? `${c.pills} left` : lockNote, () => runTimed(() => E.gainQi(c, state.rng, 0.15, true), "cult", { stay: openCultivate }), { disabled: !qiGate.ok || c.pills <= 0, deed: "cult", splash: "deed_qi_pill" });
       w.appendChild(g);
     } else {
       body.appendChild(el("p", "note", "The heavens have shut the gate of qi to you — but the road of the body remains open. Temper your flesh until even immortals must take notice."));
@@ -2074,11 +2146,17 @@ function openAuctionGathering(g) {
     const rivals = (g.attendees || []).map(id => E.npcByNid(c, id)).filter(Boolean);
     body.appendChild(el("p", "note", `Lanterns blaze beneath the auction dome. Your purse: <b>${c.spiritStones} spirit stones</b>.${rivals.length ? ` Notable rivals seated in the jade boxes: ${rivals.slice(0, 4).map(r => escapeHtml(r.name)).join(", ")}.` : ""} Each lot allows up to two bids before the gavel falls.`));
     for (const lot of g.lots || []) {
-      const meta = E.artifactMeta(c, lot.key);
-      if (!meta) continue;
+      const isMethod = lot.kind === "method";
+      const meta = isMethod ? null : E.artifactMeta(c, lot.key);
+      const mm = isMethod ? E.methodOf(lot.key) : null;
+      if (!meta && !mm) continue;
       const bidHigh = Math.ceil(lot.minimum * 1.35);
       const left = Math.max(0, 2 - (lot.attempts || 0));
       const row = el("div", "listrow" + (lot.sold ? " disabled" : ""));
+      if (mm) {
+        const comp = E.methodCompatibility(c, lot.key);
+        row.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">📜 ${escapeHtml(mm.name)} (${escapeHtml(mm.cn)}) ${methodTierHtml(mm)}${lot.sold ? " · SOLD" : ""}</div><div class="lr-sub">${lot.sold ? "Hammer fallen" : `Min ${lot.minimum} 💎 · Strong ${bidHigh} 💎 · ${left} bid${left === 1 ? "" : "s"} left · ${escapeHtml(methodAffinityText(mm))} · ${methodGradeHtml(comp, E.methodEffectiveMult(c, lot.key))}`}</div></div>`;
+      } else
       row.innerHTML = `<div class="lr-ava">${itemIconHtml("artifact", lot.key)}</div><div class="lr-main"><div class="lr-title">${escapeHtml(meta[1])} (${escapeHtml(meta[3])})${lot.sold ? " · SOLD" : ""}</div><div class="lr-sub">${lot.sold ? "Hammer fallen" : `Min ${lot.minimum} 💎 · Strong ${bidHigh} 💎 · ${left} bid${left === 1 ? "" : "s"} left · ${escapeHtml(E.artifactEffectText(lot.key, c))}`}</div></div>`;
       body.appendChild(row);
       if (!lot.sold && left > 0) {
@@ -2765,7 +2843,7 @@ function openMarket(tab = "Market") {
       return;
     }
 
-    const stallKeys = ["market.pills", "market.talismans", "market.arts", "market.treasures", "market.herbs"];
+    const stallKeys = ["market.pills", "market.talismans", "market.methods", "market.arts", "market.treasures", "market.herbs"];
     const spare = c.artifacts.filter(k => !E.isEquipped(c, k) && !E.isNatalTreasure(c, k));
     if (c.herbs >= 5 || spare.length) stallKeys.push("market.sell");
     foldControl(body, stallKeys, () => openMarket("Market"));
@@ -2775,6 +2853,18 @@ function openMarket(tab = "Market") {
     collapsibleSection(body, "Talismans 符箓", "market.talismans", w => {
       for (const key of D.TALISMAN_ORDER) { const t = D.TALISMANS[key], price = E.priceTalisman(c, key); row(w, itemIconHtml("talisman", key), `${t.name} (have ${(c.talismans && c.talismans[key]) || 0})`, `${price} stones · ${t.desc}`, c.spiritStones >= price, () => E.buyTalisman(c, key, state.rng)); }
     }, { count: D.TALISMAN_ORDER.length, startCollapsed: true });
+    { const offers = E.marketMethods(c);
+      const fresh = offers.filter(o => !o.owned).length;
+      collapsibleSection(body, "Breathing Methods 吐纳法", "market.methods", w => {
+        if (!E.canCultivateQi(c).ok && c.awakened && c.root.key !== "none") w.appendChild(el("p", "note", "🔒 You know no usable breathing method — without one, your root cannot draw qi at all."));
+        for (const o of offers.sort((a, b) => a.method.tier - b.method.tier || b.mult - a.mult)) {
+          const m = o.method, comp = o.compat;
+          const r = el("div", "listrow" + (!o.owned && c.spiritStones >= o.price ? "" : " disabled") + (o.owned ? " bound" : ""));
+          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}${o.owned ? " · KNOWN" : ""}</div><div class="lr-sub">${o.price} stones · ${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(comp, o.mult)}${comp.usable ? "" : ` · ${escapeHtml(comp.reason)}`}</div></div>`;
+          if (!o.owned && c.spiritStones >= o.price) r.onclick = () => marketDo(() => E.buyCultivationMethod(c, m.key), () => openMarket(tab));
+          w.appendChild(r);
+        }
+      }, { count: fresh, startCollapsed: E.canCultivateQi(c).ok }); }
     { const tech = M.tech && !c.techniques.includes(M.tech), move = M.move && !(c.movementArts || []).includes(M.move);
       collapsibleSection(body, "Manuals & Arts 功法", "market.arts", w => {
         if (tech) { const price = E.priceTech(c, D.TECHNIQUES[M.tech][1]); row(w, itemIconHtml("manual", M.tech), D.TECHNIQUES[M.tech][0] + " (manual)", `${price} stones · ${D.TECHNIQUES[M.tech][4]}`, c.spiritStones >= price, () => E.buyTech(c, M.tech, state.rng)); }
@@ -2896,15 +2986,18 @@ function openAbode() {
       body.appendChild(el("p", "note", who.length ? `Residents: ${who.join(", ")}. They tend the fields, help defend your home — and the most devoted fights at your side in battle.` : "No one lives here yet. Invite a dao companion or disciples (in People) to share your home, tend its fields, help defend it, and fight at your side."));
       if (c.ownSect) body.appendChild(el("p", "note", `🏯 This abode is the mountain seat of your sect, the ${c.ownSect.name} (${D.sectTier(c.ownSect.prestige)[1]}). A grander seat houses more disciples.`));
       else if (L.canFoundSect(c)) body.appendChild(el("p", "note", "🏯 Your abode is now grand enough to serve as the seat of your own sect — found one from the Sect tab."));
+      const secGate = E.canCultivateQi(c);
       const sec = el("button", "mbtn full primary");
-      sec.innerHTML = `Cultivate in Seclusion<small>${deedTag("cult")} · seal yourself in for a deep cultivation</small>`;
+      sec.innerHTML = `Cultivate in Seclusion<small>${deedTag("cult")} · ${secGate.ok ? "seal yourself in for a deep cultivation" : "🔒 needs a usable breathing method (功法)"}</small>`;
       applySplashBtn(sec, "deed_seclusion");
-      sec.onclick = () => runTimed(() => L.secludeInAbode(c, state.rng), "cult", { stay: openAbode });
+      if (secGate.ok) sec.onclick = () => runTimed(() => L.secludeInAbode(c, state.rng), "cult", { stay: openAbode });
+      else sec.disabled = true;
       body.appendChild(sec);
       if (c.pills > 0) {
         const secp = el("button", "mbtn full");
         secp.innerHTML = `Seclusion + Qi Pill<small>${deedTag("cult")} · ${c.pills} pill${c.pills === 1 ? "" : "s"} left</small>`;
         applySplashBtn(secp, "deed_qi_pill");
+        secp.disabled = !secGate.ok;
         secp.onclick = () => runTimed(() => L.secludeInAbode(c, state.rng, true), "cult", { stay: openAbode });
         body.appendChild(secp);
       }
@@ -4260,6 +4353,20 @@ function openSectLibrary() {
   openOverlay("Sect Library 传功堂", body => {
     const arts = E.sectArts(c);
     body.appendChild(el("p", "note", `The ${E.sectName(c)} imparts its arts to those who rise and earn merit. You are ${E.rankName(c).split(" (")[0]} with ${c.contribution} contribution. ✦ marks the sect's exclusive signature art.`));
+    // Scripture Pavilion: the sect's breathing methods (功法·吐纳法).
+    const scriptures = E.sectMethodOffers(c);
+    if (scriptures.length) {
+      body.appendChild(el("div", "section-h", "Scripture Pavilion · Breathing Methods 藏经阁"));
+      for (const o of scriptures) {
+        const m = o.method, afford = (c.contribution || 0) >= o.cost, can = !o.owned && o.rankOk && afford;
+        const gate = o.owned ? "✓ known" : !o.rankOk ? `needs ${D.SECT_RANKS[o.minRank][0].split(" (")[0]}` : !afford ? `${o.cost} contrib (have ${c.contribution})` : o.cost ? `${o.cost} contribution` : "free to disciples";
+        const row = el("div", "listrow" + (o.owned ? " bound" : can ? "" : " disabled"));
+        row.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(gate)} · ${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)}</div></div>`;
+        if (can) row.onclick = () => { if (!state.c.alive) return; const res = E.learnSectMethod(c, m.key); logMessages(res); renderProfile(); save(); openSectLibrary(); toast(res); };
+        body.appendChild(row);
+      }
+      body.appendChild(el("div", "section-h", "Combat Arts 武技"));
+    }
     if (!arts.length) { body.appendChild(el("p", "note", "This sect keeps no library of arts to teach.")); sheetBack(openSect); return; }
     const sigKey = arts[arts.length - 1][0];
     const learn = key => { if (!state.c.alive) return; const res = E.learnSectArt(c, key); logMessages(res); renderProfile(); save(); openSectLibrary(); toast(res); };
@@ -4526,6 +4633,7 @@ function openSheet() {
         ["Birthplace 降生地", c.birthplace || (W.currentLoc(c)?.name ?? "Unknown"), "region"],
         ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar"],
         ["Spiritual Root", c.awakened ? `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root"],
+        ["Cultivation Method 功法", (() => { const am = E.methodOf(c.activeMethod); if (!am) return (c.cultivationMethods || []).length ? "None circulating" : "None — seek a breathing method"; const cp = E.methodCompatibility(c, am.key); return `${am.name} (${am.cn}) · ${D.METHOD_TIERS[am.tier].name} · ${c.awakened ? cp.label : "untested"}`; })(), "cultivationMethod"],
         ["Physique", c.physiqueName, "physique"],
         ["Appearance", c.appearanceName],
         ["Standing", c.backgroundName],
@@ -6258,6 +6366,33 @@ function openClanHall(tab = "Overview") {
           body.appendChild(r);
         }
       }
+
+      // Ancestral breathing methods (功法): claim the clan's method, study enshrined ones, enshrine your own.
+      body.appendChild(el("div", "section-h", `Ancestral Breathing Methods 家传功法 (${1 + clan.methods.length})`));
+      const known = new Set(c.cultivationMethods || []);
+      const clanMethodRow = (key, ancestral) => {
+        const m = E.methodOf(key); if (!m) return;
+        const comp = E.methodCompatibility(c, key), action = ancestral ? "claim_method" : "claim_enshrined_method";
+        const lk = lock(action), have = known.has(key), can = !have && !lk;
+        const r = el("div", "listrow" + (have ? " bound" : can ? "" : " disabled"));
+        r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${ancestral ? "Ancestral · " : "Enshrined · "}${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${have ? "✓ known" : lk ? `🔒 ${escapeHtml(lk)}` : "Tap to study"} · ${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(comp, E.methodEffectiveMult(c, key))}</div></div>`;
+        if (can) r.onclick = () => { const res = E.claimClanMethod(c, key); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+        body.appendChild(r);
+      };
+      clanMethodRow(clan.ancestralMethod, true);
+      for (const k of clan.methods) clanMethodRow(k, false);
+      const enshrinable = (c.cultivationMethods || []).filter(k => k !== clan.ancestralMethod && !clan.methods.includes(k));
+      if (enshrinable.length) {
+        const elk = lock("enshrine_method");
+        if (elk) body.appendChild(el("p", "note", `🔒 Enshrining methods ${escapeHtml(elk)}.`));
+        for (const k of enshrinable.slice(0, 6)) {
+          const m = E.methodOf(k);
+          const r = el("div", "listrow" + (elk ? " disabled" : ""));
+          r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">Enshrine ${escapeHtml(m.name)} ${methodTierHtml(m)}</div><div class="lr-sub">+${3 * m.tier} standing · inner clansmen and your heirs may study it</div></div>`;
+          if (!elk) r.onclick = () => { const res = E.enshrineClanMethod(c, k); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Vault & Manuals"); };
+          body.appendChild(r);
+        }
+      }
       sheetBack(() => openPeople("Family"));
       return;
     }
@@ -6593,7 +6728,7 @@ function realmComplete() {
   // Plumbing the heart of an ancient realm can lodge a dead power's memory-shard
   // in your sea of consciousness — arming a years-long Sealed Will arc.
   if (c.realm >= 3 && E.armArc(c, "sealedwill", state.rng, 0.22)) lines.push("  ✦ Something in the inner sanctum looked back at you. A cold, watchful something has followed you out...");
-  lines.push(...E.recordRealmClear(c, theme.key));
+  lines.push(...E.recordRealmClear(c, theme.key, state.rng));   // may surface a lost breathing scripture (Tier 2-5)
   logMessages(lines);
   realmEnd();
 }

@@ -415,6 +415,13 @@ export function succeedAsHeir(old, child, rng) {
   E.ensureEquipment(c);
   c.reputation += Math.floor((old.reputation || 0) * 0.3) + 5;
   c.comprehension = Math.min(160, c.comprehension + Math.min(20, old.realm * 2));   // inherited insight
+  // The family's breathing methods (功法) pass down the line: the forebear's own
+  // scriptures and the clan's ancestral method. Inherited before the heir's youth
+  // is simulated, so the heir has truly been circulating them since childhood.
+  {
+    const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : [])].filter(Boolean);
+    E.inheritCultivationMethods(c, famMethods, old.activeMethod);
+  }
   // The heir has cultivated since their own childhood — simulate that youth so
   // they begin at a realm befitting their age and talent (no tribulation risk).
   const years = Math.min(Math.max(0, c.age - 6), 200);
@@ -470,7 +477,7 @@ function makeApi(c, rng) {
     stones: n => { c.spiritStones = Math.max(0, c.spiritStones + n); },
     herbs: n => { c.herbs = Math.max(0, c.herbs + n); },
     karma: n => { c.karma += n; E.meritTier(c); },
-    qi: frac => { c.qi += E.qiToNext(c) * frac; advanceStages(c); },
+    qi: frac => { if (!E.canCultivateQi(c).ok) return; c.qi += E.qiToNext(c) * frac; advanceStages(c); },   // no breathing method, no qi
     note: t => note(c, t),
     power: () => E.power(c),
     fight: enemy => E.fight(c, rng, enemy),
@@ -532,6 +539,13 @@ function awakeningInstance(c, A) {
     lines.push(`The stone BLAZES like a captured sun: ${c.root.display}!! Gasps ripple through the crowd. A child of destiny, born once in a generation.`);
     A.happy(20); c.reputation += 15; A.kinAdjust("father", 10); A.kinAdjust("mother", 10);
     lines.push("Word of this day will travel far.");
+  }
+  // A root draws no qi without a breathing method (功法).
+  if (c.root.key !== "none") {
+    E.ensureCultivationMethods(c);
+    const gate = E.canCultivateQi(c), am = E.methodOf(c.activeMethod);
+    if (gate.ok && am) lines.push(`📜 The breathing method your elders drilled into you — the ${am.name} (${am.cn}) — finally comes alive: ${gate.compat.label} with your root.`);
+    else lines.push("📜 But a root alone draws no qi: you know no breathing method (功法). Seek one — join a sect, buy a manual at a market, ask a master, or plunder a ruin. Until then only body cultivation will advance you.");
   }
   const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
   if (natal) lines.push(`Overhead, your natal star — ${natal.name} (${natal.cn}) — glimmers faintly through the daylight clouds.`);
@@ -853,7 +867,7 @@ export function temperSoul(c, rng) {
   if (!c.alive) return ["You are dead."];
   const msgs = [rng.choice(TEMPER_SOUL_LINES)];
   if (rng.random() < 0.6) { cap(c, "soul", rng.randint(1, 3)); msgs.push(rng.choice(["Your spiritual sense sharpens, your mind a stiller pool.", "Your divine sense now reaches a few paces further than it did.", "The chatter of your thoughts falls quiet; what remains is clear as cold water.", "You can feel the heartbeat of a sparrow on the roof without opening your eyes."])); }
-  if (c.awakened && c.root && c.root.key !== "none") { c.qi += E.qiToNext(c) * rng.uniform(0.05, 0.15); advanceStages(c); }
+  if (E.canCultivateQi(c).ok) { c.qi += E.qiToNext(c) * rng.uniform(0.05, 0.15); advanceStages(c); }
   c.happiness = clampN(c.happiness + 1, 0, 100);
   checkDeedHealth(c, msgs);
   return msgs;
@@ -961,6 +975,16 @@ const teachableTechs = c => c.techniques.filter(t => t !== "basic_breathing");
 // The arts a master could still pass to you: only those they themselves know and
 // you do not. A finite well — once drawn dry, there is nothing left to teach.
 const masterTeachable = (c, npc) => (npc.techniques || []).filter(t => t !== "basic_breathing" && !c.techniques.includes(t));
+// The breathing method a master would impart: their sect's entry style if it
+// suits you, else the best-suited open method of a tier their realm can teach.
+export function masterMethodFor(c, npc) {
+  const owned = new Set(c.cultivationMethods || []);
+  const maxTier = Math.max(1, Math.min(4, 1 + Math.floor((npc.realm || 0) / 2)));
+  const pool = D.CULTIVATION_METHODS.filter(m => !owned.has(m.key) && m.tier <= maxTier && (c.realm || 0) >= m.minRealm
+    && (!m.sectKey || m.sectKey === npc.sectKey) && E.methodCompatibility(c, m.key).usable);
+  if (!pool.length) return null;
+  return pool.sort((a, b) => E.methodEffectiveMult(c, b.key) - E.methodEffectiveMult(c, a.key))[0].key;
+}
 export const MAX_DISCIPLES = 3;
 export const getDisciples = c => c.relationships.filter(n => n.role === "disciple" && n.alive);
 
@@ -1001,6 +1025,7 @@ function rawRelationActions(c, npc) {
   if (npc.role !== "enemy") acts.push({ id: "gift", label: "Give a gift (5 stones)" });
   if (npc.role === "master") {
     if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
+    if (c.awakened && c.root && c.root.key !== "none" && masterMethodFor(c, npc)) acts.push({ id: "seekmethod", label: "Ask for a breathing method (功法)" });
     acts.push({ id: "mguidance", label: "Seek their guidance" });
     acts.push({ id: "spar", label: "Spar (a lesson in arms)" });
     acts.push({ id: "askmaster", label: "Ask for cultivation supplies" });
@@ -1229,8 +1254,23 @@ export function doRelationAction(c, npc, action, rng) {
       }
       adj(1); return [`"Not yet," ${npc.name} says. "Temper your foundation, and ask again." (Raise your bond and comprehension.)`];
     }
+    case "seekmethod": {
+      const key = masterMethodFor(c, npc);
+      if (!key) { adj(1); return [`${npc.name} has no breathing method left to give that would suit you.`]; }
+      // A methodless disciple is taught out of duty; a better method must be earned.
+      if (E.canCultivateQi(c).ok && rng.random() >= 0.35 + (npc.affinity || 0) / 250 + c.comprehension / 500) {
+        adj(1); return [`"You have a method. Master it before you reach for another," ${npc.name} says. (Raise your bond and comprehension.)`];
+      }
+      adj(2);
+      return [`${npc.name} sets a worn jade slip in your hands and corrects your breathing until it flows true.`, ...E.learnCultivationMethod(c, key, `taught by ${npc.name}`)];
+    }
     case "mguidance": {
       adj(rng.randint(2, 4));
+      // A disciple with a root but no breathing method: the master imparts one.
+      if (c.awakened && c.root.key !== "none" && !E.canCultivateQi(c).ok) {
+        const key = masterMethodFor(c, npc);
+        if (key) return [`${npc.name} watches you flounder for breath, then sighs and recites a breathing method line by line until you have it by heart.`, ...E.learnCultivationMethod(c, key, `taught by ${npc.name}`)];
+      }
       const t = E.npcTemperament(npc), surpassed = (c.realm || 0) >= (npc.realm || 0);
       if (rng.random() < 0.5) {
         cap(c, "comprehension", rng.randint(1, 2));
@@ -1243,7 +1283,7 @@ export function doRelationAction(c, npc, action, rng) {
             : `${npc.name} asks you three questions. The third one you cannot answer — and in failing, you learn.`,
         ])];
       }
-      if (c.awakened && c.root.key !== "none") {
+      if (E.canCultivateQi(c).ok) {
         c.qi += E.qiToNext(c) * 0.15; advanceStages(c);
         return [rng.choice([
           `${npc.name} corrects your qi-circulation; your cultivation settles and deepens.`,
@@ -1312,7 +1352,7 @@ export function doRelationAction(c, npc, action, rng) {
     }
     case "dual": {
       adj(rng.randint(3, 7)); happy(4);
-      if (!c.awakened || !c.root || c.root.key === "none") return [rng.choice(talkLines(npc))];
+      if (!E.canCultivateQi(c).ok) return [rng.choice(talkLines(npc))];
       c.qi += E.qiToNext(c) * 0.06;
       advanceStages(c);
       return [voiced(c, npc, "dual", rng, [
@@ -1575,6 +1615,8 @@ export function upgradeAbode(c, rng) {
 export function secludeInAbode(c, rng, usePill = false) {
   const abode = D.abodeAt(c.abode || 0);
   if (!abode) return ["You have no abode to seclude yourself in. Establish one first."];
+  const gate = E.canCultivateQi(c);
+  if (!gate.ok) return [`⊘ Seclusion is for drawing qi — ${gate.reason}`];
   const mate = abodeResidents(c).find(n => n.role === "companion");
   const grotto = E.grottoBonus ? E.grottoBonus(c) : { tier: 0, dilation: 1 };
   const grottoMult = 1 + Math.max(0, (grotto.dilation || 1) - 1) * 0.25;

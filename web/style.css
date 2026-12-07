@@ -2695,3 +2695,23 @@ body::after {
 .cs-weapon-lock { font-size: .72em; font-weight: 600; color: var(--red); background: rgba(224,116,108,.12); border: 1px solid rgba(224,116,108,.4); border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
 .note.current-rank { color: var(--gold); }
 @media (max-width: 420px) { .kind-badge { font-size: .62em; padding: 1px 4px; } }
+
+/* ---- Cultivation Methods / Breathing Styles (功法·吐纳法) ---- */
+.cm-card { border: 1px solid var(--line2); border-left: 3px solid var(--jade); background: var(--panel2); border-radius: 10px; padding: 10px 12px; margin: 8px 0 10px; }
+.cm-card.cm-locked { border-left-color: var(--red); }
+.cm-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--ink); font-size: 14px; }
+.cm-cn { color: var(--muted); font-size: 12px; }
+.cm-sub { color: var(--ink2); font-size: 12px; margin-top: 4px; line-height: 1.45; }
+.cm-perk { color: var(--muted); font-style: italic; }
+.cm-warn { color: var(--red); }
+.cm-card .mbtn { margin-top: 8px; }
+.cm-callout { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(224,116,108,.08); border: 1px dashed rgba(224,116,108,.45); color: var(--ink2); font-size: 12px; line-height: 1.45; }
+.cm-callout ul { margin: 6px 0 4px 16px; padding: 0; }
+.cm-callout li { margin: 2px 0; }
+.cm-tier, .cm-grade { display: inline-block; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); white-space: nowrap; vertical-align: middle; }
+.cm-tier-1 { color: #9aa3ad; } .cm-tier-2 { color: #5fb3a1; border-color: rgba(95,179,161,.5); }
+.cm-tier-3 { color: #c9a14a; border-color: rgba(201,161,74,.5); } .cm-tier-4 { color: var(--blue); border-color: rgba(127,182,232,.5); }
+.cm-tier-5 { color: var(--purple); border-color: rgba(183,155,232,.6); box-shadow: 0 0 6px rgba(183,155,232,.25); }
+.cm-supreme { color: var(--gold); border-color: var(--gold2); } .cm-harmonious { color: var(--jade); border-color: rgba(116,220,180,.5); }
+.cm-compatible { color: var(--ink2); } .cm-strained { color: #e0b46c; border-color: rgba(224,180,108,.5); }
+.cm-incompatible { color: var(--red); border-color: rgba(224,116,108,.55); }
