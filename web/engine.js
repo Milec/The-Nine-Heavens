@@ -509,7 +509,11 @@ export function backgroundStarterMethod(c) {
   if (!methodOf(key)) return null;
   if (!D.BACKGROUND_STARTER_ADAPTS.includes(c.backgroundKey) || !c.root || c.root.key === "none") return key;
   const tier = methodOf(key).tier;
-  const best = bestMethodFor(c, [key, ...openMethodPool(tier)], false);
+  // The dynasty's tutors can teach the sect scriptures that suit their heir.
+  const pool = c.backgroundKey === "imperial_heir"
+    ? D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.imperial && m.minRealm === 0).map(m => m.key)
+    : openMethodPool(tier);
+  const best = bestMethodFor(c, [key, ...pool], false);
   return best && methodEffectiveMult(c, best) > methodEffectiveMult(c, key) ? best : key;
 }
 // Initialise on birth, and migrate legacy saves that were already cultivating.
@@ -522,6 +526,10 @@ export function ensureCultivationMethods(c) {
   if (fresh) {
     const starter = backgroundStarterMethod(c);
     if (starter) c.cultivationMethods.push(starter);
+    if (c.backgroundKey === "imperial_heir") {
+      c.cultivationMethods.push(D.IMPERIAL_METHOD_KEY);
+      c.activeMethod = starter;
+    }
     // Legacy save already cultivating qi: grant a compatible starter so it isn't stranded.
     if (c.awakened && ((c.realm || 0) > 0 || (c.qi || 0) > 0) && c.root && c.root.key !== "none") {
       const usable = c.cultivationMethods.some(k => methodCompatibility(c, k).usable);
@@ -968,7 +976,10 @@ function rollNatalConstellation(c, rng, forcedKey) {
   const weights = D.CONSTELLATIONS.map(con => {
     let w = 10;
     if (rootEls.has(con.element)) w += 10;
-    if (c.backgroundKey === "royal" && con.key === "purple_tenuity") w += 12;
+    if (con.key === "purple_tenuity") {
+      if (c.backgroundKey === "imperial_heir") w += 22;
+      else if (c.backgroundKey === "royal") w += 12;
+    }
     if (c.backgroundKey === "demon" && con.key === "seven_killings") w += 10;
     if (c.backgroundKey === "hermit" && con.key === "lonely_heaven") w += 8;
     return w;
@@ -1119,6 +1130,7 @@ export function generateCharacter(rng, name, opts = {}) {
   for (let i = 0; i < bSeedStr.length; i++) bHash = Math.imul(bHash ^ bSeedStr.charCodeAt(i), 16777619) >>> 0;
   const brng = new RNG(bHash);
   c.natalConstellation = rollNatalConstellation(c, brng, opts.constellationKey);
+  if (bk === "imperial_heir") c.bloodline = { key: "azure_dragon", rank: 1, purity: 20 };
   c.destinies = rollBirthDestinies(c, brng, opts);
   const clanStandingBonus = applyBirthGrants(c, brng);
   if (opts.eraKey && D.ERA_BY_KEY[opts.eraKey]) {
@@ -4923,7 +4935,7 @@ function defaultRivalClans(bgKey) {
   const out = {};
   for (const h of D.RIVAL_CLANS) {
     out[h.key] = {
-      rel: bgKey === "royal" ? 15 : bgKey === "noble" ? 8 : bgKey === "fallen" ? -12 : 0,
+      rel: bgKey === "imperial_heir" ? 25 : bgKey === "royal" ? 15 : bgKey === "noble" ? 8 : bgKey === "fallen" ? -12 : 0,
       status: "neutral", // "neutral" | "allied" | "marriage_pact" | "feud"
     };
   }
@@ -4933,7 +4945,8 @@ function defaultRivalClans(bgKey) {
 export function ensureClan(c) {
   const surname = (c.name || "Lin").split(/\s+/)[0];
   if (!c.clan) {
-    const seat = (c.birthLocId != null ? World.locById(c, c.birthLocId) : null) || c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
+    const seatId = c.backgroundKey === "imperial_heir" ? c.world?.start : c.birthLocId;
+    const seat = (seatId != null ? World.locById(c, seatId) : null) || c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
     const start = D.CLAN_BG_STARTS[c.backgroundKey] || { standing: 0, wealth: 0, hallTier: 0 };
     c.clan = {
       name: `${surname} Clan`,
@@ -4955,6 +4968,30 @@ export function ensureClan(c) {
       memberRank: D.CLAN_BORN_INNER.includes(c.backgroundKey) ? 1 : 0,
       contribution: 0,
     };
+    if (c.backgroundKey === "imperial_heir") {
+      const clan = c.clan;
+      clan.memberRank = 2;
+      clan.contribution = 160;
+      clan.manuals = ["azure_cloud", "flowing_light"];
+      clan.methods = [D.IMPERIAL_METHOD_KEY, backgroundStarterMethod(c)];
+      clan.ancestralTablets = [
+        { name: `${surname} Taizu`, title: "First Sovereign, Founder of the Citadel", realm: 8, generation: 0 },
+        { name: `${surname} Jing`, title: "Keeper of the Nine Dragon Veins", realm: 6, generation: 1 },
+        { name: `${surname} Zhao`, title: "Defender of the Celestial Gates", realm: 5, generation: 2 },
+      ];
+      clan.kinsmen = [
+        ["elder", 6, 4], ["captain", 5, 3], ["steward", 4, 2],
+        ["elder", 5, 3], ["captain", 4, 2], ["prodigy", 2, 1], ["prodigy", 1, 1],
+      ].map(([role, realm, clanRank], i) => ({
+        id: `k_dynasty_${i + 1}`, name: `${surname} ${CLAN_GIVEN_NAMES[i]}`, role, realm, clanRank,
+        talent: 75 + realm * 2, loyalty: 88, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99,
+      }));
+      clan.vault = ["dragon_cauldron", "dragonscale_mail"].map((key, i) => {
+        const [, label, , grade] = D.ARTIFACT_BY_KEY[key];
+        return { id: `cv_${i + 1}_${key}`, key, label, grade, refinement: 0, customRecord: null };
+      });
+      clan.vaultSeq = clan.vault.length;
+    }
   }
   const clan = c.clan;
   if (!Number.isFinite(clan.standing)) clan.standing = 0;
@@ -4988,7 +5025,7 @@ export function ensureClan(c) {
   if (!Number.isFinite(clan.contribution)) clan.contribution = 0;
   // Clan scriptures: a Tier-1 ancestral breathing method + methods enshrined by elders.
   if (!methodOf(clan.ancestralMethod)) {
-    const lineage = ["noble", "royal", "fallen", "martial"].includes(c.backgroundKey);
+    const lineage = D.CLAN_BORN_INNER.includes(c.backgroundKey);
     clan.ancestralMethod = lineage && c.root && c.root.key !== "none"
       ? (bestMethodFor(c, openMethodPool(1), false) || "five_phase_circulation") : lineage ? "five_phase_circulation" : "mortal_breathing";
   }
@@ -5075,6 +5112,10 @@ function pickFiefLoc(c, prefer = null) {
 const mandateMult = c => (c.destinies || []).includes("imperial_mandate") ? 1.25 : 1;
 function birthNobility(c) {
   const n = defaultNobility();
+  if (c.backgroundKey === "imperial_heir") {
+    return { ...n, imperialBlood: true, rank: 6, courtFavor: 110, mandate: 55,
+      fiefLocId: pickFiefLoc(c, c.world?.start) };
+  }
   if (c.backgroundKey === "royal") Object.assign(n, { imperialBlood: true, rank: 2, courtFavor: 35, mandate: 20 });
   else if (c.backgroundKey === "noble") Object.assign(n, { rank: 1, courtFavor: 15 });
   else if (c.backgroundKey === "fallen") n.formerNoble = true;
