@@ -274,7 +274,11 @@ for (const [key, display, blurb, rep, stones, items, weight] of D.BACKGROUNDS) {
   const starter = D.BACKGROUND_STARTER_METHOD[key];
   const sm = starter ? D.CULTIVATION_METHOD_BY_KEY[starter] : null;
   const clan = D.CLAN_BG_STARTS[key];
-  const inner = D.CLAN_BORN_INNER.includes(key);
+  const heir = key === "imperial_heir";
+  const clanRank = heir ? 2 : D.CLAN_BORN_INNER.includes(key) ? 1 : 0;
+  const clanRankLink = L(`clanrank:${clanRank}`, D.CLAN_RANKS[clanRank].name);
+  const peerRank = heir ? 6 : key === "royal" ? 2 : key === "noble" ? 1 : 0;
+  const peerLink = L(`noble:${peerRank}`, D.NOBILITY_RANKS[peerRank].name);
   const bias = prof.destinyBias || [];
   const dests = D.BIRTH_DESTINIES.filter(d => (d.tags || []).some(t => bias.includes(t))).slice(0, 5);
   const syns = synergiesWith(`bg:${key}`);
@@ -283,16 +287,17 @@ for (const [key, display, blurb, rep, stones, items, weight] of D.BACKGROUNDS) {
   if (prof.originSummary) body.push(`**Origin profile:** ${prof.originSummary}${prof.biome ? ` Born in the ${L(`region:${prof.biome}`, REGION_NAME[prof.biome] || prof.biome)}.` : ""}`);
   body.push(sm ? `Inherits the starter ${L("guide_methods", "Cultivation Method")} ${L(`method:${sm.key}`, sm.name)}${D.BACKGROUND_STARTER_ADAPTS.includes(key) ? " (refined to suit the child's root)" : ""}.`
     : `Knows no breathing method at birth — a ${L("guide_methods", "Cultivation Method")} must be found, bought or taught before qi will gather.`);
-  if (clan) body.push(`Born into an ancestral ${L("guide_clans", "clan")} (standing ${clan.standing}, hall tier ${clan.hallTier}) as ${inner ? L("clanrank:1", D.CLAN_RANKS[1].name) : L("clanrank:0", D.CLAN_RANKS[0].name)}.`);
-  if (key === "royal") body.push(`Carries **Imperial Blood** and enters the court as ${L("noble:2", D.NOBILITY_RANKS[2].name)} — the ${L(`method:${D.IMPERIAL_METHOD_KEY}`, "Imperial Dragon Canon")} resonates with it (${L("guide_nobility", "Nobility")}).`);
-  else if (key === "noble") body.push(`Enters the peerage as ${L("noble:1", D.NOBILITY_RANKS[1].name)} (${L("guide_nobility", "Nobility")}).`);
+  if (clan) body.push(`Born into an ancestral ${L("guide_clans", "clan")} (standing ${clan.standing}, hall tier ${clan.hallTier}) as ${clanRankLink}${clanRank ? " once of age" : ""}.`);
+  if (heir) body.push(`Holds the rank of ${peerLink} at birth with **Imperial Blood** and awakened ${L("bloodline:azure_dragon", "Azure Dragon Blood")}. The dynasty grants the ${L(`method:${D.IMPERIAL_METHOD_KEY}`, "Imperial Dragon Sovereign Canon")} at birth, ready to circulate at ${L("realm:2", D.REALMS[2][0])}. Court access opens at age ${D.COURT_MIN_AGE}.`);
+  else if (key === "royal") body.push(`Carries **Imperial Blood** and enters the court as ${peerLink} — the ${L(`method:${D.IMPERIAL_METHOD_KEY}`, "Imperial Dragon Canon")} resonates with it (${L("guide_nobility", "Nobility")}).`);
+  else if (key === "noble") body.push(`Enters the peerage as ${peerLink} (${L("guide_nobility", "Nobility")}).`);
   else if (key === "fallen") body.push(`A **former noble** house: the ${L("guide_nobility", "Imperial Court")} still remembers the name.`);
   if (dests.length) body.push(`Destinies this origin leans toward: ${dests.map(d => L(`destiny:${d.key}`, d.name)).join(", ")}.`);
   if (syns.length) body.push(`Required by ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `bg:${key}`, title, cn, category: "birth", summary: `${num(stones)} stones · ${rep >= 0 ? "+" : ""}${rep} Fame${sm ? ` · ${sm.name}` : ""}.`,
     body, facts: [["Spirit stones", num(stones)], ["Fame", `${rep >= 0 ? "+" : ""}${rep}`], ["Starting items", items.join(", ") || "—"],
-      ["Starter method", sm ? L(`method:${sm.key}`, sm.name) : "None"], ["Clan rank", clan ? (inner ? L("clanrank:1", D.CLAN_RANKS[1].name) : L("clanrank:0", D.CLAN_RANKS[0].name)) : "—"],
-      ["Nobility", key === "royal" ? `${L("noble:2", D.NOBILITY_RANKS[2].name)} · Imperial Blood` : key === "noble" ? L("noble:1", D.NOBILITY_RANKS[1].name) : key === "fallen" ? "Former noble" : "Commoner"],
+      ["Starter method", sm ? L(`method:${sm.key}`, sm.name) : "None"], ["Clan rank", clan ? clanRankLink : "—"],
+      ["Nobility", heir || key === "royal" ? `${peerLink} · Imperial Blood` : key === "noble" ? peerLink : key === "fallen" ? "Former noble" : "Commoner"],
       ...(prof.karma ? [["Karma", prof.karma]] : []), ...(prof.daoHeart ? [["Dao Heart", `+${prof.daoHeart}`]] : [])],
     related: ["guide_backgrounds", "guide_birth", sm ? `method:${sm.key}` : null, prof.biome ? `region:${prof.biome}` : null, clan ? "guide_clans" : null, ...syns],
     tags: ["origin", "background", "birth", ...bias] });

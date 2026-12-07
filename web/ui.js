@@ -5525,8 +5525,16 @@ function creatorSystemRows(c, veilRoot = false) {
   const peer = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
   const peerTxt = `${peer.name} (${peer.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`;
   const rank = E.clanRankOf(c);
-  const clanTxt = `${D.clanRankName(rank, c.sex)} (${D.CLAN_RANKS[rank].cn}) of the ${E.ensureClan(c).name}`;
-  return [["Cultivation Method", methodTxt], ["Peerage", peerTxt], ["Clan Rank", clanTxt]];
+  const clan = E.ensureClan(c);
+  const clanTxt = `${D.clanRankName(rank, c.sex)} (${D.CLAN_RANKS[rank].cn}) of the ${clan.name}`;
+  const rows = [["Cultivation Method", methodTxt], ["Peerage", peerTxt], ["Clan Rank", clanTxt]];
+  if (c.backgroundKey === "imperial_heir") {
+    const canon = E.methodOf(D.IMPERIAL_METHOD_KEY);
+    const tier = D.clanTierOf(clan.standing);
+    rows.splice(1, 0, ["Inherited Canon", `${canon.name} (${canon.cn}) · ${D.methodTierName(canon.tier)} · Realm ${canon.minRealm}+`]);
+    rows.push(["Clan & Hall", `${tier[1]} (Tier ${tier[0]}) · ${D.CLAN_HALL_BY_TIER[clan.hallTier].name}`]);
+  }
+  return rows;
 }
 function creatorPreviewCard(c, opts = {}) {
   if (!c) return el("div");

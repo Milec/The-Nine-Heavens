@@ -85,6 +85,7 @@ export const BACKGROUNDS = [
   ["sect", "Cultivation Sect Disciple (宗门弟子)", "Born within a proper sect's walls, expected to cultivate from the cradle.", 25, 60, ["Outer-Sect Robes", "Qi-Gathering Pill"], 70],
   ["noble", "Noble Cultivation Clan (世家)", "An ancient family of golden cores and ancestral techniques.", 40, 150, ["Clan Spirit Sword", "Foundation Pill"], 35],
   ["royal", "Imperial Bloodline (皇族)", "A child of an immortal-blooded dynasty that rules ten thousand li.", 60, 400, ["Dragon-Pattern Jade", "Imperial Body Lotion"], 14],
+  ["imperial_heir", "Imperial Heir (皇储)", "The acknowledged Crown Heir of an immortal-blooded Sovereign Dynasty — raised beneath golden dragon eaves atop an ancient Immortal Citadel.", 100, 1200, ["Imperial Dragon Seal", "Dragon-Pattern Jade", "Foundation Pill", "Imperial Body Lotion"], 4],
   ["demon", "Demonic Sect Scion (魔道传人)", "Heir to a hunted devil-path lineage — feared, powerful, and alone.", -5, 120, ["Blood Refining Manual", "Soul-Eating Talisman"], 25],
   ["hermit", "Hidden Master's Heir (隐世传人)", "Found and raised by a reclusive ancient who saw something in you.", 5, 40, ["Mysterious Jade Slip", "Spirit Herb Bundle"], 18],
   ["fallen", "Fallen Noble (没落世家)", "Your once-great clan crumbled before you were grown; you carry an old name, old debts, and one heirloom blade.", 5, 20, ["Clan Spirit Sword"], 55],
@@ -694,6 +695,7 @@ export const PARENT_PROFILE = {
   sect:     ["an outer-sect disciple", "a sect handmaiden", 2],
   noble:    ["a clan elder", "a clan lady", 4],
   royal:    ["an imperial prince", "an imperial consort", 5],
+  imperial_heir: ["the Imperial Sovereign", "the Imperial Consort", 8],
   demon:    ["a devil-path cultivator", "a blood witch", 3],
   hermit:   ["a reclusive master", "a wandering immortal", 5],
 };
@@ -1087,6 +1089,7 @@ export function clanTierOf(standing) {
 }
 
 export const CLAN_BG_STARTS = {
+  imperial_heir: { standing: 360, wealth: 2500, hallTier: 4 },
   royal:   { standing: 115, wealth: 400, hallTier: 2 },
   noble:   { standing: 65,  wealth: 180, hallTier: 1 },
   martial: { standing: 30,  wealth: 70,  hallTier: 1 },
@@ -1733,6 +1736,14 @@ export const BACKGROUND_PROFILES = {
     destinyBias: ["noble", "clan", "celestial"],
     originSummary: "Imperial bloodline: starts with Jade-Tile Clan Hall, pills & Dragon-Jade heirloom, +18% clan standing & +14% fame.",
   },
+  imperial_heir: {
+    biome: "azuredomain", locTypes: ["city"], karma: 12, daoHeart: 8,
+    skills: { weaponIntent: 8, weaponStyle: "sword" },
+    resources: { breakthroughPills: 2, pills: 3, healingPills: 2, herbs: 12, artifact: "azure_sword", movementArt: "cloudstep", technique: "azure_cloud" },
+    passive: { clanStandBonus: 0.25, fameBonus: 0.22, bloodlineTemperBonus: 0.20, socialBonus: 0.12, cultBonus: 0.06 },
+    destinyBias: ["noble", "clan", "celestial"],
+    originSummary: "Crown Heir of the Sovereign Dynasty Clan, raised in the Immortal Dynasty Citadel. Inherits awakened Azure Dragon Blood and the dynasty's sovereign canon.",
+  },
   demon: {
     biome: "demonwastes", locTypes: ["sect", "outpost", "town"], karma: -24, daoHeart: 4,
     skills: { weaponIntent: 6, weaponStyle: "blade" }, resources: { technique: "blood_refine", artifact: "talisman", talismans: { shock: 1 } },
@@ -1861,7 +1872,7 @@ export const BIRTH_SYNERGIES = [
   },
   {
     key: "dragon_dynasty", name: "Primordial Dragon Lineage", cn: "真龙世家",
-    test: c => ["noble", "royal", "fallen"].includes(c.backgroundKey) && (c.physiqueKey === "dragon" || c.omenKey === "golden_dragon" || c.natalConstellation === "azure_dragon" || hasDest(c, "imperial_mandate", "dragon_vein_child")),
+    test: c => c.backgroundKey === "imperial_heir" || ["noble", "royal", "fallen"].includes(c.backgroundKey) && (c.physiqueKey === "dragon" || c.omenKey === "golden_dragon" || c.natalConstellation === "azure_dragon" || hasDest(c, "imperial_mandate", "dragon_vein_child")),
     effects: { clanStandBonus: 0.20, bloodlineTemperBonus: 0.15, fameBonus: 0.10 },
     desc: "Sovereign blood of an ancient house: +20% clan standing, +15% bloodline tempering, +10% fame.",
   },
@@ -1946,7 +1957,7 @@ export const clanRankName = (rank, sex) => {
   return sex === "female" && r.nameF ? r.nameF : r.name;
 };
 // Backgrounds born into a cultivating house start as Inner Clansmen (once of age).
-export const CLAN_BORN_INNER = ["martial", "fallen", "noble", "royal"];
+export const CLAN_BORN_INNER = ["martial", "fallen", "noble", "royal", "imperial_heir"];
 
 // 2. Nobility (爵位) and the Imperial Court (朝堂).
 // favorCost: court favour spent to petition up to this rank; stipend: base yearly
@@ -1958,7 +1969,7 @@ export const NOBILITY_RANKS = [
   { rank: 3, key: "earl",      name: "Earl",               cn: "伯爵", favorCost: 60,  minRealm: 3, minAge: 16, stipend: 85,  dragonQi: 0.06, blurb: "Holds a county and may raise levies in the Emperor's name." },
   { rank: 4, key: "marquis",   name: "Marquis",            cn: "侯爵", favorCost: 75,  minRealm: 4, minAge: 18, stipend: 120, dragonQi: 0.08, blurb: "A border-lord whose seal can command garrisons." },
   { rank: 5, key: "duke",      name: "Duke",               cn: "公爵", favorCost: 90,  minRealm: 5, minAge: 18, stipend: 170, dragonQi: 0.11, blurb: "A pillar of the dynasty — the realm's Dragon Qi courses through your fief." },
-  { rank: 6, key: "prince",    name: "Prince-Regent",      cn: "亲王", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Second only to the Dragon Throne; whispers of succession follow you." },
+  { rank: 6, key: "prince",    name: "Prince-Regent",      cn: "摄政王", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Second only to the Dragon Throne; whispers of succession follow you." },
   { rank: 7, key: "sovereign", name: "Imperial Sovereign", cn: "天子", favorCost: 0,   minRealm: 6, minAge: 20, stipend: 320, dragonQi: 0.18, blurb: "Seated on the Dragon Throne, the dynasty's Dragon Qi is yours to command." },
 ];
 export const NOBILITY_BY_RANK = Object.fromEntries(NOBILITY_RANKS.map(r => [r.rank, r]));
@@ -2217,14 +2228,14 @@ export const SECT_METHODS = {
 // Lineage / institutional births arrive with a breathing method; humble and
 // unaffiliated births have none and must seek one (sect, market, master, ruin).
 export const BACKGROUND_STARTER_METHOD = {
-  sect: "five_phase_circulation", noble: "five_phase_circulation", royal: "five_elements_cycle",
+  sect: "five_phase_circulation", noble: "five_phase_circulation", royal: "five_elements_cycle", imperial_heir: "five_elements_cycle",
   demon: "blood_sea", hermit: "lotus_breath", temple: "lotus_breath", scholar: "five_phase_circulation",
   fallen: "mortal_breathing", physician: "green_sprout",
   peasant: null, beggar: null, slave: null, hunter: null, nomad: null, corsair: null, merchant: null, martial: null,
 };
 // Houses with an ancestral lineage refine the family method to the child's root
 // (an element-matched method of the same tier, if one suits better).
-export const BACKGROUND_STARTER_ADAPTS = ["noble", "royal", "fallen", "hermit", "sect"];
+export const BACKGROUND_STARTER_ADAPTS = ["noble", "royal", "imperial_heir", "fallen", "hermit", "sect"];
 
 // Five-phase overcoming & variant clashes (symmetric) used by method compatibility.
 export const ELEMENT_CLASH = {
