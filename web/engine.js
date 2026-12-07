@@ -435,8 +435,17 @@ export const METHOD_GRADES = {
 };
 const METHOD_GRADE_ORDER = ["incompatible", "strained", "compatible", "harmonious", "supreme"];
 const downgrade = g => METHOD_GRADE_ORDER[Math.max(1, METHOD_GRADE_ORDER.indexOf(g) - 1)];
-// How well a method suits this character's spiritual root.
+const upgrade = g => METHOD_GRADE_ORDER[Math.min(METHOD_GRADE_ORDER.length - 1, METHOD_GRADE_ORDER.indexOf(g) + 1)];
+// How well a method suits this character's spiritual root. Imperial Blood
+// resonates with the dynasty's dragon canon: one grade higher (single-stacked).
 export function methodCompatibility(c, methodKey) {
+  const base = rootMethodCompatibility(c, methodKey);
+  const m = methodOf(methodKey);
+  if (!m?.imperial || !base.usable || !c?.nobility?.imperialBlood || base.grade === "supreme") return base;
+  const g = upgrade(base.grade);
+  return { ...METHOD_GRADES[g], usable: true, reason: `${base.reason} Your Imperial Blood answers the dragon canon (+1 resonance).`, imperialSynergy: true };
+}
+function rootMethodCompatibility(c, methodKey) {
   const m = methodOf(methodKey);
   const out = (g, reason) => ({ ...METHOD_GRADES[g], usable: g !== "incompatible", reason });
   if (!m) return out("incompatible", "No such cultivation method exists.");
@@ -493,7 +502,7 @@ function bestMethodFor(c, keys, needRealm = true) {
   }
   return best;
 }
-const openMethodPool = tier => D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.sectKey).map(m => m.key);
+const openMethodPool = tier => D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.sectKey && !m.imperial).map(m => m.key);
 // The method a background starts with (lineage houses tailor it to the child's root).
 export function backgroundStarterMethod(c) {
   const key = D.BACKGROUND_STARTER_METHOD[c.backgroundKey];
@@ -588,7 +597,7 @@ export const priceMethod = (c, key) => { const m = methodOf(key); return m ? Mat
 export function marketMethods(c) {
   const rich = isRichMarket(World.currentLoc(c));
   ensureCultivationMethods(c);
-  return D.CULTIVATION_METHODS.filter(m => !m.sectKey && (m.tier <= 2 || (rich && m.tier === 3)))
+  return D.CULTIVATION_METHODS.filter(m => !m.sectKey && !m.imperial && (m.tier <= 2 || (rich && m.tier === 3)))
     .map(m => ({ key: m.key, method: m, price: priceMethod(c, m.key), compat: methodCompatibility(c, m.key), mult: methodEffectiveMult(c, m.key), owned: c.cultivationMethods.includes(m.key) }));
 }
 export function buyCultivationMethod(c, key) {
@@ -625,7 +634,7 @@ export function rollMethodDrop(c, rng, minTier = 2, maxTier = 5, element = null)
   let tier = 2 + Math.floor((c.realm || 0) / 3) + (rng.random() < 0.15 + (c.luck || 0) / 600 ? 1 : 0);
   tier = clamp(tier, minTier, maxTier);
   for (let t = tier; t >= minTier; t--) {
-    const pool = D.CULTIVATION_METHODS.filter(m => m.tier === t && !c.cultivationMethods.includes(m.key));
+    const pool = D.CULTIVATION_METHODS.filter(m => m.tier === t && !m.imperial && !c.cultivationMethods.includes(m.key));
     if (!pool.length) continue;
     const pref = pool.filter(m => (element && m.affinities.includes(element)) || methodCompatibility(c, m.key).mult >= 1);
     return rng.choice(pref.length && rng.random() < 0.7 ? pref : pool).key;
@@ -1345,6 +1354,31 @@ export function npcGeneticSpeed(npc) {
 }
 // Advance an NPC one step along their own cultivation each year. Returns "realm"
 // when they break into a new realm, "stage" for a lesser step, else null.
+// Cultivation Method imparting (child / disciple): an NPC who has been taught a
+// breathing method climbs faster, scaled by the method's tier and how well it suits
+// their own root. Unknown or incompatible methods leave them at their natural pace.
+export function npcRootElements(npc, rng = null) {
+  if (!npc) return [];
+  if (Array.isArray(npc.rootElements)) return npc.rootElements;
+  const rootKey = npc.geno?.rootKey || "waste";
+  if (rootKey === "none") return (npc.rootElements = []);
+  if (!rng) return npc.element ? [npc.element] : [];
+  const els = rollRoot(rng, rootKey).elements.slice();
+  if (npc.element && els.length && !els.includes(npc.element)) els[0] = npc.element;
+  return (npc.rootElements = els);
+}
+export function npcMethodCompatibility(npc, key, rng = null) {
+  const rootKey = npc?.geno?.rootKey || "waste";
+  const pseudo = { root: { key: rootKey, elements: npcRootElements(npc, rng) }, nobility: { imperialBlood: !!npc?.geno?.imperialBlood } };
+  return methodCompatibility(pseudo, key);
+}
+export function npcMethodSpeedMult(npc) {
+  const m = methodOf(npc?.methodKey);
+  if (!m) return 1;
+  const comp = npcMethodCompatibility(npc, m.key);
+  if (!comp.usable) return 1;
+  return +(1 + 0.1 * m.tier * comp.mult).toFixed(4);
+}
 export function advanceNpc(npc, rng) {
   if (!npc || !npc.alive || npc.realm == null || !npc.geno || isMortalNpc(npc)) return null;
   const rootKey = npc.geno.rootKey || "waste";
@@ -1353,7 +1387,7 @@ export function advanceNpc(npc, rng) {
   if (npc.realm >= cap) { npc.power = Math.max(npc.power || 0, Math.round(npcPower(npc) * rng.uniform(1.0, 1.01))); return null; }
   // A rootless body-cultivator tempers the flesh at a quad-root's pace.
   const tier = rootKey === "none" ? 1 : (D.ROOT_TIER[rootKey] || 0);
-  const speed = (0.30 + tier * 0.22) * npcGeneticSpeed(npc) / Math.pow(1.5, npc.realm);     // talent quickens; high realms slow
+  const speed = (0.30 + tier * 0.22) * npcGeneticSpeed(npc) * npcMethodSpeedMult(npc) / Math.pow(1.5, npc.realm);     // talent & an imparted method quicken; high realms slow
   npc.cultProgress = (npc.cultProgress || 0) + speed * rng.uniform(0.6, 1.25);
   if (npc.cultProgress < 1) return null;
   npc.cultProgress -= 1;
@@ -2187,6 +2221,25 @@ export const BREAKTHROUGH_LORE = [null,
 
 export const canBreakthrough = c => atRealmWall(c) && c.realm < D.REALMS.length - 1 && c.qi >= qiToNext(c);
 
+// Cultivation Method → breakthrough: Earth +2%, Heaven +5%, Immortal +9%, Supreme
+// root resonance +3%; assaulting a realm past the method's ceiling drags −6%.
+// Applied ONCE inside breakthroughChance(). Returns 0 with no usable method.
+export function methodBreakthroughBonus(c) {
+  return methodBreakthroughInfo(c).total;
+}
+export function methodBreakthroughInfo(c) {
+  const out = { total: 0, tier: 0, supreme: 0, ceiling: 0, method: null };
+  const chk = c ? canCultivateQi(c) : null;
+  if (!chk?.ok) return out;
+  const m = chk.method;
+  out.method = m;
+  out.tier = D.METHOD_BREAKTHROUGH_TIER_BONUS[m.tier] || 0;
+  out.supreme = chk.compat?.grade === "supreme" ? D.METHOD_BREAKTHROUGH_SUPREME_BONUS : 0;
+  // The realm being assaulted is c.realm + 1; past maxRealmHint the canon has no map.
+  out.ceiling = ((c.realm || 0) + 1) > (m.maxRealmHint ?? 10) ? -D.METHOD_BREAKTHROUGH_CEILING_DRAG : 0;
+  out.total = +clamp(out.tier + out.supreme + out.ceiling, -D.METHOD_BREAKTHROUGH_CEILING_DRAG, 0.12).toFixed(4);
+  return out;
+}
 export function breakthroughChance(c) {
   const next = D.REALMS[c.realm + 1];
   if (!next) return 0;
@@ -2203,6 +2256,7 @@ export function breakthroughChance(c) {
   chance += c.ancientBreakthroughBonus || 0;
   chance += birthModifiers(c).breakBonus || 0;
   chance += nobilityDragonQiBonus(c).breakthrough;
+  chance += methodBreakthroughBonus(c);           // the active breathing method, applied once
   if (checkEnlightenmentWall(c)) chance -= 0.20;
   return clamp(chance + celestialModifier(c, "breakBonus") - toxicityPenalty(c) - (c.heartDemonHaze || 0) / 500, 0.02, 0.97);
 }
@@ -3789,7 +3843,12 @@ function withRival(c, npc, rng) {
   const msgs = [`You spar with your rival ${npc.name} (${npcStatus(npc)}).`];
   const you = power(c) * rng.uniform(0.85, 1.2) * (1 + c.luck / 400);
   const them = npc.power * rng.uniform(0.85, 1.2);
-  if (you >= them) { adjust(npc, rng.randint(3, 8)); c.qi += qiToNext(c) * rng.uniform(0.1, 0.3); msgs.push("  You best them. Their respect for you grows, however sourly."); }
+  if (you >= them) {
+    adjust(npc, rng.randint(3, 8));
+    if (canCultivateQi(c).ok) c.qi += qiToNext(c) * rng.uniform(0.1, 0.3);
+    else { c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  With no breathing method to draw it in, the victory settles as insight. (+1 Comprehension)"); }
+    msgs.push("  You best them. Their respect for you grows, however sourly.");
+  }
   else { adjust(npc, rng.randint(-6, -1)); msgs.push("  They get the better of the exchange and smirk. Galling."); c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Still, the defeat teaches you something."); }
   return msgs;
 }
@@ -3805,8 +3864,14 @@ function withFriend(c, npc, rng) {
 function withCompanion(c, npc, rng) {
   adjust(npc, rng.randint(3, 8));
   const msgs = [`You pass time with your dao companion ${npc.name} (${npcStatus(npc)}).`];
-  c.qi += qiToNext(c) * rng.uniform(0.4, 0.9) * (1 + npc.affinity / 200);
-  msgs.push("  In shared cultivation your qi surges in harmony.");
+  if (canCultivateQi(c).ok) {
+    c.qi += qiToNext(c) * rng.uniform(0.4, 0.9) * (1 + npc.affinity / 200);
+    msgs.push("  In shared cultivation your qi surges in harmony.");
+  } else {
+    c.happiness = clamp((c.happiness ?? 50) + 3, 0, 100);
+    c.daoHeart = Math.min(DAO_HEART_MAX, (c.daoHeart || 0) + 1);
+    msgs.push("  Without a breathing method your qi cannot answer theirs — but their quiet company steadies your heart.");
+  }
   if (npc.affinity >= 80 && !c.titles.includes("Dao Companion")) { c.titles.push("Dao Companion"); note(c, `Became dao companions with ${npc.name}.`); msgs.push(`  ✦ You and ${npc.name} pledge to walk the dao together for life.`); }
   return msgs;
 }
@@ -4005,10 +4070,13 @@ export function sparReward(c, rng, outcome, opts = {}) {
     if (wiRes.messages?.length) msgs.push(...wiRes.messages.map(m => `  ✦ ${m}`));
   }
   // A hard exchange clarifies the dao: a little qi toward your next stage.
-  if (c.awakened && c.root && c.root.key !== "none") {
+  if (canCultivateQi(c).ok) {
     const frac = (win ? rng.uniform(0.06, 0.12) : rng.uniform(0.02, 0.05)) * scale;
     c.qi += qiToNext(c) * frac;
     msgs.push("  Reading a real opponent sharpens your insight; your qi deepens.");
+  } else if (c.awakened && c.root && c.root.key !== "none") {
+    c.daoInsight = (c.daoInsight || 0) + (win ? 2 : 1);
+    msgs.push("  Reading a real opponent sharpens your insight — with no breathing method, it settles as Dao Insight instead of qi.");
   }
   // Sometimes the lesson sticks for good.
   if (rng.random() < (win ? 0.3 : 0.15) * scale) {
@@ -4849,6 +4917,34 @@ export function petitionPeerage(c) {
   const fief = World.locById(c, n.fiefLocId);
   c.reputation += 4 * next.rank;
   return celestialResult(true, `✦ An imperial edict in vermilion ink: you are raised to ${next.name} (${next.cn})${fief ? `, holding the fief of ${fief.name}` : ""}!`, { rank: next.rank });
+}
+// Imperial Court → Cultivation Methods: a titled peer (Earl+), or one of Imperial
+// Blood from Viscount up, may spend court favour to be granted the dynasty's canon.
+export function imperialMethodStatus(c) {
+  const n = ensureNobility(c);
+  const key = D.IMPERIAL_METHOD_KEY, m = methodOf(key);
+  ensureCultivationMethods(c);
+  const owned = c.cultivationMethods.includes(key);
+  const rankOk = n.rank >= D.IMPERIAL_METHOD_MIN_RANK || (n.imperialBlood && n.rank >= D.IMPERIAL_METHOD_BLOOD_MIN_RANK);
+  const cost = D.IMPERIAL_METHOD_COST;
+  const acc = courtAccess(c);
+  let reason = "";
+  if (owned) reason = `You already hold the ${m.name}.`;
+  else if (!acc.ok) reason = `The palace gates stay shut: ${acc.reason}.`;
+  else if (!rankOk) reason = `The Forbidden Archive opens only to an ${D.NOBILITY_RANKS[D.IMPERIAL_METHOD_MIN_RANK].name}+ (or a ${D.NOBILITY_RANKS[D.IMPERIAL_METHOD_BLOOD_MIN_RANK].name}+ of Imperial Blood).`;
+  else if (n.courtFavor < cost) reason = `Claiming the ${m.name} costs ${cost} court favour (you hold ${n.courtFavor}).`;
+  return { key, method: m, owned, rankOk, cost, ok: !reason, reason, compat: methodCompatibility(c, key) };
+}
+export function claimImperialMethod(c) {
+  const st = imperialMethodStatus(c);
+  if (!st.method) return celestialResult(false, "The Forbidden Archive holds no such canon.");
+  if (!st.ok) return celestialResult(false, st.reason);
+  const n = ensureNobility(c);
+  n.courtFavor -= st.cost;
+  const learned = learnCultivationMethod(c, st.key, "Imperial Court");
+  const lines = [`🐉 The Chamberlain of the Forbidden Archive unseals the ${st.method.name} (${st.method.cn}) for you (−${st.cost} court favour).`, ...learned];
+  if (n.imperialBlood) lines.push("Your Imperial Blood stirs — the dragon canon recognises its own.");
+  return { ok: true, messages: lines, method: st.key };
 }
 export function setFiefTaxMode(c, mode) {
   const n = ensureNobility(c);
@@ -6013,8 +6109,9 @@ export function drainSpiritVein(c, locId) {
   const grade = World.veinGradeOf(loc);
   if (!c.alive || !loc || grade <= 1) return ["No surplus dragon-vein qi remains to siphon from this earth."];
   World.shiftVein(loc, -1);
-  c.qi += qiToNext(c) * (0.25 + grade * 0.1);
-  c.spiritStones += 35 * grade;
+  const veinQiOk = canCultivateQi(c).ok;
+  if (veinQiOk) c.qi += qiToNext(c) * (0.25 + grade * 0.1);
+  c.spiritStones += 35 * grade + (veinQiOk ? 0 : 15 * grade);   // sealed: the qi crystallises into stones instead
   c.karma -= 18;
   World.shiftUnrest(loc, 12);
   World.shiftProsperity(loc, -8);
@@ -6284,7 +6381,8 @@ export function exploitCalamity(c, locId, rng = new RNG()) {
   calamity.lastHarvestAge = c.age;
   c.spiritStones += spec.exploitGain;
   grantSpecialty(c, "beast_core", rng.randint(1, spec.severity));
-  c.qi += qiToNext(c) * 0.5;
+  if (canCultivateQi(c).ok) c.qi += qiToNext(c) * 0.5;
+  else c.spiritStones += Math.round(spec.exploitGain / 2);   // no breathing method: the chaos is sold, not breathed
   c.karma += spec.exploitKarma;
   World.shiftSentiment(loc, -18);
   World.shiftUnrest(loc, 5);
@@ -6618,7 +6716,8 @@ export function harvestStarfall(c, locId, rng = new RNG(), mode = "core") {
     c.daoInsight += Math.round(rng.randint(10, 20) * (1 + (bm.daoInsightBonus || 0) + (bm.appraisalBonus || 0)));
   } else {
     World.shiftVein(World.locById(c, locId), 1);
-    c.qi += qiToNext(c) / 2;
+    if (canCultivateQi(c).ok) c.qi += qiToNext(c) / 2;
+    else c.daoInsight += 6;   // sealed qi gate: the starlight settles as insight
     World.syncLocation(c);
   }
   site.harvested = true;
@@ -7085,6 +7184,22 @@ function celestialModifier(c, stat) {
   return bonus;
 }
 
+// Cultivation Method ↔ Dao Heart: a calm orthodox canon eases Heart-Demon Haze
+// (−2/yr); a Dark-affinity art feeds it (+2/yr) while karma is negative.
+export function methodHazeDelta(c) {
+  const chk = canCultivateQi(c);
+  if (!chk.ok) return 0;
+  const m = chk.method;
+  if ((m.affinities || []).includes("Dark")) return (c.karma || 0) < 0 ? 2 : 0;
+  return D.CALM_METHOD_KEYS.includes(m.key) ? -2 : 0;
+}
+export function tickMethodDaoHeart(c) {
+  if (!c?.alive || c._methodHazeAge === c.age) return 0;
+  c._methodHazeAge = c.age;
+  const d = methodHazeDelta(c);
+  if (d) shiftHeartDemonHaze(c, d, d < 0 ? `${methodOf(c.activeMethod).name} calms the heart` : `${methodOf(c.activeMethod).name} feeds the heart-demon`);
+  return d;
+}
 export function tickCelestialYear(c, rng) {
   if (!c.world) World.ensureWorld(c, rng);
   const world = c.world;
@@ -7104,6 +7219,7 @@ export function tickCelestialYear(c, rng) {
   }
   if (c.karma < -30) shiftHeartDemonHaze(c, Math.min(8, (-c.karma - 25) / 10));
   else if (c.daoHeart >= 45) shiftHeartDemonHaze(c, -2);
+  tickMethodDaoHeart(c);
   return lines.concat(tickStarfalls(c, rng), tickAssembly(c, rng), tickDiscipleDispatches(c, rng));
 }
 
@@ -7330,7 +7446,8 @@ function applyAncientPill(c, effect, potency, rng) {
     case "dao_surge":
       c.daoInsight += 35 * potency;
       c.ancientBreakthroughBonus = Math.max(c.ancientBreakthroughBonus || 0, 0.08 * potency);
-      c.qi += qiToNext(c) * 0.5 * potency;
+      if (canCultivateQi(c).ok) c.qi += qiToNext(c) * 0.5 * potency;
+      else c.comprehension = Math.min(160, c.comprehension + Math.round(3 * potency));
       break;
     case "bloodline": {
       const awakening = c.bloodline ? null : awakenBloodline(c, rng);
