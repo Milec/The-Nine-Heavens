@@ -171,7 +171,7 @@ function buildCompanionUnit(c, enemyDef) {
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0));
   if (!cand.length) return null;
   const a = cand[0], aff = a.affinity || 50;
-  const morale = 1 + (c.charm || 0) / 300;
+  const morale = 1 + (c.charm || 0) / 300 + (E.birthModifiers ? E.birthModifiers(c).allyBonus || 0 : 0);
   const base = E.power(c) * (0.32 + aff / 100 * 0.18) * morale;
   return {
     side: "ally", name: a.name, kind: "companion", alive: true, statuses: [], shield: 0,
@@ -1495,7 +1495,7 @@ export function finishGridBattle(B) {
     c.hp = Math.max(1, c.maxHp * Math.max(0.2, frac));
     lines.push("You live to cultivate another day — but win no spoils from the field.");
   } else { // lose
-    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12, B.fatalBoss ? "dao_fissure" : null, rng)); }
+    if (rng.random() < c.luck / 300 + (D.physEffect(c).deathSave || 0) + (E.birthModifiers ? E.birthModifiers(c).deathSaveBonus || 0 : 0)) { lines.push(C.recoverFromFatalBlow(c, 0.12, B.fatalBoss ? "dao_fissure" : null, rng)); }
     else { c.alive = false; c.causeOfDeath = `cut down on the field of battle`; c.hp = 0; c.log.push([c.age, "Killed in a pitched battle."]); lines.push("☠ You fall upon the field. Your journey ends here."); }
   }
   if (c.alive) E.recomputeMaxHp(c);

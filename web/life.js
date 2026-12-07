@@ -157,14 +157,16 @@ export function mingle(c, rng) {
   E.satisfyEnlightenment(c, 4);
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 20 : 0);
   const roll = rng.random();
+  const bm = E.birthModifiers(c);
+  const socialMult = Math.max(0.5, 1 + (bm.socialBonus || 0));
   // Romance blooms once you've come of age; you may gather more than one love.
   if (c.age >= D.ageMin("romance") && roll < 0.22 + pull / 500 && c.relationships.filter(n => n.role === "companion" && n.alive).length < D.HAREM_CAP) {
-    const n = meetPerson(c, rng, "companion", { affinity: 18 + Math.floor(pull / 7) });
+    const n = meetPerson(c, rng, "companion", { affinity: Math.round((18 + Math.floor(pull / 7)) * socialMult) });
     c.happiness = clampN(c.happiness + 6, 0, 100);
     return [`✦ ${rng.choice(MINGLE_ROMANCE)(n.name)} A new romance — court them, and a dao companion they may become.`];
   }
   if (roll < 0.65) {
-    const n = meetPerson(c, rng, "friend", { affinity: 14 + Math.floor(c.charm / 9) });
+    const n = meetPerson(c, rng, "friend", { affinity: Math.round((14 + Math.floor(c.charm / 9)) * socialMult) });
     c.happiness = clampN(c.happiness + 4, 0, 100);
     return [rng.choice(MINGLE_FRIEND)(n.name)];
   }
@@ -314,6 +316,7 @@ export function succeedAsHeir(old, child, rng) {
   // save lacks one, derive it now from the parent's bloodline.
   const geno = child.geno || E.inheritGenome(E.playerGenome(old), E.rollGenome(rng), rng);
   const opts = { rootKey: geno.rootKey, physiqueKey: geno.physiqueKey, appearanceKey: geno.appearanceKey };
+  if (geno.destinyKey) opts.destinyKey = geno.destinyKey;
   const c = E.generateCharacter(rng, child.name, opts);
   augment(c, rng, child.sex);
   // Layer the inherited attributes over the generated base (kept the higher of the two).
@@ -326,6 +329,8 @@ export function succeedAsHeir(old, child, rng) {
     const purity = clampN(Math.floor((old.bloodline.purity || 0) * 0.6), 0, 100);
     c.bloodline = { key: old.bloodline.key, rank: 1 + Math.floor(purity / 25), purity };
   }
+  c.birthSynergies = D.evaluateBirthSynergies(c);
+  c.birthGrade = D.computeBirthGrade(c).key;
   c.era = old.era; c.eraYears = old.eraYears;          // the same world the forebear knew
   // inherit the family estate and a share of the fortune (re-rooted in the new realm)
   c.abode = old.abode || 0;
@@ -485,7 +490,12 @@ function awakeningInstance(c, A) {
   if (c.root.key === "none") {
     lines.push(`The stone stays dull and grey. You have no spiritual root — the gate of qi is shut to you.`);
     A.happy(-20); A.kinAdjust("father", -6); A.kinAdjust("mother", -4);
-    lines.push("The road of the body still lies open. Temper your mortal flesh until iron yields and immortals take notice. (Open the Cultivate tab.)");
+    if ((c.birthSynergies || []).includes("body_sovereign")) {
+      lines.push("Yet as the stone chills, your bones hum like tempered bronze — an elder gasps in awe: a Heaven-Defying Body Sovereign!");
+      A.happy(12); c.reputation += 6;
+    } else {
+      lines.push("The road of the body still lies open. Temper your mortal flesh until iron yields and immortals take notice. (Open the Cultivate tab.)");
+    }
   } else if (tier <= 1) {
     lines.push(`A faint, muddy glow: ${c.root.display}. A humble root, with a narrow door onto the endless road.`);
     A.happy(-4);
@@ -496,6 +506,25 @@ function awakeningInstance(c, A) {
     lines.push(`The stone BLAZES like a captured sun: ${c.root.display}!! Gasps ripple through the crowd. A child of destiny, born once in a generation.`);
     A.happy(20); c.reputation += 15; A.kinAdjust("father", 10); A.kinAdjust("mother", 10);
     lines.push("Word of this day will travel far.");
+  }
+  const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+  if (natal) lines.push(`Overhead, your natal star — ${natal.name} (${natal.cn}) — glimmers faintly through the daylight clouds.`);
+  const topDest = (c.destinies || []).map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)
+    .sort((a, b) => (D.DESTINY_TIERS[b.tier]?.score || 0) - (D.DESTINY_TIERS[a.tier]?.score || 0))[0];
+  if (topDest) lines.push(`✦ Your innate destiny stirs: ${topDest.name} (${topDest.cn}) — ${topDest.blurb}`);
+  if (!c.bloodline && c.latentBloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, c.latentBloodline)) {
+    c.bloodline = { key: c.latentBloodline, rank: 1, purity: 20 };
+    c.birthSynergies = D.evaluateBirthSynergies(c);
+    c.birthGrade = D.computeBirthGrade(c).key;
+    E.recomputeMaxHp(c);
+  }
+  if (c.bloodline && D.BLOODLINE_BY_KEY[c.bloodline.key]) {
+    const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
+    lines.push(`✦ Ancient blood answers the testing jade — ${bl.name} (${bl.cn}) pulses awake in your marrow!`);
+  }
+  if ((c.birthSynergies || []).length) {
+    const synNames = c.birthSynergies.map(k => D.BIRTH_SYNERGY_BY_KEY[k]).filter(Boolean).map(s => `${s.name} (${s.cn})`).join(" · ");
+    if (synNames) lines.push(`✦ Birth Resonance awakened: ${synNames}!`);
   }
   return { id: "awakening", auto: true, text: lines, milestone: true };
 }
@@ -515,6 +544,15 @@ export function ageUp(c, rng) {
   const clanLines = E.tickClan(c, rng);
   if (clanLines?.length) events.push({ id: "clan_tick_" + c.age, auto: true, text: clanLines });
   worldEvent("celestial", E.tickCelestialYear(c, rng));
+  if (c.age > 0 && E.isNatalStarActive(c)) {
+    const natal = D.CONSTELLATION_BY_KEY[c.natalConstellation];
+    if (natal) {
+      events.push({
+        id: "natal_resonance_" + c.age, auto: true, milestone: true,
+        text: [`✦ Natal Star Resonance (本命星辉)! ${natal.name} (${natal.cn}) reigns in the firmament this year — your cultivation, breakthroughs, Dao insight, crafting, and combat surge under your birth star!`],
+      });
+    }
+  }
   worldEvent("soul_avatar", E.tickSoulAvatar(c, rng).messages);
   worldEvent("territory", E.tickTerritoryTribute(c).messages);
 
@@ -1063,7 +1101,8 @@ const voiced = (c, npc, action, rng, base) => rng.choice(base.concat(moodPool(c,
 export function doRelationAction(c, npc, action, rng) {
   if (ROMANCE_ACTIONS[action] && c.age < D.ageMin("romance"))
     return ["You are too young yet for matters of the heart — such bonds must wait until you come of age."];
-  const adj = d => { npc.affinity = clampN(npc.affinity + d, -100, 100); };
+  const socialMult = Math.max(0.5, 1 + (E.birthModifiers(c).socialBonus || 0));
+  const adj = d => { const scaled = d > 0 ? Math.max(1, Math.round(d * socialMult)) : d; npc.affinity = clampN(npc.affinity + scaled, -100, 100); };
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
   switch (action) {
     case "taunt": {
@@ -1411,15 +1450,23 @@ function abodeYearly(c, rng, events) {
   for (const d of residents) if (d.role === "disciple") d.power = (d.power || 1) * 1.015;
 }
 
+export function abodeUpgradeCost(c) {
+  const next = D.abodeNext(c.abode || 0);
+  if (!next) return 0;
+  const disc = E.birthModifiers(c).grottoDisc || 0;
+  return Math.max(10, Math.round(next[3] * (1 - disc)));
+}
+
 // Establish a new abode or upgrade your existing one (administrative — no year,
 // no deed; you simply spend the stones). Returns narration lines.
 export function upgradeAbode(c, rng) {
   const next = D.abodeNext(c.abode || 0);
   if (!next) return ["Your abode is already a Cave Heaven — the very pinnacle. There is nothing higher to build."];
   if (!c.abode && !D.oldEnoughFor(c, "abode")) return [`You are too young to stake a claim on a spirit vein. Only at age ${D.ageMin("abode")} may one establish a cave dwelling.`];
-  if (c.spiritStones < next[3]) return [`You need ${next[3]} spirit stones to ${c.abode ? "expand your abode into" : "establish"} the ${next[1]}. (You have ${c.spiritStones}.)`];
+  const cost = abodeUpgradeCost(c);
+  if (c.spiritStones < cost) return [`You need ${cost} spirit stones to ${c.abode ? "expand your abode into" : "establish"} the ${next[1]}. (You have ${c.spiritStones}.)`];
   const was = c.abode || 0;
-  c.spiritStones -= next[3];
+  c.spiritStones -= cost;
   c.abode = next[0];
   if (!was) { c.abodeLocation = c.location; c.abodeRegion = World.biomeKeyOf(World.currentLoc(c)) || c.region || "azuredomain"; }   // rooted where you raise it
   note(c, `${was ? "Upgraded your abode to" : "Established"} the ${next[1]} (${next[2]}).`);

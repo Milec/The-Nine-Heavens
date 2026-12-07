@@ -909,6 +909,12 @@ export const EVENT_SPLASH_MAP = {
   rival_reconcile: "ev_twilight", abode_guest: "ev_twilight", shunned: "ev_twilight",
   childhood_village: "ev_twilight", last_mortal_spring: "ev_twilight",
   dlg_mortal_kin_farewell: "ev_twilight", dlg_fallen_patriarch: "ev_twilight",
+
+  // Birth Overhaul: natal star, omen echo, innate destiny & origin calling
+  birth_natal_star_vigil: "ev_starfall_crater",
+  birth_omen_echo: "ev_childhood",
+  birth_destiny_manifest: "ev_epiphany",
+  birth_origin_calling: "ev_wandering_sage",
 };
 
 const RELATION_DEED_MAP = {

@@ -11578,6 +11578,125 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Birth Overhaul: Natal Star, Omen Echo, Innate Destiny & Origin Calling ──
+  {
+    id: "birth_natal_star_vigil", weight: 9, minAge: 8, awakened: true, cooldown: 8,
+    cond: c => E.isNatalStarActive(c),
+    text: c => {
+      const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+      return `Tonight your natal star — ${natal ? `${natal.name} (${natal.cn})` : "your birth constellation"} — blazes straight overhead. Silver starlight pools across your courtyard like liquid qi.`;
+    },
+    choices: [
+      { label: "Sit in lotus posture and drink the natal starlight", result: (c, rng, A) => {
+        A.qi(0.55);
+        c.daoInsight = (c.daoInsight || 0) + rng.randint(8, 16);
+        c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 4);
+        return ["Starlight pours through your crown aperture into your dantian — your meridians sing with natal resonance (+Qi, +Dao Insight, +4 Dao Heart)."];
+      } },
+      { label: "Temper your craft and martial edge beneath the aligned stars", result: (c, rng, A) => {
+        c.arraySkill = Math.min(100, (c.arraySkill || 0) + 4);
+        c.alchemySkill = (c.alchemySkill || 0) + 3;
+        E.gainWeaponIntent(c, 8);
+        return ["You trace formations and blade-forms in the falling starlight (+4 Array, +3 Alchemy, +Weapon Intent)."];
+      } },
+      { label: "Cast a silent divination to glimpse your fate", result: (c, rng, A) => {
+        cap(c, "luck", 2);
+        const gotCore = rng.random() < 0.25 + (E.birthModifiers(c).appraisalBonus || 0);
+        if (gotCore) {
+          c.starCores = (c.starCores || 0) + 1;
+          return ["A hair-thin mote of falling starlight cools in your palm into a luminous Star-Core! (+2 Fortune, +1 Star-Core)"];
+        }
+        A.stones(30 + c.realm * 18);
+        return ["The star-chart answers with bright clarity; you follow its omen to a buried pouch of spirit stones (+2 Fortune, +stones)."];
+      } },
+    ],
+  },
+  {
+    id: "birth_omen_echo", weight: 7, minAge: 3, maxAge: 14, once: true,
+    cond: c => c.omenIndex != null && D.BIRTH_OMENS[c.omenIndex],
+    text: c => {
+      const imp = D.omenImprintAt(c.omenIndex);
+      return `An elderly traveller stops on the road and stares at your brow. "I know that mark — ${imp.name} (${imp.cn}). The heavens spoke the night you were born: '${c.omen}'"`;
+    },
+    choices: [
+      { label: "Bow and ask what such a birth omen foretells", result: (c, rng, A) => {
+        const imp = D.omenImprintAt(c.omenIndex);
+        c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 5);
+        cap(c, "comprehension", 1);
+        A.happy(6);
+        return [`"Carry it lightly, child — ${imp.desc}" The traveller taps your forehead and vanishes down the lane (+5 Dao Heart, +1 Comprehension).`];
+      } },
+      { label: "Laugh — omens do not rule you; your own hands do", result: (c, rng, A) => {
+        c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 7);
+        cap(c, "constitution", 1);
+        return ["The elder grins widely. \"Better still! Heaven respects a defiant spine.\" (+7 Dao Heart, +1 Constitution)"];
+      } },
+    ],
+  },
+  {
+    id: "birth_destiny_manifest", weight: 7, minAge: 10, maxAge: 28, awakened: true, once: true,
+    cond: c => Array.isArray(c.destinies) && c.destinies.length > 0,
+    text: c => {
+      const top = c.destinies.map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)
+        .sort((a, b) => (D.DESTINY_TIERS[b.tier]?.score || 0) - (D.DESTINY_TIERS[a.tier]?.score || 0))[0];
+      return `During a quiet hour of training, your innate destiny — ${top.name} (${top.cn}) — flares unmistakably within your spirit sea, shaking the air around you.`;
+    },
+    choices: [
+      { label: "Surrender to the current and let your innate fate bloom", result: (c, rng, A) => {
+        const top = c.destinies.map(k => D.DESTINY_BY_KEY[k]).filter(Boolean)
+          .sort((a, b) => (D.DESTINY_TIERS[b.tier]?.score || 0) - (D.DESTINY_TIERS[a.tier]?.score || 0))[0];
+        A.qi(0.45);
+        c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 6);
+        if (top.key === "sword_embryo") E.gainWeaponIntent(c, 15, "sword");
+        else if (top.key === "pill_tongue") { c.alchemySkill += 6; A.herbs(6); }
+        else if (top.key === "array_eyes") c.arraySkill = Math.min(100, (c.arraySkill || 0) + 8);
+        else if (top.key === "gilded_abacus") A.stones(90);
+        else if (top.key === "bloodline_atavism" && c.bloodline) {
+          c.bloodline.purity = Math.min(100, (c.bloodline.purity || 0) + 12);
+          c.bloodline.rank = Math.max(c.bloodline.rank, Math.min(4, 1 + Math.floor(c.bloodline.purity / 25)));
+        } else {
+          cap(c, "soul", 2);
+        }
+        return [`Your ${top.name} settles deeper into your foundation, unlocking a wave of innate clarity (+Qi, +6 Dao Heart).`];
+      } },
+      { label: "Temper the surge into raw bodily strength instead", result: (c, rng, A) => {
+        const msgs = E.temperBody(c, rng, 1.5);
+        cap(c, "constitution", 2);
+        return ["You fold the blazing fate-qi into marrow and tendon (+2 Constitution).", ...msgs];
+      } },
+    ],
+  },
+  {
+    id: "birth_origin_calling", weight: 6, minAge: 14, maxAge: 34, awakened: true, once: true,
+    cond: c => !!D.BACKGROUND_PROFILES?.[c.backgroundKey],
+    text: c => {
+      const place = c.birthplace || "your native province";
+      return `A sealed letter arrives from ${place}, bearing a token of your birth standing as ${c.backgroundName}. Old ties from your earliest years beckon at a crossroads.`;
+    },
+    choices: [
+      { label: "Answer the call of your roots and honor the old tie", result: (c, rng, A) => {
+        const bk = c.backgroundKey;
+        const clan = ensureClanSafe(c);
+        if (["noble", "royal", "fallen", "martial"].includes(bk)) {
+          clan.standing += 16; clan.wealth += 75; E.gainFame(c, 10);
+          return [`You return to ${c.birthplace || "the ancestral hall"} and settle old affairs in person (+16 Clan Standing, +75 Clan Treasury, +Fame).`];
+        }
+        if (bk === "temple") { A.karma(18); c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 8); return ["The mountain bells still ring clear; you mend the monastery roof and depart with a serene heart (+18 Karma, +8 Dao Heart)."]; }
+        if (bk === "physician") { c.alchemySkill += 6; A.herbs(10); A.karma(10); return ["Your old apothecary notes yield a forgotten herb-chart (+6 Alchemy, +10 Herbs, +10 Karma)."]; }
+        if (bk === "merchant") { A.stones(110); return ["Your family's caravan masters remit your dividend in gleaming spirit stones (+110 stones)."]; }
+        if (bk === "demon") { A.qi(0.5); E.gainWeaponIntent(c, 10); A.karma(-10); return ["An old devil-path elder leaves a blood-jade slip at the crossroads — sharp, cold, and potent (+Qi, +Weapon Intent, −10 Karma)."]; }
+        if (bk === "corsair" || bk === "nomad") { A.stones(70); cap(c, "luck", 2); return ["Old comrades share a smuggled spirit-chart and a pouch of stones (+70 stones, +2 Fortune)."]; }
+        A.stones(45); A.herbs(5); A.karma(8);
+        return ["You revisit the humble lanes that raised you, leaving gifts and returning with a steadier heart (+45 stones, +5 herbs, +8 Karma)."];
+      } },
+      { label: "Burn the letter — a cultivator severs mortal dust", result: (c, rng, A) => {
+        c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 8);
+        A.qi(0.4);
+        return ["Ash drifts on the wind. Whatever cradle held you, your road now belongs solely to the Nine Heavens (+8 Dao Heart, +Qi)."];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */

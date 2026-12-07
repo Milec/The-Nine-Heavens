@@ -1518,3 +1518,410 @@ export const IMMORTAL_TALISMANS = [
   { key: "golden_aegis", name: "Golden-Body Aegis Talisman", cn: "金刚护体符", minSkill: 15, herbs: 7,  stones: 70,  kind: "aegis",    element: "Light",     shield: 0.75, blurb: "Grants a massive +75% maxHP golden barrier and cleanses debuffs." },
 ];
 export const IMMORTAL_TALISMAN_BY_KEY = Object.fromEntries(IMMORTAL_TALISMANS.map(x => [x.key, x]));
+
+/* =========================================================================
+ * BIRTH SYSTEM OVERHAUL (先天气运 · 命格 · 生辰星宿 · 异象命印 · 出身根基 · 天生共鸣)
+ * Wires random birth deeply into cultivation, combat, alchemy, arrays,
+ * forging, flames, market, sects, clans, bloodlines, beasts, insects,
+ * grottoes, vows, abyss, starfalls, minigames, reincarnation & heirs.
+ * ========================================================================= */
+
+export const DESTINY_TIERS = {
+  mortal:   { key: "mortal",   label: "Mortal",   cn: "凡品", score: 8 },
+  earth:    { key: "earth",    label: "Earth",    cn: "地品", score: 18 },
+  heaven:   { key: "heaven",   label: "Heaven",   cn: "天品", score: 34 },
+  immortal: { key: "immortal", label: "Immortal", cn: "仙品", score: 54 },
+  karmic:   { key: "karmic",   label: "Karmic",   cn: "劫命", score: 26 },
+};
+
+// 24 Innate Destinies (先天气运) — rolled 2-3 per birth (weighted by rarity + origin bias + favor)
+export const BIRTH_DESTINIES = [
+  { key: "sword_embryo", name: "Sword-Heart Embryo", cn: "剑心胚胎", tier: "heaven", weight: 16, heritable: true,
+    tags: ["martial", "blade", "metal"], daoBias: ["sword"],
+    startGrant: { weaponIntent: 12, weaponStyle: "sword" },
+    effects: { weaponIntentBonus: 0.18, critBonus: 0.05, atkBonus: 0.05 },
+    blurb: "Born humming with killing intent: +18% Weapon Intent growth, +5% crit & attack, starts with Sword Intent, drawn to the Dao of the Sword." },
+  { key: "pill_tongue", name: "Immortal Pill-Tongue", cn: "丹道灵舌", tier: "earth", weight: 28, heritable: true,
+    tags: ["alchemy", "scholar", "wood", "fire"],
+    startGrant: { alchemySkill: 8, herbs: 4 },
+    effects: { alchemyBonus: 0.10, toxMult: 0.80, gardenBonus: 0.10 },
+    blurb: "Can taste the purity of spirit herbs at birth: +10% alchemy precision, −20% pill toxicity, +8 starting Alchemy skill & +4 herbs." },
+  { key: "array_eyes", name: "Bagua Star-Eyes", cn: "八卦阵瞳", tier: "earth", weight: 26, heritable: true,
+    tags: ["scholar", "array", "void"], daoBias: ["space"],
+    startGrant: { arraySkill: 10 },
+    effects: { arrayBonus: 0.16, breakBonus: 0.03, appraisalBonus: 0.08 },
+    blurb: "Perceives hidden ley-lines and formations: +10 starting Array Mastery, +16% array training & ruin disarming, +3% breakthrough steadiness." },
+  { key: "dragon_vein_child", name: "Dragon-Vein Child", cn: "龙脉之子", tier: "heaven", weight: 15, heritable: true,
+    tags: ["clan", "noble", "earth"],
+    startGrant: { clanStanding: 14 },
+    effects: { veinCultBonus: 0.10, clanStandBonus: 0.16, bloodlineTemperBonus: 0.12 },
+    blurb: "Beloved by the earth's spirit veins: +10% cultivation atop Verdant/Dragon veins, +16% clan standing gains, +12% bloodline tempering." },
+  { key: "beast_whisperer", name: "Spirit-Beast Whisperer", cn: "通灵兽语", tier: "mortal", weight: 40, heritable: true,
+    tags: ["wild", "hunter", "nomad", "wood"],
+    startGrant: { herbs: 3 },
+    effects: { beastTameBonus: 0.18, beastPowerBonus: 0.10 },
+    blurb: "Wild beasts bow before your voice: +18% beast taming & bond growth, +10% spirit beast combat power." },
+  { key: "gilded_abacus", name: "Gilded Abacus Fate", cn: "聚宝金算", tier: "mortal", weight: 42, heritable: false,
+    tags: ["merchant", "social"],
+    startGrant: { stones: 35 },
+    effects: { marketDisc: 0.10, lootBonus: 0.14 },
+    blurb: "Coin finds its way to your sleeve: −10% market prices, +14% caravan & trade profit, +35 starting spirit stones." },
+  { key: "flame_kissed", name: "Ember-Born Soul", cn: "火灵之子", tier: "earth", weight: 24, heritable: true,
+    tags: ["alchemy", "forge", "fire"], daoBias: ["flame"],
+    startGrant: { discoverFlame: "earth_core" },
+    effects: { flameBonus: 0.14, forgeBonus: 0.09, alchemyBonus: 0.05 },
+    blurb: "Spirit flames answer your breath: +14% Heavenly Flame taming, +9% artifact forging, +5% alchemy, begins with a clue to Earth-Core Flame." },
+  { key: "starfall_child", name: "Starfall-Touched", cn: "星陨遗子", tier: "heaven", weight: 14, heritable: true,
+    tags: ["celestial", "void", "scholar"], daoBias: ["space", "void", "time"],
+    startGrant: { starCores: 1 },
+    effects: { appraisalBonus: 0.14, natalAmp: 0.50, forgeBonus: 0.06 },
+    blurb: "Born beneath a falling star: begins with 1 Star-Core, +14% relic appraisal & Starfall fortune, +50% stronger Natal Constellation resonance." },
+  { key: "crimson_karma", name: "Karmic Blood-Star", cn: "血煞孤星", tier: "karmic", weight: 22, heritable: false,
+    tags: ["demon", "martial", "dark"], daoBias: ["slaughter", "devour"],
+    startGrant: { karma: -15 },
+    effects: { atkBonus: 0.11, critBonus: 0.05, tribSoften: -0.06, lootBonus: 0.10 },
+    blurb: "Marked by a scarlet war-star: +11% combat attack, +5% crit, +10% battle spoils — but −15 starting karma and +6% harsher Heavenly Tribulations." },
+  { key: "solitary_star", name: "Lonely Heaven-Star", cn: "天孤命格", tier: "karmic", weight: 24, heritable: false,
+    tags: ["hermit", "temple", "void"], daoBias: ["void", "dream"],
+    startGrant: { daoHeart: 8 },
+    effects: { solitaryCultBonus: 0.14, breakBonus: 0.03, socialBonus: -0.15 },
+    blurb: "Fated to walk alone: +14% cultivation while unmarried or rogue, +8 starting Dao Heart & +3% breakthroughs, but −15% social warmth." },
+  { key: "iron_will", name: "Unbreakable Dao-Bone", cn: "道骨铮铮", tier: "earth", weight: 30, heritable: true,
+    tags: ["martial", "temple", "slave", "body"],
+    startGrant: { daoHeart: 10 },
+    effects: { bodyTemperBonus: 0.10, hazeMult: 0.75, mitigBonus: 0.04 },
+    blurb: "Bones forged like cold iron: +10 starting Dao Heart, +10% body tempering, −25% Heart-Demon Haze gain, +4% battle mitigation." },
+  { key: "insect_sage", name: "Gu-Whisperer's Mark", cn: "百虫灵印", tier: "earth", weight: 22, heritable: true,
+    tags: ["wild", "alchemy", "wood", "demon"],
+    startGrant: { herbs: 4 },
+    effects: { gardenBonus: 0.12, appraisalBonus: 0.10, insectBonus: 0.25 },
+    blurb: "Attuned to ancient spirit-insects: +25% Spirit-Insect growth & yields, +12% herb garden yield, +10% relic appraisal." },
+  { key: "ancient_reincarnator", name: "Old Monster Reborn", cn: "大能转世", tier: "immortal", weight: 7, heritable: false,
+    tags: ["celestial", "hermit", "reborn"], daoBias: ["time", "karma"],
+    startGrant: { daoHeart: 14 },
+    effects: { cultBonus: 0.12, daoInsightBonus: 0.16, breakBonus: 0.05 },
+    blurb: "Fragments of a ten-thousand-year sage linger in your spirit sea: +12% cultivation, +16% Dao insight, +5% breakthrough odds, +14 Dao Heart." },
+  { key: "heaven_jealousy", name: "Heaven-Defying Anomaly", cn: "天妒英才", tier: "karmic", weight: 16, heritable: false,
+    tags: ["celestial", "demon", "reborn"],
+    startGrant: {},
+    effects: { cultBonus: 0.16, daoInsightBonus: 0.14, tribSoften: -0.12 },
+    blurb: "Too dazzling for the heavens to tolerate: +16% cultivation speed & +14% Dao insight — but Heavenly Tribulations strike 12% harder." },
+  { key: "silver_tongue", name: "Silver-Tongued Scholar", cn: "妙语连珠", tier: "mortal", weight: 42, heritable: false,
+    tags: ["scholar", "merchant", "noble", "social"],
+    startGrant: { reputation: 6 },
+    effects: { socialBonus: 0.18, fameBonus: 0.14, sectJoinBonus: 0.08 },
+    blurb: "Words like falling jade: +18% social resonance, +14% fame gains, +8% sect admission & diplomacy favor." },
+  { key: "vagabond_steps", name: "Wind-Chasing Nomad", cn: "逐风浪客", tier: "mortal", weight: 40, heritable: false,
+    tags: ["nomad", "corsair", "beggar", "wild"],
+    startGrant: { movementArt: "windstep" },
+    effects: { travelBonus: 0.18, dodgeBonus: 0.04, lootBonus: 0.08 },
+    blurb: "Born for ten thousand li of road: starts with Wind-Treading Step, +18% travel swiftness, +4% battle dodge, +8% road & caravan spoils." },
+  { key: "bloodline_atavism", name: "Ancestral Atavism", cn: "返祖圣血", tier: "immortal", weight: 8, heritable: true,
+    tags: ["noble", "clan", "body"],
+    startGrant: { awakenBloodline: true },
+    effects: { bloodlineTemperBonus: 0.18, hpBonus: 0.08, clanStandBonus: 0.12 },
+    blurb: "Dormant sovereign blood sleeps in your cradle: awakens a matching Primordial Bloodline at Age 6, +18% bloodline tempering, +8% battle stamina." },
+  { key: "jade_meridians", name: "Nine-Aperture Jade Meridians", cn: "九窍玉脉", tier: "heaven", weight: 15, heritable: true,
+    tags: ["sect", "celestial", "water"],
+    startGrant: { pills: 1 },
+    effects: { cultBonus: 0.11, qiPoolBonus: 0.14, toxMult: 0.85 },
+    blurb: "Luminous, unblocked meridians: +11% cultivation speed, +14% combat Qi pool, −15% pill toxicity, starts with 1 Qi-Gathering Pill." },
+  { key: "ghost_eyes", name: "Nether-Seeing Eyes", cn: "阴司灵目", tier: "earth", weight: 24, heritable: true,
+    tags: ["demon", "dark", "corsair"], daoBias: ["devour", "void"],
+    startGrant: {},
+    effects: { abyssBonus: 0.20, appraisalBonus: 0.12, vsDemon: 0.10 },
+    blurb: "Glimpse ghosts and buried relics through stone: +20% Abyssal Chasm spoils, +12% relic appraisal, +10% damage against demons & fiends." },
+  { key: "vow_keeper", name: "Heaven-Witnessed Soul", cn: "天道誓魂", tier: "earth", weight: 26, heritable: false,
+    tags: ["temple", "sect", "righteous"], daoBias: ["karma"],
+    startGrant: { daoHeart: 8, karma: 10 },
+    effects: { vowPotency: 0.25, breakBonus: 0.04, tribSoften: 0.06 },
+    blurb: "The Heavenly Dao hears your oaths clearly: +25% Heavenly Vow bonuses, +4% breakthroughs, −6% tribulation fury, +8 Dao Heart." },
+  { key: "sect_prodigy", name: "Sect-Courted Prodigy", cn: "宗门奇才", tier: "earth", weight: 28, heritable: false,
+    tags: ["sect", "noble", "scholar"],
+    startGrant: { recommendToken: true },
+    effects: { sectJoinBonus: 0.16, sectContribBonus: 0.15, fameBonus: 0.08 },
+    blurb: "Recruiters whisper your name early: starts with a Jade Recommendation Token, +16% sect admission odds, +15% sect contribution gains." },
+  { key: "grotto_embryo", name: "Mustard-Seed Dantian", cn: "芥子丹田", tier: "heaven", weight: 14, heritable: true,
+    tags: ["hermit", "wood", "void"], daoBias: ["space", "vitality"],
+    startGrant: { herbs: 3 },
+    effects: { cultBonus: 0.08, grottoDisc: 0.20, gardenBonus: 0.18 },
+    blurb: "A dantian vast as a hidden valley: +8% cultivation, −20% Abode & Pocket Grotto upgrade costs, +18% Spirit Medicine Garden yields." },
+  { key: "grit_of_dust", name: "Grass-Roots Resilience", cn: "草芥不屈", tier: "mortal", weight: 44, heritable: false,
+    tags: ["peasant", "slave", "beggar", "body"],
+    startGrant: { daoHeart: 5 },
+    effects: { bodyTemperBonus: 0.14, hpBonus: 0.10, deathSaveBonus: 0.08 },
+    blurb: "Trodden beneath boots yet never broken: +14% body tempering, +10% battle stamina, +8% grit against lethal blows." },
+  { key: "imperial_mandate", name: "Purple-Tenuity Mandate", cn: "紫微帝命", tier: "immortal", weight: 6, heritable: true,
+    tags: ["noble", "clan", "social", "celestial"], daoBias: ["karma", "sword"],
+    startGrant: { clanStanding: 22, reputation: 12 },
+    effects: { fameBonus: 0.18, clanStandBonus: 0.20, breakBonus: 0.05, allyBonus: 0.10 },
+    blurb: "Born under the Imperial Pole Star: +22 starting clan standing, +20% clan standing & +18% fame gains, +5% breakthroughs, stronger allies." },
+];
+export const DESTINY_BY_KEY = Object.fromEntries(BIRTH_DESTINIES.map(d => [d.key, d]));
+
+// Background Origin Profiles (1-to-1 with BACKGROUNDS) — wires every origin into world, skills, gear & passives
+export const BACKGROUND_PROFILES = {
+  slave: {
+    biome: "azuredomain", locTypes: ["city", "town"], karma: 0, daoHeart: 6,
+    skills: {}, resources: {},
+    passive: { bodyTemperBonus: 0.08, mitigBonus: 0.04, deathSaveBonus: 0.05 },
+    destinyBias: ["slave", "body", "martial"],
+    originSummary: "Hardened in chains: +8% body tempering, +4% battle mitigation, +5% survival grit, +6 Dao Heart.",
+  },
+  beggar: {
+    biome: "azuredomain", locTypes: ["city", "town"], karma: -2, daoHeart: 5,
+    skills: {}, resources: {},
+    passive: { dodgeBonus: 0.04, lootBonus: 0.10, travelBonus: 0.08 },
+    destinyBias: ["beggar", "wild", "social"],
+    originSummary: "Street-sharp survivor: +4% battle dodge, +10% finds & spoils, +8% road swiftness.",
+  },
+  peasant: {
+    biome: "azuredomain", locTypes: ["village"], karma: 4, daoHeart: 2,
+    skills: {}, resources: { herbs: 2 },
+    passive: { gardenBonus: 0.14, bodyTemperBonus: 0.06, hpBonus: 0.05 },
+    destinyBias: ["peasant", "wood", "body"],
+    originSummary: "Child of the good earth: +14% herb & garden yields, +6% body tempering, +5% battle stamina.",
+  },
+  hunter: {
+    biome: "cloudmarsh", locTypes: ["village", "outpost", "wild"], karma: 0, daoHeart: 3,
+    skills: { weaponIntent: 5, weaponStyle: "blade" }, resources: { herbs: 2, artifact: "bronze_saber" },
+    passive: { beastTameBonus: 0.12, lootBonus: 0.10, critBonus: 0.03 },
+    destinyBias: ["hunter", "wild", "martial"],
+    originSummary: "Mountain tracker: starts with Bronze Ringed Saber, +12% beast taming, +10% hunt spoils, +3% crit.",
+  },
+  merchant: {
+    biome: "azuredomain", locTypes: ["city", "town"], karma: 2, daoHeart: 0,
+    skills: {}, resources: { artifact: "copper_ring" },
+    passive: { marketDisc: 0.08, lootBonus: 0.08, socialBonus: 0.06 },
+    destinyBias: ["merchant", "social"],
+    originSummary: "Raised on ledgers & caravans: starts with Plain Copper Ring, −8% market prices, +8% trade profits, +6% social charm.",
+  },
+  martial: {
+    biome: "azuredomain", locTypes: ["town", "city", "outpost"], karma: 2, daoHeart: 5,
+    skills: { weaponIntent: 10, weaponStyle: "blade" }, resources: { technique: "five_beasts" },
+    passive: { bodyTemperBonus: 0.12, atkBonus: 0.05, weaponIntentBonus: 0.10 },
+    destinyBias: ["martial", "body", "blade"],
+    originSummary: "Martial clan drill: starts with Five Beasts Body Sutra & Weapon Intent, +12% body tempering, +5% attack.",
+  },
+  scholar: {
+    biome: "azuredomain", locTypes: ["city", "academy", "town"], karma: 6, daoHeart: 4,
+    skills: { arraySkill: 8 }, resources: { artifact: "jade_pin" },
+    passive: { daoInsightBonus: 0.10, arrayBonus: 0.10, sectJoinBonus: 0.06 },
+    destinyBias: ["scholar", "array", "social"],
+    originSummary: "Ink & classics: starts with Jade Hairpin & +8 Array Mastery, +10% Dao insight & array growth.",
+  },
+  sect: {
+    biome: "azuredomain", locTypes: ["sect", "town"], karma: 5, daoHeart: 4,
+    skills: {}, resources: { pills: 1, artifact: "cloth_robe", recommendToken: true },
+    passive: { sectJoinBonus: 0.14, sectContribBonus: 0.12, cultBonus: 0.04 },
+    destinyBias: ["sect", "celestial", "righteous"],
+    originSummary: "Cradled inside a mountain gate: starts with Qi Pill, Cloth Robe & Sect Recommendation, +14% admission & +12% contribution.",
+  },
+  noble: {
+    biome: "azuredomain", locTypes: ["city"], karma: 4, daoHeart: 3,
+    skills: {}, resources: { breakthroughPills: 1, artifact: "iron_sword" },
+    passive: { clanStandBonus: 0.14, fameBonus: 0.10, bloodlineTemperBonus: 0.08 },
+    destinyBias: ["noble", "clan", "sect"],
+    originSummary: "Ancient house privilege: starts with Foundation Pill, Iron Sword & strong Clan Hall, +14% clan standing & +10% fame.",
+  },
+  royal: {
+    biome: "azuredomain", locTypes: ["city"], karma: 6, daoHeart: 4,
+    skills: {}, resources: { breakthroughPills: 1, pills: 1, artifact: "jade_pin" },
+    passive: { clanStandBonus: 0.18, fameBonus: 0.14, bloodlineTemperBonus: 0.12 },
+    destinyBias: ["noble", "clan", "celestial"],
+    originSummary: "Imperial bloodline: starts with Jade-Tile Clan Hall, pills & Dragon-Jade heirloom, +18% clan standing & +14% fame.",
+  },
+  demon: {
+    biome: "demonwastes", locTypes: ["sect", "outpost", "town"], karma: -24, daoHeart: 4,
+    skills: { weaponIntent: 6, weaponStyle: "blade" }, resources: { technique: "blood_refine", artifact: "talisman", talismans: { shock: 1 } },
+    passive: { atkBonus: 0.08, abyssBonus: 0.12, cultBonus: 0.05, tribSoften: -0.04 },
+    destinyBias: ["demon", "dark", "martial"],
+    originSummary: "Devil-path scion: starts in the Demon Wastes with Blood Refining Manual, +8% attack, +12% abyssal spoils, −24 karma.",
+  },
+  hermit: {
+    biome: "frostpeaks", locTypes: ["sanctum", "ruin", "village"], karma: 6, daoHeart: 10,
+    skills: { arraySkill: 6, alchemySkill: 5 }, resources: { herbs: 5 },
+    passive: { daoInsightBonus: 0.12, cultBonus: 0.06, grottoDisc: 0.10 },
+    destinyBias: ["hermit", "celestial", "scholar"],
+    originSummary: "Raised by a hidden sage: +10 Dao Heart, +6 Array & +5 Alchemy, +12% Dao insight & +6% cultivation.",
+  },
+  fallen: {
+    biome: "cloudmarsh", locTypes: ["town", "village"], karma: 0, daoHeart: 6,
+    skills: { weaponIntent: 6, weaponStyle: "sword" }, resources: { artifact: "iron_sword" },
+    passive: { clanStandBonus: 0.16, critBonus: 0.04, weaponIntentBonus: 0.08 },
+    destinyBias: ["clan", "martial", "blade"],
+    originSummary: "Heir to a ruined name: carries an ancestral blade, +16% clan restoration standing, +4% crit & +8% Weapon Intent.",
+  },
+  corsair: {
+    biome: "cloudmarsh", locTypes: ["frontier", "outpost", "town"], karma: -12, daoHeart: 4,
+    skills: { weaponIntent: 8, weaponStyle: "blade" }, resources: { artifact: "bronze_saber" },
+    passive: { lootBonus: 0.14, dodgeBonus: 0.04, atkBonus: 0.04 },
+    destinyBias: ["corsair", "wild", "martial"],
+    originSummary: "Sea-reaver upbringing: starts with Bronze Ringed Saber, +14% plunder & caravan spoils, +4% dodge & attack.",
+  },
+  temple: {
+    biome: "frostpeaks", locTypes: ["sanctum", "village", "sect"], karma: 20, daoHeart: 12,
+    skills: {}, resources: {},
+    passive: { hazeMult: 0.78, tribSoften: 0.08, daoInsightBonus: 0.06 },
+    destinyBias: ["temple", "righteous", "body"],
+    originSummary: "Raised on mountain sutras: +20 Karma & +12 Dao Heart, −22% Heart-Demon Haze, −8% tribulation fury & +6% Dao insight.",
+  },
+  physician: {
+    biome: "cloudmarsh", locTypes: ["town", "village"], karma: 10, daoHeart: 3,
+    skills: { alchemySkill: 10 }, resources: { herbs: 6, healingPills: 1 },
+    passive: { alchemyBonus: 0.08, toxMult: 0.86, gardenBonus: 0.10 },
+    destinyBias: ["alchemy", "scholar", "wood"],
+    originSummary: "Apothecary cradle: +10 Alchemy skill, +6 herbs & Healing Pill, +8% alchemy precision, −14% pill toxicity.",
+  },
+  nomad: {
+    biome: "starfall", locTypes: ["frontier", "outpost", "wild"], karma: 0, daoHeart: 4,
+    skills: {}, resources: { movementArt: "windstep" },
+    passive: { travelBonus: 0.16, beastTameBonus: 0.14, hpBonus: 0.06 },
+    destinyBias: ["nomad", "wild", "body"],
+    originSummary: "Steppe rider: starts on the Frontier with Wind-Treading Step, +16% travel speed, +14% beast taming, +6% battle stamina.",
+  },
+};
+
+// Birth Omen Imprints (parallel 1-to-1 with BIRTH_OMENS[0..19]) — lasting lifelong imprints!
+export const BIRTH_OMEN_IMPRINTS = [
+  { key: "plum_winter",    name: "Winter-Plum Grace",    cn: "寒梅暗香", auspice: 1,  effects: { alchemyBonus: 0.04, socialBonus: 0.08 }, desc: "+4% alchemy grace & +8% social warmth." },
+  { key: "silent_birth",   name: "Still-Water Mind",     cn: "止水灵心", auspice: 1,  effects: { daoInsightBonus: 0.07, hazeMult: 0.90 }, startDaoHeart: 6, desc: "+6 starting Dao Heart, +7% Dao insight, −10% haze." },
+  { key: "white_crane",    name: "Eastward Crane",       cn: "白鹤东飞", auspice: 1,  effects: { travelBonus: 0.10, dodgeBonus: 0.04 }, desc: "+10% travel speed & +4% battle dodge." },
+  { key: "clear_lightning",name: "Sky-Split Spark",      cn: "晴空惊雷", auspice: 2,  effects: { tribSoften: 0.08, critBonus: 0.04 }, daoBias: ["thunder"], desc: "−8% Heavenly Tribulation fury & +4% battle crit." },
+  { key: "star_out_place", name: "Uncharted Star",       cn: "异星偏位", auspice: 0,  effects: { appraisalBonus: 0.10, breakBonus: 0.04 }, daoBias: ["space"], desc: "+10% relic appraisal & Starfall luck, +4% breakthrough odds." },
+  { key: "blood_moon",     name: "Blood-Moon Mark",      cn: "血月降世", auspice: -1, effects: { atkBonus: 0.07, critBonus: 0.04, hazeMult: 1.12 }, startKarma: -8, daoBias: ["slaughter"], desc: "+7% attack & +4% crit, but −8 starting karma & +12% haze." },
+  { key: "unnoticed",      name: "Unwatched Mortal",     cn: "天道未察", auspice: 0,  effects: { tribSoften: 0.10, bodyTemperBonus: 0.06 }, desc: "The heavens overlook you: −10% tribulation fury & +6% body tempering." },
+  { key: "sweet_spring",   name: "Spirit-Spring Blessing",cn: "甘泉涌瑞", auspice: 1, effects: { gardenBonus: 0.12, cultBonus: 0.04 }, desc: "+12% herb garden yield & +4% cultivation speed." },
+  { key: "hundred_crows",  name: "Crow-Omen Sight",      cn: "百鸦聚煞", auspice: -1, effects: { abyssBonus: 0.12, appraisalBonus: 0.08, socialBonus: -0.08 }, desc: "+12% abyssal spoils & +8% relic sight, −8% social warmth." },
+  { key: "old_turtle",     name: "Longevity Tortoise",   cn: "灵龟献寿", auspice: 2,  effects: { lifespanBonus: 14, mitigBonus: 0.04 }, desc: "+14 years innate lifespan & +4% battle mitigation." },
+  { key: "valley_bloom",   name: "Ephemeral Bloom",      cn: "百花同绽", auspice: 1,  effects: { alchemyBonus: 0.06, daoInsightBonus: 0.06 }, daoBias: ["vitality"], desc: "+6% alchemy precision & +6% Dao insight." },
+  { key: "two_serpent",    name: "Twin-Fang Ward",       cn: "双头灵蛇", auspice: -1, effects: { critBonus: 0.05, toxMult: 0.85 }, startKarma: -5, desc: "+5% battle crit & −15% pill toxicity, −5 starting karma." },
+  { key: "nine_cranes",    name: "Nine-Crane Vigil",     cn: "九鹤守屋", auspice: 2,  effects: { breakBonus: 0.05, lifespanBonus: 8 }, desc: "+5% breakthrough odds & +8 years innate lifespan." },
+  { key: "wine_well",      name: "Immortal Vintage",     cn: "井涌琼浆", auspice: 1,  effects: { socialBonus: 0.10, cultBonus: 0.04 }, desc: "+10% banquet & social charm, +4% cultivation speed." },
+  { key: "meteor_hills",   name: "Fallen-Star Echo",     cn: "天外陨铁", auspice: 2,  effects: { forgeBonus: 0.10, appraisalBonus: 0.08 }, desc: "+10% artifact forging & +8% relic/starfall fortune." },
+  { key: "golden_dragon",  name: "Golden-Dragon Dream",  cn: "金龙入怀", auspice: 3,  effects: { clanStandBonus: 0.12, bloodlineTemperBonus: 0.12, hpBonus: 0.05 }, desc: "+12% clan standing & bloodline tempering, +5% battle stamina." },
+  { key: "blind_dog",      name: "Spirit-Ward Bark",     cn: "灵犬吠邪", auspice: -1, effects: { vsDemon: 0.10, hazeMult: 0.88, dodgeBonus: 0.03 }, desc: "+10% damage vs demons, −12% haze & +3% dodge." },
+  { key: "frost_flowers",  name: "Summer-Frost Heart",   cn: "夏窗霜花", auspice: 1,  effects: { hazeMult: 0.84, toxMult: 0.88 }, startDaoHeart: 5, desc: "+5 Dao Heart, −16% Heart-Demon Haze & −12% pill toxicity." },
+  { key: "defiant_breath", name: "Defiant Breath",       cn: "逆天一笑", auspice: 1,  effects: { deathSaveBonus: 0.08, breakBonus: 0.05 }, desc: "+8% survival grit against death & +5% breakthrough courage." },
+  { key: "monk_coin",      name: "Karmic Penny",         cn: "禅僧遗钱", auspice: 2,  effects: { marketDisc: 0.05, fameBonus: 0.08 }, startKarma: 10, startStones: 12, desc: "+10 Karma, +12 stones, −5% market prices & +8% fame." },
+];
+export const omenImprintAt = idx => BIRTH_OMEN_IMPRINTS[idx] || BIRTH_OMEN_IMPRINTS[6];
+
+// Root System Passives — wires special spiritual roots into combat, daos, tribulations & crafting
+export const ROOT_EFFECTS = {
+  none:        { bodyTemperBonus: 0.18, mitigBonus: 0.04, desc: "Mortal Veins grit: +18% body tempering speed & +4% battle mitigation." },
+  waste:       { bodyTemperBonus: 0.06, desc: "Muddied root persistence: +6% body tempering speed." },
+  quad:        {},
+  triple:      {},
+  dual:        { sectJoinBonus: 0.04 },
+  heavenly:    { sectJoinBonus: 0.08, cultBonus: 0.04 },
+  swordroot:   { weaponIntentBonus: 0.16, critBonus: 0.05, daoBias: ["sword"], desc: "Sword-Bone edge: +16% Weapon Intent gain, +5% crit, Sword Dao affinity." },
+  variant:     { daoInsightBonus: 0.06, sectJoinBonus: 0.08 },
+  thunderroot: { tribSoften: 0.12, critBonus: 0.05, daoBias: ["thunder"], desc: "Heavenly Thunder kinship: −12% tribulation fury, +5% crit, Thunder Dao affinity." },
+  iceroot:     { hazeMult: 0.80, breakBonus: 0.03, daoBias: ["dream"], desc: "Profound Ice clarity: −20% Heart-Demon Haze & +3% calmer breakthroughs." },
+  voidroot:    { daoInsightBonus: 0.10, dodgeBonus: 0.05, grottoDisc: 0.10, daoBias: ["void", "space"], desc: "Void resonance: +10% Dao insight, +5% dodge, −10% Grotto/Abode costs." },
+  chaos:       { daoInsightBonus: 0.12, breakBonus: 0.04, cultBonus: 0.05, desc: "Primordial Chaos harmony: +12% Dao insight across all laws & +4% breakthroughs." },
+};
+
+// Birth Resonances / Synergies (天生共鸣) — named combos when birth traits align!
+export const BIRTH_SYNERGIES = [
+  {
+    key: "body_sovereign", name: "Heaven-Defying Body Sovereign", cn: "逆天体尊",
+    test: c => c.root?.key === "none" && (["sturdy", "titan", "dragon", "immortal"].includes(c.physiqueKey) || hasDest(c, "iron_will", "grit_of_dust")),
+    effects: { bodyTemperBonus: 0.22, mitigBonus: 0.06, lifespanBonus: 15 },
+    desc: "Rootless yet blessed in flesh: +22% body tempering, +6% mitigation, +15 years lifespan.",
+  },
+  {
+    key: "peerless_sword", name: "Peerless Sword Embryo", cn: "无双剑胎",
+    test: c => (c.root?.key === "swordroot" || c.physiqueKey === "swordheart") &&
+      ((c.root?.key === "swordroot" && c.physiqueKey === "swordheart") || hasDest(c, "sword_embryo") || c.natalConstellation === "white_tiger"),
+    effects: { weaponIntentBonus: 0.20, critBonus: 0.06, atkBonus: 0.07 },
+    desc: "Blade and soul born as one: +20% Weapon Intent, +6% crit & +7% attack.",
+  },
+  {
+    key: "phoenix_nirvana", name: "Phoenix Nirvana Vessel", cn: "涅槃凤体",
+    test: c => ["phoenix", "yang"].includes(c.physiqueKey) && (c.natalConstellation === "vermilion_phoenix" || hasDest(c, "flame_kissed") || c.root?.elements?.includes("Fire")),
+    effects: { alchemyBonus: 0.10, flameBonus: 0.12, cultBonus: 0.06 },
+    desc: "Undying flame resonance: +10% alchemy, +12% flame taming & +6% cultivation.",
+  },
+  {
+    key: "glacial_heart", name: "Glacial Dao Heart", cn: "玄冰道心",
+    test: c => (c.root?.key === "iceroot" || c.physiqueKey === "yin") && (c.natalConstellation === "black_tortoise" || c.omenKey === "frost_flowers" || c.backgroundKey === "temple"),
+    effects: { hazeMult: 0.75, breakBonus: 0.06, daoInsightBonus: 0.10 },
+    desc: "Crystalline winter stillness: −25% haze, +6% breakthroughs & +10% Dao insight.",
+  },
+  {
+    key: "star_sovereign", name: "Star-Forged Sovereign", cn: "星辰圣子",
+    test: c => (c.root?.key === "voidroot" || hasDest(c, "starfall_child") || c.bloodline?.key === "void_star" || c.latentBloodline === "void_star") &&
+      (["purple_tenuity", "void_eclipse", "lonely_heaven"].includes(c.natalConstellation) || c.omenKey === "meteor_hills"),
+    effects: { cultBonus: 0.08, appraisalBonus: 0.14, arrayBonus: 0.12 },
+    desc: "Anchored to the upper stars: +8% cultivation, +14% relic/starfall fortune, +12% array mastery.",
+  },
+  {
+    key: "dragon_dynasty", name: "Primordial Dragon Lineage", cn: "真龙世家",
+    test: c => ["noble", "royal", "fallen"].includes(c.backgroundKey) && (c.physiqueKey === "dragon" || c.omenKey === "golden_dragon" || c.natalConstellation === "azure_dragon" || hasDest(c, "imperial_mandate", "dragon_vein_child")),
+    effects: { clanStandBonus: 0.20, bloodlineTemperBonus: 0.15, fameBonus: 0.10 },
+    desc: "Sovereign blood of an ancient house: +20% clan standing, +15% bloodline tempering, +10% fame.",
+  },
+  {
+    key: "born_pill_sage", name: "Alchemical Grandmaster Born", cn: "天生丹圣",
+    test: c => c.backgroundKey === "physician" && (hasDest(c, "pill_tongue", "flame_kissed") || c.natalConstellation === "vermilion_phoenix" || c.omenKey === "valley_bloom"),
+    effects: { alchemyBonus: 0.12, toxMult: 0.80, gardenBonus: 0.15 },
+    desc: "Furnace & herb obey you from childhood: +12% alchemy, −20% toxicity, +15% garden yield.",
+  },
+  {
+    key: "devil_prodigy", name: "Devil-Path Prodigy", cn: "天生魔胎",
+    test: c => c.backgroundKey === "demon" && (hasDest(c, "crimson_karma", "ghost_eyes") || c.omenKey === "blood_moon" || c.natalConstellation === "seven_killings"),
+    effects: { atkBonus: 0.09, abyssBonus: 0.16, cultBonus: 0.06 },
+    desc: "Born to shake the orthodox realm: +9% attack, +16% abyssal spoils & +6% cultivation.",
+  },
+  {
+    key: "samsara_chaos", name: "Samsara Chaos Vessel", cn: "混沌轮回",
+    test: c => c.root?.key === "chaos" || (hasDest(c, "ancient_reincarnator") && (c.reincarnationCount || 0) >= 1),
+    effects: { cultBonus: 0.10, daoInsightBonus: 0.14, breakBonus: 0.05 },
+    desc: "Primordial wheel turns in your dantian: +10% cultivation, +14% Dao insight & +5% breakthroughs.",
+  },
+  {
+    key: "ten_thousand_li", name: "Wandering Daoist of Ten Thousand Li", cn: "万里逍遥",
+    test: c => ["nomad", "corsair", "hermit"].includes(c.backgroundKey) && (hasDest(c, "vagabond_steps") || c.omenKey === "white_crane" || c.physiqueKey === "gale"),
+    effects: { travelBonus: 0.20, dodgeBonus: 0.05, lootBonus: 0.12 },
+    desc: "Unbound by mountain or sea: +20% travel swiftness, +5% dodge & +12% caravan/ruin spoils.",
+  },
+];
+export const BIRTH_SYNERGY_BY_KEY = Object.fromEntries(BIRTH_SYNERGIES.map(s => [s.key, s]));
+function hasDest(c, ...keys) { return Array.isArray(c?.destinies) && keys.some(k => c.destinies.includes(k)); }
+
+export function evaluateBirthSynergies(c) {
+  if (!c) return [];
+  const out = [];
+  for (const s of BIRTH_SYNERGIES) if (s.test(c)) out.push(s.key);
+  return out;
+}
+
+export const BIRTH_GRADES = [
+  { key: "mortal",   minScore: 0,   name: "Mortal Fate",          cn: "凡命", color: "tier-mid" },
+  { key: "earth",    minScore: 55,  name: "Earth-Blessed Fate",   cn: "地命", color: "tier-hi" },
+  { key: "heaven",   minScore: 95,  name: "Heaven-Chosen Fate",   cn: "天命", color: "tier-top" },
+  { key: "immortal", minScore: 145, name: "Immortal Sovereign",   cn: "仙命", color: "tier-top" },
+  { key: "chaos",    minScore: 195, name: "Chaos-Defying Fate",   cn: "混沌逆命", color: "tier-top" },
+];
+
+export function computeBirthGrade(c) {
+  if (!c) return BIRTH_GRADES[0];
+  const rt = ROOT_TIER[c.root?.key] || 0;
+  let score = rt * 16;
+  if (c.physiqueKey && c.physiqueKey !== "ordinary") {
+    score += ["dao", "dragon", "immortal"].includes(c.physiqueKey) ? 38 : 22;
+  }
+  for (const dk of c.destinies || []) {
+    const d = DESTINY_BY_KEY[dk];
+    if (d) score += DESTINY_TIERS[d.tier]?.score || 10;
+  }
+  const imp = omenImprintAt(c.omenIndex ?? 6);
+  score += Math.max(0, (imp?.auspice || 0) * 6);
+  const syns = evaluateBirthSynergies(c);
+  score += syns.length * 24;
+  let grade = BIRTH_GRADES[0];
+  for (const g of BIRTH_GRADES) if (score >= g.minScore) grade = g;
+  return { ...grade, score };
+}

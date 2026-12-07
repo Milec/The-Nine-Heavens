@@ -2550,3 +2550,57 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .brew-cauldron.brew-danger, .mg-bolt-arc { animation: none !important; transition: none !important; }
 }
+
+/* ==================== Birth System Overhaul (Wheel of Fate) ==================== */
+.birth-grade {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; margin-bottom: 10px;
+  border: 1px solid var(--line2); background: rgba(12, 16, 28, .65);
+}
+.birth-grade .bg-seal {
+  font-family: var(--font-engrave); font-size: .8rem; font-weight: 700;
+  padding: 2px 7px; border: 1px solid currentColor; letter-spacing: .08em;
+}
+.birth-grade .bg-name { font-weight: 700; font-size: .88rem; }
+.birth-grade .bg-place { margin-left: auto; font-size: .74rem; color: var(--muted); }
+.birth-grade.bg-mortal   { color: #b8c2d8; border-color: rgba(184, 194, 216, .28); }
+.birth-grade.bg-earth    { color: #74dcb4; border-color: rgba(116, 220, 180, .38); }
+.birth-grade.bg-heaven   { color: #7ec2ff; border-color: rgba(126, 194, 255, .45); }
+.birth-grade.bg-immortal { color: #f6cc70; border-color: rgba(246, 204, 112, .55); background: linear-gradient(90deg, rgba(246, 204, 112, .12), rgba(16, 20, 34, .7)); }
+.birth-grade.bg-chaos    { color: #f2a4ff; border-color: rgba(242, 164, 255, .6); background: linear-gradient(90deg, rgba(196, 120, 255, .18), rgba(246, 204, 112, .1)); }
+
+.cr-subh {
+  margin: 10px 0 6px; font-size: .72rem; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--gold); font-weight: 700;
+}
+.destiny-list, .synergy-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.destiny-card {
+  padding: 8px 10px; border: 1px solid var(--line2);
+  background: rgba(14, 19, 32, .62);
+}
+.destiny-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.destiny-name { font-weight: 700; font-size: .84rem; color: var(--ink); }
+.destiny-name small { font-weight: 400; color: var(--muted); margin-left: 3px; }
+.destiny-badge {
+  font-size: .66rem; letter-spacing: .06em; text-transform: uppercase;
+  padding: 1px 6px; border: 1px solid currentColor; white-space: nowrap;
+}
+.destiny-blurb { font-size: .76rem; color: var(--muted); line-height: 1.38; }
+.destiny-tier-mortal   { border-left: 3px solid #96a4be; }
+.destiny-tier-mortal .destiny-badge   { color: #b8c2d8; }
+.destiny-tier-earth    { border-left: 3px solid #6bd6ac; }
+.destiny-tier-earth .destiny-badge    { color: #74dcb4; }
+.destiny-tier-heaven   { border-left: 3px solid #74b9ff; }
+.destiny-tier-heaven .destiny-badge   { color: #7ec2ff; }
+.destiny-tier-immortal { border-left: 3px solid #f6cc70; background: rgba(246, 204, 112, .07); }
+.destiny-tier-immortal .destiny-badge { color: #f6cc70; }
+.destiny-tier-karmic   { border-left: 3px solid #e87285; background: rgba(232, 114, 133, .07); }
+.destiny-tier-karmic .destiny-badge   { color: #f08a9a; }
+
+.synergy-banner {
+  padding: 8px 10px; border: 1px solid rgba(246, 204, 112, .5);
+  background: linear-gradient(90deg, rgba(246, 204, 112, .12), rgba(24, 30, 48, .7));
+}
+.synergy-banner .syn-head { font-weight: 700; font-size: .84rem; color: #f6cc70; margin-bottom: 2px; }
+.synergy-banner .syn-head small { font-weight: 400; color: #e2cfa0; }
+.synergy-banner .syn-desc { font-size: .76rem; color: var(--ink); line-height: 1.35; }

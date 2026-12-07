@@ -3,6 +3,7 @@
  * tested headlessly in Node and rendered cleanly with inline SVG in ui.js. */
 
 import * as D from "./data.js";
+import { birthModifiers } from "./engine.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -49,12 +50,14 @@ export function createTribulationTrial(c, rng) {
   }
   const stanceBonus = c?.tribulationStance === "ward" ? 10 : 0;
   const heartBonus = Math.floor((c?.daoHeart || 0) / 15);
+  const birthBonus = Math.round((birthModifiers(c).tribSoften || 0) * 40);
+  const startInt = clamp(100 + stanceBonus + heartBonus + birthBonus, 75, 130);
   return {
     kind: "tribulation",
     waves,
     waveIdx: 0,
-    integrity: clamp(100 + stanceBonus + heartBonus, 80, 125),
-    maxIntegrity: clamp(100 + stanceBonus + heartBonus, 80, 125),
+    integrity: startInt,
+    maxIntegrity: startInt,
     score: 0,
     shieldBonus: 0,
     foeWeaken: 0,
@@ -140,7 +143,8 @@ export function createForgeTrial(c, rng, opts = {}) {
   const flame = Object.hasOwn(D.FLAME_BY_KEY, c?.flame) ? D.FLAME_BY_KEY[c.flame] : null;
   const conKey = c?.world?.constellation;
   const conBonus = (conKey === "white_tiger" || conKey === "purple_tenuity") ? 6 : 0;
-  const zone = Math.round(clamp(18 + (c?.constitution || 30) / 10 + (c?.soul || 30) / 14 + (flame ? flame.forgeBonus * 30 : 0) + conBonus, 18, 42));
+  const birthForge = Math.round((birthModifiers(c).forgeBonus || 0) * 35);
+  const zone = Math.round(clamp(18 + (c?.constitution || 30) / 10 + (c?.soul || 30) / 14 + (flame ? flame.forgeBonus * 30 : 0) + conBonus + birthForge, 18, 44));
   return {
     kind: "forge",
     mode,
@@ -353,7 +357,8 @@ export function createArrayTrial(c, mode, rng) {
     if (s > 12) break;
   }
   if (isCycleAligned(nodes)) [nodes[0], nodes[2]] = [nodes[2], nodes[0]];
-  const movesLeft = 4 + Math.floor((c?.arraySkill || 0) / 35) + ((c?.comprehension || 0) >= 70 ? 1 : 0);
+  const birthMove = (birthModifiers(c).arrayBonus || 0) >= 0.12 ? 1 : 0;
+  const movesLeft = 4 + Math.floor((c?.arraySkill || 0) / 35) + ((c?.comprehension || 0) >= 70 ? 1 : 0) + birthMove;
   return {
     kind: "array",
     mode: mode || "train",
@@ -408,7 +413,9 @@ export function createStarChartTrial(c, rng, opts = {}) {
   const r1 = rng.randint(1, 5);
   const r2 = rng.randint(1, 5);
   const academy = opts.hasAcademy ? 2 : 0;
-  const movesLeft = 9 + ((c?.soul || 0) >= 70 ? 1 : 0) + ((c?.luck || 0) >= 70 ? 1 : 0) + academy;
+  const bm = birthModifiers(c);
+  const birthStar = (bm.natalActive || (bm.appraisalBonus || 0) >= 0.12) ? 1 : 0;
+  const movesLeft = 9 + ((c?.soul || 0) >= 70 ? 1 : 0) + ((c?.luck || 0) >= 70 ? 1 : 0) + academy + birthStar;
   return {
     kind: "starchart",
     rings: [r0, r1, r2], // [outer, middle, inner] each in 0..5; target is [0, 0, 0]
@@ -460,7 +467,8 @@ export function starChartSummary(trial) {
 export function createAppraisalTrial(c, relicKey, rng) {
   const relic = D.MYSTERY_RELIC_BY_KEY[relicKey] || D.MYSTERY_RELICS[0];
   const hasMoth = !!c?.spiritInsects?.some(i => i.key === "void_moths");
-  const probesLeft = 3 + (hasMoth ? 1 : 0) + ((c?.soul || 0) >= 80 ? 1 : 0);
+  const birthProbe = (birthModifiers(c).appraisalBonus || 0) >= 0.12 ? 1 : 0;
+  const probesLeft = 3 + (hasMoth ? 1 : 0) + ((c?.soul || 0) >= 80 ? 1 : 0) + birthProbe;
   return {
     kind: "appraisal",
     relicKey: relic.key,
@@ -534,12 +542,13 @@ export const FLAME_ACTIONS = [
 export function createFlameTrial(c, flameKey, rng) {
   const flame = D.FLAME_BY_KEY[flameKey] || D.HEAVENLY_FLAMES[0];
   const tier = flame?.tier || 1;
+  const birthFlame = Math.round((birthModifiers(c).flameBonus || 0) * 60);
   return {
     kind: "flame",
     flameKey: flame.key,
     flameName: flame.name,
     flameCn: flame.cn,
-    control: clamp(35 + Math.floor((c?.soul || 30) / 10), 30, 55),
+    control: clamp(35 + Math.floor((c?.soul || 30) / 10) + birthFlame, 30, 62),
     wildness: clamp(42 + tier * 6, 40, 78),
     round: 1,
     maxRounds: 4,

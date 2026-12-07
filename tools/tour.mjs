@@ -62,6 +62,7 @@ try {
   await page.goto(`http://localhost:${port}/web/`, { waitUntil: 'networkidle' });
   await shot('01-landing');
   await button(/Roll a Soul/).click({ timeout: 12000 });
+  if (await button(/Enter the Mortal World/).count()) await button(/Enter the Mortal World/).click({ timeout: 12000 });
   await page.locator('#pf-avatar img').waitFor();
   await shot('02-ingame');
 

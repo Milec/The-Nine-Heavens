@@ -50,6 +50,11 @@ const GLOSSARY = {
   insects: ["Spirit-Insect Swarm 灵虫", "Rare cultivated Gu swarms kept in your Abode. Jade-Cloud Bees enrich alchemy & gardens, Void-Moths aid relic appraisal, and your active swarm unleashes a once-per-battle Swarm Strike."],
   haze: ["Heart-Demon Haze 心魔", "Spiritual corruption from broken Heavenly Vows or Forbidden Taboo Arts. Purge it through Still the Heart, Ancient Pills, or the Heart-Demon Crucible."],
   abyss: ["Abyssal Chasm 幽冥深渊", "A 9-floor subterranean expedition beneath the mortal world yielding Nether-Essence, Spirit Stones, and lost Ancient Pill Formulas."],
+  destinies: ["Innate Destinies 先天气运", "2–3 fated boons (or double-edged Karmic destinies) rolled at birth — shaping cultivation, combat, crafting, clans, beasts, markets, and mini-games across your entire life. Heritable destinies can pass to your children."],
+  natalStar: ["Natal Constellation 生辰星宿", "The celestial constellation stamped on your soul at birth. Every 8 years when the turning heavens return to your Natal Star, Natal Star Resonance surges your cultivation, breakthroughs, Dao insight, crafting, and combat."],
+  omen: ["Birth Omen 异象命印", "The prodigy or portent witnessed on the night of your birth. Beyond its initial nudge, every omen leaves a lasting lifelong imprint on your fate."],
+  birthGrade: ["Fate Grade 命品", "An overall reading of your soul's birth gifts — Mortal, Earth-Blessed, Heaven-Chosen, Immortal Sovereign, or Chaos-Defying — shaped by root, physique, destinies, omen, and Birth Resonances."],
+  birthSynergy: ["Birth Resonance 天生共鸣", "Rare cross-trait harmonies unlocked when your Spiritual Root, Physique, Background, Omen, Natal Star, and Destinies align into an extraordinary archetype."],
 };
 function showTip(key) {
   const g = GLOSSARY[key]; if (!g) return;
@@ -309,6 +314,7 @@ function renderProfile() {
   const loc = W.currentLoc(c);
   if (loc) add(icon(W.typeOf(loc).icon, { size: 13, cls: "chip-ic" }), escapeHtml(loc.name), "", "region");
   if (c.era) add("", D.eraAt(c.era)[1], "", "era");
+  if (c.awakened && E.isNatalStarActive(c)) add("✦ Natal Star", D.CONSTELLATION_BY_KEY[c.natalConstellation]?.cn || "Resonance", "good", openSheet);
   if (c.ascended) add("✸", "Ascended Immortal", "good", () => openHeavenlyGate());
   if (c.awakened && E.canBreakthrough(c)) add("⚑ Breakthrough", `${Math.floor(E.breakthroughChance(c) * 100)}%`, "warn", () => openCultivate("Cultivate"));
   if (c.clan?.crisis) add("⚠ Clan Crisis", D.CLAN_CRISIS_BY_KEY[c.clan.crisis.key]?.cn || "Alert", "warn", () => openClanHall("Overview"));
@@ -2907,9 +2913,10 @@ function openAbode() {
           w.appendChild(el("p", "note", `Refine a portable spatial world inside your dantian using harvested Star-Cores (${c.starCores || 0} held) to accelerate herb growth, speed cultivation, and suppress foes with world-weight.`));
         }
         if (gNext) {
-          const canG = c.realm >= gNext.minRealm && c.spiritStones >= gNext.stones && (c.starCores || 0) >= gNext.starCores;
+          const gCost = Math.max(50, Math.round(gNext.stones * (1 - (E.birthModifiers(c).grottoDisc || 0))));
+          const canG = c.realm >= gNext.minRealm && c.spiritStones >= gCost && (c.starCores || 0) >= gNext.starCores;
           const gb = el("button", "mbtn full" + (canG ? " primary" : ""));
-          gb.innerHTML = `${gCur ? "Expand to" : "Refine"} ${escapeHtml(gNext.name)} (${escapeHtml(gNext.cn)})<small>${D.REALMS[gNext.minRealm][0]}+ · ${gNext.stones} 💎 · ${gNext.starCores} Star-Core${gNext.starCores === 1 ? "" : "s"} (have ${c.starCores || 0})</small>`;
+          gb.innerHTML = `${gCur ? "Expand to" : "Refine"} ${escapeHtml(gNext.name)} (${escapeHtml(gNext.cn)})<small>${D.REALMS[gNext.minRealm][0]}+ · ${gCost} 💎 · ${gNext.starCores} Star-Core${gNext.starCores === 1 ? "" : "s"} (have ${c.starCores || 0})</small>`;
           applySplashBtn(gb, "deed_pocket_grotto");
           gb.disabled = !canG;
           gb.onclick = () => { logMessages(E.expandPocketGrotto(c, state.rng)); renderProfile(); save(); openAbode(); };
@@ -2919,11 +2926,12 @@ function openAbode() {
     }
     if (next) {
       const tooYoung = !cur && c.age < AGE_MIN.abode;
-      const canAfford = c.spiritStones >= next[3];
+      const abodeCost = L.abodeUpgradeCost(c);
+      const canAfford = c.spiritStones >= abodeCost;
       body.appendChild(el("div", "section-h", cur ? "Upgrade" : "Establish an Abode"));
       body.appendChild(el("p", "note", `${next[1]} (${next[2]}) — ${next[8]}`));
       body.appendChild(infoRows([
-        ["Cost", `${next[3]} 💎 (you have ${c.spiritStones})`],
+        ["Cost", `${abodeCost} 💎 (you have ${c.spiritStones})${abodeCost < next[3] ? ` · discounted from ${next[3]}` : ""}`],
         ["Cultivation", `+${Math.round(next[4] * 100)}%`],
         ["Yield / year", `+${next[5]} 🌿  +${next[6]} 💎`],
       ]));
@@ -2931,7 +2939,7 @@ function openAbode() {
         body.appendChild(el("p", "note", `You are too young to stake a claim on a spirit vein. Only at age ${AGE_MIN.abode} may one establish a cave dwelling.`));
       }
       const up = el("button", "mbtn full" + (canAfford && !tooYoung ? " primary" : ""));
-      up.innerHTML = `${cur ? "Upgrade to" : "Establish"} ${escapeHtml(next[1])}<small>${tooYoung ? "from age " + AGE_MIN.abode : canAfford ? "free · spend " + next[3] + " stones" : "need " + next[3] + " stones"}</small>`;
+      up.innerHTML = `${cur ? "Upgrade to" : "Establish"} ${escapeHtml(next[1])}<small>${tooYoung ? "from age " + AGE_MIN.abode : canAfford ? "free · spend " + abodeCost + " stones" : "need " + abodeCost + " stones"}</small>`;
       if (canAfford && !tooYoung) up.onclick = () => runFree(() => L.upgradeAbode(c, state.rng));
       else up.disabled = true;
       body.appendChild(up);
@@ -4476,13 +4484,37 @@ function openSheet() {
     ]));
     foldControl(body, ["sheet.born", "sheet.attrs", "sheet.path", "sheet.res", "sheet.chron"], openSheet);
     collapsibleSection(body, "Born With", "sheet.born", w => {
-      w.appendChild(infoRows([
+      const grade = D.computeBirthGrade(c);
+      const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+      const natalOn = E.isNatalStarActive(c);
+      const imp = D.omenImprintAt(c.omenIndex ?? 6);
+      const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
+      const rootEff = D.ROOT_EFFECTS?.[c.root?.key];
+      const rows = [
+        ["Fate Grade 命品", `${grade.name} (${grade.cn})`, "birthGrade"],
+        ["Birthplace 降生地", c.birthplace || (W.currentLoc(c)?.name ?? "Unknown"), "region"],
+        ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar"],
         ["Spiritual Root", c.awakened ? `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root"],
-        ["Physique", c.physiqueName, "physique"], ["Appearance", c.appearanceName], ["Standing", c.backgroundName],
-      ]));
-      // Spell out what this physique actually does, so it visibly matters.
+        ["Physique", c.physiqueName, "physique"],
+        ["Appearance", c.appearanceName],
+        ["Standing", c.backgroundName],
+        ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen"],
+      ];
+      w.appendChild(infoRows(rows));
+      if (bgProf?.originSummary) w.appendChild(el("p", "note", "⚑ Origin: " + bgProf.originSummary));
+      if (imp?.desc) w.appendChild(el("p", "note", `✦ Omen (${imp.name}): ${imp.desc}`));
+      if (c.awakened && rootEff?.desc) w.appendChild(el("p", "note", "✦ Root: " + rootEff.desc));
       if (D.PHYSIQUE_EFFECTS[c.physiqueKey] && c.physiqueKey !== "ordinary")
         w.appendChild(el("p", "note", "✦ " + D.physEffect(c).desc));
+      if ((c.destinies || []).length) {
+        w.appendChild(el("div", "section-h", "Innate Destinies 先天气运"));
+        w.appendChild(renderDestinyCards(c.destinies));
+      }
+      const syns = D.evaluateBirthSynergies(c);
+      if (syns.length) {
+        w.appendChild(el("div", "section-h", "Birth Resonance 天生共鸣"));
+        w.appendChild(renderSynergyBanners(syns));
+      }
     }, { startCollapsed: true });
     collapsibleSection(body, "Attributes", "sheet.attrs", w => {
       const attrRow = (label, field, attr, tip) => { const t = D.attrTier(attr, c[field]); return [label, `${c[field]} · ${t.name} (${t.idx + 1}/${t.of})`, tip]; };
@@ -4700,8 +4732,16 @@ function deathScreen() {
     rein.onclick = () => {
       state.c = L.reincarnateLife(c, state.rng); applyFavor(state.c); state.deeds = defaultDeeds(); state.deadHandled = false; closeOverlay();
       logBanner("☯ THE WHEEL OF REBIRTH TURNS ☯");
-      const msgs = [`A new soul is born — ${state.c.name} (Rebirth #${state.c.reincarnationCount}), dimly recalling a former life.`, "Age up to live this new life. Your past climb has sharpened your innate talent."];
-      if (state.c.legacySect) msgs.push(`Far away, the ${state.c.legacySect.name} you founded in a past life still keeps your banner — reach the Nascent Soul realm with a worthy abode, and you may reclaim it.`);
+      const nc = state.c, grade = D.computeBirthGrade(nc), natal = D.CONSTELLATION_BY_KEY?.[nc.natalConstellation];
+      const msgs = [
+        `A new soul is born — ${nc.name} (Rebirth #${nc.reincarnationCount}), dimly recalling a former life.`,
+        `Fate Grade — ${grade.name} (${grade.cn}) · Born in ${nc.birthplace || "the mortal realm"}${natal ? ` under ${natal.name} (${natal.cn})` : ""}.`,
+      ];
+      if ((nc.destinies || []).length) msgs.push(`Innate Destinies — ${nc.destinies.map(k => { const d = D.DESTINY_BY_KEY[k]; return d ? `${d.name} (${d.cn})` : k; }).join(" · ")}`);
+      const syns = D.evaluateBirthSynergies(nc);
+      if (syns.length) msgs.push(`✦ Birth Resonance — ${syns.map(k => D.BIRTH_SYNERGY_BY_KEY[k]?.name || k).join(" · ")}`);
+      msgs.push("Age up to live this new life. Your past climb has sharpened your innate talent.");
+      if (nc.legacySect) msgs.push(`Far away, the ${nc.legacySect.name} you founded in a past life still keeps your banner — reach the Nascent Soul realm with a worthy abode, and you may reclaim it.`);
       logMessages(msgs);
       renderProfile();
     };
@@ -4744,19 +4784,75 @@ function beginHeir(old, child) {
 }
 
 /* ------------------------------ birth ------------------------------------ */
+function renderDestinyCards(keys) {
+  const wrap = el("div", "destiny-list");
+  for (const k of keys || []) {
+    const d = D.DESTINY_BY_KEY?.[k];
+    if (!d) continue;
+    const tm = D.DESTINY_TIERS[d.tier] || D.DESTINY_TIERS.mortal;
+    const card = el("div", `destiny-card destiny-tier-${d.tier}`);
+    card.innerHTML = `<div class="destiny-head"><span class="destiny-name">${escapeHtml(d.name)} <small>${escapeHtml(d.cn)}</small></span><span class="destiny-badge">${escapeHtml(tm.label)} · ${escapeHtml(tm.cn)}</span></div>
+      <div class="destiny-blurb">${escapeHtml(d.blurb)}</div>`;
+    wrap.appendChild(card);
+  }
+  return wrap;
+}
+function renderSynergyBanners(keys) {
+  const wrap = el("div", "synergy-list");
+  for (const k of keys || []) {
+    const s = D.BIRTH_SYNERGY_BY_KEY?.[k];
+    if (!s) continue;
+    const box = el("div", "synergy-banner");
+    box.innerHTML = `<div class="syn-head">✦ ${escapeHtml(s.name)} <small>${escapeHtml(s.cn)}</small></div><div class="syn-desc">${escapeHtml(s.desc)}</div>`;
+    wrap.appendChild(box);
+  }
+  return wrap;
+}
+
 function renderBirth(c) {
   logScene("birth", "A New Soul Is Born");
   logBanner("✺ A NEW SOUL IS BORN ✺");
-  logMessages([
-    `A child enters the world: ${c.name}, ${c.sex === "female" ? "a girl" : "a boy"}.`,
-    c.omen, "",
-    `Born into — ${c.backgroundName}`, "  " + c.backgroundBlurb, "",
+  const grade = D.computeBirthGrade(c);
+  const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+  const imp = D.omenImprintAt(c.omenIndex ?? 6);
+  const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
+  const syns = D.evaluateBirthSynergies(c);
+  const lines = [
+    `A child enters the world: ${c.name}, ${c.sex === "female" ? "a girl" : "a boy"} — ${grade.name} (${grade.cn}).`,
+    `Born in ${c.birthplace || "a quiet mortal valley"}${c.era ? ` during the ${D.eraAt(c.era)[1]} (${D.eraAt(c.era)[2]})` : ""}${natal ? `, under the ${natal.name} (${natal.cn})` : ""}.`,
+    "",
+    `${c.omen}`,
+    `  ✦ Omen Imprint (${imp.name} · ${imp.cn}): ${imp.desc}`,
+    "",
+    `Born into — ${c.backgroundName}`,
+    "  " + c.backgroundBlurb,
+    ...(bgProf?.originSummary ? ["  ⚑ " + bgProf.originSummary] : []),
+    "",
     `Physique — ${c.physiqueName}`, "  " + c.physiqueBlurb, "",
     `Appearance — ${c.appearanceName}`, "  " + c.appearanceBlurb, "",
+  ];
+  if ((c.destinies || []).length) {
+    lines.push("Innate Destinies (先天气运):");
+    for (const dk of c.destinies) {
+      const d = D.DESTINY_BY_KEY[dk];
+      if (d) lines.push(`  ✦ ${d.name} (${d.cn}) [${D.DESTINY_TIERS[d.tier]?.label || "Mortal"}] — ${d.blurb}`);
+    }
+    lines.push("");
+  }
+  if (syns.length) {
+    lines.push("Birth Resonance (天生共鸣):");
+    for (const sk of syns) {
+      const s = D.BIRTH_SYNERGY_BY_KEY[sk];
+      if (s) lines.push(`  ✸ ${s.name} (${s.cn}) — ${s.desc}`);
+    }
+    lines.push("");
+  }
+  lines.push(
     `Your spiritual root is still a mystery. The Awakening Ceremony comes at age ${D.AWAKENING_AGE}.`,
     `Each year grants 3 Cultivation, 3 Pursuit, and 3 Social deeds. Tap Age Up to pass a year, trigger life events, and refresh your deeds.`,
     "ⓘ Tip: tap any stat (Age, Karma, Fame…) or the ⓘ Glossary in your sheet to learn what it means.",
-  ]);
+  );
+  logMessages(lines);
 }
 
 /* ------------------------------ start ------------------------------------ */
@@ -4786,10 +4882,10 @@ function startScreen() {
     });
     card.appendChild(seg);
     const begin = el("button", "mbtn full primary");
-    begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>your fate is decided by the heavens</small>`;
-    begin.onclick = () => beginLife(L.bornCharacter(new E.RNG(), input.value.trim() || null, chosenSex));
+    begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>turn the Wheel of Fate · destinies, natal star &amp; omen</small>`;
+    begin.onclick = () => openFateRoll(input.value.trim(), chosenSex);
     const custom = el("button", "mbtn full");
-    custom.innerHTML = `<span class="mb-line">${icon("brush", { size: 18 })}Create Your Soul</span><small>choose root, physique, looks, standing &amp; more</small>`;
+    custom.innerHTML = `<span class="mb-line">${icon("brush", { size: 18 })}Create Your Soul</span><small>choose root, physique, destinies, natal star &amp; more</small>`;
     custom.onclick = () => openCreator(input.value.trim(), chosenSex);
     const sv = loadSave();
     if (sv && sv.c) {
@@ -4808,14 +4904,64 @@ function startScreen() {
   }, false);
 }
 
+/* ------------------------- Wheel of Fate (Roll Birth) -------------------- */
+function openFateRoll(name, sex) {
+  state.fateRoll = {
+    name: name || "",
+    sex: sex !== undefined ? sex : null,
+    rolls: 0,
+    peekRoot: false,
+    candidate: null,
+  };
+  rollFateCandidate();
+  renderFateRoll();
+}
+function rollFateCandidate() {
+  const fr = state.fateRoll;
+  fr.rolls += 1;
+  fr.peekRoot = false;
+  fr.candidate = L.bornCharacter(new E.RNG(), fr.name || null, fr.sex || null, { favor: meta.favor() });
+}
+function renderFateRoll() {
+  const fr = state.fateRoll;
+  const c = fr.candidate;
+  const fav = meta.favor();
+  openOverlay("Wheel of Fate · 天命轮回", body => {
+    body.appendChild(el("p", "note", `Roll #${fr.rolls}${fav > 0 ? ` · Heavenly Favor ${fav} gently lifts destiny rarity` : " · Your spiritual root stays veiled until Age 6 unless you peek"}.`));
+    body.appendChild(creatorPreviewCard(c, { veilRoot: !fr.peekRoot }));
+
+    const peek = el("button", "mbtn full");
+    peek.innerHTML = fr.peekRoot
+      ? `${icon("comprehension", { size: 16 })} Veil Spiritual Root Again<small>keep the Age-6 Awakening a surprise</small>`
+      : `${icon("comprehension", { size: 16 })} Divine Spiritual Root<small>peek past the veil before entering the world</small>`;
+    peek.onclick = () => { fr.peekRoot = !fr.peekRoot; renderFateRoll(); };
+    body.appendChild(peek);
+
+    const reroll = el("button", "mbtn full");
+    reroll.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Turn the Wheel Again (重转命轮)</span><small>roll a fresh soul, destinies, natal star &amp; omen</small>`;
+    reroll.onclick = () => { rollFateCandidate(); renderFateRoll(); };
+    body.appendChild(reroll);
+
+    const enter = el("button", "mbtn full primary");
+    enter.innerHTML = `<span class="mb-line">${icon("lotus", { size: 18 })}Enter the Mortal World (降世)</span><small>begin this life as ${escapeHtml(c.name)}</small>`;
+    enter.onclick = () => beginLife(c);
+    body.appendChild(enter);
+
+    sheetBack(startScreen);
+  }, false);
+}
+
 /* ------------------------- character creator ----------------------------- */
 function creatorOpts() {
-  const cr = state.creator, o = {};
+  const cr = state.creator, o = { favor: meta.favor() };
   if (cr.rootKey) o.rootKey = cr.rootKey;
   if (cr.physiqueKey) o.physiqueKey = cr.physiqueKey;
   if (cr.appearanceKey) o.appearanceKey = cr.appearanceKey;
   if (cr.backgroundKey) o.backgroundKey = cr.backgroundKey;
   if (cr.omenIndex !== "") o.omenIndex = Number(cr.omenIndex);
+  if (cr.constellationKey) o.constellationKey = cr.constellationKey;
+  if (cr.destinyKey) o.destinyKey = cr.destinyKey;
+  if (cr.eraKey) o.eraKey = cr.eraKey;
   return o;
 }
 function rebuildPreview() {
@@ -4833,7 +4979,7 @@ function crSelect(label, options, current, onChange) {
   return wrap;
 }
 function openCreator(name, sex) {
-  if (!state.creator) state.creator = { rootKey: "", physiqueKey: "", appearanceKey: "", backgroundKey: "", omenIndex: "" };
+  if (!state.creator) state.creator = { rootKey: "", physiqueKey: "", appearanceKey: "", backgroundKey: "", omenIndex: "", constellationKey: "", destinyKey: "", eraKey: "" };
   state.creator.name = name || state.creator.name || "";
   state.creator.sex = sex !== undefined ? sex : state.creator.sex;
   rebuildPreview();
@@ -4860,13 +5006,16 @@ function renderCreator() {
     body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => ({ v: p[0], t: p[1] }))], cr.physiqueKey, change("physiqueKey")));
     body.appendChild(crSelect("Appearance 容貌", [rand, ...D.APPEARANCES.map(a => ({ v: a[0], t: a[1] }))], cr.appearanceKey, change("appearanceKey")));
     body.appendChild(crSelect("Birth Standing 出身", [rand, ...D.BACKGROUNDS.map(b => ({ v: b[0], t: b[1] }))], cr.backgroundKey, change("backgroundKey")));
-    body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: o[0].length > 40 ? o[0].slice(0, 38) + "…" : o[0] }))], cr.omenIndex, change("omenIndex")));
+    body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: `${D.omenImprintAt(i).name} — ${o[0].length > 34 ? o[0].slice(0, 32) + "…" : o[0]}` }))], cr.omenIndex, change("omenIndex")));
+    body.appendChild(crSelect("Natal Constellation 生辰星宿", [rand, ...D.CONSTELLATIONS.map(k => ({ v: k.key, t: `${k.name} (${k.cn}) · ${k.element}` }))], cr.constellationKey || "", change("constellationKey")));
+    body.appendChild(crSelect("Primary Destiny 主命格", [rand, ...D.BIRTH_DESTINIES.map(d => ({ v: d.key, t: `[${D.DESTINY_TIERS[d.tier]?.label || "Mortal"}] ${d.name} (${d.cn})` }))], cr.destinyKey || "", change("destinyKey")));
+    body.appendChild(crSelect("World Era 降世纪元", [rand, ...D.ERAS.map(e => ({ v: e[0], t: `${e[1]} (${e[2]})` }))], cr.eraKey || "", change("eraKey")));
 
     body.appendChild(el("div", "section-h", "Preview"));
     body.appendChild(creatorPreviewCard(cr.preview));
 
     const reroll = el("button", "mbtn full");
-    reroll.innerHTML = "🎲 Reroll the Random Parts<small>re-rolls attributes &amp; anything left to fate</small>";
+    reroll.innerHTML = "🎲 Reroll the Random Parts<small>re-rolls attributes, destinies &amp; anything left to fate</small>";
     reroll.onclick = () => { rebuildPreview(); renderCreator(); };
     body.appendChild(reroll);
 
@@ -4878,22 +5027,34 @@ function renderCreator() {
     sheetBack(startScreen);
   }, false);
 }
-// A one-line read on how promising a birth is (spiritual root dominates).
-function birthVerdict(c) {
-  const special = c.physiqueKey !== "ordinary";
-  const score = c.root.multiplier * 45
-    + (c.comprehension + c.luck + (c.soul + c.constitution) / 2) / 3 * 0.5
-    + c.reputation * 0.3 + (special ? 35 : 0);
-  if (score > 160) return c.sex === "female" ? "A phoenix among mortals. The heavens have lavished gifts upon you." : "A dragon among mortals. The heavens have lavished gifts upon you.";
-  if (score > 108) return "A genuinely blessed birth. Sects would war over you.";
-  if (score > 68) return "A solid hand of cards. Your fate is yours to make.";
-  if (score > 40) return "An unremarkable start. The climb will be steep but not closed.";
+// A one-line read on how promising a birth is (root, physique, destinies & synergies).
+function birthVerdict(c, veilRoot = false) {
+  const grade = D.computeBirthGrade(c);
+  if (veilRoot) {
+    const syns = D.evaluateBirthSynergies(c).length;
+    const highDest = (c.destinies || []).some(k => ["heaven", "immortal"].includes(D.DESTINY_BY_KEY[k]?.tier));
+    if (syns > 0 || highDest) return "Extraordinary currents stir around this cradle — the Age-6 Awakening will reveal the rest.";
+    if (c.physiqueKey !== "ordinary") return "An uncommon physique marks this child; their spiritual root still sleeps beneath the veil.";
+    return "A mortal cradle filled with quiet possibility — only the Awakening Ceremony will tell how high you may soar.";
+  }
+  if (grade.key === "chaos" || grade.key === "immortal")
+    return c.sex === "female" ? "A phoenix among mortals. The heavens have lavished gifts upon you." : "A dragon among mortals. The heavens have lavished gifts upon you.";
+  if (grade.key === "heaven") return "A genuinely blessed birth. Great sects and ancient clans would war over you.";
+  if (grade.key === "earth") return "A solid, promising hand of fate. Your road to immortality is wide open.";
+  const score = c.root.multiplier * 45 + (c.comprehension + c.luck) * 0.25 + c.reputation * 0.3;
+  if (score > 42) return "An unremarkable start. The climb will be steep, yet far from closed.";
   return "The dao has dealt you ashes. Only sheer will could forge a legend from this.";
 }
-function creatorPreviewCard(c) {
+function creatorPreviewCard(c, opts = {}) {
   if (!c) return el("div");
+  const veilRoot = !!opts.veilRoot;
   const wrap = el("div", "cr-preview");
   wrap.appendChild(el("span", "chop"));
+  const grade = D.computeBirthGrade(c);
+  const gradeBar = el("div", `birth-grade bg-${grade.key}`);
+  gradeBar.innerHTML = `<span class="bg-seal">${escapeHtml(grade.cn)}</span><span class="bg-name">${veilRoot ? "Fate Aura · " : ""}${escapeHtml(grade.name)}</span><span class="bg-place">${escapeHtml(c.birthplace || D.REGION_BY_KEY[c.region]?.[1] || "Mortal Realm")}</span>`;
+  wrap.appendChild(gradeBar);
+
   const adultPreview = {
     ...c, age: 22, maxAge: 180, awakened: true, realm: 2, daoHeart: 50,
     karma: c.backgroundKey === "demon" ? -120 : c.backgroundKey === "temple" ? 50 : c.karma || 0,
@@ -4910,17 +5071,36 @@ function creatorPreviewCard(c) {
     </div>`;
   wrap.appendChild(visage);
   const tg = (field, attr) => { const t = D.attrTier(attr, c[field]); return `${c[field]} · ${t.name} (tier ${t.idx + 1}/${t.of})`; };
+  const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
+  const imp = D.omenImprintAt(c.omenIndex ?? 6);
+  const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
   const rows = [
-    ["Spiritual Root", `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}`],
+    ["Spiritual Root", veilRoot ? "Veiled until Age 6 Awakening (未测)" : `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}`],
+    ["Natal Star", natal ? `${natal.name} (${natal.cn}) · ${natal.element}` : "—"],
     ["Physique", c.physiqueName], ["Appearance", c.appearanceName], ["Standing", c.backgroundName],
-    ["Omen", c.omen.length > 46 ? c.omen.slice(0, 44) + "…" : c.omen],
+    ["Birth Era", c.era ? `${D.eraAt(c.era)[1]} (${D.eraAt(c.era)[2]})` : "—"],
+    ["Omen", `${imp.name} (${imp.cn})`],
     ["Comprehension", tg("comprehension", "comprehension")], ["Constitution", tg("constitution", "constitution")],
     ["Soul Sense", tg("soul", "soul")], ["Fortune", tg("luck", "luck")], ["Charm", tg("charm", "charm")],
   ];
   wrap.appendChild(infoRows(rows));
+  if ((c.destinies || []).length) {
+    wrap.appendChild(el("div", "cr-subh", "Innate Destinies 先天气运"));
+    wrap.appendChild(renderDestinyCards(c.destinies));
+  }
+  const syns = D.evaluateBirthSynergies(c);
+  if (syns.length && (!veilRoot || !syns.every(k => k === "body_sovereign" || k === "samsara_chaos"))) {
+    const shownSyns = veilRoot ? syns.filter(k => k !== "body_sovereign" && k !== "samsara_chaos") : syns;
+    if (shownSyns.length) {
+      wrap.appendChild(el("div", "cr-subh", "Birth Resonance 天生共鸣"));
+      wrap.appendChild(renderSynergyBanners(shownSyns));
+    }
+  }
+  if (bgProf?.originSummary) wrap.appendChild(el("p", "note", "⚑ " + bgProf.originSummary));
+  if (imp?.desc) wrap.appendChild(el("p", "note", `✦ Omen: ${imp.desc}`));
   if (D.PHYSIQUE_EFFECTS[c.physiqueKey] && c.physiqueKey !== "ordinary")
     wrap.appendChild(el("p", "note", "✦ " + D.physEffect(c).desc));
-  wrap.appendChild(el("p", "note", "✦ " + birthVerdict(c)));
+  wrap.appendChild(el("p", "note", "✦ " + birthVerdict(c, veilRoot)));
   return wrap;
 }
 function resumeFrom(sv) {
@@ -5020,7 +5200,12 @@ function concludeAscension() {
     rein.onclick = () => {
       state.c = L.reincarnateLife(c, state.rng); applyFavor(state.c); state.deeds = defaultDeeds(); state.deadHandled = false; closeOverlay();
       logBanner("☯ THE WHEEL OF REBIRTH TURNS ☯");
-      logMessages([`A new soul is born — ${state.c.name} (Rebirth #${state.c.reincarnationCount}), the heir of an ascended immortal's legend.`]);
+      const nc = state.c, grade = D.computeBirthGrade(nc), natal = D.CONSTELLATION_BY_KEY?.[nc.natalConstellation];
+      logMessages([
+        `A new soul is born — ${nc.name} (Rebirth #${nc.reincarnationCount}), the heir of an ascended immortal's legend.`,
+        `Fate Grade — ${grade.name} (${grade.cn}) · Born in ${nc.birthplace || "the mortal realm"}${natal ? ` under ${natal.name} (${natal.cn})` : ""}.`,
+        ...((nc.destinies || []).length ? [`Innate Destinies — ${nc.destinies.map(k => { const d = D.DESTINY_BY_KEY[k]; return d ? `${d.name} (${d.cn})` : k; }).join(" · ")}`] : []),
+      ]);
       renderProfile();
     };
     body.appendChild(rein);

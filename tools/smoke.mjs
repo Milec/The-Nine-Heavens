@@ -81,6 +81,8 @@ async function resolveOverlay() {
 try {
   await page.goto(`http://localhost:${port}/web/`, { waitUntil: 'networkidle' });
   await click(page.getByRole('button', { name: /Roll a Soul/ }));
+  const enterWorld = page.getByRole('button', { name: /Enter the Mortal World/ });
+  if (await enterWorld.count()) await click(enterWorld);
   await ageChip.waitFor();
 
   for (let i = 0; i < YEARS; i++) {
