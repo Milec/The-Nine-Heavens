@@ -209,20 +209,12 @@ function generateFamily(c, rng) {
     n.kin = kin; n.occupation = occ;
     if (kin === "Father" || kin === "Brother") n.sex = "male";
     if (kin === "Mother" || kin === "Sister") n.sex = "female";
-    if (["imperial_heir", "royal"].includes(c.backgroundKey)) {
-      n.imperialBlood = c.backgroundKey === "imperial_heir" || kin !== "Mother";
-      E.setNpcSurname(n, c.world.imperialSurname);
-      if (c.backgroundKey === "imperial_heir" && ["Father", "Mother"].includes(kin)) {
-        n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
-        if (kin === "Father") {
-          Object.assign(n, { title: "Imperial Sovereign", nobilityRank: 7, courtFavor: 110, mandate: 70 });
-        } else {
-          n.maidenSurname = rng.choice(D.SURNAMES.filter(name => name !== surname));
-          n.title = "Imperial Consort";
-        }
-      }
+    if (c.backgroundKey === "imperial_heir" && ["Father", "Mother"].includes(kin)) {
+      n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
+      if (kin === "Mother") n.maidenSurname = rng.choice(D.SURNAMES.filter(name => name !== surname));
     }
     E.ensureNpcProfile(n, rng, { realm });   // their own root, physique and arts
+    E.applyImperialBirthKin(c, n);
     return n;
   };
   if (c.backgroundKey === "beggar") {
@@ -764,7 +756,7 @@ export function ageUp(c, rng) {
     const step = E.advanceNpc(npc, rng, c.world);
     if (step === "realm" && !worldUp && (npc.role === "companion" || npc.role === "master" || npc.role === "disciple" || isKid || (npc.affinity || 0) >= 60))
       worldUp = npc;
-    if (npc.age != null) { npc.age += 1; if (npc.age > npc.maxAge) npcDies(c, npc, events); }
+    if (npc.age != null) { npc.age += 1; if (npc.age > npc.maxAge) npcDies(c, npc, events, rng); }
   }
   if (worldUp) events.push({ id: "world_advance", auto: true, text: [`Word reaches you: ${worldUp.name} has broken through to ${E.npcRealmName(worldUp)} (${D.REALMS[worldUp.realm][1]}). The world does not stand still while you cultivate.`] });
   const tidings = E.agePopulation(c, rng);   // the realm's cultivators climb (and fall) on their own roads
@@ -864,8 +856,10 @@ export function ageUp(c, rng) {
 }
 
 // An NPC's lifespan runs out. Close bonds grieve; the world feels their passing.
-function npcDies(c, n, events) {
+function npcDies(c, n, events, rng) {
   n.alive = false;
+  const succession = E.resolveImperialSuccession(c, n, rng);
+  if (succession) events.push({ id: "imperial_succession", auto: true, milestone: true, text: [succession] });
   const who = n.kin && n.role === "family" ? `your ${n.kin.toLowerCase()}` : (D.ROLE_LABEL[n.role] || n.role).toLowerCase();
   const close = n.role === "companion" || n.role === "master" || n.kin === "Son" || n.kin === "Daughter"
     || n.role === "family" || (n.affinity || 0) >= 60;
@@ -1103,6 +1097,8 @@ export const getDisciples = c => c.relationships.filter(n => n.role === "discipl
 // babble at their mother, but cannot rebuke a disciple, court, or duel.
 export function relationActions(c, npc) {
   const actions = rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id));
+  if (E.canSeekImperialAudience(c, npc)) actions.push({ id: "audience", label: "Seek Imperial Audience 面圣" });
+  if (E.canBestowPeerage(c, npc)) actions.push({ id: "enfeoff", label: "Bestow Peerage 封爵" });
   const guidance = E.canGuidePastCeiling(c, npc);
   if (guidance.ok) actions.push({ id: "breakceiling", label: `Guide past realm ceiling (${guidance.costStones} stones)` });
   return actions;
@@ -1327,6 +1323,8 @@ export function doRelationAction(c, npc, action, rng) {
   const adj = d => { const scaled = d > 0 ? Math.max(1, Math.round(d * socialMult)) : d; npc.affinity = clampN(npc.affinity + scaled, -100, 100); };
   const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
   switch (action) {
+    case "audience": return E.seekImperialAudience(c, npc).messages;
+    case "enfeoff": return E.bestowPeerage(c, npc).messages;
     case "breakceiling": return E.guideNpcBeyondCeiling(c, npc, rng);
     case "taunt": {
       adj(-rng.randint(2, 6)); happy(rng.random() < 0.5 ? 2 : -2);
@@ -1551,7 +1549,10 @@ export function doRelationAction(c, npc, action, rng) {
       const fightRes = E.fight(c, rng, [npc.name, npc.power, (c.realm + 1) * 6, "rogue"]);
       const res = ["You challenge " + npc.name + " to settle things with qi and steel!"].concat(fightRes);
       const won = fightRes.some(m => m.includes("You slay the"));   // only a true victory ends the feud
-      if (c.alive && won) { npc.alive = false; res.push(`You defeat ${npc.name} and end the feud for good.`); }
+      if (c.alive && won) { npc.alive = false;
+        res.push(`You defeat ${npc.name} and end the feud for good.`);
+        const succession = E.resolveImperialSuccession(c, npc, rng);
+        if (succession) res.push(succession); }
       return res;
     }
     default: return ["Nothing happens."];

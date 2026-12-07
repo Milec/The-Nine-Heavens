@@ -4467,6 +4467,130 @@ function testWorldSystemsOverhaul() {
   assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
 }
 
+function testUnifiedImperialSystem() {
+  const rng = new E.RNG(8451);
+  const born = backgroundKey => L.bornCharacter(rng, "Zhao Ming", "male", { backgroundKey });
+  const c = born("imperial_heir");
+  const capital = E.getImperialCapital(c);
+  const village = { id: 0, type: "village" }, city = { id: 1, type: "city" };
+  const fallback = { world: { start: 0, locations: [village, city] } };
+  assert(E.getImperialCapital(fallback) === city && fallback.world.capitalLocId === 1, "the first city supersedes a non-city start");
+  fallback.world.locations.pop();
+  assert(E.getImperialCapital(fallback) === village && village.isCapital, "the first settlement replaces a missing capital");
+  const father = c.relationships.find(n => n.kin === "Father");
+  const mother = c.relationships.find(n => n.kin === "Mother");
+  const livingRankSeven = soul => new Set([...soul.relationships, ...soul.world.npcs]
+    .filter(n => n.alive && n.nobilityRank === 7));
+  assert(capital.isCapital && c.world.capitalLocId === capital.id && E.getImperialCapital(c) === capital &&
+    [c.location, c.birthLocId, c.clan.seatLoc, c.nobility.fiefLocId].every(id => id === capital.id),
+  "the imperial heir is born, seated, and enfeoffed at the one capital");
+  assert(E.imperialDynastyName(c) === c.clan.name && c.clan.name === "Imperial House of Zhao", "clan and world share their dynasty");
+  assert(E.getSittingSovereign(c).person === father && E.getSittingSovereign(c).kin === "Father" &&
+    livingRankSeven(c).size === 1, "the father is the sole Sovereign and is shared with the world roster");
+  assert(mother.nobilityRank === 6 && mother.title === "Empress Consort" &&
+    c.relationships.every(n => n.home === capital.id && n.imperialBlood) &&
+    c.relationships.filter(n => ["Brother", "Sister"].includes(n.kin)).every(n => n.nobilityRank === 5),
+  "birth family shares the capital and holds its proper peerage");
+
+  const legacy = JSON.parse(JSON.stringify(c));
+  const copy = legacy.world.npcs.find(n => n.nobilityRank === 7);
+  legacy.world.npcs.push({ ...copy, nid: legacy.world._nid++, name: "Rival Pretender" });
+  delete legacy.world.capitalLocId;
+  legacy.world.dynastyName = "Stale Dynasty";
+  E.migrateSave(legacy, rng);
+  assert(livingRankSeven(legacy).size === 1 && E.getSittingSovereign(legacy).person === legacy.relationships.find(n => n.kin === "Father") &&
+    E.imperialDynastyName(legacy) === c.clan.name, "save migration reconciles duplicate sovereigns and dynasty names");
+  legacy.world.npcs.push({ ...copy, nid: legacy.world._nid++ });
+  E.ensureNobility(legacy);
+  assert(livingRankSeven(legacy).size === 1, "nobility repair keeps one Sovereign");
+  const oldFather = E.getSittingSovereign(legacy).person;
+  oldFather.maxAge = oldFather.age;
+  const { events } = L.ageUp(legacy, rng);
+  assert(!oldFather.alive && legacy.world.throneVacant && !E.getSittingSovereign(legacy) &&
+    events.some(event => event.id === "imperial_succession"), "Father's natural death opens succession and alerts the heir");
+
+  c.age = D.COURT_MIN_AGE - 1;
+  assert(!E.seekImperialAudience(c, father).ok && !L.relationActions(c, father).some(a => a.id === "audience"),
+    "private court audiences enforce the age gate through both entry points");
+  c.age++;
+  c.realm = 4;
+  father.affinity = 30;
+  assert(L.relationActions(c, father).some(a => a.id === "audience"), "Father offers a private audience");
+  assert(L.doRelationAction(c, father, "audience", rng).join().includes("receives you") &&
+    father.affinity === 35 && !E.seekImperialAudience(c, father).ok, "audience strengthens bonds once a year");
+  assert(E.attendImperialCourt(c, rng).messages.join().includes("your Father") && father.affinity === 38,
+    "court attendance recognizes the sovereign's kinship");
+  E.acceptStatePreceptor(c);
+  assert(c.statePreceptor?.locId === capital.id && father.affinity === 53, "the Preceptor serves at the capital with the Sovereign's support");
+
+  Object.assign(c, { age: 20, realm: 6 });
+  Object.assign(c.nobility, { courtFavor: 100, mandate: 70 });
+  const spouse = { name: "Lin Mei", role: "companion", married: true, age: 20, alive: true, affinity: 50 };
+  const child = { name: "Zhao Yue", role: "family", kin: "Daughter", born: 19, alive: true };
+  c.relationships.push(spouse, child);
+  const standing = c.clan.standing;
+  assert(E.claimDragonThrone(c).ok && father.title === "Grand Retired Sovereign (太上皇)" && father.nobilityRank === 6 &&
+    !c.statePreceptor && !c.world.throneVacant && E.getSittingSovereign(c).person === c &&
+    livingRankSeven(c).size === 0 && c.clan.standing === standing + 100 && c.clan.memberRank >= 4 &&
+    spouse.imperialBlood && child.imperialBlood, "enthronement retires the former Sovereign and elevates the clan and household");
+  const courtFavor = c.nobility.courtFavor, stones = c.spiritStones, mandate = c.nobility.mandate;
+  assert(E.attendImperialCourt(c, rng).messages.join().includes("hold Imperial Court") &&
+    c.nobility.courtFavor === courtFavor && c.spiritStones > stones && c.nobility.mandate > mandate &&
+    !E.attendImperialCourt(c, rng).ok, "the ruler holds court for rewards once a year");
+  E.acceptStatePreceptor(c);
+  assert(!c.statePreceptor && !E.bestowPeerage(c, child).ok, "a ruler cannot serve as Preceptor or enfeoff an infant");
+  assert(L.relationActions(c, spouse).some(a => a.id === "enfeoff") &&
+    L.doRelationAction(c, spouse, "enfeoff", rng).join().includes("Baron") &&
+    c.familyTree.nodes.find(n => n.id === spouse.familyId)?.nobilityRank === 1,
+  "the household can grant an adult a peerage and records it in the pedigree");
+
+  c.spiritStones = 1000;
+  const fief = c.world.locations.find(l => l.type === "town");
+  c.nobility.fiefLocId = fief.id;
+  for (const loc of [capital, fief]) Object.assign(loc, { prosperity: 50, unrest: 30 });
+  assert(E.issueImperialDecree(c, "grain_relief").ok && [capital, fief].every(l => l.prosperity === 55 && l.unrest === 20) &&
+    c.world.chronicle.at(-1).text.includes("Open the Granaries"),
+  "decrees change both seats and enter the Annals");
+
+  const royal = born("royal");
+  const predecessor = E.getSittingSovereign(royal).person;
+  assert(royal.relationships.filter(n => ["Father", "Mother"].includes(n.kin))
+    .every(n => n.nobilityRank === 5 && n.imperialBlood && n.surname === royal.world.imperialSurname) &&
+    predecessor.surname === royal.world.imperialSurname, "royal parents share the sitting dynasty and Duke peerage");
+  E.ascendNpc(royal, predecessor, rng);
+  assert(royal.world.throneVacant && !E.getSittingSovereign(royal) &&
+    royal.world.chronicle.some(a => a.text.includes("calls you to claim the succession")), "a royal heir receives the succession call");
+  E.simulateSociety(royal, rng);
+  assert(!E.getSittingSovereign(royal), "world promotions respect a reserved vacancy");
+  Object.assign(royal, { age: 16, realm: 2 });
+  Object.assign(royal.nobility, { courtFavor: 40, mandate: 50 });
+  assert(E.dragonThroneStatus(royal).ready && E.claimDragonThrone(royal).ok &&
+    royal.nobility.courtFavor === 0 && !royal.world.throneVacant, "a royal heir may claim the vacant throne at the eased thresholds");
+
+  const commoner = born("scholar");
+  const incumbent = E.getSittingSovereign(commoner).person;
+  const successor = E.imperialPeers(commoner).find(n => n !== incumbent && n.imperialBlood);
+  E.ascendNpc(commoner, incumbent, rng);
+  assert(E.getSittingSovereign(commoner).person === successor &&
+    successor.home === E.getImperialCapital(commoner).id && livingRankSeven(commoner).size === 1,
+  "without a player claim the highest living dynast succeeds at the capital");
+  for (const peer of E.imperialPeers(commoner)) {
+    peer.imperialBlood = false;
+    if (peer.geno) peer.geno.imperialBlood = false;
+  }
+  E.ascendNpc(commoner, successor, rng);
+  const newDynast = E.getSittingSovereign(commoner).person;
+  assert(newDynast !== successor && newDynast.surname === commoner.world.imperialSurname &&
+    newDynast.home === E.getImperialCapital(commoner).id, "an extinct dynasty receives a successor at the capital");
+  const newSurname = commoner.world.imperialSurname === "Han" ? "Chen" : "Han";
+  commoner.name = `${newSurname} Ming`;
+  commoner.surname = newSurname;
+  Object.assign(commoner, { age: 25, realm: 6 });
+  Object.assign(commoner.nobility, { rank: 6, courtFavor: 100, mandate: 100 });
+  assert(E.claimDragonThrone(commoner).ok && commoner.world.imperialSurname === newSurname &&
+    E.imperialDynastyName(commoner) === `Imperial House of ${newSurname}`, "a new ruling surname founds a new dynasty");
+}
+
 function testFamilyTreeAndCeilingGuidance() {
   const rng = new E.RNG(8451);
   const c = L.bornCharacter(rng, "Zhao Ming", "male", { backgroundKey: "imperial_heir" });
@@ -4477,7 +4601,7 @@ function testFamilyTreeAndCeilingGuidance() {
   assert(royals.length && royals.every(n => n.surname === "Zhao"), "the Imperial Family shares the dynasty surname");
   assert(c.world.npcs.filter(n => n.nobilityRank === 7).length === 1 &&
     c.world.npcs.includes(father) && !c.world.npcs.some(n => n.nobilityRank === 6), "the sovereign is the heir's father and the regency is occupied by the player");
-  assert(mother.maidenSurname && mother.maidenSurname !== "Zhao" && mother.title === "Imperial Consort", "the Consort retains her natal surname");
+  assert(mother.maidenSurname && mother.maidenSurname !== "Zhao" && mother.title === "Empress Consort", "the Consort retains her natal surname");
   for (const house of D.RIVAL_CLANS) {
     const members = c.world.npcs.filter(n => n.clanKey === house.key);
     assert(members.length && members.every(n => n.name.startsWith(house.name.split(" ")[1] + " ")), house.name);
@@ -5514,6 +5638,7 @@ try {
   test("imperial surnames, persistent family trees and NPC ceiling guidance", testFamilyTreeAndCeilingGuidance);
   test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
+  test("Imperial dynasty, capital, court, reign and succession share state", testUnifiedImperialSystem);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
   test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
