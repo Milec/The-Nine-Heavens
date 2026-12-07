@@ -20,6 +20,8 @@ import * as Ev from "../web/events.js";
 import * as Assets from "../web/assets.js";
 import * as W from "../web/world.js";
 import * as Meta from "../web/meta.js";
+import * as Codex from "../web/codex.js";
+import { CODEX_ARTICLES, GLOSSARY_TO_CODEX } from "../web/codex_lore.js";
 const { EVENTS } = Ev;
 
 /* --------------------------- tiny test harness --------------------------- */
@@ -4465,6 +4467,73 @@ function testWorldSystemsOverhaul() {
   assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
 }
 
+function testGrandCodexWiki() {
+  const { getCodexEntry, listCodexCategories, entriesInCategory, searchCodex,
+    codexBacklinks, codexIdForGlossary, parseCodexText, validateCodexLinks } = Codex;
+  const broken = validateCodexLinks();
+  assert(broken.length === 0, `unresolved Codex links: ${JSON.stringify(broken)}`);
+
+  const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  const glossary = ui.match(/const GLOSSARY = \{([\s\S]*?)\n\};/)[1];
+  const glossaryKeys = [...glossary.matchAll(/^  (\w+):/gm)].map(match => match[1]);
+  assert(glossaryKeys.length === 41 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
+    "the Codex maps every glossary hint");
+  for (const key of glossaryKeys) {
+    assert(getCodexEntry(codexIdForGlossary(key)), `glossary entry ${key} resolves`);
+  }
+
+  const categories = listCodexCategories();
+  const entries = categories.flatMap(cat => {
+    const list = entriesInCategory(cat.id);
+    assert(cat.count === list.length, `${cat.name} count matches its entries`);
+    return list;
+  });
+  assert(categories.length === 11 && new Set(entries.map(entry => entry.id)).size === entries.length &&
+    entries.length >= 250, "the category browser covers a unique index of 250+ entries");
+  for (const article of CODEX_ARTICLES) assert(getCodexEntry(article.id)?.kind === "guide", article.id);
+  const rowKeys = rows => rows.map(row => row[0]);
+  const keys = rows => rows.map(row => row.key);
+  const indices = rows => rows.map((_, i) => i);
+  const catalogs = {
+    realm: indices(D.REALMS), bodyrealm: [...indices(D.BODY_REALMS), 8],
+    root: rowKeys(D.ROOT_TYPES), physique: rowKeys(D.PHYSIQUES), bg: rowKeys(D.BACKGROUNDS),
+    destiny: keys(D.BIRTH_DESTINIES), omen: indices(D.BIRTH_OMENS), synergy: keys(D.BIRTH_SYNERGIES),
+    star: Object.keys(D.CONSTELLATION_BY_KEY), grade: keys(D.BIRTH_GRADES),
+    method: keys(D.CULTIVATION_METHODS), tech: Object.keys(D.TECHNIQUES), move: rowKeys(D.MOVEMENT_ARTS),
+    artifact: rowKeys(D.ARTIFACTS), sect: rowKeys(D.SECTS), dao: rowKeys(D.DAOS),
+    clanrank: indices(D.CLAN_RANKS), noble: indices(D.NOBILITY_RANKS), decree: keys(D.IMPERIAL_DECREES),
+    house: keys(D.RIVAL_CLANS), mortal: keys(D.MORTAL_OCCUPATIONS), region: rowKeys(D.REGIONS), era: rowKeys(D.ERAS),
+    bloodline: keys(D.BLOODLINES), beast: D.SPIRIT_BEASTS.map(name => name.toLowerCase().replace(/[^a-z0-9]+/g, "_")),
+    flame: keys(D.HEAVENLY_FLAMES), insect: keys(D.SPIRIT_INSECTS), pill: rowKeys(D.PILL_RECIPES),
+    talisman: Object.keys(D.TALISMANS), formation: keys([...D.BATTLE_ARRAYS, ...D.ABODE_WARDS]),
+    landmark: keys(D.WORLD_LANDMARKS), saga: Object.keys(Ev.ARC_META),
+  };
+  for (const [kind, ids] of Object.entries(catalogs)) {
+    for (const key of ids) {
+      assert(getCodexEntry(`${kind}:${key}`)?.id === `${kind}:${key}`, `missing ${kind}:${key}`);
+    }
+  }
+
+  const links = parseCodexText("[[guide_body]] or [[realm:0|Start here]]");
+  assert(links[0].label === getCodexEntry("guide_body").title && links[2].label === "Start here", "both wiki syntaxes parse");
+  assert(codexBacklinks("bodyrealm:8").some(entry => entry.id === "guide_body"), "lore links generate backlinks");
+  assert(codexBacklinks("realm:0").some(entry => entry.id === "realm:1"), "fact and body links generate backlinks");
+  for (const term of ["cloud mist sect", "云雾宗", "cultivation", "flicker of talent"]) {
+    assert(searchCodex(term).some(entry => entry.id === (term === "cultivation" ? "guide_cultivation" : "sect:cloudmist")),
+      `Codex search finds ${term}`);
+  }
+  assert(searchCodex("footwork").some(entry => entry.id === "move:windstep"), "search indexes movement tags");
+  assert(codexBacklinks("bloodline:void_star").some(entry => entry.id === "synergy:star_sovereign"),
+    "resonance links include bloodline components");
+  const c = L.bornCharacter(new E.RNG(91), "Reader", null, { rootKey: "heavenly" });
+  c.awakened = true;
+  const method = D.CULTIVATION_METHODS[0].key;
+  c.activeMethod = method;
+  const badges = getCodexEntry(`method:${method}`, c).badges;
+  assert(badges.some(badge => badge.label === "Active") &&
+    badges.some(badge => badge.label.includes(E.methodCompatibility(c, method).label)), "method badges use live player compatibility");
+}
+
 function testPolishInvariants() {
   const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const iconsSrc = readFileSync(new URL("../web/icons.js", import.meta.url), "utf8");
@@ -4756,8 +4825,54 @@ function testCultivationMethodsSystem() {
   assert(!swSrc.includes('"nineheavens-v88"'), "sw.js CACHE bumped for the cultivation-method UI");
 }
 
+function testImperialHeirStanding() {
+  const backgroundKey = "imperial_heir";
+  const royalIndex = D.BACKGROUNDS.findIndex(([key]) => key === "royal");
+  const origin = D.BACKGROUNDS[royalIndex + 1];
+  assert(origin[0] === backgroundKey && origin[6] === 4, "Imperial Heir follows royal with rare roll weight");
+
+  const c = L.bornCharacter(new E.RNG(87531), "Lin Crown", null, { backgroundKey, rootKey: "swordroot" });
+  const clan = E.ensureClan(c);
+  assert(clan.standing >= 360 && D.clanTierOf(clan.standing)[0] === 5 &&
+    clan.hallTier === 4 && clan.wealth === 2500, "the heir starts with a funded Sovereign Dynasty Clan and Citadel");
+  assert(clan.kinsmen.length === 7 && clan.kinsmen.every(kin => kin.clanRank > 0), "the Citadel has a full roster of ranked kin");
+  assert(clan.ancestralTablets.map(tablet => tablet.realm).join() === "8,6,5", "the Citadel honours three storied ancestors");
+  assert(clan.vault.length === 2 && clan.vault.every(item => D.ARTIFACT_BY_KEY[item.key]?.[3] === "Heaven"), "the vault holds two Heaven-grade heirlooms");
+  assert(clan.manuals.includes("azure_cloud") && clan.manuals.includes("flowing_light"), "the dynasty keeps both technique manuals");
+  assert(Object.values(clan.rivalClans).every(rival => rival.rel >= 25), "rival clans respect the dynasty");
+  assert(clan.memberRank === 2 && clan.contribution === 160 && E.clanRankOf(c) === 0, "Deacon privileges respect the clan age gate");
+
+  const nobility = E.ensureNobility(c);
+  assert(nobility.rank === 6 && nobility.imperialBlood && nobility.courtFavor === 110 && nobility.mandate === 55, "the heir holds the Prince-Regent title with imperial blood and mandate");
+  assert(nobility.fiefLocId === c.world.start && W.locById(c, nobility.fiefLocId).type === "city", "the fief is the capital");
+  assert(E.nobilityDragonQiBonus(c).cult > 0 && !E.courtAccess(c).ok, "Dragon Qi flows from birth while the court is age-gated");
+  c.age = D.COURT_MIN_AGE;
+  assert(E.courtAccess(c).ok && E.clanRankOf(c) === 1, "the heir can attend court at fourteen and still awaits Deacon privileges");
+  c.age = E.CLAN_LEADERSHIP_MIN_AGE;
+  assert(E.clanRankOf(c) === 2, "the heir assumes Deacon privileges at sixteen");
+
+  const starter = E.methodOf(c.activeMethod);
+  const canon = D.IMPERIAL_METHOD_KEY;
+  assert(starter.tier === 2 && starter.minRealm === 0 && starter.key === "sword_qi" &&
+    E.methodCompatibility(c, starter.key).usable, "the heir can use a root-adapted Profound starter at Realm 0");
+  assert(clan.methods.includes(starter.key) && clan.methods.includes(canon) && c.cultivationMethods.includes(canon), "the starter and canon are enshrined and the canon is already known");
+  assert(!E.setActiveMethod(c, canon).ok, "the inherited canon respects its realm gate");
+  c.realm = 1;
+  assert(!E.setActiveMethod(c, canon).ok, "the inherited canon remains gated at Realm 1");
+  c.realm = 2;
+  assert(E.setActiveMethod(c, canon).ok, "the heir can switch to the inherited canon at Realm 2");
+
+  const father = c.relationships.find(npc => npc.kin === "Father");
+  const mother = c.relationships.find(npc => npc.kin === "Mother");
+  assert(father?.occupation === "the Imperial Sovereign" && father.realm === 8 && father.geno.imperialBlood, "the father is a sovereign with imperial genetics");
+  assert(mother?.occupation === "the Imperial Consort" && mother.realm === 7 && mother.geno.imperialBlood, "the mother is a consort with imperial genetics");
+  assert(c.bloodline?.key === "azure_dragon" && c.bloodline.rank === 1 && c.birthSynergies.includes("dragon_dynasty"), "the heir has awakened Tier-1 Azure Dragon Blood and the dynasty synergy");
+  assert(["comprehension", "constitution", "soul", "luck", "charm"].every(attr => c[attr] <= 44), "all five birth attributes stay within the first three tiers");
+  assert(Codex.getCodexEntry("bg:imperial_heir")?.cn === "皇储" && Codex.validateCodexLinks().length === 0, "Imperial Heir is indexed and all Codex links resolve");
+}
+
 function testBirthSystemOverhaul() {
-  // 1. Catalog completeness: 24 destinies, 17 backgrounds, 20 omen imprints, 12 roots, 10 synergies
+  // 1. Catalog completeness: 24 destinies, 18 backgrounds, 20 omen imprints, 12 roots, 10 synergies
   assert(D.BIRTH_DESTINIES.length >= 24, `expected >= 24 Innate Destinies, got ${D.BIRTH_DESTINIES.length}`);
   assert(D.BIRTH_OMEN_IMPRINTS.length === D.BIRTH_OMENS.length, "every birth omen has a lasting imprint");
   for (const bg of D.BACKGROUNDS) {
@@ -5292,8 +5407,10 @@ try {
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
-  test("birth system overhaul: 24 destinies, 17 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
+  test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
+  test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
   test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);

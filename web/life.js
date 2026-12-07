@@ -207,6 +207,10 @@ function generateFamily(c, rng) {
   const newKin = (kin, occ, realm, aff) => {
     const n = mkNpc("family", `${surname} ${E.givenName(rng)}`, aff);
     n.kin = kin; n.occupation = occ;
+    if (c.backgroundKey === "imperial_heir" && (kin === "Father" || kin === "Mother")) {
+      n.sex = kin === "Father" ? "male" : "female";
+      n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
+    }
     E.ensureNpcProfile(n, rng, { realm });   // their own root, physique and arts
     return n;
   };
@@ -498,6 +502,7 @@ function makeApi(c, rng) {
 
 /* --------------------------- the awakening ------------------------------- */
 const AWAKEN_SETTING = {
+  imperial_heir: "Within the Immortal Dynasty Citadel, the Grand Preceptor rests a dragon-carved testing-jade on your palm before the ancestral tablets.",
   beggar:    "At the city's public testing-pillar, a bored sect clerk presses a cold jade stone to your grubby palm.",
   temple:    "Before the monastery's bronze incense-burner, the old abbot lays a cool jade testing-stone against your palm.",
   slave:     "In your master's outer courtyard, the steward tests the household's bond-children one by one with a cold jade stone.",
@@ -1053,7 +1058,7 @@ function rawRelationActions(c, npc) {
     acts.push({ id: "askmaster", label: "Ask for cultivation supplies" });
   }
   if (npc.role === "family" && (npc.realm || 0) >= 2) acts.push({ id: "guidance", label: "Seek their guidance" });
-  if (npc.role === "family" && (c.backgroundKey === "noble" || c.backgroundKey === "royal")) acts.push({ id: "askhelp", label: "Ask for resources" });
+  if (npc.role === "family" && ["noble", "royal", "imperial_heir"].includes(c.backgroundKey)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (npc.role === "rival" || npc.role === "friend") acts.push({ id: "spar", label: "Spar" });
   if (npc.role === "companion") {
     if (!npc.married) {

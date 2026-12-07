@@ -1,0 +1,640 @@
+/* The Nine Heavens — Grand Codex (万象典籍) Encyclopedia Lore & Wiki Articles (Gemini).
+ *
+ * Pure narrative & encyclopedic reference data. Inline wiki links use the
+ * syntax [[article_id|Display Label]] (or [[article_id]]), parsed and cross-
+ * linked by web/codex.js together with all auto-generated data.js entries.
+ *
+ * Canonical auto-generated entry ID conventions (built by web/codex.js):
+ *   realm:<0..10>, bodyrealm:<0..8>, root:<key>, physique:<key>, bg:<key>,
+ *   destiny:<key>, omen:<index>, synergy:<key>, star:<key>, grade:<key>,
+ *   method:<key>, tech:<key>, move:<key>, artifact:<key>, sect:<key>,
+ *   dao:<key>, clanrank:<0..4>, noble:<0..7>, decree:<key>, house:<key>,
+ *   mortal:<key>, region:<key>, era:<key>, bloodline:<key>, beast:<key>,
+ *   flame:<key>, insect:<key>, pill:<key>, talisman:<key>, formation:<key>,
+ *   landmark:<key>, saga:<key>.
+ */
+
+export const CODEX_CATEGORIES = [
+  { id: "guides",      name: "Core Guides",          cn: "入门总纲", blurb: "How cultivation, breakthroughs, stats, deeds, and the living cosmos fit together." },
+  { id: "realms",      name: "Realms & Body",        cn: "境界炼体", blurb: "The eleven Qi Realms to Immortal Ascension and the nine Body-Tempering stages." },
+  { id: "birth",       name: "Birth & Destiny",      cn: "天命根骨", blurb: "Spiritual roots, physiques, origins, innate destinies, omens, natal stars, and genetics." },
+  { id: "methods",     name: "Cultivation Methods",  cn: "功法吐纳", blurb: "Breathing styles across five tiers, elemental root affinity, and acquisition routes." },
+  { id: "combat",      name: "Arts & Arms",          cn: "武技兵器", blurb: "Martial techniques, weapon-gated forms, movement arts, and tactical grid combat." },
+  { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The eleven Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
+  { id: "sects",       name: "Great Sects",          cn: "宗门道统", blurb: "The nine great orthodox, neutral, and demonic mountain gates across the realm." },
+  { id: "clans",       name: "Clans & Imperial Court", cn: "世家朝堂", blurb: "Ancestral clan ranks, rival houses, noble peerage, Dragon Qi, and imperial decrees." },
+  { id: "world",       name: "World & Mortals",      cn: "山海凡尘", blurb: "Regions, world eras, mortal trades, landmarks, calamities, and NPC society." },
+  { id: "crafting",    name: "Alchemy & Formations", cn: "丹器阵符", blurb: "Pills, artifacts, weapons, talismans, formations, and cave abode grottos." },
+  { id: "sagas",       name: "Sagas & Legacy",       cn: "奇遇传承", blurb: "Multi-year storylines, Abyssal Chasm, Starfall, Spirit-Wills, and reincarnation." },
+];
+
+export const CODEX_ARTICLES = [
+  /* ============================== Core Guides ============================== */
+  {
+    id: "guide_cultivation",
+    title: "The Immortal Road (Qi Cultivation)",
+    cn: "修仙吐纳",
+    category: "guides",
+    summary: "Drawing heaven-and-earth qi through your spiritual root using a compatible breathing method.",
+    body: [
+      "To walk the orthodox immortal path, a mortal must first pass the [[guide_awakening|Age-6 Awakening]] to reveal their [[guide_roots|Spiritual Root]]. Yet a root alone is only an uncarved channel — without an active [[guide_methods|Cultivation Method]], ambient qi slips through your fingers and all qi cultivation remains sealed.",
+      "Once you circulate a compatible breathing style, your cultivation speed multiplies across your [[guide_roots|Spiritual Root]], [[guide_stats|Comprehension]], [[guide_methods|Method Tier & Root Compatibility]], [[guide_physiques|Physique]], [[guide_sects|Sect]] bonuses, [[guide_abode|Cave Abode]], [[guide_nobility|Dragon Qi]], [[guide_world|World Era]], and [[guide_birth|Birth Destinies]].",
+      "Those born with [[root:none|Mortal Veins]] — or humble youths who have not yet found a breathing manual — are never helpless: [[guide_body|Body Cultivation]] tempers flesh and bone without needing a spiritual root or breathing scripture."
+    ],
+    tips: [
+      "Upgrade your Cultivation Method before your realm outgrows its ceiling — a Mortal primer chokes progress past Foundation Establishment.",
+      "Stacking a Spirit-Vein Cave Abode, an orthodox sect, and a Supreme-Resonance method multiplies cultivation dramatically."
+    ],
+    related: ["guide_methods", "guide_breakthrough", "guide_roots", "guide_body", "guide_deeds", "guide_abode"]
+  },
+  {
+    id: "guide_realms",
+    title: "The Eleven Realms of Ascension",
+    cn: "十一重境",
+    category: "realms",
+    summary: "The complete ladder from Mortal dust through Qi Condensation, Golden Core, and Nascent Soul up to Immortal Ascension.",
+    body: [
+      "Every qi cultivator climbs eleven monumental realms — from [[realm:0|Mortal]] and [[realm:1|Qi Condensation]] through [[realm:2|Foundation Establishment]], [[realm:3|Core Formation]], [[realm:4|Golden Core]], [[realm:5|Nascent Soul]], [[realm:6|Soul Transformation]], [[realm:7|Void Refinement]], [[realm:8|Body Integration]], and [[realm:9|Mahayana]] to [[realm:10|Immortal Ascension]].",
+      "Each realm multiplies combat power, extends your natural lifespan, and unlocks new horizons: [[guide_sects|Great Sects]] open at Realm 1, [[guide_nobility|Court Access for Commoners]] and [[guide_avatars|Soul Avatars]] at Realm 4, [[guide_daos|Eleven Great Daos]] at Realm 5, and [[guide_legacy|Spirit-Will Inheritance]] at Realm 6+."
+    ],
+    tips: [
+      "Tap any individual Realm entry in the Realms & Body category to inspect its exact lifespan ceiling, stage count, and breakthrough threshold."
+    ],
+    related: ["guide_cultivation", "guide_breakthrough", "guide_body", "realm:1", "realm:4", "realm:5", "realm:10"]
+  },
+  {
+    id: "guide_breakthrough",
+    title: "Breakthroughs & Heavenly Tribulation",
+    cn: "破境渡劫",
+    category: "guides",
+    summary: "Crossing realm walls, surviving Heavenly Tribulation from Golden Core upward, and shedding mortal lifespan limits.",
+    body: [
+      "Every [[guide_realms|Qi Realm]] rises through stages until you meet a Realm Wall. Crossing it lengthens your lifespan, raises your combat might, and unlocks deeper systems — [[guide_daos|Great Daos]] at [[realm:5|Nascent Soul]], [[guide_abode|Pocket Grottos]] and [[guide_avatars|Soul Avatars]] from [[realm:4|Golden Core]], and finally [[realm:10|Immortal Ascension]].",
+      "Your breakthrough odds draw on [[guide_stats|Comprehension, Fortune, and Soul Sense]], serenity ([[guide_stats|Happiness]]), Breakthrough Pills, [[guide_abode|Cave Abode]] grade, [[guide_nobility|Dragon Qi]], and your active [[guide_methods|Cultivation Method]] tier and compatibility. Pushing past a low-tier method's realm ceiling imposes bottleneck drag.",
+      "From [[realm:4|Golden Core]] onward, Heaven notices your defiance and sends down a **Heavenly Tribulation (天劫)**. Choose your Tribulation Stance wisely, keep your [[guide_karma|Karma]] clean and your [[guide_dao_heart|Dao Heart]] steady, and clear any Enlightenment Heart-Wall before challenging the lightning."
+    ],
+    tips: [
+      "Overfilling qi past 150% of the stage threshold adds +8% breakthrough odds.",
+      "High-tier Earth, Heaven, and Immortal Cultivation Methods grant a passive breakthrough bonus — and Supreme Compatibility adds another +3%."
+    ],
+    related: ["guide_cultivation", "guide_methods", "guide_dao_heart", "guide_karma", "realm:4", "realm:10"]
+  },
+  {
+    id: "guide_deeds",
+    title: "Deeds, Seasons & Aging Up",
+    cn: "岁时行事",
+    category: "guides",
+    summary: "How yearly Cultivation, Pursuit, and Social deed budgets separate daily action from the turning of years.",
+    body: [
+      "Every year grants three separate deed pools — **Cultivation**, **Pursuit**, and **Social** — three deeds of each. Spending deeds never ages you; you may cultivate, forge pills, visit the market, attend [[guide_nobility|Imperial Court]], or speak with kin freely until your pools are spent.",
+      "Only **Age Up** turns the calendar forward by one year: refreshing all deeds, firing life events and [[guide_sagas|Multi-Year Sagas]], collecting [[guide_clans|Clan]] and [[guide_nobility|Fief]] tributes, advancing [[guide_npc_world|every NPC in the realm]], and drawing you one step closer to your lifespan ceiling."
+    ],
+    tips: [
+      "Spend your Social and Pursuit deeds before aging up — unused deeds do not roll over into the next year.",
+      "Watch your apparent lifespan ratio: breaking through to a higher realm or taking Longevity Pills renews your youth and delays twilight frailty."
+    ],
+    related: ["guide_cultivation", "guide_age_gating", "guide_stats", "guide_npc_world"]
+  },
+  {
+    id: "guide_stats",
+    title: "Core Attributes, Vitals & Standing",
+    cn: "属性命格",
+    category: "guides",
+    summary: "The five innate pillars (Comprehension, Constitution, Soul Sense, Fortune, Charm), vitals, currency, and renown.",
+    body: [
+      "Every cultivator is measured by five core attributes — all born humbly in tiers 1–3 of an 8-tier ladder and honed over decades of discipline:",
+      "**Comprehension (悟性)** accelerates [[guide_cultivation|qi cultivation]], [[guide_breakthrough|breakthroughs]], and [[guide_daos|Dao insight]] (raised by Studying Scriptures). **Constitution (根骨)** drives [[guide_body|Body Cultivation]], battle stamina, and survival (raised by Training the Body). **Soul Sense (神识)** fuels combat qi pools, mental ward, [[guide_crafting|alchemy, forging, and talismans]] (raised by Tempering the Soul).",
+      "**Fortune (气运)** sweetens crits, lucky finds, pill quality, and narrow escapes — rising with righteous [[guide_karma|Karma]] and darkening under sin. **Charm (魅力)** amplifies [[guide_karma|Fame]], ally command, sect recruitment, and [[guide_nobility|Imperial Court]] favor (raised via Refine Your Presence).",
+      "**Vitals & Resources**: **Health** reaching zero is fatal; **Happiness** steadies breakthroughs and wards off heart-demons; **Spirit Stones (灵石)** and **Spirit Herbs (灵草)** power trade, alchemy, and estate growth."
+    ],
+    tips: [
+      "Tap any stat chip, vital bar, or ⓘ row anywhere in the game for a quick hint with a direct link back into this Codex.",
+      "Earning high Fame unlocks grand Monikers (名号) that grant active boons — equip your strongest epithet from your Character Sheet."
+    ],
+    related: ["guide_cultivation", "guide_karma", "guide_body", "guide_crafting", "guide_birth"]
+  },
+  {
+    id: "guide_karma",
+    title: "Karma, Fame, Monikers & Wanted Status",
+    cn: "业力声望",
+    category: "guides",
+    summary: "How righteous merit and blood-soaked sin reshape Fortune, Tribulations, Monikers, and bounty hunters.",
+    body: [
+      "**Karma (业力)** weighs your deeds across the mortal and immortal worlds. Righteous merit raises Fortune, calms Heavenly Tribulations, and wins warm regional sentiment; deep sin attracts demonic whispers, darkens your portrait aura, invites [[guide_dao_heart|Heart-Demon Haze]], and marks you **Wanted** by orthodox bounty hunters.",
+      "**Fame (声望)** measures how widely ten thousand li know your name — from Unknown up to Legendary. Fame amplifies invitations from [[guide_sects|Great Sects]], deepens [[guide_clans|Clan]] prestige, and unlocks **Monikers (名号)** reflecting your deeds, Daos, and alignment."
+    ],
+    tips: [
+      "You can switch your active Moniker anytime in your Character Sheet to tailor its passive boon to cultivation, combat, or renown.",
+      "Walking the demonic path is swift and fierce, but keep Heart-Demon Haze in check or enter the Heart-Demon Crucible before breaking through."
+    ],
+    related: ["guide_stats", "guide_dao_heart", "guide_breakthrough", "guide_sects"]
+  },
+  {
+    id: "guide_body",
+    title: "Body Cultivation (Tempering the Flesh)",
+    cn: "炼体之道",
+    category: "guides",
+    summary: "A parallel martial road needing no spiritual root or breathing manual — the salvation of the rootless.",
+    body: [
+      "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself across nine realms — from [[bodyrealm:1|Skin-Tempering]] up to [[bodyrealm:8|Immortal Sovereign Flesh]].",
+      "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your maximum body realm), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
+      "Even [[guide_npc_world|NPCs]] born rootless with strong body physiques independently temper their flesh and climb body realms."
+    ],
+    tips: [
+      "If you are born humble without a Cultivation Method yet, temper your body early so you stay strong while hunting for your first breathing scroll.",
+      "Body tempering also purges Pill Toxicity from your meridians."
+    ],
+    related: ["guide_cultivation", "guide_physiques", "guide_roots", "bodyrealm:1", "bodyrealm:8"]
+  },
+  {
+    id: "guide_dao_heart",
+    title: "Dao Heart, Heavenly Vows & Heart-Demons",
+    cn: "道心心魔",
+    category: "guides",
+    summary: "Inner resolve, vows sworn before Heaven, and purging Heart-Demon Haze in the Crucible.",
+    body: [
+      "Your **Dao Heart (道心)** is the unshakable center of your will. A firm Dao Heart wards off mental arts in battle, steadies [[guide_breakthrough|Breakthroughs]], and resists demonic temptation.",
+      "Breaking a **Heavenly Vow**, cultivating forbidden or Dark-affinity [[guide_methods|breathing styles]] under ill [[guide_karma|Karma]], or reckless shortcuts accumulates **Heart-Demon Haze (心魔浊气)**. High haze clouds your focus and sabotages breakthroughs. Purge it via Still the Heart, Ancient Pills, calm orthodox breathing methods, or by entering the **Heart-Demon Crucible (斩心魔)** to defeat your own inner shadow."
+    ],
+    tips: [
+      "Calm orthodox breathing methods like Lotus Mind Breath gently ease Heart-Demon Haze every year.",
+      "Clearing the Heart-Demon Crucible purges all accumulated haze and broken-vow stains at once."
+    ],
+    related: ["guide_breakthrough", "guide_karma", "guide_methods", "guide_daos"]
+  },
+  {
+    id: "guide_age_gating",
+    title: "Coming of Age & Social Maturity",
+    cn: "年岁礼法",
+    category: "guides",
+    summary: "Why childhood, youth, and adulthood unlock social actions, court attendance, and clan leadership step by step.",
+    body: [
+      "In *The Nine Heavens*, an infant cannot negotiate loans, duel elders, or command a clan treasury. Both the player and [[guide_npc_world|world NPCs]] obey realistic age thresholds:",
+      "• **Age 0–4**: Toddlers can only babble and bond with immediate family — stranger town interactions stay closed.\n• **Age 5–6**: Seeking elder guidance (5+), the [[guide_awakening|Awakening Ceremony]] (6), sparring, and seeking teachings (6+).\n• **Age 8–12**: Gifting stones and seeking a Master (8+), asking for financial help, taunts, and reconciliation (10+), formal duels and challenges (12+).\n• **Age 14**: Inner Clansman promotion and attending the [[guide_nobility|Imperial Court]].\n• **Age 16–18**: [[guide_clan_ranks|Clan leadership (Deacon+)]], teaching arts or imparting [[guide_methods|Cultivation Methods]], courtship, marriage, and dual cultivation (16+); trying for children (18+)."
+    ],
+    tips: [
+      "Spend ages 0–5 enjoying childhood events and bonding with parents; once you awaken at 6, immediately check whether you possess a Cultivation Method."
+    ],
+    related: ["guide_awakening", "guide_deeds", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
+  },
+  {
+    id: "guide_awakening",
+    title: "The Age-6 Awakening Ceremony",
+    cn: "六岁测灵",
+    category: "guides",
+    summary: "Pressing a child's palm to the testing-stone to unveil their Spiritual Root and open the immortal road.",
+    body: [
+      "Before age six, a child's [[guide_roots|Spiritual Root]] lies veiled beneath mortal fog (unless peeked on the Wheel of Fate). On your sixth birthday, the family brings out the Spirit Testing-Stone: if it shines, the gates of cultivation open; if it stays dull grey, [[guide_body|Body Cultivation]] remains your road.",
+      "Your own [[guide_genetics|children]] automatically undergo their own Awakening Ceremony at age six too, revealing their inherited root, physique, bloodline, and Genetic Potential so you can nurture or impart your [[guide_methods|Cultivation Method]] to them."
+    ],
+    tips: [
+      "After Awakening, visit the Cultivate tab immediately: humble backgrounds start with no Cultivation Method and must acquire one to begin gathering qi."
+    ],
+    related: ["guide_roots", "guide_cultivation", "guide_genetics", "guide_age_gating"]
+  },
+
+  /* ============================ Birth & Destiny ============================ */
+  {
+    id: "guide_birth",
+    title: "Wheel of Fate, Destinies, Omens & Fate Grades",
+    cn: "天命轮回",
+    category: "birth",
+    summary: "How Spiritual Root, Physique, Background, Birth Omen, Natal Star, Innate Destinies, and Birth Resonances weave your fate.",
+    body: [
+      "Every soul entering the Nine Heavens is shaped by seven interlocking pillars on the **Wheel of Fate**: your [[guide_roots|Spiritual Root]], [[guide_physiques|Physique]], [[guide_backgrounds|Origin Background]], **Birth Omen (异象命印)**, **Natal Constellation (生辰星宿)**, 2–3 **Innate Destinies (先天气运)**, and any rare **Birth Resonances (天生共鸣)** triggered when those traits harmonize.",
+      "Together these yield your **Fate Grade (命品)** — Mortal, Earth-Blessed, Heaven-Chosen, Immortal Sovereign, or Chaos-Defying. Every birth modifier is wired directly into live gameplay (cultivation, breakthroughs, formations, talismans, starfall, markets, auctions, clans, dual cultivation, and ally command) without double-stacking.",
+      "Every eight years, when the turning celestial sphere aligns with your **Natal Constellation**, **Natal Star Resonance** activates for the full year — surging cultivation, breakthroughs, crafting, and battle power."
+    ],
+    tips: [
+      "On the Wheel of Fate you can lock your Name or Sex while re-rolling the rest of your destiny, and toggle Divine Spiritual Root to peek past the Age-6 veil.",
+      "Reincarnating with Heavenly Favor gently lifts the rarity of Innate Destinies rolled on future lives."
+    ],
+    related: ["guide_roots", "guide_physiques", "guide_backgrounds", "guide_genetics", "guide_legacy"]
+  },
+  {
+    id: "guide_roots",
+    title: "Spiritual Roots (灵根)",
+    cn: "先天灵根",
+    category: "birth",
+    summary: "The twelve root grades from Mortal Veins to Primordial Chaos — setting cultivation speed, elemental affinities, and root passives.",
+    body: [
+      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots.",
+      "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; and [[root:chaos|Chaos Root]] harmonizes across every law.",
+      "Your root's elements directly govern [[guide_methods_compat|Cultivation Method Compatibility]] — pairing a pure single-element or variant root with its matching Heaven or Immortal canon produces extraordinary velocity."
+    ],
+    tips: [
+      "Chaos Root (0.35% fresh roll) is the pinnacle root overall, able to wield Primordial Chaos Genesis Art at Supreme Resonance.",
+      "Mixed roots (Triple/Quad/False Five) thrive with Five-Element Balanced breathing methods that cycle all phases without waste."
+    ],
+    related: ["guide_methods_compat", "guide_physiques", "guide_genetics", "root:chaos", "root:voidroot", "root:swordroot", "root:none"]
+  },
+  {
+    id: "guide_physiques",
+    title: "Innate Physiques (体质)",
+    cn: "先天体质",
+    category: "birth",
+    summary: "Twelve bodily constitutions governing body cultivation ceilings, qi/soul multipliers, healing, and special battle traits.",
+    body: [
+      "Most mortals are born with an [[physique:ordinary|Ordinary Body]], yet rare souls inherit mythical constitutions such as the [[physique:yang|Nine-Yang Divine Body]], [[physique:yin|Grand-Yin Mystic Body]], [[physique:dao|Innate Dao Embryo]], [[physique:phoenix|Vermilion Phoenix Body]], [[physique:dragon|True Dragon Body]], or [[physique:immortal|Undying Golden Body]].",
+      "Your physique multiplies body, qi, and soul growth, sets your maximum [[guide_body|Body Cultivation]] realm ceiling, and can combine with matching roots, backgrounds, and destinies to awaken rare [[guide_birth|Birth Resonances]]."
+    ],
+    tips: [
+      "For rootless characters, a Body Physique (Iron-Boned, Earth-Titan, Nine-Yang, Phoenix, True Dragon, or Undying Golden Body) lets you climb far higher in Body Cultivation — both as a player and as an NPC."
+    ],
+    related: ["guide_body", "guide_roots", "guide_birth", "physique:dao", "physique:dragon", "physique:immortal"]
+  },
+  {
+    id: "guide_backgrounds",
+    title: "Origin Backgrounds (出身)",
+    cn: "世俗出身",
+    category: "birth",
+    summary: "Eighteen starting origins shaping your wealth, reputation, clan rank, nobility status, and whether you begin with a Cultivation Method.",
+    body: [
+      "Where you are born sets your opening chapter in the Nine Heavens. Institutional and lineage births — [[bg:imperial_heir|Imperial Heir]], [[bg:royal|Imperial Bloodline]], [[bg:noble|Noble Clan]], [[bg:sect|Sect Disciple]], [[bg:demon|Demonic Scion]], [[bg:hermit|Hidden Master's Heir]], [[bg:temple|Temple Foundling]], [[bg:scholar|Scholar House]], [[bg:fallen|Fallen Noble]], and [[bg:physician|Physician's Child]] — begin with a fitting [[guide_methods|Cultivation Method]].",
+      "Humble and unaffiliated births — [[bg:peasant|Peasant]], [[bg:beggar|Orphan]], [[bg:slave|Bond-Slave]], [[bg:hunter|Hunter]], [[bg:nomad|Nomad]], [[bg:corsair|Corsair]], [[bg:merchant|Merchant]], and [[bg:martial|Martial Clan]] — start with **no qi method** and must earn or buy their first breathing scripture after Awakening.",
+      "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] and [[guide_nobility|Nobility & Imperial Blood]]: [[bg:royal|Imperial Bloodline]] begins as Viscount with a Jade-Tile Compound, while the ultra-rare [[bg:imperial_heir|Imperial Heir]] begins as **Prince-Regent** atop a **Max-Tier Sovereign Dynasty Clan** (Immortal Dynasty Citadel) with the dynasty's vaulted heirlooms and the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] awaiting Realm 2."
+    ],
+    tips: [
+      "Humble births can obtain a cheap Mortal Breathing Primer at any town Market, claim their clan's ancestral method, study under a Master, or seize one from a roadside bookstall event."
+    ],
+    related: ["guide_methods", "guide_clans", "guide_nobility", "bg:imperial_heir", "bg:royal", "bg:noble", "bg:peasant"]
+  },
+  {
+    id: "guide_genetics",
+    title: "Genetics, Bloodlines & Heir Succession",
+    cn: "血脉遗传",
+    category: "birth",
+    summary: "How parents pass spiritual roots, physiques, bloodlines, Imperial Blood, destinies, and Genetic Potential to children.",
+    body: [
+      "Every character — player and [[guide_npc_world|NPC]] alike — carries a heritable genome recording root grade, physique, core aptitude genes, ancestral [[guide_daos|Bloodline]], [[guide_nobility|Imperial Blood]], and heritable [[guide_birth|Innate Destinies]].",
+      "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents measurably raise their child's root tier (with a chance for upward mutation!), physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds.",
+      "At age six your children undergo [[guide_awakening|Awakening]]. Once grown, you can impart your active [[guide_methods|Cultivation Method]] directly to them, and when your life concludes, **Heir Succession** passes your clan headship, nobility peerage, bloodline, and methods down to the next generation."
+    ],
+    tips: [
+      "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
+      "World NPC couples also marry and bear children using the same genetic inheritance rules."
+    ],
+    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_legacy", "guide_npc_world"]
+  },
+
+  /* ========================== Cultivation Methods ========================== */
+  {
+    id: "guide_methods",
+    title: "Cultivation Methods & Breathing Styles",
+    cn: "功法吐纳",
+    category: "methods",
+    summary: "Five-tier breathing scriptures required to cultivate qi, governing speed, breakthrough bonuses, and realm ceilings.",
+    body: [
+      "Unlike martial combat [[guide_techniques|Techniques]], a **Cultivation Method / Breathing Style (功法·吐纳法)** is the foundational scripture that draws ambient heaven-and-earth qi into your dantian. **You cannot cultivate qi without an active, compatible method** — only one circulates at a time, though switching between known methods is free.",
+      "Methods span five tiers: **Tier 1 Mortal (凡阶)**, **Tier 2 Profound (玄阶)**, **Tier 3 Earth (地阶)**, **Tier 4 Heaven (天阶)**, and **Tier 5 Immortal (仙阶)**. Higher tiers multiply cultivation speed dramatically, grant passive [[guide_breakthrough|Breakthrough]] bonuses (Earth +2%, Heaven +5%, Immortal +9%), and support higher realms without bottleneck drag.",
+      "**How to Acquire Methods**:\n1. **Join a [[guide_sects|Sect]]** (every sect grants its starter breathing art on entry, and higher sect ranks unlock Earth/Heaven/Immortal canons).\n2. **Town Markets & Treasure Auctions** (affordable Mortal/Profound manuals, Earth manuals in rich cities, and rare Heaven/Immortal auction lots).\n3. **Ancestral [[guide_clans|Clan Hall]]** (claim your clan's ancestral method or enshrined vault manuals).\n4. **[[guide_nobility|Imperial Court]]** (titled peers and Imperial Bloodlines can claim the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]]).\n5. **Ruins, Secret Realms, Masters, Events, and Heirs/Spirit-Wills**."
+    ],
+    tips: [
+      "Always inspect the live Root Compatibility badge before buying a manual at Market or bidding at an Auction.",
+      "Dark-affinity methods gather qi swiftly but tick Heart-Demon Haze if your Karma is negative; calm orthodox methods soothe Haze each year."
+    ],
+    related: ["guide_methods_compat", "guide_cultivation", "guide_breakthrough", "guide_sects", "guide_clans", "guide_nobility"]
+  },
+  {
+    id: "guide_methods_compat",
+    title: "Root Affinity & Method Compatibility",
+    cn: "灵根契合",
+    category: "methods",
+    summary: "How your Spiritual Root's elements interact with a Cultivation Method's affinities — from Supreme Resonance to Incompatible clashes.",
+    body: [
+      "Every [[guide_methods|Cultivation Method]] carries elemental affinities (`Any`, `Balanced` Five-Element, or specific elements like `Metal`, `Wood`, `Water`, `Fire`, `Earth`, `Ice`, `Lightning`, `Wind`, `Dark`, `Void`, or `Chaos`). Comparing your [[guide_roots|Spiritual Root]] against a method yields one of five grades:",
+      "• **Supreme Resonance (天作之合 · ×1.38 + +3% breakthrough)**: Pure single-element, variant-root, or Chaos match (plus extra root-specific bonuses on signature canons).\n• **Harmonious (契合 · ×1.18)**: Your root shares the method's primary element, or a multi-element root runs a Five-Element Balanced method.\n• **Compatible (相容 · ×1.00)**: Universal (`Any`) methods, or nourishing Five-Element generating cycle.\n• **Strained (勉强 · ×0.60)**: Unaligned elements — sluggish qi flow and meridian friction.\n• **Incompatible (相冲 · ×0.00, unusable)**: Rootless cultivators, strict elemental clashes (e.g., pure Ice/Water attempting a strict pure-Fire scripture or vice versa), or non-Chaos roots attempting strict Primordial Chaos arts.",
+      "Cultivators bearing **Imperial Blood** also enjoy a natural +1-step compatibility resonance with Imperial Dragon canons."
+    ],
+    tips: [
+      "A Profound or Earth method at Supreme Resonance (×1.38) often outpaces a higher-tier method that is Strained (×0.60) for your root.",
+      "NPC cultivators follow these exact same compatibility and tier-ceiling rules."
+    ],
+    related: ["guide_methods", "guide_roots", "guide_breakthrough", "method:chaos_genesis", "method:imperial_dragon_canon"]
+  },
+
+  /* ============================ Combat & Weapons =========================== */
+  {
+    id: "guide_techniques",
+    title: "Combat Techniques & Movement Arts",
+    cn: "斗法武技",
+    category: "combat",
+    summary: "Active battle spells, martial arts, sect signatures, custom forged arts, and light-body movement disciplines.",
+    body: [
+      "Combat **Techniques** expand your martial repertoire in both classic duels and [[guide_grid_combat|Tactical Grid Combat]], granting passive attack scaling, elemental strikes, defensive wards, sunder/execute finishers, and sect-exclusive signature arts.",
+      "Drilling techniques raises mastery and hones **Weapon Intent (剑意)**, adding armor pierce and critical precision. High-realm masters can even forge bespoke **Custom Arts** and fuse elemental techniques.",
+      "**Movement Arts (轻功)** speed overland travel across the realm map and boost combat evasion."
+    ],
+    tips: [
+      "Check a technique's required weapon family before purchasing it at Market or learning it from your Sect.",
+      "Unarmed palms, spirit spells, and body arts work bare-handed even without a weapon equipped."
+    ],
+    related: ["guide_weapons", "guide_grid_combat", "guide_sects", "guide_crafting"]
+  },
+  {
+    id: "guide_weapons",
+    title: "Weapon-Gated Arts & Weapon Families",
+    cn: "兵器法诀",
+    category: "combat",
+    summary: "Why sword arts require an equipped Sword, saber arts require a Saber, and how all six weapon families work.",
+    body: [
+      "A sword-mantra spoken with empty hands cannot cut steel. Every weapon artifact belongs to one of six families — **Sword (剑)**, **Saber (刀)**, **Spear (枪)**, **Whip (鞭)**, **Axe (斧)**, or **Scythe (镰)** — visible as a badge in your Armory and at Markets.",
+      "Weapon-gated techniques (such as [[tech:sword_rain|Myriad Sword Rain]], [[tech:flowing_light|Flowing-Light Sword]], [[tech:azure_formation|Azure Sword Formation]], [[tech:heavensword_myriad|Ten-Thousand Swords Return]] requiring a **Sword**; [[tech:heaven_slash|Heaven-Splitting Sabre]] requiring a **Saber**; and [[tech:soul_reap|Soul-Reaping Scythe]] requiring a **Scythe**) are locked in both classic and tactical grid combat unless a matching weapon is equipped.",
+      "This rule applies equally to [[guide_npc_world|NPC enemies]]: an opponent without a sword equipped cannot unleash sword arts against you."
+    ],
+    tips: [
+      "When forging a custom weapon, its name determines its weapon family (or defaults to Sword) — match it to your favourite martial arts.",
+      "Bare-handed palm, seal, and elemental techniques never require a weapon."
+    ],
+    related: ["guide_techniques", "guide_grid_combat", "guide_crafting", "tech:sword_rain", "tech:heaven_slash", "tech:soul_reap"]
+  },
+  {
+    id: "guide_grid_combat",
+    title: "Tactical Grid Combat & Allies",
+    cn: "战阵斗法",
+    category: "combat",
+    summary: "Positioning, terrain hazards, flanking, knockback, Dao domains, battle arrays, and fighting alongside allies.",
+    body: [
+      "Major battles unfold on a tactical hex/square grid featuring elemental terrain, pillars, flame hazards, flanking bonuses, ranged projectiles, and knockback collisions. Your [[guide_techniques|Techniques]] project distinct area shapes (single-target, line, cone, ring, or blast) while respecting [[guide_weapons|Weapon Gates]].",
+      "You need not fight alone: bonded **Spirit Beasts**, **Battle Puppets**, **Soul Avatars**, **Dao Companions**, and **Spirit-Insect Swarms** take the field alongside you, amplified once by ally-command birth modifiers and Battle Arrays."
+    ],
+    tips: [
+      "Knock foes into terrain hazards or pinch them with your Spirit Beast or Soul Avatar for flanking damage.",
+      "Unleash your once-per-battle Bloodline Burst, Dao Domain, or Swarm Strike to swing boss fights and sect wars."
+    ],
+    related: ["guide_techniques", "guide_weapons", "guide_daos", "guide_avatars"]
+  },
+
+  /* ============================ Daos & Arcana ============================== */
+  {
+    id: "guide_daos",
+    title: "The Eleven Great Daos & Bloodlines",
+    cn: "大道血脉",
+    category: "daos",
+    summary: "Comprehending cosmic laws from Nascent Soul upward and awakening dormant Ancestral Bloodlines.",
+    body: [
+      "Upon reaching [[realm:5|Nascent Soul]], the veil lifts on the **Eleven Great Daos** — Fire, Ice, Lightning, Sword, Void, Slaughter, Karma, Life, Space, Time, and Chaos. Comprehending and deepening a Dao through its mastery tiers grants unique battle modifiers, breakthrough scaling, and manifest **Dao Domains** in combat.",
+      "Alongside Daos, ancient **Ancestral Bloodlines (血脉)** can be awakened and purified with Star-Cores or Beast Cores, granting passive cultivation and attack power, a once-per-battle Bloodline Burst, and heritable lineage power for your [[guide_genetics|children]]."
+    ],
+    tips: [
+      "Variant and Chaos roots naturally accelerate Dao insight and bias comprehension toward matching laws.",
+      "Awakening an Ancestral Bloodline lifts the cultivation realm cap of your future descendants."
+    ],
+    related: ["guide_breakthrough", "guide_genetics", "guide_grid_combat", "dao:sword", "dao:time", "dao:chaos"]
+  },
+  {
+    id: "guide_avatars",
+    title: "Spirit Beasts, Swarms, Puppets & Soul Avatars",
+    cn: "灵兽化身",
+    category: "daos",
+    summary: "Raising spirit beasts, cultivating Gu insect swarms, forging battle puppets, and splitting a Soul Avatar.",
+    body: [
+      "High-realm immortals multiply their reach through bound allies: tame **Spirit Beasts** whose traits shape feeding and combat; rear rare **Spirit-Insect Swarms (灵虫)** in your [[guide_abode|Cave Abode]] for alchemy/garden/appraisal boons and a battlefield Swarm Strike; and craft **Battle Puppets** to guard your flanks.",
+      "From [[realm:4|Golden Core]] upward, you may split off a **Soul Avatar (身外化身)** using Spirit Stones and Star-Cores or Nether-Essence — assigning it to Co-Cultivate, Tend Furnace & Fields, Scout the realm, or Fight beside you."
+    ],
+    tips: [
+      "Keep your Spirit Beast well-fed and bonded — high bond unlocks beast-boon synergies and stronger battlefield strikes.",
+      "Pocket Grottos accelerate both Spirit Beast growth and Spirit-Garden herb yields."
+    ],
+    related: ["guide_abode", "guide_grid_combat", "guide_crafting", "guide_abyss"]
+  },
+
+  /* ========================= Institutions & Power ========================== */
+  {
+    id: "guide_sects",
+    title: "Great Sects & Mountain Gates",
+    cn: "九大宗门",
+    category: "sects",
+    summary: "Joining one of the nine sects, earning contribution, learning sect breathing methods and signature arts, or founding your own sect.",
+    body: [
+      "Nine **Great Sects** dominate the cultivation landscape — spanning righteous, neutral, and demonic alignments from the humble [[sect:cloudmist|Cloud Mist Sect]] to elite bastions like [[sect:heavensword|Heavenly Sword Sect]] and [[sect:starforge|Starfall Observatory]].",
+      "Joining any sect immediately imparts its entry [[guide_methods|Cultivation Method]], grants a cultivation speed bonus and yearly stipend, and opens the **Scripture Pavilion** where contribution buys higher-tier breathing canons and sect-exclusive combat [[guide_techniques|Techniques]].",
+      "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect."
+    ],
+    tips: [
+      "Every sect requires at least Realm 1 (Qi Condensation) and a minimum root tier to join — humble mortals must first find a starter breathing method and reach Qi Condensation.",
+      "From Core Disciple onward, sect promotions require passing a trial-by-combat against a rank guardian."
+    ],
+    related: ["guide_methods", "guide_techniques", "guide_clans", "sect:cloudmist", "sect:azure", "sect:heavensword"]
+  },
+  {
+    id: "guide_clans",
+    title: "Ancestral Clans & Rival Houses",
+    cn: "世家宗祠",
+    category: "clans",
+    summary: "Building your generational noble house, upgrading halls, storing heirlooms, mentoring kinsmen, and dealing with rival houses.",
+    body: [
+      "Your **Ancestral Clan (世家)** is a generational pillar that endures across heirs. Inside the **Clan Hall**, you upgrade ancestral compounds, store heirlooms in the Clan Vault, enshrine [[guide_methods|Cultivation Methods]] and combat manuals for descendants, nurture kinsmen, defend against clan crises, and negotiate alliances or marriage pacts with **Rival Noble Houses**.",
+      "Authority inside your house is never handed out for free — it is governed strictly by your [[guide_clan_ranks|Clan Rank]]."
+    ],
+    tips: [
+      "Enshrining a high-tier Cultivation Method in the Clan Hall lets both your kinsmen and your future heirs claim it.",
+      "Your clan's kinsmen and rival-house NPCs actively cultivate, earn contribution, and climb clan ranks alongside you."
+    ],
+    related: ["guide_clan_ranks", "guide_nobility", "guide_genetics", "guide_methods", "guide_npc_world"]
+  },
+  {
+    id: "guide_clan_ranks",
+    title: "Clan Ranks & House Authority",
+    cn: "族中地位",
+    category: "clans",
+    summary: "Climbing from Clansman to Patriarch/Matriarch to unlock the Clan Vault, Treasury, Kinsmen nurturing, Hall upgrades, and Marriage Pacts.",
+    body: [
+      "Every clan enforces a five-tier hierarchy — [[clanrank:0|Clansman]] → [[clanrank:1|Inner Clansman]] → [[clanrank:2|Deacon]] → [[clanrank:3|Elder]] → [[clanrank:4|Patriarch / Matriarch]].",
+      "• **Clansman (Rank 0)**: May remit stones, worship the ancestors, patrol borders, defend against crises, and claim the clan's Tier-1 ancestral breathing method.\n• **Inner Clansman (Rank 1, age 14+)**: Opens the Heirloom Vault, scripture bestowal, enshrined clan methods, and rebuilding the house.\n• **Deacon (Rank 2, age 16+)**: Opens Clan leadership — nurturing kinsmen, drawing treasury stipends, and hosting the Coming-of-Age Trial.\n• **Elder (Rank 3, age 16+)**: Raises Ancestral Hall tiers, recruits Clan Prodigies, enshrines Cultivation Methods, conducts diplomacy, and duels rival champions.\n• **Patriarch / Matriarch (Rank 4, age 16+)**: Seals Marriage Alliances and constructs the Grand Manor and Citadel.",
+      "Earn Clan Contribution by remitting stones, patrolling, worshipping, and aiding house crises, then petition for promotion once you meet the realm, standing, and age thresholds."
+    ],
+    tips: [
+      "Cultivating-house origins (Martial, Fallen, Noble, Royal) start as Inner Clansmen once they reach age 14; heirs who succeed to the house inherit the Patriarch/Matriarch seat."
+    ],
+    related: ["guide_clans", "guide_age_gating", "clanrank:0", "clanrank:2", "clanrank:4"]
+  },
+  {
+    id: "guide_nobility",
+    title: "Nobility, Imperial Blood & The Imperial Court",
+    cn: "爵位朝堂",
+    category: "clans",
+    summary: "Climbing the mortal dynasty's eight-tier peerage alongside sects and clans, taxing fiefs, issuing decrees, and claiming the Dragon Throne.",
+    body: [
+      "Running parallel to [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the mortal dynasty. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
+      "**Imperial Blood (皇族血脉)** — born to [[bg:imperial_heir|Imperial Heir]] or [[bg:royal|Imperial Bloodline]], inherited via [[guide_genetics|Genetics]], or claimed on the Dragon Throne — grants immediate court access (from age 14), starts Royal births as Viscount (and Imperial Heirs as Prince-Regent atop a Sovereign Dynasty Clan), speeds favor and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, grants resonance with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)**.",
+      "Every peerage rank channels **Dragon Qi** into a single-stacked bonus for both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]]. Titled peers govern a **Fief** (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees**, and interact with real [[guide_npc_world|NPC peers and the sitting Imperial Sovereign]] — whom an ambitious Prince-Regent may ultimately succeed or depose."
+    ],
+    tips: [
+      "Commoners without Imperial Blood can still open the palace gates by reaching Golden Core (Realm 4+), becoming State Preceptor (国师), or restoring a Fallen Noble patent.",
+      "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
+    ],
+    related: ["guide_clans", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
+  },
+
+  /* =========================== World & Mortals ============================= */
+  {
+    id: "guide_world",
+    title: "The Living Realm, Biomes & World Eras",
+    cn: "山海天时",
+    category: "world",
+    summary: "Thirty unique locations across five biomes, regional prosperity & unrest, spirit veins, calamities, and turning World Eras.",
+    body: [
+      "The Nine Heavens spans **30 locations across 5 biomes** — from the orthodox [[region:azuredomain|Azure Heartlands]] and herb-rich [[region:cloudmarsh|Misty Cloud Marsh]] to the [[region:frostpeaks|Ten-Thousand Frost Peaks]], deadly [[region:demonwastes|Demon-Haunted Wastes]], and ancient [[region:starfall|Starfall Frontier]]. Each settlement tracks live **Spirit Vein** grade, **Prosperity**, **Unrest**, **Regional Sentiment**, and buildable **World Landmarks**.",
+      "Across the centuries, the cosmos turns through five **World Eras (天时)** — [[era:abundance|Age of Abundance]], [[era:warring|Warring Era]], [[era:demontide|Demon Tide]], [[era:drought|Spiritual Drought]], and [[era:dawn|Dawn of Ascension]] — reshaping qi flow, market prices, calamity tides, and breakthrough odds."
+    ],
+    tips: [
+      "Prosperous settlements stock Tier-3 Earth Cultivation Methods and richer Market goods; high Spirit Veins supercharge Cave Abodes.",
+      "Quelling regional calamities earns vast Karma, Fame, and warm regional sentiment."
+    ],
+    related: ["guide_mortal_world", "guide_abode", "guide_npc_world", "region:azuredomain", "era:abundance", "era:dawn"]
+  },
+  {
+    id: "guide_mortal_world",
+    title: "The Mortal Majority & Rare Cultivators",
+    cn: "凡人众生",
+    category: "world",
+    summary: "Why roughly four in five townsfolk are ordinary mortals practicing fourteen trades while unaffiliated cultivators are genuinely rare.",
+    body: [
+      "Immortals are needles hidden in ten thousand stalks of grass. Outside the mountain gates of the [[guide_sects|Great Sects]] and ancestral estates, roughly **80% of settlement residents are ordinary mortals (凡人)** — farmers, artisans, merchants, weavers, fishers, innkeepers, guards, scribes, herbalists, and magistrates who live out ordinary 60–85 year lifespans without ever touching qi.",
+      "Unaffiliated wandering cultivators are intentionally rare. Mortals are excluded from the Heaven Board, sect feuds, and cultivation duels, and carry clear `Mortal` vs `Cultivator` badges and filters on Location and People screens — though a tiny fraction of mortals carry dormant spiritual roots and may rarely awaken onto the immortal road."
+    ],
+    tips: [
+      "Use the Cultivators / Mortals filter pills inside any Location card to quickly find local cultivators or inspect the mortal populace."
+    ],
+    related: ["guide_world", "guide_npc_world", "guide_nobility", "guide_sects"]
+  },
+  {
+    id: "guide_npc_world",
+    title: "Living NPC Simulation",
+    cn: "众生演道",
+    category: "world",
+    summary: "How every major system — cultivation methods, peerage, clan ranks, weapon gates, marriage, genetics, and destinies — runs for NPCs too.",
+    body: [
+      "The Nine Heavens does not revolve around the player alone. Hundreds of named NPCs across all thirty locations obey the **same rules as you**:",
+      "• **Cultivation Methods & Qi Gate**: Cultivating NPCs practice real breathing styles, scale by root compatibility and tier ceilings, and acquire or upgrade methods through sects, markets, ruins, auctions, and masters.\n• **Nobility & Clan Ranks**: Real NPC Barons through Dukes and a sitting Imperial Sovereign climb the court, draw Dragon Qi, and enter the World Chronicle; rival-house NPCs and your own clan kinsmen earn contribution and rise from Clansman to Patriarch/Matriarch.\n• **Weapons & Combat**: NPC combatants equip real weapons and obey [[guide_weapons|Weapon-Gated Techniques]] in both classic and grid battles.\n• **Families & Genetics**: Married world NPCs bear children using [[guide_genetics|inheritGenome]] who age, awaken at six, and carry forward bloodlines, destinies, and methods; rootless body-physique NPCs advance Body Realms."
+    ],
+    tips: [
+      "Tap any NPC's name anywhere in the game to open their full Dossier — inspecting their active Cultivation Method, equipped Weapon, Peerage, Clan Rank, Body Realm, and Genetic Potential."
+    ],
+    related: ["guide_mortal_world", "guide_methods", "guide_nobility", "guide_clans", "guide_genetics", "guide_weapons"]
+  },
+
+  /* ========================== Crafting & Abodes ============================ */
+  {
+    id: "guide_abode",
+    title: "Cave Abodes, Spirit Gardens & Pocket Grottos",
+    cn: "洞府洞天",
+    category: "crafting",
+    summary: "Claiming a spirit-vein sanctuary for cultivation speed, herb gardens, seclusion, ward arrays, and folded Pocket Grottos.",
+    body: [
+      "Establishing a **Cave Abode (洞府)** on a rich Spirit Vein accelerates [[guide_cultivation|qi cultivation]], boosts [[guide_breakthrough|breakthrough odds]], yields yearly Spirit Stones and Herbs, unlocks **Closed-Door Seclusion**, and lets you raise protective **Ward Formations** and **Spirit Gardens**.",
+      "From [[realm:4|Golden Core]] onward, high-tier abodes can fold space into a **Pocket Grotto (洞天)** — an inner cave-heaven that dilates time for seclusion, accelerates herb harvests and [[guide_avatars|Spirit Beast]] growth, and suppresses enemies in battle."
+    ],
+    tips: [
+      "Pair a Cave Abode on a Grade 4–5 Spirit Vein with a Void Spirit Root or formation-skilled crafter for maximum discounts and speed."
+    ],
+    related: ["guide_cultivation", "guide_crafting", "guide_avatars", "guide_world"]
+  },
+  {
+    id: "guide_crafting",
+    title: "Alchemy, Artifact Forging, Talismans & Formations",
+    cn: "丹器阵符",
+    category: "crafting",
+    summary: "Refining pills and ancient formulas, forging spirit weapons and natal treasures, inscribing talismans, and laying battle arrays.",
+    body: [
+      "Immortal crafts turn raw herbs, ores, and cores into decisive advantages:\n• **Alchemy (炼丹)**: Refine Qi, Healing, Breakthrough, Stat, and Longevity Pills — or unlock lost **Ancient Pill Formulas** and tame **Heavenly Flames** for higher-grade cauldrons. Watch **Pill Toxicity** and purge it with Body Tempering or rest.\n• **Artifact Forging (炼器)**: Forge custom weapons (respecting [[guide_weapons|Weapon Families]]), armor, and treasures, refine grades, awaken **Weapon Spirits**, and bind a **Natal Treasure** to your soul.\n• **Talismans & Formations (符阵)**: Inscribe single-use combat/ward talismans, craft **Battle Arrays**, and reinforce your [[guide_abode|Cave Abode]] wards."
+    ],
+    tips: [
+      "Raising Soul Sense improves success rates across alchemy, forging, and talisman inscription.",
+      "Interactive mini-games (Forge Anvil, Talisman Trace, Bagua Array, Ancient Cauldron) reward precision with bonus yield, quality, and cost discounts."
+    ],
+    related: ["guide_weapons", "guide_abode", "guide_stats", "guide_avatars"]
+  },
+
+  /* ============================ Sagas & Legacy ============================= */
+  {
+    id: "guide_abyss",
+    title: "Abyssal Chasm, Secret Realms & Starfall",
+    cn: "秘境星陨",
+    category: "sagas",
+    summary: "Delving the 9-floor Abyssal Chasm, themed Secret Realms, ancient ruins, and Starfall Meteor Craters.",
+    body: [
+      "Beyond peaceful seclusion lie perilous frontiers of fortune: **Ruins** and themed **Secret Realms** hide ancient jade slips containing Tier 2–5 [[guide_methods|Cultivation Methods]], treasures, and legacies.",
+      "The **Abyssal Chasm (幽冥深渊)** descends nine subterranean floors rich in Nether-Essence (needed for [[guide_avatars|Soul Avatars]]), Spirit Stones, and lost Ancient Pill Formulas. Meanwhile, **Starfall Craters (星陨)** rain down meteoric Star-Cores that temper Ancestral Bloodlines and empower high-tier forging."
+    ],
+    tips: [
+      "Always enter the Abyssal Chasm or high-tier Secret Realms with healing pills, fresh talismans, and a weapon matching your strongest techniques."
+    ],
+    related: ["guide_methods", "guide_avatars", "guide_crafting", "guide_sagas"]
+  },
+  {
+    id: "guide_sagas",
+    title: "Multi-Year Sagas & Branching Chronicles",
+    cn: "奇遇长卷",
+    category: "sagas",
+    summary: "Storylines spanning years or decades whose choices echo across your life and the world's annals.",
+    body: [
+      "Unlike one-off encounters, **Multi-Year Sagas** unfold across three or more dramatic acts spaced over years — from the *Sword-Immortal's Inheritance* and *The Foundling* to *Immortal Court*, *Abyssal Descent*, and *Nine Heavens Ascension*. Your choices in early acts reshape later climaxes, grant unique allies or treasures, and etch your legend into the **World Chronicle**."
+    ],
+    tips: [
+      "Check the Sagas screen inside your Character Sheet / Journal to track active multi-year storylines and see what stage each has reached."
+    ],
+    related: ["guide_abyss", "guide_legacy", "guide_deeds"]
+  },
+  {
+    id: "guide_legacy",
+    title: "Reincarnation, Spirit-Wills & Samsara Vault",
+    cn: "轮回传承",
+    category: "sagas",
+    summary: "Carrying Heavenly Favor, Sealed Spirit-Wills, Cultivation Methods, and Samsara Vault heirlooms into future lives.",
+    body: [
+      "Death or Ascension is never the end of your tale. Every completed life earns **Heavenly Favor (天道眷顾)** that sweetens future [[guide_birth|Wheel of Fate]] rolls and unlocks meta boons.",
+      "High-realm cultivators (Realm 6+) may **Seal a Spirit-Will Inheritance (封印道统)**, leaving behind their Dao echoes, arts, and pinnacle [[guide_methods|Cultivation Method]] for a future incarnation to rediscover. Heirlooms placed in the **Samsara Vault** endure across cycles, while **Heir Succession** lets you continue directly inside the same living world as your [[guide_genetics|child]]."
+    ],
+    tips: [
+      "Before ascending at the Heavenly Gate or reaching twilight age, seal your Spirit-Will and enshrine your best Cultivation Method in your Clan Hall so nothing is lost."
+    ],
+    related: ["guide_birth", "guide_genetics", "guide_clans", "guide_methods"]
+  },
+];
+
+// Every GLOSSARY key in web/ui.js maps directly to a canonical Codex entry ID.
+export const GLOSSARY_TO_CODEX = {
+  age:               "guide_deeds",
+  deeds:             "guide_deeds",
+  cultivationMethod: "guide_methods",
+  cultivation:       "guide_cultivation",
+  power:             "guide_stats",
+  health:            "guide_stats",
+  happiness:         "guide_stats",
+  comprehension:     "guide_stats",
+  constitution:      "guide_stats",
+  soul:              "guide_stats",
+  fortune:           "guide_stats",
+  charm:             "guide_stats",
+  karma:             "guide_karma",
+  fame:              "guide_karma",
+  monikers:          "guide_karma",
+  stones:            "guide_stats",
+  herbs:             "guide_crafting",
+  region:            "guide_world",
+  era:               "guide_world",
+  wanted:            "guide_karma",
+  breakthrough:      "guide_breakthrough",
+  root:              "guide_roots",
+  physique:          "guide_physiques",
+  realm:             "realm:0",
+  abode:             "guide_abode",
+  body:              "guide_body",
+  clanRank:          "guide_clan_ranks",
+  nobility:          "guide_nobility",
+  clan:              "guide_clans",
+  bloodline:         "guide_daos",
+  grotto:            "guide_abode",
+  avatar:            "guide_avatars",
+  weaponIntent:      "guide_techniques",
+  insects:           "guide_avatars",
+  haze:              "guide_dao_heart",
+  abyss:             "guide_abyss",
+  destinies:         "guide_birth",
+  natalStar:         "guide_birth",
+  omen:              "guide_birth",
+  birthGrade:        "guide_birth",
+  birthSynergy:      "guide_birth",
+};
