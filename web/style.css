@@ -2604,3 +2604,78 @@ body::after {
 .synergy-banner .syn-head { font-weight: 700; font-size: .84rem; color: #f6cc70; margin-bottom: 2px; }
 .synergy-banner .syn-head small { font-weight: 400; color: #e2cfa0; }
 .synergy-banner .syn-desc { font-size: .76rem; color: var(--ink); line-height: 1.35; }
+
+/* ---------- Birth overhaul polish: active modifiers, fate locks & birth auras ---------- */
+.birth-mods {
+  margin: 8px 0 4px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: rgba(20,27,44,.55);
+  padding: 4px 8px 6px;
+}
+.birth-mods-h {
+  cursor: pointer;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--gold);
+  padding: 3px 0;
+  list-style-position: inside;
+}
+.birth-mods-h:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+.birth-mods-n {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(230,197,133,.16);
+  color: var(--gold);
+  font-size: .68rem;
+  text-align: center;
+}
+.birth-mod-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.birth-mod-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 600;
+  color: var(--jade);
+  border: 1px solid rgba(116,220,180,.38);
+  background: rgba(116,220,180,.08);
+}
+.birth-mod-pill.natal { color: var(--gold); border-color: rgba(230,197,133,.55); background: rgba(230,197,133,.14); }
+.birth-mod-pill.syn   { color: var(--purple); border-color: rgba(183,155,232,.5); background: rgba(183,155,232,.12); }
+.birth-mod-pill.muted { color: var(--muted); border-color: var(--line2); background: transparent; }
+.birth-mods-veil { margin: 4px 0 0; font-size: .7rem; }
+.fate-turn-n {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  color: var(--gold);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.fate-locks { margin: 6px 0; }
+.fate-locks button { font-size: .78rem; }
+/* Mythic birth auras on the player's dynamic portrait (Imperial Mandate, Atavism, Immortal/Chaos Fate…) */
+.dyn-portrait.pt-birth-aura { --pt-aura: rgba(230,197,133,.55); box-shadow: 0 0 0 1px var(--pt-aura), 0 0 14px 2px var(--pt-aura); }
+.dyn-portrait.pt-aura-violet  { --pt-aura: rgba(183,155,232,.6); }
+.dyn-portrait.pt-aura-crimson { --pt-aura: rgba(226,78,94,.55); }
+.dyn-portrait.pt-aura-jade    { --pt-aura: rgba(116,220,180,.55); }
+.dyn-portrait.pt-aura-warn    { --pt-aura: rgba(236,174,84,.55); }
+.dyn-portrait.pt-aura-element { --pt-aura: color-mix(in srgb, var(--pt-el, #6fd6b3) 55%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .dyn-portrait.pt-birth-aura { animation: birthAuraPulse 4.5s ease-in-out infinite; }
+}
+@keyframes birthAuraPulse {
+  0%, 100% { box-shadow: 0 0 0 1px var(--pt-aura), 0 0 10px 1px var(--pt-aura); }
+  50%      { box-shadow: 0 0 0 1px var(--pt-aura), 0 0 18px 4px var(--pt-aura); }
+}
+@media (max-width: 440px) {
+  .birth-mod-pill { font-size: .64rem; padding: 2px 6px; }
+  .fate-locks button { min-width: 0; font-size: .72rem; }
+}
