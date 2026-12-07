@@ -417,7 +417,258 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
     (1 + sectSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
     eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
     (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus + nobilityDragonQiBonus(c).cult) *
-    Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250);
+    Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250) *
+    cultivationMethodSpeedMult(c);   // the active breathing method (功法), applied exactly once
+}
+/* ---------------- cultivation methods / breathing styles (功法·吐纳法) --------------- *
+ * Qi cultivation needs an owned, active breathing method that your spiritual root
+ * can circulate. Body cultivation never does. The method's speed (tier × root
+ * compatibility) is applied ONCE, inside cultivationSpeed(). */
+const mres = (ok, ...lines) => Object.assign(lines.flat().filter(Boolean), { ok });
+export const methodOf = key => (key && Object.hasOwn(D.CULTIVATION_METHOD_BY_KEY, key)) ? D.CULTIVATION_METHOD_BY_KEY[key] : null;
+export const METHOD_GRADES = {
+  supreme:      { grade: "supreme",      label: "Supreme Resonance", cn: "天作之合", mult: 1.38 },
+  harmonious:   { grade: "harmonious",   label: "Harmonious",        cn: "相生相合", mult: 1.18 },
+  compatible:   { grade: "compatible",   label: "Compatible",        cn: "相容",     mult: 1.00 },
+  strained:     { grade: "strained",     label: "Strained",          cn: "勉强",     mult: 0.60 },
+  incompatible: { grade: "incompatible", label: "Incompatible",      cn: "相冲",     mult: 0.00 },
+};
+const METHOD_GRADE_ORDER = ["incompatible", "strained", "compatible", "harmonious", "supreme"];
+const downgrade = g => METHOD_GRADE_ORDER[Math.max(1, METHOD_GRADE_ORDER.indexOf(g) - 1)];
+// How well a method suits this character's spiritual root.
+export function methodCompatibility(c, methodKey) {
+  const m = methodOf(methodKey);
+  const out = (g, reason) => ({ ...METHOD_GRADES[g], usable: g !== "incompatible", reason });
+  if (!m) return out("incompatible", "No such cultivation method exists.");
+  const root = c?.root;
+  if (!root || root.key === "none") return out("incompatible", "Mortal veins hold no spiritual root — no breathing method can draw qi through them.");
+  const els = Array.isArray(root.elements) ? root.elements : [];
+  const aff = m.affinities || [];
+  const isChaos = root.key === "chaos" || els.includes("Chaos");
+  if (aff.includes("Chaos")) {
+    if (isChaos) return out("supreme", "Chaos answers Chaos — the primordial root drinks this art whole.");
+    if (m.strict) return out("incompatible", "Only a Chaos root survives this art; any other root is torn apart on the first breath.");
+    return out("strained", "Your root can only sip at the edges of primordial chaos.");
+  }
+  if (isChaos) return out("harmonious", "Your Chaos root devours every element — this method bends to it.");
+  if (aff.includes("Any")) return out("compatible", "A universal method — it suits any spiritual root.");
+  const five = els.filter(e => D.ELEMENTS.includes(e)).length;
+  if (aff.includes("Balanced")) {
+    if (five >= 3) return out("harmonious", "Your many-element root cycles through all five phases with ease.");
+    if (five >= 1) return out("compatible", "Your root walks part of the five-phase cycle.");
+    return out("strained", "A variant root finds little to cycle in the five phases.");
+  }
+  const direct = els.filter(e => aff.includes(e));
+  const kin = els.filter(e => !direct.includes(e) && (D.ELEMENT_KIN[e] || []).some(k => aff.includes(k)));
+  const clash = els.some(e => aff.some(a => (D.ELEMENT_CLASH[e] || []).includes(a)));
+  let g, why;
+  if (direct.length) {
+    g = els.length === 1 ? "supreme" : els.length === 2 ? "harmonious" : "compatible";
+    why = els.length === 1 ? `Your pure ${direct[0]} root is exactly what this method was written for.` : `Your ${direct.join("/")} element resonates with this method.`;
+  } else if (kin.length) {
+    g = els.length <= 2 ? "harmonious" : "compatible";
+    why = `Your ${kin.join("/")} root is kindred to this method's ${aff.join("/")}.`;
+  } else if (m.strict) {
+    if (clash) return out("incompatible", `This strict ${aff.join("/")} method clashes violently with your ${els.join("/")} root — circulating it would rupture your meridians.`);
+    return out("strained", `This strict ${aff.join("/")} method resists a root without its element.`);
+  } else {
+    g = clash ? "strained" : "compatible";
+    why = clash ? `Your ${els.join("/")} root works against this method's ${aff.join("/")}.` : "Your root neither aids nor hinders this method.";
+  }
+  if (m.strict && clash && g !== "strained") { g = downgrade(g); why += " (its strictness chafes against your clashing elements)"; }
+  return out(g, why);
+}
+const methodRawMult = (c, m) => m.speedMult * (1 + (m.rootBonus?.[c?.root?.key] || 0)) * methodCompatibility(c, m.key).mult;
+const methodRealmTaper = (c, m) => { const over = (c.realm || 0) - (m.maxRealmHint ?? 10); return over > 0 ? Math.max(0.4, 1 - 0.15 * over) : 1; };
+// Effective speed a method would give this character right now (0 when unusable).
+export const methodEffectiveMult = (c, key) => { const m = methodOf(key); return m ? methodRawMult(c, m) * methodRealmTaper(c, m) : 0; };
+// The best usable method for c among `keys` (optionally only those circulable at c's realm).
+function bestMethodFor(c, keys, needRealm = true) {
+  let best = null, bestV = 0;
+  for (const k of keys) {
+    const m = methodOf(k); if (!m) continue;
+    if (needRealm && (c.realm || 0) < m.minRealm) continue;
+    const v = methodEffectiveMult(c, k);
+    if (v > bestV) { best = k; bestV = v; }
+  }
+  return best;
+}
+const openMethodPool = tier => D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.sectKey).map(m => m.key);
+// The method a background starts with (lineage houses tailor it to the child's root).
+export function backgroundStarterMethod(c) {
+  const key = D.BACKGROUND_STARTER_METHOD[c.backgroundKey];
+  if (!methodOf(key)) return null;
+  if (!D.BACKGROUND_STARTER_ADAPTS.includes(c.backgroundKey) || !c.root || c.root.key === "none") return key;
+  const tier = methodOf(key).tier;
+  const best = bestMethodFor(c, [key, ...openMethodPool(tier)], false);
+  return best && methodEffectiveMult(c, best) > methodEffectiveMult(c, key) ? best : key;
+}
+// Initialise on birth, and migrate legacy saves that were already cultivating.
+export function ensureCultivationMethods(c) {
+  if (!c) return c;
+  const fresh = c.cultivationMethods == null;
+  if (!Array.isArray(c.cultivationMethods)) c.cultivationMethods = [];
+  c.cultivationMethods = [...new Set(c.cultivationMethods.filter(k => methodOf(k)))];
+  if (c.activeMethod === undefined || (c.activeMethod != null && !c.cultivationMethods.includes(c.activeMethod))) c.activeMethod = null;
+  if (fresh) {
+    const starter = backgroundStarterMethod(c);
+    if (starter) c.cultivationMethods.push(starter);
+    // Legacy save already cultivating qi: grant a compatible starter so it isn't stranded.
+    if (c.awakened && ((c.realm || 0) > 0 || (c.qi || 0) > 0) && c.root && c.root.key !== "none") {
+      const usable = c.cultivationMethods.some(k => methodCompatibility(c, k).usable);
+      if (!usable) {
+        const pick = bestMethodFor(c, openMethodPool(1), false) || "mortal_breathing";
+        if (!c.cultivationMethods.includes(pick)) c.cultivationMethods.push(pick);
+        c._methodMigrated = pick;
+      }
+    }
+    if (!c.activeMethod) c.activeMethod = bestMethodFor(c, c.cultivationMethods) || bestMethodFor(c, c.cultivationMethods, false) || c.cultivationMethods[0] || null;
+  }
+  return c;
+}
+export function canCultivateQi(c) {
+  if (!c || !c.alive) return { ok: false, reason: "The dead do not cultivate." };
+  if (!c.awakened) return { ok: false, reason: "Your spiritual root has not yet awakened." };
+  if (!c.root || c.root.key === "none") return { ok: false, reason: "You have no spiritual root — the gate of qi is shut to you. Body cultivation remains open." };
+  if (c.cultivationMethods == null) ensureCultivationMethods(c);
+  const m = methodOf(c.activeMethod);
+  if (!m || !c.cultivationMethods.includes(m.key))
+    return { ok: false, reason: "You know no breathing method (功法) to draw heaven-and-earth qi. Join a sect, buy a manual at a market, ask a master, inherit your clan's scripture or plunder a ruin. (Body cultivation still works.)" };
+  const comp = methodCompatibility(c, m.key);
+  if (!comp.usable) return { ok: false, reason: `The ${m.name} is incompatible with your root: ${comp.reason} Switch to another method.` };
+  return { ok: true, reason: "", method: m, compat: comp };
+}
+// The single multiplier the active method contributes to cultivationSpeed().
+export function cultivationMethodSpeedMult(c) {
+  const chk = canCultivateQi(c);
+  if (!chk.ok) return 0;
+  return methodRawMult(c, chk.method) * methodRealmTaper(c, chk.method);
+}
+export const qiLockReason = c => { const r = canCultivateQi(c); return r.ok ? "" : r.reason; };
+export function learnCultivationMethod(c, key, source = "study") {
+  const m = methodOf(key);
+  if (!m) return mres(false, "No such cultivation method exists.");
+  ensureCultivationMethods(c);
+  if (c.cultivationMethods.includes(key)) return mres(false, `You already know the ${m.name} (${m.cn}).`);
+  c.cultivationMethods.push(key);
+  const comp = methodCompatibility(c, key);
+  note(c, `Obtained the cultivation method ${m.name} (${m.cn}) — ${source}.`);
+  const lines = [`📜 You obtain the ${D.methodTierName(m.tier)} breathing method ${m.name} (${m.cn})! Root compatibility: ${comp.label} (${comp.cn}, ×${comp.mult.toFixed(2)}).`];
+  const cur = methodOf(c.activeMethod);
+  const curOk = cur && methodCompatibility(c, cur.key).usable;
+  if (!curOk && comp.usable && (c.realm || 0) >= m.minRealm) {
+    c.activeMethod = key;
+    lines.push(`You begin circulating the ${m.name} at once — qi stirs in your meridians.`);
+  } else if (curOk && comp.usable && (c.realm || 0) >= m.minRealm && methodEffectiveMult(c, key) > methodEffectiveMult(c, cur.key)) {
+    lines.push(`It would carry you faster than the ${cur.name} — switch methods from Cultivate → Cultivation Method.`);
+  } else if (!comp.usable) lines.push(`But it clashes with your root: ${comp.reason}`);
+  else if ((c.realm || 0) < m.minRealm) lines.push(`Your foundation is too shallow to circulate it until ${D.REALMS[m.minRealm][0]}.`);
+  return mres(true, lines);
+}
+export function setActiveMethod(c, key) {
+  const m = methodOf(key);
+  ensureCultivationMethods(c);
+  if (!m || !c.cultivationMethods.includes(key)) return mres(false, "You do not know that cultivation method.");
+  if (c.activeMethod === key) return mres(false, `You already circulate the ${m.name}.`);
+  const comp = methodCompatibility(c, key);
+  if (!comp.usable) return mres(false, `You cannot circulate the ${m.name}: ${comp.reason}`);
+  if ((c.realm || 0) < m.minRealm) return mres(false, `The ${m.name} demands at least ${D.REALMS[m.minRealm][0]} to circulate safely.`);
+  c.activeMethod = key;
+  note(c, `Switched cultivation method to ${m.name}.`);
+  return mres(true, `☯ You re-route your meridians to circulate the ${m.name} (${m.cn}) — ${comp.label}, ×${methodEffectiveMult(c, key).toFixed(2)} cultivation.`);
+}
+// Every method c owns, with live compatibility (for the switcher UI).
+export function ownedMethods(c) {
+  ensureCultivationMethods(c);
+  return c.cultivationMethods.map(k => ({ key: k, method: methodOf(k), compat: methodCompatibility(c, k), mult: methodEffectiveMult(c, k), active: c.activeMethod === k, realmOk: (c.realm || 0) >= methodOf(k).minRealm }));
+}
+const isRichMarket = loc => !!loc && (loc.type === "city" || (loc.prosperity ?? 50) >= 65);
+export const priceMethod = (c, key) => { const m = methodOf(key); return m ? Math.max(1, Math.round(m.buyPrice * marketMult(c))) : 0; };
+// The open market's manual stalls: Tier 1-2 everywhere, Tier 3 in rich towns.
+export function marketMethods(c) {
+  const rich = isRichMarket(World.currentLoc(c));
+  ensureCultivationMethods(c);
+  return D.CULTIVATION_METHODS.filter(m => !m.sectKey && (m.tier <= 2 || (rich && m.tier === 3)))
+    .map(m => ({ key: m.key, method: m, price: priceMethod(c, m.key), compat: methodCompatibility(c, m.key), mult: methodEffectiveMult(c, m.key), owned: c.cultivationMethods.includes(m.key) }));
+}
+export function buyCultivationMethod(c, key) {
+  const offer = marketMethods(c).find(o => o.key === key);
+  if (!offer) return mres(false, "No stall here sells that cultivation method.");
+  if (offer.owned) return mres(false, `You already know the ${offer.method.name}.`);
+  if (c.spiritStones < offer.price) return mres(false, `You cannot afford the ${offer.method.name} (${offer.price} stones).`);
+  c.spiritStones -= offer.price;
+  return mres(true, `You buy the ${offer.method.name} manual for ${offer.price} stones.`, learnCultivationMethod(c, key, "market"));
+}
+// The sect pavilion's breathing scriptures available to c (starter + rank-gated).
+export function sectMethodOffers(c) {
+  const sm = c.sectKey && D.SECT_METHODS[c.sectKey];
+  if (!sm) return [];
+  ensureCultivationMethods(c);
+  return [[sm.starter, 0, 0], ...sm.scriptures].map(([key, minRank, cost]) => ({
+    key, minRank, cost, method: methodOf(key), compat: methodCompatibility(c, key), mult: methodEffectiveMult(c, key),
+    owned: c.cultivationMethods.includes(key), rankOk: (c.sectRank || 0) >= minRank,
+  })).filter(o => o.method);
+}
+export function learnSectMethod(c, key) {
+  if (!c.sectKey) return mres(false, "You belong to no sect.");
+  const o = sectMethodOffers(c).find(x => x.key === key);
+  if (!o) return mres(false, "Your sect's scripture pavilion holds no such method.");
+  if (o.owned) return mres(false, `You already know the ${o.method.name}.`);
+  if (!o.rankOk) return mres(false, `The ${o.method.name} is entrusted only to ${D.SECT_RANKS[o.minRank][0]} and above.`);
+  if ((c.contribution || 0) < o.cost) return mres(false, `The ${o.method.name} costs ${o.cost} contribution; you have ${c.contribution || 0}.`);
+  c.contribution -= o.cost;
+  return mres(true, `☯ The Scripture Pavilion elder unseals the ${o.method.name} for you${o.cost ? ` (−${o.cost} contribution)` : ""}.`, learnCultivationMethod(c, key, "sect pavilion"));
+}
+// Random method from a ruin/realm/auction: tier scaled by realm and fortune.
+export function rollMethodDrop(c, rng, minTier = 2, maxTier = 5, element = null) {
+  ensureCultivationMethods(c);
+  let tier = 2 + Math.floor((c.realm || 0) / 3) + (rng.random() < 0.15 + (c.luck || 0) / 600 ? 1 : 0);
+  tier = clamp(tier, minTier, maxTier);
+  for (let t = tier; t >= minTier; t--) {
+    const pool = D.CULTIVATION_METHODS.filter(m => m.tier === t && !c.cultivationMethods.includes(m.key));
+    if (!pool.length) continue;
+    const pref = pool.filter(m => (element && m.affinities.includes(element)) || methodCompatibility(c, m.key).mult >= 1);
+    return rng.choice(pref.length && rng.random() < 0.7 ? pref : pool).key;
+  }
+  return null;
+}
+// Clan Hall scriptures: the ancestral (Tier 1) method + methods enshrined by elders.
+export function claimClanMethod(c, key = null) {
+  const clan = ensureClan(c);
+  const target = key || clan.ancestralMethod;
+  const m = methodOf(target);
+  if (!m) return mres(false, "The clan's scripture shelf holds no such method.");
+  ensureCultivationMethods(c);
+  if (c.cultivationMethods.includes(target)) return mres(false, `You already know the ${m.name}.`);
+  if (target === clan.ancestralMethod) {
+    if (!canClanAction(c, "claim_method")) return mres(false, `Clan rank too low: ${clanActionLockReason(c, "claim_method")}.`);
+  } else {
+    if (!clan.methods.includes(target)) return mres(false, "That method has not been enshrined in the Clan Hall.");
+    if (!canClanAction(c, "claim_enshrined_method")) return mres(false, `Clan rank too low to study enshrined scriptures: ${clanActionLockReason(c, "claim_enshrined_method")}.`);
+  }
+  return mres(true, `Before the ancestral tablets you are handed the clan's ${m.name} (${m.cn}).`, learnCultivationMethod(c, target, "clan hall"));
+}
+export function enshrineClanMethod(c, key) {
+  const clan = ensureClan(c);
+  const m = methodOf(key);
+  ensureCultivationMethods(c);
+  if (!m || !c.cultivationMethods.includes(key)) return mres(false, "You can only enshrine a method you know.");
+  if (!canClanAction(c, "enshrine_method")) return mres(false, `Clan rank too low: ${clanActionLockReason(c, "enshrine_method")}.`);
+  if (key === clan.ancestralMethod || clan.methods.includes(key)) return mres(false, `The ${m.name} is already kept in the Clan Hall.`);
+  clan.methods.push(key);
+  creditClan(clan, 3 * m.tier, 5 * m.tier);
+  note(c, `Enshrined the ${m.name} in the Clan Hall.`);
+  return mres(true, `✦ You copy the ${m.name} (${m.cn}) onto jade and enshrine it in the Clan Hall — inner clansmen may now study it. (+${3 * m.tier} clan standing)`);
+}
+// A grown heir / reborn soul carries methods forward (owned list + active).
+export function inheritCultivationMethods(c, keys, preferActive = null) {
+  ensureCultivationMethods(c);
+  for (const k of keys || []) if (methodOf(k) && !c.cultivationMethods.includes(k)) c.cultivationMethods.push(k);
+  const curOk = methodOf(c.activeMethod) && methodCompatibility(c, c.activeMethod).usable;
+  if (preferActive && c.cultivationMethods.includes(preferActive) && methodCompatibility(c, preferActive).usable && (c.realm || 0) >= methodOf(preferActive).minRealm
+      && (!curOk || methodEffectiveMult(c, preferActive) >= methodEffectiveMult(c, c.activeMethod))) c.activeMethod = preferActive;
+  else if (!curOk) c.activeMethod = bestMethodFor(c, c.cultivationMethods) || c.activeMethod;
+  return c;
 }
 // Martial might from body cultivation — its own power base, independent of qi
 // realm, so a body cultivator (even rootless) can grow truly strong.
@@ -644,6 +895,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensureCosmos(c.world);
   ensurePopulation(c, rng);
   syncUnifiedNpcs(c);
+  ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
   ensureNobility(c);
   seedWorldEchoes(c);
@@ -880,6 +1132,7 @@ export function generateCharacter(rng, name, opts = {}) {
       return world;
     },
   });
+  c.cultivationMethods = null; ensureCultivationMethods(c);   // background starter breathing method (or none)
   c.clan = null; ensureClan(c);
   if (clanStandingBonus > 0 && c.clan) c.clan.standing += clanStandingBonus;
   c.nobility = birthNobility(c);
@@ -1835,6 +2088,13 @@ export function reincarnate(old, rng, name) {
   recomputeMaxAge(c);
   recomputeMaxHp(c);
   note(c, `A soul reborn (rebirth #${c.reincarnationCount}), dimly recalling a past life that reached ${realmName(old)}.`);
+  // The reborn soul remembers the rhythm of its old breathing method; a sealed
+  // spirit-will carries every scripture it ever circulated across the river.
+  if (Array.isArray(old.cultivationMethods) && old.cultivationMethods.length) {
+    const carriedMethods = old.spiritWillSealed ? old.cultivationMethods : [old.activeMethod].filter(Boolean);
+    inheritCultivationMethods(c, carriedMethods, old.activeMethod);
+    if (carriedMethods.length) note(c, `A past life's breathing rhythm still lingers: ${carriedMethods.map(k => methodOf(k)?.name).filter(Boolean).join(", ")}.`);
+  }
   // A reborn soul may still grasp one signature treasure from a past life.
   ensureEquipment(old);
   const carried = D.ARTIFACT_BY_KEY[old.equippedArtifact] ? old.equippedArtifact : null;
@@ -1858,6 +2118,8 @@ const atRealmWall = c => c.stage >= realmStages(c) - 1;
 export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined) {
   const msgs = [];
   if (!c.alive) return msgs;
+  const gate = canCultivateQi(c);
+  if (!gate.ok) return [`⊘ ${gate.reason}`];
   let pillMult = 1.0;
   if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   const epiphany = rng.random() < (c.luck / 1500.0 + c.comprehension / 4000.0);
@@ -1876,6 +2138,8 @@ export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined
 export function cultivate(c, rng, years = 1, usePill = false) {
   const msgs = [];
   if (!c.alive) return ["You are dead. The dao is closed to you."];
+  const gate = canCultivateQi(c);
+  if (!gate.ok) return [`⊘ ${gate.reason}`];
   let pillMult = 1.0;
   if (usePill && consumePill(c, "qi")) { pillMult = 2.5; msgs.push("You swallow a Qi-Gathering Pill; warmth floods your meridians."); }
   for (let i = 0; i < years; i++) {
@@ -2199,7 +2463,11 @@ function evRuin(c, rng) {
   }
   if (rng.random() < 0.45 + c.luck / 300.0 + (omen ? 0.15 : 0) + (ally ? 0.1 : 0) || disarmRuinHazard(c, rng)) {
     const roll = rng.random();
-    if (roll < 0.25) {
+    const methodDrop = roll < 0.25 && rng.random() < 0.45 ? rollMethodDrop(c, rng, 2, 5, regionElement(c)) : null;
+    if (methodDrop) {
+      msgs.push("  Sealed in a jade coffer, a breathing scripture survives the ages:");
+      pushAll(msgs, learnCultivationMethod(c, methodDrop, "ancient ruin"));
+    } else if (roll < 0.25) {
       const unknown = Object.keys(D.TECHNIQUES).filter(k => !c.techniques.includes(k));
       if (unknown.length) {
         const tech = rng.choice(unknown);
@@ -2246,7 +2514,10 @@ function evAuction(c, rng) {
   return ["You pass a bustling cultivator market but cannot afford a thing."];
 }
 function evInsight(c, rng) {
-  if (rng.random() < 0.4 + c.comprehension / 400.0) { c.qi += qiToNext(c) * rng.uniform(0.2, 0.6); return ["Watching a waterfall, you grasp a sliver of the dao. Your qi surges."]; }
+  if (rng.random() < 0.4 + c.comprehension / 400.0) {
+    if (!canCultivateQi(c).ok) { c.comprehension = Math.min(160, c.comprehension + 1); return ["Watching a waterfall, you grasp a sliver of the dao — but with no breathing method to draw it in, it settles only as insight. (+1 Comprehension)"]; }
+    c.qi += qiToNext(c) * rng.uniform(0.2, 0.6); return ["Watching a waterfall, you grasp a sliver of the dao. Your qi surges."];
+  }
   return ["You meditate by a waterfall, but enlightenment does not come today."];
 }
 function evNothing(c, rng) {
@@ -2868,6 +3139,9 @@ export function enrollInSect(c, sectKey, rank = 0, opts = {}) {
     }
   }
   note(c, `Joined the ${sect[1]} as ${D.withIndef(grade[0])}.`);
+  // Every sect hands a new disciple its entry breathing style.
+  const starter = D.SECT_METHODS[sectKey]?.starter;
+  if (starter) { ensureCultivationMethods(c); if (!c.cultivationMethods.includes(starter)) learnCultivationMethod(c, starter, `${sect[1]} entry`); }
   return true;
 }
 export function attemptJoin(c, rng, sectKey) {
@@ -2879,8 +3153,14 @@ export function attemptJoin(c, rng, sectKey) {
   const msgs = [`You present yourself to the ${sect[1]} for assessment... [${Math.floor(chance * 100)}% chance]`];
   if (rng.random() <= chance) {
     const recommended = hasRecommendation(c, sectKey);
+    ensureCultivationMethods(c);
+    const starter = D.SECT_METHODS[sectKey]?.starter, hadStarter = c.cultivationMethods.includes(starter);
     enrollInSect(c, sectKey);
     msgs.push(`☯ Accepted! You don the robes of the ${sect[1]}.`);
+    if (starter && !hadStarter && c.cultivationMethods.includes(starter)) {
+      const sm = methodOf(starter), comp = methodCompatibility(c, starter);
+      msgs.push(`📜 The outer-court elder hands you the sect's entry breathing style: ${sm.name} (${sm.cn}) — ${comp.label}.${c.activeMethod === starter ? " You begin circulating it at once." : ""}`);
+    }
     if (recommended) msgs.push("The gate elder honours your jade recommendation token and grants you 25 contribution.");
     if (sect[2] === "demonic") msgs.push("  The righteous world now eyes you with suspicion.");
     pushAll(msgs, maybeTakeMaster(c, rng));
@@ -3495,7 +3775,14 @@ function withMaster(c, npc, rng) {
   const teachable = (npc.techniques || []).filter(k => k !== "basic_breathing" && !c.techniques.includes(k));
   if (npc.affinity > 40 && rng.random() < 0.5) { const g = rng.randint(2, 7); c.comprehension = Math.min(160, c.comprehension + g); msgs.push(`  Their pointers sharpen your insight.`); }
   else if (teachable.length && rng.random() < 0.35) { const t = rng.choice(teachable); c.techniques.push(t); msgs.push(`  Master imparts one of their own arts: ${D.TECHNIQUES[t][0]}!`); }
-  else { c.qi += qiToNext(c) * rng.uniform(0.2, 0.5); msgs.push("  Guided meditation under their eye refines your qi."); }
+  else if (canCultivateQi(c).ok) { c.qi += qiToNext(c) * rng.uniform(0.2, 0.5); msgs.push("  Guided meditation under their eye refines your qi."); }
+  else if (c.awakened && c.root && c.root.key !== "none") {
+    // A master will not leave a rooted disciple without a breathing method.
+    const pick = D.CULTIVATION_METHODS.filter(m => m.tier <= 2 && (!m.sectKey || m.sectKey === npc.sectKey) && !(c.cultivationMethods || []).includes(m.key) && methodCompatibility(c, m.key).usable)
+      .sort((a, b) => methodEffectiveMult(c, b.key) - methodEffectiveMult(c, a.key))[0];
+    if (pick) { msgs.push("  Seeing you breathe like a mortal, your master imparts a breathing method:"); pushAll(msgs, learnCultivationMethod(c, pick.key, `taught by ${npc.name}`)); }
+    else { c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Your master drills your posture and breathing."); }
+  } else { c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Your master drills your posture and breathing."); }
   return msgs;
 }
 function withRival(c, npc, rng) {
@@ -3783,6 +4070,13 @@ export function tickGatherings(c, rng) {
       const minimum = Math.round(priceTreasure(c, key) * 0.7);
       return { key, minimum, ceiling: Math.ceil(minimum * rng.uniform(1.05, 1.55)), attempts: 0, sold: false };
     }) : [];
+    if (type.key === "auction") {
+      const mk = rollMethodDrop(c, rng, 3, 5);
+      if (mk) {
+        const minimum = Math.round(D.CULTIVATION_METHOD_BY_KEY[mk].buyPrice * 0.8);
+        lots.push({ key: mk, kind: "method", minimum, ceiling: Math.ceil(minimum * rng.uniform(1.05, 1.55)), attempts: 0, sold: false });
+      }
+    }
     world.gatherings.push({
       id, type: type.key, locId: loc.id, name: type.name, announceAge: c.age,
       startAge, endAge: startAge + type.duration, hostSect: loc.controlSect || loc.sectKey || null,
@@ -3834,9 +4128,10 @@ export function bidAtAuction(c, key, bid, rng) {
   const rival = centennialAttendees(c, g).find(n => n.realm >= c.realm - 1);
   if (rival && !c.pendingAuctionAmbush && rng.random() < 0.35)
     c.pendingAuctionAmbush = {
-      nid: rival.nid, locId: g.locId, key, rivalName: rival.name, lotName: artifactMeta(c, key)?.[1],
+      nid: rival.nid, locId: g.locId, key, rivalName: rival.name, lotName: lot.kind === "method" ? methodOf(key)?.name : artifactMeta(c, key)?.[1],
     };
   satisfyEnlightenment(c, 4);
+  if (lot.kind === "method") return [`The gavel falls — the scripture is yours for ${bid} stones.`, ...learnCultivationMethod(c, key, "auction")];
   return acquireArtifact(c, key);
 }
 
@@ -4389,6 +4684,14 @@ export function ensureClan(c) {
   }
   clan.memberRank = clamp(clan.memberRank, 0, D.CLAN_RANKS.length - 1);
   if (!Number.isFinite(clan.contribution)) clan.contribution = 0;
+  // Clan scriptures: a Tier-1 ancestral breathing method + methods enshrined by elders.
+  if (!methodOf(clan.ancestralMethod)) {
+    const lineage = ["noble", "royal", "fallen", "martial"].includes(c.backgroundKey);
+    clan.ancestralMethod = lineage && c.root && c.root.key !== "none"
+      ? (bestMethodFor(c, openMethodPool(1), false) || "five_phase_circulation") : lineage ? "five_phase_circulation" : "mortal_breathing";
+  }
+  if (!Array.isArray(clan.methods)) clan.methods = [];
+  clan.methods = clan.methods.filter(k => methodOf(k));
   return clan;
 }
 
@@ -4396,7 +4699,7 @@ export function ensureClan(c) {
 // The minimum clan rank each clan action demands (see D.CLAN_RANKS).
 export const CLAN_ACTION_MIN_RANK = {
   remit: 0, worship: 0, patrol: 0, defend: 0, crisis_personal: 0,
-  rebuild: 1, bestow_manual: 1, vault: 1,
+  rebuild: 1, bestow_manual: 1, vault: 1, claim_method: 0, claim_enshrined_method: 1, enshrine_method: 3,
   nurtureKinsman: 2, drawClanTreasury: 2, hostClanAwakening: 2, crisis_retainers: 2,
   upgradeClanHall: 3, recruitClanProdigy: 3, clanDiplomacy: 3, resolveClanDuel: 3,
   marriage_pact: 4, hallTier3: 4,
@@ -5124,7 +5427,9 @@ export function sealSpiritWill(c, message = "") {
   if (c.spiritWillSealed) return ["Your spirit will is already sealed."];
   c.spiritWillSealed = true;
   c.willMessage = message.trim();
-  return ["You seal a fragment of your spirit will for a future life."];
+  const carried = (c.cultivationMethods || []).map(k => methodOf(k)?.name).filter(Boolean);
+  return ["You seal a fragment of your spirit will for a future life.",
+    ...(carried.length ? [`Your breathing methods (${carried.join(", ")}) are woven into the seal — your next life will remember them.`] : [])];
 }
 
 export function seedWorldEchoes(c) {
@@ -5158,7 +5463,9 @@ export function conquerPastEcho(c, id, rng) {
     c.techniques.push(art.key);
   }
   Meta.unlock("past_will");
-  return [`✦ Your Dao-heart stands firm and overcomes the ancient will of ${echo.name} (前世道统)!`, ...(echo.willMessage ? [`  「${echo.willMessage}」`] : []),
+  const echoMethods = [];
+  for (const k of echo.cultivationMethods || []) if (methodOf(k) && !(c.cultivationMethods || []).includes(k)) echoMethods.push(...learnCultivationMethod(c, k, `past-life echo of ${echo.name}`));
+  return [`✦ Your Dao-heart stands firm and overcomes the ancient will of ${echo.name} (前世道统)!`, ...(echo.willMessage ? [`  「${echo.willMessage}」`] : []), ...echoMethods,
     ...satisfyEnlightenment(c, 6), ...satisfyEnlightenment(c, 8)];
 }
 
@@ -5169,6 +5476,7 @@ export function recordLifeEcho(c) {
     name, realm, age, ascended, abode, daos, customTechs, natalTreasure, spiritWillSealed, willMessage,
     epithet: activeEpithet(c)?.text || "", abodeName: c.abode ? World.locById(c, c.abodeLocation)?.name : "",
     weaponSpirit: c.weaponSpirit ? { ...c.weaponSpirit } : null,
+    cultivationMethods: (c.cultivationMethods || []).slice(), activeMethod: c.activeMethod || null,
   });
 }
 
@@ -5581,13 +5889,19 @@ export function fuseTechniques(c, rng, techA, techB, customName) {
 }
 
 /* ------------------------ realm atlas and ancient steles ---------------- */
-export function recordRealmClear(c, themeKey) {
+export function recordRealmClear(c, themeKey, rng = null, methodChance = 0.4) {
   if (!Object.hasOwn(D.SECRET_REALM_BY_KEY, themeKey)) return [];
   const atlas = c.realmAtlas ||= {};
   atlas[themeKey] = (atlas[themeKey] || 0) + 1;
   const theme = D.SECRET_REALM_BY_KEY[themeKey];
   const stele = theme.element === "Fire" ? "stele_flame" : theme.element === "Metal" ? "stele_sword" : "stele_puppet";
-  return [`You ink the ley-lines of ${theme.name} into your Ruin Atlas (秘境堪舆).`, ...grantSteleFragment(c, stele, 1)];
+  const out = [`You ink the ley-lines of ${theme.name} into your Ruin Atlas (秘境堪舆).`, ...grantSteleFragment(c, stele, 1)];
+  // A realm's heart sometimes guards a lost breathing scripture (Tier 2-5).
+  if (rng && rng.random() < methodChance) {
+    const key = rollMethodDrop(c, rng, 2, 5, theme.element || null);
+    if (key) out.push(`At the realm's heart, a scripture-stele glows with circulating runes.`, ...learnCultivationMethod(c, key, `secret realm: ${theme.name}`));
+  }
+  return out;
 }
 
 export function grantSteleFragment(c, steleKey, n = 1) {
@@ -6475,6 +6789,7 @@ export function dualCultivate(c, npc, rng = new RNG()) {
   if (!c.alive || !npc?.alive || !(npc.married || npc.role === "companion") ||
       !c.relationships?.includes(npc))
     return celestialResult(false, "Dual cultivation requires a living Dao companion.");
+  { const gate = canCultivateQi(c); if (!gate.ok) return celestialResult(false, `Dual cultivation entwines qi — ${gate.reason}`); }
   if (c.lastDualCultivationAge === c.age)
     return celestialResult(false, "You may cultivate with a companion once each year.");
   const resonance = Math.min(5, companionResonanceOf(c, npc) + 1);

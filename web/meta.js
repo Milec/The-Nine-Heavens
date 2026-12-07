@@ -106,6 +106,9 @@ export function recordEcho(echo) {
     weaponSpirit: echo.weaponSpirit || null,
     spiritWillSealed: !!echo.spiritWillSealed,
     willMessage: echo.willMessage || "",
+    // Breathing methods (功法) the past life circulated — reclaimed by conquering its echo.
+    cultivationMethods: Array.isArray(echo.cultivationMethods) ? echo.cultivationMethods.filter(k => typeof k === "string").slice(0, 4) : [],
+    activeMethod: typeof echo.activeMethod === "string" ? echo.activeMethod : null,
     createdAt: Date.now(),
   };
   M.echoes.unshift(entry);
