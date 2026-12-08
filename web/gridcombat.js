@@ -102,7 +102,7 @@ function buildPlayerUnit(c, S, startHpFrac) {
     hp: S.maxHp * (clampN(startHpFrac ?? clampN((c.hp ?? c.maxHp) / c.maxHp, 0.25, 1), 0.1, 1)), maxHp: S.maxHp,
     qi: S.maxQi, maxQi: S.maxQi,
     atk: S.atk, mitig: S.mitig, crit: S.crit, dodge: S.dodge,
-    element: S.element, rootElements: S.rootElements, attune: S.attune,
+    element: S.element, rootElements: S.rootElements, attune: S.attune, lightAttunement: S.lightAttunement,
     equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce, weaponExecBonus: S.weaponExecBonus,
     healBonus: S.healBonus, vsDemon: S.vsDemon, burnImmune: S.burnImmune,
     mentalResist: S.mentalResist, daoMods: S.daoMods,
@@ -494,9 +494,9 @@ function dealHit(B, att, def, skill, lines, spirit) {
   const mm = att.ref ? C.masteryMultiplier(att.ref, skill) : 1;
   const effRes = skillElementEffect(B, att, def, skill);
   const { skEls, skEl, matchup, mult, label } = effRes;
-  const attuned = skEls.length > 0 && att.rootElements && skEls.some(e => att.rootElements.includes(e));
+  const { attuned, multiplier: affinityMult } = C.attackAttunement(att, skEls);
   const demonBonus = (att.vsDemon && att.side !== "enemy" && demonFoe(def)) ? (1 + att.vsDemon) : 1;
-  let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * domainAtk * (1 + resonance) * (attuned ? 1 + att.attune : 1);
+  let base = att.atk * (skill.dmg || 0) * statusAtkMult(att) * mm * demonBonus * domainAtk * (1 + resonance) * affinityMult;
   const executes = skill.execute && def.hp <= def.maxHp * 0.30;
   if (executes) base *= skill.execute;
   const finishingEdge = att === B.player && def.side === "enemy" && def.hp < def.maxHp * 0.35 && att.weaponExecBonus > 0;

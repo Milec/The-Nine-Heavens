@@ -134,7 +134,7 @@ function rootElementSamples(key) {
     case "voidroot": return [["Void"]];
     case "variant": return D.VARIANT_ELEMENTS.map(e => [e]);
     case "chaos": return [["Chaos"]];
-    case "heavenly_jade": return [["Light"]];
+    case "heavenly_jade": return [D.HEAVENLY_JADE_ELEMENTS];
     default: return [];
   }
 }
@@ -235,7 +235,7 @@ for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
   const methods = bestMethodsForRoot(key);
   const syns = synergiesWith(`root:${key}`);
   const els = rootElementSamples(key);
-  const elText = key === "true_five" ? "all five elements, in balance" :
+  const elText = key === "heavenly_jade" ? "all elements, with enhanced Light attunement" : key === "true_five" ? "all five elements, in balance" :
     key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
     els.length === 1 ? `${els[0].join("")}` : `${els[0].length} of the five elements, rolled at birth`;
   const availability = weight ? `${chance} roll` : "Earned at Indestructible God-Body";

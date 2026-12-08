@@ -31,6 +31,7 @@ export const VARIANT_ELEMENTS =
 
 // [key, display, multiplier, comprehensionBonus, weight, blurb]
 export const ALL_ELEMENTS = [...ELEMENTS, ...VARIANT_ELEMENTS];
+export const HEAVENLY_JADE_ELEMENTS = ["Light", ...ALL_ELEMENTS.filter(element => element !== "Light")];
 
 export const ROOT_TYPES = [
   ["none", "Mortal Veins (无灵根)", 0.15, -5, 500000,
@@ -58,7 +59,7 @@ export const ROOT_TYPES = [
   ["chaos", "Chaos Root (混沌灵根)", 5.00, 22, 2,
     "A once-in-a-millennium talent. This primordial root devours all elements."],
   ["heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
-    "A primordial root of Light, as powerful as Chaos. Its bearer is born with righteous karma."],
+    "A righteous primordial root as powerful as Chaos, with every affinity and a special mastery of Light."],
 ];
 
 const heavenlyRoot = ROOT_TYPES.find(row => row[0] === "heavenly");
@@ -1858,7 +1859,7 @@ export const ROOT_EFFECTS = {
   thunderroot: { tribSoften: 0.12, critBonus: 0.05, daoBias: ["thunder"], desc: "Heavenly Thunder kinship: −12% tribulation fury, +5% crit, Thunder Dao affinity." },
   iceroot:     { hazeMult: 0.80, breakBonus: 0.03, daoBias: ["dream"], desc: "Profound Ice clarity: −20% Heart-Demon Haze & +3% calmer breakthroughs." },
   voidroot:    { daoInsightBonus: 0.10, dodgeBonus: 0.05, grottoDisc: 0.10, daoBias: ["void", "space"], desc: "Void resonance: +10% Dao insight, +5% dodge, −10% Grotto/Abode costs." },
-  heavenly_jade: { ...primordialRootEffects, startKarma: 40, desc: "Primordial Light: +12% Dao insight, +4% breakthroughs, +5% cultivation, and at least 40 starting Karma." },
+  heavenly_jade: { ...primordialRootEffects, startKarma: 40, lightAttunement: 0.15, desc: "All elemental affinities, with +15 percentage points of attack attunement for Light arts. Also grants +12% Dao insight, +4% breakthroughs, +5% cultivation, and at least 40 starting Karma." },
   chaos:       { ...primordialRootEffects, desc: "Primordial Chaos harmony: +12% Dao insight across all laws & +4% breakthroughs." },
 };
 

@@ -1130,6 +1130,8 @@ function openCultivate(tab = "Cultivate") {
         const matchups = c.root.elements.map(e => { const m = C.elementMatchup(e); return m && (m.strong || m.weak) ? `${e} (▲${m.strong || "—"} ▼${m.weak || "—"})` : `${e} (exotic ▲all)`; }).join(", ");
         const plural = c.root.elements.length > 1;
         w.appendChild(el("p", "note", `Element${plural ? "s" : ""}: ${matchups}. Your arts of ${plural ? "these elements" : "this element"} strike +${attune}% (attuned) and you resist ${plural ? "them" : "it"}. ▲ strong vs · ▼ weak vs.`));
+        const lightBonus = D.ROOT_EFFECTS[c.root.key]?.lightAttunement;
+        if (lightBonus) w.appendChild(el("p", "note", `Light arts gain an extra ${Math.round(lightBonus * 100)} percentage points of attack attunement.`));
       }
       const brew = E.activeBrewEffects(c);
       if (brew.key) {

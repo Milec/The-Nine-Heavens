@@ -95,7 +95,7 @@ ROOT_TYPES = [
     ("chaos",    "Chaos Root (混沌灵根)",         5.00, 22,   2,
      "A once-in-a-millennium talent. This primordial root devours all elements."),
     ("heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
-     "A primordial root of Light, as powerful as Chaos, with righteous birth karma."),
+     "A righteous primordial root as powerful as Chaos, with every affinity and a special mastery of Light."),
 ]
 
 

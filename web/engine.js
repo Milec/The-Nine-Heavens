@@ -832,7 +832,7 @@ function rollRoot(rng, forcedKey) {
   else if (key === "voidroot") elements = ["Void"];
   else if (key === "variant") elements = [rng.choice(D.VARIANT_ELEMENTS)];
   else if (key === "chaos") elements = ["Chaos"];
-  else if (key === "heavenly_jade") elements = ["Light"];
+  else if (key === "heavenly_jade") elements = D.HEAVENLY_JADE_ELEMENTS.slice();
   const mult = Math.round(mult0 * rng.uniform(0.9, 1.12) * 1000) / 1000;
   return { key, display, multiplier: mult, comprehensionBonus: comp, elements, blurb };
 }
@@ -966,6 +966,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensurePopulation(c, rng);
   migrateImperialBirth(c, legacyCapital);
   awakenTrueFiveRoot(c);
+  if (c.root?.key === "heavenly_jade") c.root.elements = D.HEAVENLY_JADE_ELEMENTS.slice();
   ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
   ensureNobility(c);
@@ -1505,8 +1506,11 @@ export function npcGeneticSpeed(npc) {
 }
 export function npcRootElements(npc, rng = null) {
   if (!npc) return [];
-  if (Array.isArray(npc.rootElements)) return npc.rootElements;
   const rootKey = npc.geno?.rootKey || "waste";
+  if (rootKey === "heavenly_jade" && npc.rootElements?.length !== D.HEAVENLY_JADE_ELEMENTS.length) {
+    return (npc.rootElements = D.HEAVENLY_JADE_ELEMENTS.slice());
+  }
+  if (Array.isArray(npc.rootElements)) return npc.rootElements;
   if (rootKey === "none") return (npc.rootElements = []);
   if (!rng) return npc.element ? [npc.element] : [];
   const key = Object.hasOwn(D.ROOT_TIER, rootKey) ? rootKey : "waste";

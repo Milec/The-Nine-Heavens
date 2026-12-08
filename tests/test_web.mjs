@@ -361,8 +361,27 @@ function testJadeDragonFoundation() {
   const body = make("none", "jade_dragon");
   const both = make("heavenly_jade", "jade_dragon");
   const chaos = make("chaos", "ordinary");
-  assert(root.root.multiplier === chaos.root.multiplier && root.root.elements[0] === "Light",
-    "Heavenly Jade matches Chaos power with a Light affinity");
+  assert(root.root.multiplier === chaos.root.multiplier && root.root.elements[0] === "Light" &&
+    D.ALL_ELEMENTS.every(element => root.root.elements.includes(element)),
+    "Heavenly Jade matches Chaos power and has every affinity, with Light primary");
+  root.awakened = true;
+  const stats = C.playerCombatStats(root);
+  const fire = C.attackAttunement(stats, ["Fire"]);
+  const light = C.attackAttunement(stats, ["Light"]);
+  const fused = C.attackAttunement(stats, ["Fire", "Light"]);
+  assert(fire.attuned && light.attuned && Math.abs(light.multiplier - fire.multiplier - 0.15) < 1e-9,
+    "Light attacks get 15 extra percentage points of attunement");
+  assert(fused.multiplier === light.multiplier, "mixed Light arts get the bonus once");
+  const rng = new E.RNG(705);
+  const enemy = C.makeEnemy(root, rng, {});
+  assert(C.createBattle(root, enemy, rng).player.lightAttunement === 0.15 &&
+    G.createGridBattle(root, { enemies: [enemy] }, rng).player.lightAttunement === 0.15,
+    "classic and grid battles both carry the Light bonus");
+  root.root.elements = ["Light"];
+  E.migrateSave(root, rng);
+  assert(root.root.elements.length === D.ALL_ELEMENTS.length, "existing Heavenly Jade saves gain all affinities");
+  const oldNpc = { geno: { rootKey: "heavenly_jade" }, rootElements: ["Light"] };
+  assert(E.npcRootElements(oldNpc).length === D.ALL_ELEMENTS.length, "existing Jade NPCs gain all affinities");
   assert(root.karma >= 40 && root.karma - chaos.karma >= 40, "Heavenly Jade starts with righteous karma");
   assert(E.methodCompatibility(root, "chaos_genesis").grade === E.methodCompatibility(chaos, "chaos_genesis").grade,
     "both primordial roots can circulate equally demanding methods");
