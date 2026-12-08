@@ -293,7 +293,7 @@ def _roll_root(rng: random.Random) -> SpiritualRoot:
     elif key == "chaos":
         elements = ["Chaos"]
     elif key == "heavenly_jade":
-        elements = ["Light"]
+        elements = list(dict.fromkeys(["Light"] + data.ELEMENTS + data.VARIANT_ELEMENTS))
     # A little spread on the multiplier so two heavenly roots aren't identical.
     mult = round(mult * rng.uniform(0.9, 1.12), 3)
     return SpiritualRoot(key, display, mult, comp, elements, blurb)

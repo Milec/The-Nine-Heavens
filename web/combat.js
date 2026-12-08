@@ -354,6 +354,14 @@ function equippedArtifactKeys(c) {
 // two combat modes can never drift apart.
 const activeEpithetBoon = c => D.EPITHET_BOONS[c.activeEpithetId || E.activeEpithet?.(c)?.id];
 
+// Each hit receives one ordinary attunement bonus, plus the Light bonus
+// if the attack carries Light (including techniques with fused elements).
+export function attackAttunement(attacker, elements) {
+  const attuned = elements.some(element => attacker.rootElements?.includes(element));
+  const lightBonus = elements.includes("Light") ? (attacker.lightAttunement || 0) : 0;
+  return { attuned, multiplier: attuned ? 1 + attacker.attune + lightBonus : 1 };
+}
+
 export function playerCombatStats(c) {
   const boon = activeEpithetBoon(c);
   const ph = D.physEffect(c);                       // ongoing physique effects
@@ -425,6 +433,7 @@ export function playerCombatStats(c) {
     // A tempered Dao Heart shrugs off mind-afflictions (stun/weaken) in battle.
     mentalResist: clampN(E.mentalResist(c) + dm.mentalResist, 0, 1),
     element: rootEls.length ? rootEls[0] : null, rootElements: rootEls, attune,
+    lightAttunement: c.awakened ? (D.ROOT_EFFECTS[c.root?.key]?.lightAttunement || 0) : 0,
     daoShieldFrac: dm.shield || 0, daoRegen: dm.regen || 0, daoMods: dm,
   };
 }
@@ -441,7 +450,7 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
     equipLifesteal: S.equipLifesteal, daoPierce: S.daoPierce,
     healBonus: S.healBonus, vsDemon: S.vsDemon, burnImmune: S.burnImmune,
     mentalResist: S.mentalResist, daoMods: S.daoMods,
-    element: S.element, rootElements: S.rootElements, attune: S.attune,
+    element: S.element, rootElements: S.rootElements, attune: S.attune, lightAttunement: S.lightAttunement,
     shield: 0, statuses: [], beast: E.beastPower(c),
     beastElement: (c.beast && c.beast.alive) ? (c.beast.element || null) : null,
     beastBond: (c.beast && c.beast.alive) ? (c.beast.bond != null ? c.beast.bond : 50) : 0,
@@ -656,8 +665,8 @@ function resolveSkill(B, att, def, skill, lines) {
     if (def.hp <= 0) break;
     const skEls = Array.isArray(skill.elements) && skill.elements.length ? skill.elements : (skill.element || att.element ? [skill.element || att.element] : []);
     const skEl = skEls[0] || null;
-    const attuned = skEls.length > 0 && att.rootElements && skEls.some(e => att.rootElements.includes(e));
-    let base = att.atk * skill.dmg * statusAtkMult(att) * mm * demonBonus * (1 + resonance) * (attuned ? 1 + att.attune : 1);
+    const { attuned, multiplier: affinityMult } = attackAttunement(att, skEls);
+    let base = att.atk * skill.dmg * statusAtkMult(att) * mm * demonBonus * (1 + resonance) * affinityMult;
     // Execute: a reaping art falls catastrophically on a foe near death.
     const exec = skill.execute && def.hp <= def.maxHp * 0.30;
     if (exec) base *= skill.execute;
