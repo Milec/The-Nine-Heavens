@@ -1304,6 +1304,16 @@ body::after {
   border-radius: 999px;
   font: 700 .82rem var(--font-body);
 }
+.game-seg button { min-width: 0; overflow-wrap: anywhere; }
+/* Wide segmented bars (5–6 tabs, e.g. Court · Pavilion · Offices · Fief · Decrees · Chronicle)
+   fold into a tidy 3-column grid before the labels get cramped. */
+@media (max-width: 640px) {
+  .game-seg[data-count="5"], .game-seg[data-count="6"] { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Romance Preference on the opening title card */
+.title-orientation { margin-top: 10px; text-align: left; }
+.title-orientation .section-h { margin: 4px 0 6px; font-size: .78rem; }
+.title-orientation .seg { margin-bottom: 4px; }
 .pursuits-location {
   display: flex;
   align-items: center;
@@ -2582,6 +2592,8 @@ body::after {
   .seg button { flex: 1 1 44%; padding: 8px 6px; font-size: .74rem; }
   .game-seg { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); gap: 5px; }
   .game-seg button { min-height: 36px; padding: 6px 5px; font-size: .74rem; line-height: 1.15; }
+  .game-seg[data-count="5"], .game-seg[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .game-seg[data-count="5"] button, .game-seg[data-count="6"] button { min-height: 44px; font-size: .76rem; }
   .mg-bagua-ring { width: 204px; height: 204px; }
   .mg-bagua-node { width: 46px; height: 46px; }
 }

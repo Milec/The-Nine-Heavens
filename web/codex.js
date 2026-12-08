@@ -64,6 +64,7 @@ const KIND_LABEL = {
   clanrank: "Clan Rank", noble: "Noble Rank", decree: "Imperial Decree", house: "Noble House", mortal: "Mortal Trade",
   region: "Region", era: "World Era", bloodline: "Bloodline", beast: "Spirit Beast", flame: "Heavenly Flame", insect: "Spirit Insect",
   pill: "Pill Recipe", talisman: "Talisman", formation: "Formation", landmark: "Landmark", saga: "Saga",
+  clanhall: "Clan Hall", commission: "Imperial Commission", supply: "Armory Supply", office: "Court Office",
 };
 export const CODEX_KIND_LABEL = KIND_LABEL;
 
@@ -533,6 +534,104 @@ for (const h of D.RIVAL_CLANS) {
     related: ["guide_clans", `region:${h.biome}`], tags: ["house", "clan", h.element.toLowerCase(), h.style] });
 }
 
+/* --- Clan Halls (宗祠) · Imperial Commissions · Armory Supplies · Court Offices --- */
+const HALL_RANK = E.CLAN_ACTION_MIN_RANK || {};
+const clanRankName = r => D.CLAN_RANKS[r]?.name || `Rank ${r}`;
+D.CLAN_HALLS.forEach(h => {
+  const speed = D.CLAN_HALL_SPEED[h.tier] || 0, brk = D.CLAN_HALL_BREAK[h.tier] || 0;
+  const needRank = h.tier >= 3 ? (HALL_RANK.hallTier3 ?? 4) : (HALL_RANK.upgradeClanHall ?? 3);
+  const body = [h.blurb,
+    `Clan Hall tier ${h.tier} of ${D.CLAN_HALLS.length - 1} (${L("guide_clans", "Clans & Ancestral Halls")}). ${h.cost ? `Raised for ${num(h.cost)} spirit stones (clan treasury first, then your own purse) by a ${L(`clanrank:${needRank}`, clanRankName(needRank))} or higher (${L("guide_clan_ranks", "Clan Ranks")}).` : "Every house begins here."}`,
+    `**Ancestral Spirit-Array (宗祠灵阵):** ${speed ? `${pct(speed)} cultivation speed and ${pct(brk)} breakthrough chance for every kinsman who cultivates beneath its tablets — including you.` : "too weak yet to stir the tablets' qi; raise the hall to wake the array."}`,
+    `Heirloom Vault holds ${h.vaultCap} treasure${h.vaultCap === 1 ? "" : "s"}; houses up to ${h.maxKinsmen} kinsmen; ${h.standingYr ? `+${h.standingYr} house standing each year` : "no yearly standing"}; ${h.bloodlineBonus ? `${pct(h.bloodlineBonus)} bloodline tempering` : "no bloodline tempering"}.`];
+  if (h.tier === D.CLAN_HALLS.length - 1) body.push(`The Citadel doubles as an imperial cultivation site: members of the ${L("guide_nobility", "Imperial Court")} may run the Dragon-Vein Pool and Academy at their own clan seat instead of travelling to the Capital. Heirs of the dynasty (${L("bg:imperial_heir", "Imperial Heir")}) are raised toward it.`);
+  body.push(`Halls: ${D.CLAN_HALLS.map(x => (x.tier === h.tier ? `**${x.name}**` : L(`clanhall:${x.tier}`, x.name))).join(" → ")}.`);
+  add({ id: `clanhall:${h.tier}`, title: h.name, cn: h.cn, category: "clans",
+    summary: `Tier ${h.tier} hall · ${pct(speed)} cultivation · ${pct(brk)} breakthrough · vault ${h.vaultCap} · ${h.maxKinsmen} kinsmen.`, body,
+    facts: [["Tier", h.tier], ["Cost", h.cost ? `${num(h.cost)} stones` : "—"], ["Spirit-Array speed", pct(speed)], ["Breakthrough", pct(brk)],
+      ["Vault cap", h.vaultCap], ["Kinsmen cap", h.maxKinsmen], ["Standing / yr", h.standingYr ? `+${h.standingYr}` : "—"], ["Bloodline", pct(h.bloodlineBonus)],
+      ["Raised by", h.cost ? L(`clanrank:${needRank}`, clanRankName(needRank)) : "—"]],
+    related: ["guide_clans", "guide_clan_ranks", h.tier > 0 ? `clanhall:${h.tier - 1}` : null, h.tier < D.CLAN_HALLS.length - 1 ? `clanhall:${h.tier + 1}` : null,
+      h.tier === D.CLAN_HALLS.length - 1 ? "guide_nobility" : null],
+    tags: ["clan", "hall", "ancestral", "spirit-array", "citadel"], order: h.tier });
+});
+const J = D.IMPERIAL_SERVICE_JOIN || {};
+for (const m of D.IMPERIAL_COMMISSIONS) {
+  const gains = [`+${m.favor} court favour`, `+${m.mandate} mandate`, m.stones ? `+${m.stones} spirit stones` : "", m.herbs ? `+${m.herbs} herbs` : "",
+    m.pills ? `+${m.pills} Qi pill${m.pills > 1 ? "s" : ""}` : "", m.qi ? `+${Math.round(m.qi * 100)}% of a realm's qi` : "", m.reputation ? `+${m.reputation} Fame` : ""].filter(Boolean);
+  add({ id: `commission:${m.key}`, title: m.name, cn: m.cn, category: "clans", summary: m.blurb,
+    body: [m.blurb,
+      `An **Imperial Commission (皇命差事)** run from the Pavilion of the ${L("guide_nobility", "Imperial Court")} for one Pursuit deed. Open to Imperial Retainers (age ${J.minAge ?? D.COURT_MIN_AGE}+), titled peers (${L("noble:1", D.NOBILITY_RANKS[1].name)} and up) and those of ${L("bg:royal", "Imperial Blood")}.`,
+      `Requires age ${m.minAge} and ${L(`realm:${m.minRealm}`, D.REALMS[m.minRealm][0])}${m.bloodOk ? " — Imperial Blood may skip the realm gate" : ""}. Rewards: ${gains.join(", ")}${m.unrest ? `; capital unrest ${m.unrest}` : ""}.`,
+      `Spend the favour at the Imperial Armory: ${D.IMPERIAL_SUPPLIES.map(x => L(`supply:${x.key}`, x.name)).join(", ")}.`],
+    facts: [["Min age", m.minAge], ["Min realm", L(`realm:${m.minRealm}`, D.REALMS[m.minRealm][0])], ["Court favour", `+${m.favor}`], ["Mandate", `+${m.mandate}`],
+      ["Spirit stones", m.stones ? `+${m.stones}` : "—"], ["Unrest", m.unrest || "—"], ["Fame", m.reputation ? `+${m.reputation}` : "—"], ["Imperial Blood", m.bloodOk ? "Skips realm gate" : "—"]],
+    related: ["guide_nobility", "office:marshal", ...D.IMPERIAL_SUPPLIES.map(x => `supply:${x.key}`)],
+    tags: ["commission", "court", "imperial", "service", "pavilion", "favour"] });
+}
+for (const sp of D.IMPERIAL_SUPPLIES) {
+  const reward = sp.kind === "kit" ? `+${sp.stones} spirit stones and +${sp.herbs} spirit herbs`
+    : sp.kind === "technique" ? `an unowned Tier ${(sp.tiers || []).join("–")} technique`
+    : sp.kind === "method" ? `a Profound (玄阶) ${L("guide_methods", "Cultivation Method")} suited to your root`
+    : sp.kind === "break" ? `+${sp.amount} Breakthrough Pill` : `+${sp.amount} Qi-Gathering Pills`;
+  add({ id: `supply:${sp.key}`, title: sp.name, cn: sp.cn, category: "clans", summary: sp.blurb,
+    body: [sp.blurb,
+      `Issued by the **Imperial Armory (御库)** of the ${L("guide_nobility", "Imperial Court")} for ${sp.cost} court favour to Retainers, peers and Imperial Blood. Grants ${reward}.`,
+      `**Delivery:** collected in person at the Imperial Capital — or sent by imperial courier anywhere in the realm to a ${L("noble:2", D.NOBILITY_RANKS[2].name)} or higher, or to one of ${L("bg:royal", "Imperial Blood")}.`,
+      `Favour is earned through ${D.IMPERIAL_COMMISSIONS.map(x => L(`commission:${x.key}`, x.name)).join(", ")}.`],
+    facts: [["Favour cost", sp.cost], ["Grants", reward], ["Delivery", `Capital · courier for ${L("noble:2", D.NOBILITY_RANKS[2].name)}+`]],
+    related: ["guide_nobility", "noble:2", ...D.IMPERIAL_COMMISSIONS.map(x => `commission:${x.key}`)],
+    tags: ["supply", "armory", "court", "imperial", "favour"] });
+}
+const OFFICE_LORE = {
+  sovereign:  { cn: "天子", text: "Seated upon the Dragon Throne, the Sovereign commands the dynasty's Dragon Qi, holds court, keeps the Imperial Treasury and bestows peerages.",
+    path: () => `Held by whoever sits the throne — ${L(`noble:7`, D.NOBILITY_RANKS[7].name)} is the peak of the peerage. A player may ascend through succession or a claim pressed by an ${L("noble:6", D.NOBILITY_RANKS[6].name)}.`, related: ["noble:7", "office:heir"] },
+  heir:       { cn: "储君", text: "The acknowledged successor, schooled in statecraft and shadowed by every faction at court.",
+    path: () => `Filled by a living claimant: the ${L("bg:imperial_heir", "Imperial Heir")} or a ${L("bg:royal", "Imperial Blood")} cultivator, or a ${L("noble:6", D.NOBILITY_RANKS[6].name)} of the court. When the throne falls empty, the Heir is first in line.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
+  chancellor: { cn: "丞相", text: "Head of the ministries, the Grand Chancellor balances revenue, tribute and the endless petitions of the provinces.",
+    path: () => `Appointed from the court's own officials or great peers (${L("noble:4", D.NOBILITY_RANKS[4].name)}+ outside the imperial kin).`, related: ["noble:4", "office:censor"] },
+  marshal:    { cn: "大将军", text: "Commander of the Imperial Banners; the Marshal rides against rebels and keeps the prefectures quiet.",
+    path: () => `Appointed from the court's officials or great peers (${L("noble:4", D.NOBILITY_RANKS[4].name)}+). The Marshal's banners lead ${L("commission:suppress_rebels", "Suppress the Rebel Bands")}.`, related: ["noble:4", "commission:suppress_rebels"] },
+  preceptor:  { cn: "国师", text: "The State Preceptor is the throne's cultivator-advisor, reading omens and guarding the dynasty's dragon vein.",
+    path: () => `A player who serves as State Preceptor holds this office in person; otherwise the court appoints from its officials or great peers. Linked to ${L("commission:guard_dragon_vein", "Guard the Dragon Vein")}.`, related: ["commission:guard_dragon_vein", "noble:4"] },
+  censor:     { cn: "御史", text: "Eyes of the throne: the Censor impeaches corrupt officials and scouts promising non-imperial prodigies for Court Service.",
+    path: () => `Appointed from the court's officials or great peers (${L("noble:4", D.NOBILITY_RANKS[4].name)}+). Prodigies the Censor scouts may run ${L("commission:patrol_wards", "Imperial Commissions")}.`, related: ["noble:4", "commission:patrol_wards"] },
+};
+Object.entries(E.COURT_OFFICES || {}).forEach(([key, title], i) => {
+  const o = OFFICE_LORE[key] || { cn: "", text: `${title} of the Imperial Court.`, path: () => "", related: [] };
+  add({ id: `office:${key}`, title, cn: o.cn, category: "clans", summary: o.text,
+    body: [o.text,
+      `One of the six physical **Court Offices (朝廷官职)** of the ${L("guide_nobility", "Imperial Court")}. Its holder is stationed at the Imperial Capital and appears there on the World Map; a holder you befriend, court or wed keeps the office — your bond waits beneath the court robes (${L("guide_romance", "Romance")}).`,
+      o.path(),
+      `Offices: ${Object.entries(E.COURT_OFFICES).map(([k, t]) => (k === key ? `**${t}**` : L(`office:${k}`, t))).join(" · ")}.`],
+    facts: [["Office", title], ["Stationed", "Imperial Capital"], ["Order", `${i + 1} of ${Object.keys(E.COURT_OFFICES).length}`]],
+    related: ["guide_nobility", ...o.related, "guide_romance"], tags: ["office", "court", "imperial", "official"], order: i });
+});
+// Cross-links: the peerage ladder points at offices, commissions & supplies; the
+// Imperial Heir origin points at the Citadel and the throne's offices.
+for (const r of D.NOBILITY_RANKS) {
+  const e = ENTRIES.get(`noble:${r.rank}`);
+  if (!e) continue;
+  const extra = [];
+  if (r.rank === 0) extra.push(`Commoners reach the court through Imperial Service: run ${L(`commission:${D.IMPERIAL_COMMISSIONS[0].key}`, "Imperial Commissions")} and draw on the ${L(`supply:${D.IMPERIAL_SUPPLIES[0].key}`, "Imperial Armory")}.`);
+  if (r.rank === 2) extra.push(`From this rank the ${L(`supply:${D.IMPERIAL_SUPPLIES[0].key}`, "Imperial Armory")} sends supplies by imperial courier.`);
+  if (r.rank >= 4 && r.rank <= 5) extra.push(`Eligible for appointment to the ${L("office:chancellor", "Grand Chancellor")}, ${L("office:marshal", "Imperial Marshal")}, ${L("office:preceptor", "State Preceptor")} or ${L("office:censor", "Imperial Censor")} seats.`);
+  if (r.rank === 6) extra.push(`The traditional rank of the ${L("office:heir", "Imperial Heir")}.`);
+  if (r.rank === 7) extra.push(`Holds the ${L("office:sovereign", "Imperial Sovereign")} office; a dynasty's ${L(`clanhall:${D.CLAN_HALLS.length - 1}`, D.CLAN_HALLS[D.CLAN_HALLS.length - 1].name)} becomes a second seat of power.`);
+  e.body.push(...extra);
+  e.related = [...new Set([...e.related,
+    r.rank <= 2 ? `commission:${D.IMPERIAL_COMMISSIONS[0].key}` : null, r.rank >= 2 ? `supply:${D.IMPERIAL_SUPPLIES[0].key}` : null,
+    r.rank >= 4 && r.rank <= 5 ? "office:chancellor" : null, r.rank === 6 ? "office:heir" : null, r.rank === 7 ? "office:sovereign" : null].filter(Boolean))];
+}
+{
+  const heir = ENTRIES.get("bg:imperial_heir");
+  if (heir) {
+    const top = D.CLAN_HALLS[D.CLAN_HALLS.length - 1];
+    heir.body.push(`Destined for the ${L("office:heir", "Imperial Heir")} office and, one day, the ${L("office:sovereign", "Imperial Sovereign")}'s throne. Serve through ${L(`commission:${D.IMPERIAL_COMMISSIONS[0].key}`, "Imperial Commissions")} (Imperial Blood skips the realm gate of ${L("commission:guard_dragon_vein", "Guard the Dragon Vein")}), draw ${L(`supply:${D.IMPERIAL_SUPPLIES[0].key}`, "Armory supplies")} by courier, and raise the clan seat into an ${L(`clanhall:${top.tier}`, top.name)} to cultivate Dragon Qi at home.`);
+    heir.related = [...new Set([...heir.related, "office:heir", "office:sovereign", `clanhall:${top.tier}`, "commission:guard_dragon_vein", `supply:${D.IMPERIAL_SUPPLIES[0].key}`, "guide_nobility"])];
+  }
+}
+
 /* ======================== 10. world & mortals ============================= */
 const OCC_TOTAL = D.MORTAL_OCCUPATIONS.reduce((s, o) => s + (o.weight || 0), 0);
 for (const o of D.MORTAL_OCCUPATIONS) {
@@ -696,6 +795,32 @@ export function codexPlayerBadges(id, c) {
       case "flame": if (c.flame === key) out.push(b("Tamed")); break;
       case "insect": if ((c.spiritInsects || []).some(i => i.key === key)) out.push(b("In your swarm")); break;
       case "beast": if (c.beast && slug(c.beast.species || c.beast.base || "") === key) out.push(b("Your companion")); break;
+      case "clanhall": if (c.clan && (c.clan.hallTier || 0) === +key) out.push(b("Current Hall")); else if (c.clan && (c.clan.hallTier || 0) > +key) out.push(b("Surpassed", "done")); break;
+      case "office": {
+        const held = c.courtOffice === key || (key === "sovereign" && c.nobility?.rank === 7) || (key === "preceptor" && !!c.statePreceptor);
+        if (held) out.push(b("Held by You"));
+        break;
+      }
+      case "commission": {
+        const st = E.imperialCommissionStatus ? E.imperialCommissionStatus(c, key) : null;
+        if (st) out.push(st.ok ? b("Available", "good") : b("Locked", "warn"));
+        break;
+      }
+      case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
+      case "guide":
+        if (key === "guide_nobility") {
+          const n = c.nobility || {};
+          if (n.rank === 7) out.push(b("Sitting Sovereign"));
+          else if (n.rank >= 1) out.push(b(`Peerage · ${D.NOBILITY_RANKS[n.rank]?.name || n.rank}`));
+          if (n.courtService && n.rank !== 7) out.push(b("Imperial Retainer", "done"));
+          if (c.courtOffice && c.courtOffice !== "sovereign") out.push(b(E.COURT_OFFICES?.[c.courtOffice] || "Court Office", "good"));
+        } else if (key === "guide_romance") {
+          const o = D.ORIENTATIONS.find(x => x.key === E.normalizeOrientation(c.orientation));
+          if (o) out.push(b(`Preference · ${o.name}`));
+          const lovers = (c.relationships || []).filter(x => x.alive && E.isCompanion(x));
+          if (lovers.length) out.push(b(`${lovers.length} Dao Companion${lovers.length > 1 ? "s" : ""}`, "done"));
+        }
+        break;
       case "saga": { const st = c.arcs?.[key]?.stage; if (st === 99) out.push(b("Resolved", "done")); else if (st > 0) out.push(b(`Act ${st} active`)); break; }
       default: break;
     }

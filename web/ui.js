@@ -124,7 +124,7 @@ function checkAchievements() {
   if (c.daos && c.daos.length) award("daoist");
   if (c.daoLevels && Object.values(c.daoLevels).some(l => l >= D.DAO_MAX_TIER)) award("dao_master");
   if (c.beast) award("tamer");
-  const spouses = c.relationships.filter(n => n.role === "companion" && n.married && n.alive).length;
+  const spouses = c.relationships.filter(n => E.isCompanion(n) && n.married && n.alive).length;
   if (spouses >= 1) award("companion");
   if (spouses >= 3) award("harem");
   if (c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive).length >= 5) award("dynasty");
@@ -631,6 +631,7 @@ function segments(parent, label, options, active, select) {
   const group = el("div", "seg game-seg");
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", label);
+  group.dataset.count = String(options.length);   // lets wide bars (e.g. the 6-tab Imperial Court) reflow on mobile
   for (const option of options) {
     const button = el("button", option === active ? "on" : "", option);
     button.setAttribute("aria-pressed", String(option === active));
@@ -1440,10 +1441,10 @@ function openPeople(filter = "All") {
     const all = c.relationships.filter(n => n.alive);
     // Backfill cultivator profiles (root, realm, age…) so every row can show them.
     all.forEach(n => { if (n.kin !== "Son" && n.kin !== "Daughter") E.ensureNpcProfile(n, state.rng); });
-    const family = all.filter(n => (n.beforeCourt?.role || n.role) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
-    const loves = all.filter(n => (n.beforeCourt?.role || n.role) === "companion").sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
+    const family = all.filter(n => E.effectiveRole(n) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
+    const loves = all.filter(n => E.isCompanion(n)).sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
     const kids = all.filter(n => n.kin === "Son" || n.kin === "Daughter");
-    const bonds = all.filter(n => !["family", "companion"].includes(n.beforeCourt?.role || n.role));
+    const bonds = all.filter(n => !E.isCompanion(n) && E.effectiveRole(n) !== "family");
     deedMeter(body, ["social"]);
     // Blood-feud alert strip (only shown when avengers are actively hunting you)
     const openFeuds = (c.feuds || []).filter(f => !f.resolved && !f.settled);
@@ -1537,11 +1538,14 @@ function openTeachPicker(npc) {
   });
 }
 function relLabel(n) {
-  if (n.role === "companion") return n.married ? (n.kin || "Spouse") : "Sweetheart";
+  if (E.isCompanion(n)) {
+    const bond = n.married ? (n.kin || "Spouse") : "Sweetheart";
+    return n.courtOffice && n.title ? `${bond} · ${n.title}` : bond;   // an officeholder keeps their seat
+  }
   return n.kin || E.npcRoleLabel(n);
 }
 function personRow(n) {
-  const row = el("div", "listrow" + (n.role === "companion" && n.married ? " bound" : ""));
+  const row = el("div", "listrow" + (E.isCompanion(n) && n.married ? " bound" : ""));
   const aff = Math.max(-100, Math.min(100, n.affinity));
   const col = aff < 0 ? "var(--red)" : aff < 40 ? "var(--muted)" : aff < 75 ? "var(--jade)" : "var(--pink)";
   const w = (aff + 100) / 2;
@@ -1560,7 +1564,7 @@ function personRow(n) {
   return row;
 }
 function personTint(n) {
-  if (n.role === "companion") return "tint-pink";
+  if (E.isCompanion(n)) return "tint-pink";
   if (n.role === "master" || n.role === "rival") return "tint-gold";
   if (n.role === "disciple" || n.role === "friend") return "tint-jade";
   if (n.role === "nemesis") return "tint-purple";
@@ -1729,7 +1733,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const ageRow = (ageVal != null && ageVal >= 0)
       ? [["Age", `${ageVal}${!isChild && n.maxAge ? ` · lifespan ~${n.maxAge}` : ""}`]] : [];
     body.appendChild(infoRows([
-      ["Relation", relLabel(n) + (n.role === "companion" && n.married ? " (married)" : "")], ["Feeling", `${E.npcStatus(n)} (${n.affinity >= 0 ? "+" : ""}${n.affinity})`],
+      ["Relation", relLabel(n) + (E.isCompanion(n) && n.married ? " (married)" : "")], ["Feeling", `${E.npcStatus(n)} (${n.affinity >= 0 ? "+" : ""}${n.affinity})`],
       ...ageRow,
       ...(n.parent ? [["Parent", n.parent]] : []),
       ...cult,
@@ -1799,7 +1803,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const rest = acts.filter(a => !placed.has(a.id));
     if (rest.length) { body.appendChild(el("div", "section-h", "Other")); for (const act of rest) body.appendChild(mkActBtn(act)); }
     // Wave 6 Dao Companion Dual-Cultivation & Resonance (道侣双修)
-    if (n.alive && (n.married || n.role === "companion")) {
+    if (n.alive && E.isCompanion(n)) {
       const resRank = E.companionResonanceOf(c, n);
       body.appendChild(el("div", "section-h", `Dao Companion Resonance 道侣双修 · Rank ${resRank}/5`));
       const canDual = c.lastDualCultivationAge !== c.age;
@@ -3142,7 +3146,7 @@ function openAbode() {
       const danger = reg ? reg[3] : 1;
       const residents = L.abodeResidents(c);
       const tenders = residents.filter(n => n.role === "disciple");
-      const mate = residents.find(n => n.role === "companion");
+      const mate = residents.find(n => E.isCompanion(n));
       body.appendChild(el("div", "section-h", `${cur[1]} · ${cur[2]}`));
       body.appendChild(el("p", "note", cur[8]));
       const abLoc = W.locById(c, c.abodeLocation ?? c.location);
@@ -5493,6 +5497,7 @@ function beginLife(c) {
 function startScreen() {
   state.deadHandled = false;
   let chosenSex = null;
+  let chosenOrientation = "opposite";
   openOverlay("Enter the Mortal World", body => {
     const card = el("div", "center-card");
     const mast = el("div", "masthead");
@@ -5508,12 +5513,20 @@ function startScreen() {
       seg.appendChild(b);
     });
     card.appendChild(seg);
+    // Romance Preference sits right under Gender so the Wheel of Fate honours it too.
+    const oriSlot = el("div", "title-orientation");
+    const drawOri = () => {
+      oriSlot.innerHTML = "";
+      oriSlot.appendChild(orientationPills(chosenOrientation, key => { chosenOrientation = E.normalizeOrientation(key); drawOri(); }));
+    };
+    drawOri();
+    card.appendChild(oriSlot);
     const begin = el("button", "mbtn full primary");
     begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>turn the Wheel of Fate · destinies, natal star &amp; omen</small>`;
-    begin.onclick = () => openFateRoll(input.value.trim(), chosenSex);
+    begin.onclick = () => openFateRoll(input.value.trim(), chosenSex, chosenOrientation);
     const custom = el("button", "mbtn full");
     custom.innerHTML = `<span class="mb-line">${icon("brush", { size: 18 })}Create Your Soul</span><small>choose root, physique, destinies, natal star &amp; more</small>`;
-    custom.onclick = () => openCreator(input.value.trim(), chosenSex);
+    custom.onclick = () => openCreator(input.value.trim(), chosenSex, chosenOrientation);
     const sv = loadSave();
     if (sv && sv.c) {
       const cont = el("button", "mbtn full");
@@ -5532,10 +5545,11 @@ function startScreen() {
 }
 
 /* ------------------------- Wheel of Fate (Roll Birth) -------------------- */
-function openFateRoll(name, sex) {
+function openFateRoll(name, sex, orientation) {
   state.fateRoll = {
     name: name || "",
     sex: sex !== undefined ? sex : null,
+    orientation: E.normalizeOrientation(orientation),
     rolls: 0,
     peekRoot: false,
     candidate: null,
@@ -5553,7 +5567,7 @@ function rollFateCandidate() {
   const prev = fr.candidate;
   const name = fr.lockName ? (fr.name || prev?.name || null) : null;
   const sex = fr.lockSex ? (fr.sex || prev?.sex || null) : null;
-  fr.candidate = L.bornCharacter(new E.RNG(), name, sex, { favor: meta.favor() });
+  fr.candidate = L.bornCharacter(new E.RNG(), name, sex, { favor: meta.favor(), orientation: fr.orientation });
 }
 function renderFateRoll() {
   const fr = state.fateRoll;
@@ -5581,6 +5595,12 @@ function renderFateRoll() {
     lockBtn("lockName", "Name", c.name);
     lockBtn("lockSex", "Sex", c.sex === "female" ? "♀" : "♂");
     body.appendChild(locks);
+    // Romance Preference is the player's choice, never fate's — it survives every re-roll.
+    body.appendChild(orientationPills(fr.orientation, key => {
+      fr.orientation = E.normalizeOrientation(key);
+      c.orientation = fr.orientation;
+      renderFateRoll();
+    }));
 
     const peek = el("button", "mbtn full");
     peek.innerHTML = fr.peekRoot
@@ -5631,10 +5651,11 @@ function crSelect(label, options, current, onChange) {
   wrap.appendChild(sel);
   return wrap;
 }
-function openCreator(name, sex) {
+function openCreator(name, sex, orientation) {
   if (!state.creator) state.creator = { rootKey: "", physiqueKey: "", appearanceKey: "", backgroundKey: "", omenIndex: "", constellationKey: "", destinyKey: "", eraKey: "" };
   state.creator.name = name || state.creator.name || "";
   state.creator.sex = sex !== undefined ? sex : state.creator.sex;
+  if (orientation !== undefined) state.creator.orientation = E.normalizeOrientation(orientation);
   rebuildPreview();
   renderCreator();
 }
@@ -7443,8 +7464,8 @@ function tourneyEnd(placement, won) {
     c.log.push([c.age, `Placed as ${title} in the ${E.sectName(c)} tournament.`]);
     lines.push(`✦ You earn the title: ${title}!`);
     if (placement === 1) lines.push(...E.maybeAwardEpithet(c, rng, { base: 0.4 }));
-    if (placement <= 2 && !c.relationships.some(n => n.role === "companion" && n.alive) && rng.random() < 0.3 + c.charm / 400) {
-      const npc = { name: E.npcName(rng), sex: c.sex === "female" ? "male" : "female", role: "companion", affinity: 35, power: E.power(c) * rng.uniform(0.7, 1.3), alive: true };
+    if (placement <= 2 && !c.relationships.some(n => E.isCompanion(n) && n.alive) && rng.random() < 0.3 + c.charm / 400) {
+      const npc = { name: E.npcName(rng), sex: E.preferredPartnerSex(c, rng), role: "companion", affinity: 35, power: E.power(c) * rng.uniform(0.7, 1.3), alive: true };
       E.ensureNpcProfile(npc, rng);
       c.relationships.push(npc); lines.push(`Your brilliance in the arena catches the eye of ${npc.name}, who seeks you out afterward...`);
     }

@@ -5936,6 +5936,127 @@ function testNpcFullSystemsSimulation() {
   const reborn = E.reincarnate(c, rng, "Reborn Witness");
   assert(!E.canCultivateQi(reborn).ok && reborn.qi === 0, "unawakened rebirth seeds no qi");
 }
+function testPolishCrossIntegrationAndWiki() {
+  // 1) Effective-role helpers see through a Court Office to the personal bond.
+  assert(typeof E.isCompanion === "function" && typeof E.effectiveRole === "function", "engine exports isCompanion & effectiveRole");
+  assert(E.effectiveRole(null) === null && E.isCompanion(null) === false && E.isCompanion(undefined) === false, "helpers are null-safe");
+  const c = L.bornCharacter(new E.RNG(4343), "Wen Lan", "female", { orientation: "opposite" });
+  c.age = 30; c.awakened = true; c.realm = Math.max(c.realm || 0, 2);
+  c.relationships = c.relationships.filter(n => !E.isCompanion(n));
+  const officer = { name: "Lu Chen", role: "court", sex: "male", age: 32, affinity: 80, alive: true, power: 9, realm: 3,
+    courtOffice: "chancellor", nobilityRank: 4, title: "Grand Chancellor", beforeCourt: { role: "companion", title: "Young Master" } };
+  c.relationships.push(officer);
+  assert(E.effectiveRole(officer) === "companion" && E.isCompanion(officer), "an officeholder sweetheart is a companion");
+  assert(L.livingLovers(c).includes(officer) && !L.livingSpouses(c).includes(officer), "courted officeholder counts as a lover, not yet a spouse");
+
+  // Solitary destiny: an unmarried cultivator in a sect keeps the bonus; a wed one loses it.
+  c.destinies = ["solitary_star"]; c.sectKey = D.SECTS[0][0];
+  L.marry(c, officer, new E.RNG(5));
+  assert(officer.married && officer.courtOffice === "chancellor" && officer.role === "court" && officer.title === "Grand Chancellor"
+    && officer.nobilityRank === 4, "marrying an officeholder keeps their seat, role & title");
+  assert(L.livingSpouses(c).includes(officer) && E.isCompanion(officer), "the wed officeholder counts as a spouse");
+  const wedSpeed = E.cultivationSpeed(c);
+  officer.married = false;
+  const soloSpeed = E.cultivationSpeed(c);
+  officer.married = true;
+  assert(wedSpeed < soloSpeed, "a wed officeholder ends the Lonely Heaven-Star's solitary bonus");
+  const dual = L.relationActions(c, officer).map(a => a.id);
+  assert(dual.includes("dual") && dual.includes("trychild"), "wed officeholder offers dual cultivation & children");
+
+  // Abode residence: the officeholder spouse is the abode's mate.
+  c.abode = Math.max(c.abode || 0, 1); officer.resides = true;
+  assert(L.abodeResidents(c).includes(officer), "officeholder spouse resides at the abode");
+  const sec = L.secludeInAbode(c, new E.RNG(7));
+  assert(!E.canCultivateQi(c).ok || sec[0].includes(officer.name), "seclusion treats the officeholder spouse as your mate");
+
+  // Breaking off / souring keeps the seat and rewrites only the hidden bond.
+  const sweet = { name: "Su Ying", role: "court", sex: "male", age: 28, affinity: 40, alive: true, power: 4,
+    courtOffice: "censor", title: "Imperial Censor", beforeCourt: { role: "companion", title: "" } };
+  c.relationships.push(sweet);
+  L.doRelationAction(c, sweet, "breakup", new E.RNG(3));
+  assert(sweet.courtOffice === "censor" && sweet.role === "court" && ["friend", "enemy"].includes(sweet.beforeCourt.role)
+    && !E.isCompanion(sweet), "breaking off with an officeholder preserves the office and sets beforeCourt.role");
+
+  // Reincarnation remembers a beloved officeholder.
+  officer.affinity = 95;
+  let reborn = 0;
+  for (let i = 0; i < 16; i++) {
+    const next = L.reincarnateLife(c, new E.RNG(900 + i), "Reborn Wen");
+    if (next.rebornBond?.kind === "love") { reborn++; assert(next.rebornBond.name === officer.name, "the reborn love is the officeholder spouse"); }
+  }
+  assert(reborn > 0, "a beloved officeholder can be reborn as your lost love");
+  assert(officer.courtOffice === "chancellor", "reincarnation leaves the officeholder's seat intact");
+
+  // 2) Grand Codex: PR #43 systems indexed under clans, 0 broken links, live badges.
+  assert(Codex.validateCodexLinks().length === 0, "0 broken Grand Codex links");
+  const ids = Codex.allCodexIds();
+  for (const h of D.CLAN_HALLS) {
+    const e = Codex.getCodexEntry(`clanhall:${h.tier}`);
+    assert(e && e.category === "clans" && e.title === h.name && e.related.includes("guide_clans") && e.related.includes("guide_clan_ranks"), `clanhall:${h.tier} indexed`);
+    const facts = Object.fromEntries(e.facts);
+    assert(facts["Vault cap"] === h.vaultCap && facts["Kinsmen cap"] === h.maxKinsmen, `clanhall:${h.tier} shows vault & kinsmen caps`);
+    assert(e.body.some(t => t.includes("Ancestral Spirit-Array")), `clanhall:${h.tier} explains the Spirit-Array`);
+  }
+  assert(Codex.getCodexEntry("clanhall:4").summary.includes(`${Math.round(D.CLAN_HALL_SPEED[4] * 100)}%`), "Citadel summary shows its Spirit-Array speed");
+  for (const m of D.IMPERIAL_COMMISSIONS) {
+    const e = Codex.getCodexEntry(`commission:${m.key}`);
+    assert(e && e.category === "clans" && e.related.includes("guide_nobility") && Object.fromEntries(e.facts)["Court favour"] === `+${m.favor}`, `commission:${m.key} indexed`);
+  }
+  for (const sp of D.IMPERIAL_SUPPLIES) {
+    const e = Codex.getCodexEntry(`supply:${sp.key}`);
+    assert(e && e.category === "clans" && e.related.includes("guide_nobility") && Object.fromEntries(e.facts)["Favour cost"] === sp.cost
+      && e.body.some(t => /courier/.test(t)), `supply:${sp.key} indexed with delivery note`);
+  }
+  for (const key of ["sovereign", "heir", "chancellor", "marshal", "preceptor", "censor"]) {
+    const e = Codex.getCodexEntry(`office:${key}`);
+    assert(e && e.category === "clans" && e.title === E.COURT_OFFICES[key] && Object.fromEntries(e.facts).Stationed === "Imperial Capital"
+      && e.related.includes("guide_nobility"), `office:${key} indexed`);
+  }
+  assert(ids.includes("guide_romance"), "guide_romance indexed");
+  const heirBg = Codex.getCodexEntry("bg:imperial_heir");
+  for (const r of ["clanhall:4", "office:sovereign", "office:heir"]) assert(heirBg.related.includes(r), `bg:imperial_heir links ${r}`);
+  assert(Codex.getCodexEntry("noble:2").related.some(r => r.startsWith("supply:")) && Codex.getCodexEntry("noble:0").related.some(r => r.startsWith("commission:")),
+    "noble ranks cross-link commissions & supplies");
+  assert(Codex.searchCodex("Grand Chancellor")[0]?.id === "office:chancellor", "search finds the Grand Chancellor office");
+  assert(Codex.searchCodex("Immortal Dynasty Citadel")[0]?.id === "clanhall:4", "search finds the Citadel hall");
+  assert(Codex.searchCodex("Imperial Commission").some(e => e.kind === "commission"), "search finds Imperial Commissions");
+  assert(Codex.searchCodex("Romance")[0]?.id === "guide_romance", "search finds the Romance guide");
+
+  const p = L.bornCharacter(new E.RNG(31), "Badge Bearer", "male", { backgroundKey: "noble", orientation: "any" });
+  E.ensureClan(p); p.clan.hallTier = 2;
+  const labels = id => Codex.getCodexEntry(id, p).badges.map(b => b.label);
+  assert(labels("clanhall:2").includes("Current Hall") && !labels("clanhall:3").includes("Current Hall"), "Current Hall badge");
+  p.courtOffice = "marshal";
+  assert(labels("office:marshal").includes("Held by You") && !labels("office:censor").includes("Held by You"), "Held by You office badge");
+  E.ensureNobility(p);
+  assert(labels("guide_nobility").some(l => l.startsWith("Peerage")), "guide_nobility shows your peerage");
+  p.nobility.rank = 7;
+  assert(labels("guide_nobility").includes("Sitting Sovereign") && labels("office:sovereign").includes("Held by You"), "Sovereign badges");
+  p.nobility.rank = 0; p.nobility.courtService = true;
+  assert(labels("guide_nobility").includes("Imperial Retainer"), "Imperial Retainer badge");
+  assert(labels("guide_romance").includes("Preference · Any"), "guide_romance shows current orientation");
+
+  // 3) Opening screen: Romance Preference threads into the Wheel of Fate and Creator.
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(/let chosenOrientation = "opposite"/.test(uiSrc) && /orientationPills\(chosenOrientation/.test(uiSrc), "title card offers orientation pills");
+  assert(uiSrc.indexOf("card.appendChild(seg);") < uiSrc.indexOf("card.appendChild(oriSlot);"), "orientation pills sit right below Gender");
+  assert(uiSrc.includes("openFateRoll(input.value.trim(), chosenSex, chosenOrientation)") && uiSrc.includes("openCreator(input.value.trim(), chosenSex, chosenOrientation)"),
+    "orientation passed into both Fate Roll & Creator");
+  assert(/function openFateRoll\(name, sex, orientation\)/.test(uiSrc) && /orientation: fr\.orientation/.test(uiSrc), "Fate Roll births with the chosen orientation");
+  const fated = L.bornCharacter(new E.RNG(12), null, null, { favor: 0, orientation: "same" });
+  assert(fated.orientation === "same", "a fate-rolled soul keeps the chosen orientation");
+  assert(!/n\.role === "companion"/.test(uiSrc), "ui.js has no raw companion role checks");
+  const lifeSrc = readFileSync(new URL("../web/life.js", import.meta.url), "utf8");
+  const engSrc = readFileSync(new URL("../web/engine.js", import.meta.url), "utf8");
+  assert(!/(n|npc)\.role === "companion"/.test(lifeSrc) && !/(n|npc)\.role === "companion"/.test(engSrc), "engine/life have no raw companion role checks");
+
+  // 4) 6-tab Imperial Court bar reflows on mobile; sw cache bumped & paths exist.
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert(/\.game-seg\[data-count="6"\][^{]*\{[^}]*repeat\(3/.test(css) && uiSrc.includes("group.dataset.count"), "6-tab segmented bars fold into 3 columns on mobile");
+  const sw = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  assert(Number(sw.match(/nineheavens-v(\d+)/)[1]) >= 96, "sw.js cache bumped");
+  for (const path of sw.match(/"\.\/[^"]+"/g).map(x => x.slice(3, -1))) assert(existsSync(new URL(`../web/${path}`, import.meta.url)), `cached path exists: ${path}`);
+}
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
 try {
@@ -6011,6 +6132,7 @@ try {
   test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
   test("young Living Saint portraits, romance orientation & courting friends", testSaintPortraitOrientationAndFriendCourtship);
   test("Imperial Clan & Court: sect-surpassing Spirit-Array, Court Service prodigies, Commissions, Dragon Pool, Academy, Armory & peerage", testImperialCultivationAndProdigyService);
+  test("polish: officeholder romance via E.isCompanion, Grand Codex halls/commissions/supplies/offices/romance & live badges, title orientation pills, 6-tab Court reflow", testPolishCrossIntegrationAndWiki);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

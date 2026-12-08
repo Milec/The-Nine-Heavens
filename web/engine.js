@@ -421,7 +421,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const timeDao = c.daos.includes("time") ? 0.25 * D.daoTierFactor(daoTierOf(c, "time")) : 0.0;
   const phys = D.physEffect(c).cultivate || 0;
   const bm = birthModifiers(c);
-  const unmarried = !(c.relationships || []).some(n => n.role === "companion" && n.married && n.alive);
+  const unmarried = !(c.relationships || []).some(n => isCompanion(n) && n.married && n.alive);
   const solitaryBonus = (bm.solitaryCultBonus && (unmarried || !c.sectKey)) ? bm.solitaryCultBonus : 0;
   const veinBonus = (bm.veinCultBonus && World.veinGradeOf(loc) >= 3) ? bm.veinCultBonus : 0;
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
@@ -1741,10 +1741,10 @@ export function syncFamilyTree(c, additionalRelative = null) {
     return node;
   };
   const player = upsert(c, 0);
-  const family = (c.relationships || []).filter(n => n.role === "family" || n.beforeCourt?.role === "family" || n.married);
+  const family = (c.relationships || []).filter(n => effectiveRole(n) === "family" || n.married);
   if (additionalRelative && !family.includes(additionalRelative)) family.push(additionalRelative);
   const parents = family.filter(n => ["Father", "Mother", "Honoured Ancestor"].includes(n.kin));
-  const spouses = family.filter(n => n.married && (n.beforeCourt?.role || n.role) === "companion");
+  const spouses = family.filter(n => n.married && isCompanion(n));
   const attachSpouses = (a, b) => {
     if (!a.spouseIds.includes(b.id)) a.spouseIds.push(b.id);
     if (!b.spouseIds.includes(a.id)) b.spouseIds.push(a.id);
@@ -4474,6 +4474,10 @@ export function givenName(rng) {
 }
 export function findNpc(c, role) { return c.relationships.find(n => n.role === role && n.alive) || null; }
 export const npcStatus = n => D.relationshipLabel(n.affinity);
+// A Court Officeholder keeps their personal bond under beforeCourt.role while their
+// public role reads "court" — these helpers see through the office to the bond.
+export const effectiveRole = n => n?.beforeCourt?.role || n?.role || null;
+export const isCompanion = n => !!(n && (effectiveRole(n) === "companion" || n.married));
 export const npcRoleLabel = n => D.ROLE_LABEL[n.role] || n.role;
 function adjust(n, d) { n.affinity = clamp(n.affinity + d, -100, 100); }
 
@@ -7995,7 +7999,7 @@ export function companionResonanceOf(c, npc) {
 }
 
 export function dualCultivate(c, npc, rng = new RNG()) {
-  if (!c.alive || !npc?.alive || !(npc.married || npc.role === "companion") ||
+  if (!c.alive || !npc?.alive || !isCompanion(npc) ||
       !c.relationships?.includes(npc))
     return celestialResult(false, "Dual cultivation requires a living Dao companion.");
   { const gate = canCultivateQi(c); if (!gate.ok) return celestialResult(false, `Dual cultivation entwines qi — ${gate.reason}`); }

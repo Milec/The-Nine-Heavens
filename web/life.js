@@ -114,7 +114,7 @@ export function reincarnateLife(old, rng, name) {
   c.era = old.era; c.eraYears = old.eraYears;   // the world keeps turning across rebirth
   // A soul you were bound to most fiercely may be reborn into this turning of the
   // wheel too — a lost dao companion or a sworn nemesis. Seeds the Reborn Bond arc.
-  const lostLove = (old.relationships || []).filter(n => n.role === "companion" && (n.affinity || 0) >= 70)
+  const lostLove = (old.relationships || []).filter(n => E.isCompanion(n) && (n.affinity || 0) >= 70)
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0))[0];
   const oldNemesis = (old.relationships || []).filter(n => n.role === "nemesis").sort((a, b) => (b.power || 0) - (a.power || 0))[0];
   if (lostLove && rng.random() < 0.5) {
@@ -175,7 +175,7 @@ export function mingle(c, rng) {
   const bm = E.birthModifiers(c);
   const socialMult = Math.max(0.5, 1 + (bm.socialBonus || 0));
   // Romance blooms once you've come of age; you may gather more than one love.
-  if (c.age >= D.ageMin("romance") && roll < 0.22 + pull / 500 && c.relationships.filter(n => n.role === "companion" && n.alive).length < D.HAREM_CAP) {
+  if (c.age >= D.ageMin("romance") && roll < 0.22 + pull / 500 && livingLovers(c).length < D.HAREM_CAP) {
     const n = meetPerson(c, rng, "companion", { affinity: Math.round((18 + Math.floor(pull / 7)) * socialMult) });
     c.happiness = clampN(c.happiness + 6, 0, 100);
     return [`✦ ${rng.choice(MINGLE_ROMANCE)(n.name)} A new romance — court them, and a dao companion they may become.`];
@@ -300,11 +300,17 @@ function meetPerson(c, rng, role, opts = {}) {
 }
 
 /* ----------------------------- romance & kin ----------------------------- */
-export const livingLovers = c => c.relationships.filter(n => (n.beforeCourt?.role || n.role) === "companion" && n.alive);
+export const livingLovers = c => c.relationships.filter(n => E.isCompanion(n) && n.alive);
+// Set the personal bond of an NPC. A Court Officeholder keeps their public "court"
+// role and courtOffice — only the bond they return to after office changes.
+export function setBondRole(npc, role) {
+  if (npc.beforeCourt) npc.beforeCourt.role = role;
+  if (!npc.courtOffice || npc.role !== "court") npc.role = role;
+}
 const BLOOD_KIN = /^(Mother|Father|Sister|Brother|Son|Daughter|Grand|Uncle|Aunt|Cousin|Niece|Nephew|Ancestor|Honoured Ancestor|Self)/;
 // Why a friend (or a warmed-up rival) cannot be courted into a dao companion — "" when they can.
 export function courtshipBlock(c, npc) {
-  const role = npc.beforeCourt?.role || npc.role;
+  const role = E.effectiveRole(npc);
   if (!npc.alive) return `${npc.name} has passed beyond the reach of any confession.`;
   if (role === "family" || BLOOD_KIN.test(npc.kin || "")) return `${npc.name} is your kin — that is not a bond to court.`;
   if (npc.married) return `${npc.name} is already wed.`;
@@ -316,7 +322,7 @@ export function courtshipBlock(c, npc) {
   if (livingLovers(c).length >= D.HAREM_CAP) return "Your heart already holds as many dao companions as it can.";
   return "";
 }
-export const livingSpouses = c => c.relationships.filter(n => n.role === "companion" && n.married && n.alive);
+export const livingSpouses = c => c.relationships.filter(n => E.isCompanion(n) && n.married && n.alive);
 export const childrenOf = c => c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
 
 // Take a courted companion as your wedded dao companion. Harems welcome.
@@ -811,7 +817,7 @@ export function ageUp(c, rng) {
     }
     if (npc.realm == null) { if (isKid) E.ensureNpcProfile(npc, rng, { realm: 0 }); else continue; }
     const step = E.advanceNpc(npc, rng, c.world);
-    if (step === "realm" && !worldUp && (npc.role === "companion" || npc.role === "master" || npc.role === "disciple" || isKid || (npc.affinity || 0) >= 60))
+    if (step === "realm" && !worldUp && (E.isCompanion(npc) || ["master", "disciple"].includes(E.effectiveRole(npc)) || isKid || (npc.affinity || 0) >= 60))
       worldUp = npc;
     if (npc.age != null) { npc.age += 1; if (npc.age > npc.maxAge) npcDies(c, npc, events, rng); }
   }
@@ -918,7 +924,7 @@ function npcDies(c, n, events, rng) {
   n.alive = false;
   const succession = E.resolveImperialSuccession(c, n, rng);
   if (succession) events.push({ id: "imperial_succession", auto: true, milestone: true, text: [succession] });
-  const role = n.beforeCourt?.role || n.role;
+  const role = E.isCompanion(n) ? "companion" : E.effectiveRole(n);
   const who = n.kin && role === "family" ? `your ${n.kin.toLowerCase()}` : (D.ROLE_LABEL[role] || role).toLowerCase();
   const close = role === "companion" || role === "master" || n.kin === "Son" || n.kin === "Daughter"
     || role === "family" || (n.affinity || 0) >= 60;
@@ -1168,7 +1174,7 @@ export function socialAgeBlock(c, action) {
   return (c.age || 0) < min ? `You are too young for that yet — it must wait until you are ${min}.` : "";
 }
 function rawRelationActions(c, npc) {
-  const role = npc.beforeCourt?.role || npc.role;
+  const role = E.isCompanion(npc) ? "companion" : E.effectiveRole(npc);
   if (role === "nemesis") {
     return [
       { id: "taunt", label: "Trade barbs" },
@@ -1236,9 +1242,8 @@ function confessToBond(c, npc, rng) {
     : c.appearanceKey === "hideous" ? -0.06 : 0;
   const chance = clampN(0.28 + Math.max(0, npc.affinity || 0) / 110 + (c.charm || 0) / 220 + appBonus, 0.15, 0.96);
   if (rng.random() < chance) {
-    const was = npc.beforeCourt?.role || npc.role;
-    if (npc.beforeCourt) npc.beforeCourt.role = "companion";   // they return to you as a companion after office
-    if (!npc.courtOffice) npc.role = "companion";
+    const was = E.effectiveRole(npc);
+    setBondRole(npc, "companion");   // an officeholder keeps their seat; they return to you as a companion after office
     npc.affinity = clampN((npc.affinity || 0) + 12, -100, 100);
     c.happiness = clampN(c.happiness + 8, 0, 100);
     note(c, `${npc.name} answered your confession — your ${was === "rival" ? "rivalry" : "friendship"} blossomed into love.`);
@@ -1262,7 +1267,7 @@ function confessToBond(c, npc, rng) {
 const ROMANCE_ACTIONS = { court: 1, propose: 1, dual: 1, trychild: 1 };
 function talkLines(npc) {
   const n = npc.name;
-  switch (npc.role) {
+  switch (E.isCompanion(npc) ? "companion" : E.effectiveRole(npc)) {
     case "family":
       if (["Son", "Daughter"].includes(npc.kin)) return [
         `You watch ${n} practise stances in the courtyard and offer encouragement.`,
@@ -1583,7 +1588,7 @@ export function doRelationAction(c, npc, action, rng) {
       ])];
     }
     case "court": {
-      if ((npc.beforeCourt?.role || npc.role) !== "companion") return confessToBond(c, npc, rng);
+      if (!E.isCompanion(npc)) return confessToBond(c, npc, rng);
       const g = rng.randint(4, 9) + Math.floor(c.charm / 25); adj(g); happy(3);
       const lines = [voiced(c, npc, "court", rng, [
         `You walk beneath the plum blossoms with ${npc.name}, speaking softly of futures that might be shared.`,
@@ -1598,7 +1603,7 @@ export function doRelationAction(c, npc, action, rng) {
       if (npc.affinity < 55) { adj(-4); happy(-4); return [`You drop to one knee too soon — ${npc.name} falters, then gently declines. You court them a while longer.`]; }
       return marry(c, npc, rng);
     case "trychild": return tryForChild(c, npc, rng);
-    case "invite": npc.resides = true; adj(rng.randint(4, 8)); happy(3); return [`${npc.name} moves into your cave abode. ${npc.role === "disciple" ? "They will tend its spirit fields and grow in its dense qi." : "It feels far more like a home now."}`];
+    case "invite": npc.resides = true; adj(rng.randint(4, 8)); happy(3); return [`${npc.name} moves into your cave abode. ${E.effectiveRole(npc) === "disciple" ? "They will tend its spirit fields and grow in its dense qi." : "It feels far more like a home now."}`];
     case "sendaway": npc.resides = false; adj(-rng.randint(1, 3)); return [`${npc.name} packs their things and leaves your abode.`];
     case "insult": adj(-rng.randint(4, 10)); happy(1); return [`You hurl threats at ${npc.name}. The feud festers.`];
     case "harsh": {
@@ -1610,9 +1615,10 @@ export function doRelationAction(c, npc, action, rng) {
       ])];
       // A light bond driven deep into resentment curdles into open enmity; blood,
       // marriage vows and a master's standing endure a sharp tongue without breaking.
-      const canSour = npc.role === "friend" || npc.role === "rival" || (npc.role === "companion" && !npc.married);
+      const bond = E.effectiveRole(npc);
+      const canSour = bond === "friend" || bond === "rival" || (E.isCompanion(npc) && !npc.married);
       if (canSour && npc.affinity <= -45 && rng.random() < 0.6) {
-        npc.role = "enemy"; delete npc.kin; npc.married = false;
+        setBondRole(npc, "enemy"); delete npc.kin; npc.married = false; npc.resides = false;
         lines.push(`Something breaks between you for good. ${npc.name} now numbers among your enemies.`);
       }
       return lines;
@@ -1620,8 +1626,8 @@ export function doRelationAction(c, npc, action, rng) {
     case "breakup": {
       if (npc.married) return [`You and ${npc.name} are wed — parting is no longer so simple a thing.`];
       happy(-rng.randint(2, 6));
-      if (rng.random() < 0.45) { npc.role = "enemy"; delete npc.kin; adj(-rng.randint(20, 40)); return [`You break it off with ${npc.name}. They do not take it kindly — a sweetheart becomes a foe.`]; }
-      npc.role = "friend"; npc.affinity = clampN(Math.min(npc.affinity, 20), -100, 100);
+      if (rng.random() < 0.45) { setBondRole(npc, "enemy"); delete npc.kin; npc.resides = false; adj(-rng.randint(20, 40)); return [`You break it off with ${npc.name}. They do not take it kindly — a sweetheart becomes a foe.`]; }
+      setBondRole(npc, "friend"); npc.affinity = clampN(Math.min(npc.affinity, 20), -100, 100);
       return [`You gently end your courtship with ${npc.name}. The romance fades, though a wary friendship remains.`];
     }
     case "expel": {
@@ -1633,7 +1639,7 @@ export function doRelationAction(c, npc, action, rng) {
     case "reconcile":
       if (rng.random() < 0.35 + c.charm / 300) {
         const line = voiced(c, npc, "reconcile_ok", rng, [`Against all odds, ${npc.name} accepts your olive branch. Enemy becomes friend.`, `You and ${npc.name} share a jar of bitter wine at the crossroads where it all began. By the bottom of it, the old feud is only a story.`]);
-        npc.role = "friend"; npc.affinity = 15; return [line];
+        setBondRole(npc, "friend"); npc.affinity = 15; return [line];
       }
       adj(-3);
       return [voiced(c, npc, "reconcile_fail", rng, [`${npc.name} spits at your feet. Some grudges do not heal.`, `${npc.name} hears you out in stony silence, then shuts the gate in your face.`])];
@@ -1809,7 +1815,7 @@ function abodeYearly(c, rng, events) {
   c.spiritStones += Math.round(stones * danger * yieldMult);
   // Living among your own spirit vein steadies the heart; resident disciples
   // grow stronger in the abode's dense qi.
-  if (residents.some(n => n.role === "companion")) c.happiness = clampN(c.happiness + 1, 0, 100);
+  if (residents.some(n => E.isCompanion(n))) c.happiness = clampN(c.happiness + 1, 0, 100);
   for (const d of residents) if (d.role === "disciple") d.power = (d.power || 1) * 1.015;
 }
 
@@ -1853,7 +1859,7 @@ export function secludeInAbode(c, rng, usePill = false) {
   if (!abode) return ["You have no abode to seclude yourself in. Establish one first."];
   const gate = E.canCultivateQi(c);
   if (!gate.ok) return [`⊘ Seclusion is for drawing qi — ${gate.reason}`];
-  const mate = abodeResidents(c).find(n => n.role === "companion");
+  const mate = abodeResidents(c).find(n => E.isCompanion(n));
   const grotto = E.grottoBonus ? E.grottoBonus(c) : { tier: 0, dilation: 1 };
   const grottoMult = 1 + Math.max(0, (grotto.dilation || 1) - 1) * 0.25;
   const intensity = abode[7] * (mate ? 1.15 : 1) * grottoMult;
@@ -2008,5 +2014,5 @@ export function disbandSect(c) {
 }
 
 /* ------------------------------ queries ---------------------------------- */
-export const livingFamily = c => c.relationships.filter(n => (n.beforeCourt?.role || n.role) === "family" && n.alive);
-export const livingBonds = c => c.relationships.filter(n => (n.beforeCourt?.role || n.role) !== "family" && n.alive);
+export const livingFamily = c => c.relationships.filter(n => E.effectiveRole(n) === "family" && n.alive);
+export const livingBonds = c => c.relationships.filter(n => E.effectiveRole(n) !== "family" && n.alive);
