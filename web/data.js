@@ -281,6 +281,12 @@ export function relationshipLabel(a) {
 export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Sworn Friend", companion:"Dao Companion", enemy:"Enemy" };
 // A married companion's kin label, by their sex.
 export const spouseLabel = n => n.sex === "female" ? "Wife" : n.sex === "male" ? "Husband" : "Dao Partner";
+// Whom your heart turns toward: governs the sex of every suitor & dao companion.
+export const ORIENTATIONS = [
+  { key: "opposite", name: "Opposite Sex", cn: "异性" },
+  { key: "same", name: "Same Sex", cn: "同性" },
+  { key: "any", name: "Any", cn: "不限" },
+];
 export const HAREM_CAP = 6;   // how many dao companions you may gather at once
 
 /* World Eras (天时): the realm turns through long ages that colour every life —

@@ -117,7 +117,10 @@ export function reincarnateLife(old, rng, name) {
   const lostLove = (old.relationships || []).filter(n => n.role === "companion" && (n.affinity || 0) >= 70)
     .sort((a, b) => (b.affinity || 0) - (a.affinity || 0))[0];
   const oldNemesis = (old.relationships || []).filter(n => n.role === "nemesis").sort((a, b) => (b.power || 0) - (a.power || 0))[0];
-  if (lostLove && rng.random() < 0.5) c.rebornBond = { name: lostLove.name, kind: "love", sex: lostLove.sex };
+  if (lostLove && rng.random() < 0.5) {
+    c.rebornBond = { name: lostLove.name, kind: "love" };
+    if (lostLove.sex && E.matchesOrientation(c, lostLove)) c.rebornBond.sex = lostLove.sex;   // else they return as one you can love
+  }
   else if (oldNemesis && rng.random() < 0.5) c.rebornBond = { name: oldNemesis.name, kind: "foe", element: oldNemesis.element };
   return c;
 }
@@ -277,8 +280,8 @@ function meetPerson(c, rng, role, opts = {}) {
   if (opts.born != null) n.born = opts.born;
   if (opts.parent) n.parent = opts.parent;
   if (child) n.coParentFamilyId = c.relationships.find(person => person.married && person.alive && person.name === opts.parent)?.familyId;
-  // Romantic partners have a sex (mostly the opposite of yours; love is love).
-  if (role === "companion") n.sex = opts.sex || (rng.random() < 0.82 ? (c.sex === "female" ? "male" : "female") : c.sex);
+  // Romantic partners always honour the character's chosen romance preference.
+  if (role === "companion") n.sex = opts.sex || E.preferredPartnerSex(c, rng);
   if (child) { n.sex = opts.kin === "Son" ? "male" : "female"; n.power = 1; }   // a babe; its genome is set by its parents
   else {
     // Every cultivator you meet has their own root, physique, realm and arts —
@@ -297,7 +300,22 @@ function meetPerson(c, rng, role, opts = {}) {
 }
 
 /* ----------------------------- romance & kin ----------------------------- */
-export const livingLovers = c => c.relationships.filter(n => n.role === "companion" && n.alive);
+export const livingLovers = c => c.relationships.filter(n => (n.beforeCourt?.role || n.role) === "companion" && n.alive);
+const BLOOD_KIN = /^(Mother|Father|Sister|Brother|Son|Daughter|Grand|Uncle|Aunt|Cousin|Niece|Nephew|Ancestor|Honoured Ancestor|Self)/;
+// Why a friend (or a warmed-up rival) cannot be courted into a dao companion — "" when they can.
+export function courtshipBlock(c, npc) {
+  const role = npc.beforeCourt?.role || npc.role;
+  if (!npc.alive) return `${npc.name} has passed beyond the reach of any confession.`;
+  if (role === "family" || BLOOD_KIN.test(npc.kin || "")) return `${npc.name} is your kin — that is not a bond to court.`;
+  if (npc.married) return `${npc.name} is already wed.`;
+  if (role !== "friend" && !(role === "rival" && (npc.affinity || 0) >= 25))
+    return `There is not enough warmth between you and ${npc.name} to confess.`;
+  if ((npc.age ?? 18) < D.ageMin("romance")) return `${npc.name} is too young for matters of the heart.`;
+  if ((c.age || 0) < D.ageMin("romance")) return "You are too young yet for matters of the heart.";
+  if (!E.matchesOrientation(c, npc)) return `${npc.name} does not stir your heart that way (Romance Preference).`;
+  if (livingLovers(c).length >= D.HAREM_CAP) return "Your heart already holds as many dao companions as it can.";
+  return "";
+}
 export const livingSpouses = c => c.relationships.filter(n => n.role === "companion" && n.married && n.alive);
 export const childrenOf = c => c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
 
@@ -339,6 +357,7 @@ export function succeedAsHeir(old, child, rng) {
   const geno = child.geno || E.inheritGenome(E.playerGenome(old), E.rollGenome(rng), rng);
   const opts = { rootKey: geno.rootKey, physiqueKey: geno.physiqueKey, appearanceKey: geno.appearanceKey };
   if (geno.destinyKey) opts.destinyKey = geno.destinyKey;
+  opts.orientation = E.normalizeOrientation(old.orientation);   // the player's chosen preference carries on
   const c = E.generateCharacter(rng, child.name, opts);
   augment(c, rng, child.sex);
   if (old.world?.imperialSurname) {
@@ -1187,6 +1206,8 @@ function rawRelationActions(c, npc) {
   if (role === "family" && (npc.realm || 0) >= 2) acts.push({ id: "guidance", label: "Seek their guidance" });
   if (role === "family" && ["noble", "royal", "imperial_heir"].includes(c.backgroundKey)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (role === "rival" || role === "friend") acts.push({ id: "spar", label: "Spar" });
+  if ((role === "rival" || role === "friend") && !courtshipBlock(c, npc))
+    acts.push({ id: "court", label: "Confess feelings & court 倾心相求" });
   if (role === "companion") {
     if (!npc.married) {
       acts.push({ id: "court", label: "Woo them with sweet words" });
@@ -1204,6 +1225,35 @@ function rawRelationActions(c, npc) {
   if (role === "companion" && !npc.married) acts.push({ id: "breakup", label: "Break it off" });
   if (role === "enemy") { acts.push({ id: "insult", label: "Threaten them" }); acts.push({ id: "reconcile", label: "Make peace" }); acts.push({ id: "duel", label: "Challenge to a duel" }); }
   return acts;
+}
+
+// Confessing to a friend (or a rival grown fond): success turns them into a dao
+// companion while every other thread of who they are (office, rank, sect, clan) stays.
+function confessToBond(c, npc, rng) {
+  const block = courtshipBlock(c, npc);
+  if (block) return [block];
+  const appBonus = ["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 0.08
+    : c.appearanceKey === "hideous" ? -0.06 : 0;
+  const chance = clampN(0.28 + Math.max(0, npc.affinity || 0) / 110 + (c.charm || 0) / 220 + appBonus, 0.15, 0.96);
+  if (rng.random() < chance) {
+    const was = npc.beforeCourt?.role || npc.role;
+    if (npc.beforeCourt) npc.beforeCourt.role = "companion";   // they return to you as a companion after office
+    if (!npc.courtOffice) npc.role = "companion";
+    npc.affinity = clampN((npc.affinity || 0) + 12, -100, 100);
+    c.happiness = clampN(c.happiness + 8, 0, 100);
+    note(c, `${npc.name} answered your confession — your ${was === "rival" ? "rivalry" : "friendship"} blossomed into love.`);
+    return [rng.choice([
+      `Beneath a lantern-lit bridge you finally say it. ${npc.name} is silent a long moment — then laughs softly and takes your hand. "I wondered when you would." What was ${was === "rival" ? "rivalry" : "friendship"} becomes something warmer.`,
+      `You confess on the mountain path as the plum petals fall. ${npc.name}'s answer is a quiet "yes", and the years you shared as ${was === "rival" ? "rivals" : "friends"} suddenly read like a long courtship.`,
+      `Your words come out clumsy, but ${npc.name} hears what lies beneath them. They lean close: "Then let us walk the Dao together." You have a dao companion.`,
+    ])];
+  }
+  const warm = (npc.affinity || 0) >= 20;
+  npc.affinity = clampN((npc.affinity || 0) + (warm ? 2 : -2), -100, 100);
+  c.happiness = clampN(c.happiness - 2, 0, 100);
+  return [warm
+    ? `${npc.name} hears you out with a gentle smile, then shakes their head. "I treasure what we have — let it stay as it is, for now." The friendship, at least, is unharmed.`
+    : `${npc.name} looks startled and steps back. "I… did not see you that way." An awkwardness settles between you.`];
 }
 
 // Matters of the heart are gated to the coming-of-age, however they are reached
@@ -1533,6 +1583,7 @@ export function doRelationAction(c, npc, action, rng) {
       ])];
     }
     case "court": {
+      if ((npc.beforeCourt?.role || npc.role) !== "companion") return confessToBond(c, npc, rng);
       const g = rng.randint(4, 9) + Math.floor(c.charm / 25); adj(g); happy(3);
       const lines = [voiced(c, npc, "court", rng, [
         `You walk beneath the plum blossoms with ${npc.name}, speaking softly of futures that might be shared.`,

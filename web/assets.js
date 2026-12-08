@@ -204,14 +204,24 @@ export function describePortrait(subject = {}) {
   const imperial = !!(sovereign || nobRank >= 5 || s.courtOffice);
   const portraitSeed = stableHash(String(s.nid ?? s.name ?? ""));
 
+  // saint_m / sectmaster are aged, bearded paintings: a young or prime man must
+  // never wear them. Young male saints keep a youthful face (the golden saintly
+  // halo still comes from the overlay), and young male rulers take "noble".
+  const youngPrimeMale = !female && lifeStage !== "venerable" && lifeStage !== "twilight"
+    && (lifeRatio == null || lifeRatio < 0.45);
+  const youngMaleRuler = !female && (lifeStage === "young_adult" || (lifeRatio != null && lifeRatio < 0.35))
+    && (age == null || age < 40);
+  const rulerFace = youngMaleRuler ? "noble" : "sectmaster";
+  const saintYouth = alignment === "saintly" && youngPrimeMale;
+
   let face = "cultivator";
   if (sovereign) {
-    face = ascended ? "immortal" : "sectmaster";
+    face = ascended ? "immortal" : rulerFace;
   } else if (highKin) {
-    face = ["noble", "sectmaster"][portraitSeed % 2];
+    face = ["noble", rulerFace][portraitSeed % 2];
   } else if (courtier) {
     const pool = nobRank >= 4 || s.courtOffice
-      ? ["noble", "sectmaster", "astral", "peerless"]
+      ? ["noble", rulerFace, "astral", "peerless"]
       : ["noble", "astral", "peerless", "companion"];
     face = pool[portraitSeed % pool.length];
   } else if (lifeStage === "child") {
@@ -227,8 +237,9 @@ export function describePortrait(subject = {}) {
   } else if (beautyTier === "scarred") {
     face = "scarred";
   } else if (s.role === "sectmaster" || /sect master|patriarch|matriarch/i.test(identity)) {
-    face = alignment === "saintly" ? "saint" : alignment === "sinister" ? "sinister" : "sectmaster";
-  } else if (alignment === "saintly") {
+    face = alignment === "saintly" ? (saintYouth ? (youngMaleRuler ? "noble" : "immortal") : "saint")
+      : alignment === "sinister" ? "sinister" : rulerFace;
+  } else if (alignment === "saintly" && !saintYouth) {
     face = "saint";
   } else if (lifeStage === "venerable" || ((s.role === "elder" || s.role === "master" || /elder|abbot/i.test(identity)) && (lifeRatio == null || lifeRatio >= 0.45))) {
     face = "elder";
@@ -263,6 +274,10 @@ export function describePortrait(subject = {}) {
         : ["cultivator", "plain", "rogue", "youth"];
     const key = String(s.nid != null ? s.nid : (s.name || ""));
     face = pool[stableHash(key) % pool.length];
+  }
+  if (saintYouth && !sovereign && !highKin && !courtier && lifeStage !== "child" && lifeStage !== "youth"
+      && !["peerless", "alchemist", "frost", "astral", "sword", "noble", "immortal"].includes(face)) {
+    face = "immortal"; // radiant youthful immortal robes rather than the aged saint_m painting
   }
 
   const beautyLabel = beautyTier === "plain" && appearanceKey === "weathered"
