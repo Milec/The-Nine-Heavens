@@ -57,6 +57,11 @@ export const ROOT_TYPES = [
     "The legendary primordial root that devours all elements. Such a soul is born to shake the Nine Heavens themselves."],
 ];
 
+const heavenlyRoot = ROOT_TYPES.find(row => row[0] === "heavenly");
+export const TRUE_FIVE_ROOT = ["true_five", "True Five Root (真五行灵根)", heavenlyRoot[2], heavenlyRoot[3], 0,
+  "Forged from Mortal Veins at the Indestructible God-Body realm. All five elements circulate in balance with the power of a Heavenly Root."];
+export const ROOT_CATALOG = [...ROOT_TYPES, TRUE_FIVE_ROOT];
+
 // [key, display, blurb, bodyMult, qiMult, soulMult, luckBonus, weight]
 export const PHYSIQUES = [
   ["ordinary", "Ordinary Body (凡体)", "An unremarkable mortal frame.", 1.0, 1.0, 1.0, 0, 820],
@@ -206,7 +211,7 @@ export const SECTS = [
 ];
 export const SECT_BY_KEY = Object.fromEntries(SECTS.map(s => [s[0], s]));
 
-export const ROOT_TIER = { none:0, waste:0, quad:1, triple:2, dual:3, heavenly:4, swordroot:4, variant:5, thunderroot:5, iceroot:5, voidroot:5, chaos:6 };
+export const ROOT_TIER = { none:0, waste:0, quad:1, triple:2, dual:3, heavenly:4, true_five:4, swordroot:4, variant:5, thunderroot:5, iceroot:5, voidroot:5, chaos:6 };
 // Representative root for a given tier (used by bloodline genetics).
 export const ROOT_BY_TIER = { 0:"waste", 1:"quad", 2:"triple", 3:"dual", 4:"heavenly", 5:"variant", 6:"chaos" };
 
@@ -1827,13 +1832,15 @@ export const BIRTH_OMEN_IMPRINTS = [
 export const omenImprintAt = idx => BIRTH_OMEN_IMPRINTS[idx] || BIRTH_OMEN_IMPRINTS[6];
 
 // Root System Passives — wires special spiritual roots into combat, daos, tribulations & crafting
+const heavenlyRootEffects = { sectJoinBonus: 0.08, cultBonus: 0.04 };
 export const ROOT_EFFECTS = {
   none:        { bodyTemperBonus: 0.18, mitigBonus: 0.04, desc: "Mortal Veins grit: +18% body tempering speed & +4% battle mitigation." },
   waste:       { bodyTemperBonus: 0.06, desc: "Muddied root persistence: +6% body tempering speed." },
   quad:        {},
   triple:      {},
   dual:        { sectJoinBonus: 0.04 },
-  heavenly:    { sectJoinBonus: 0.08, cultBonus: 0.04 },
+  heavenly:    heavenlyRootEffects,
+  true_five:   heavenlyRootEffects,
   swordroot:   { weaponIntentBonus: 0.16, critBonus: 0.05, daoBias: ["sword"], desc: "Sword-Bone edge: +16% Weapon Intent gain, +5% crit, Sword Dao affinity." },
   variant:     { daoInsightBonus: 0.06, sectJoinBonus: 0.08 },
   thunderroot: { tribSoften: 0.12, critBonus: 0.05, daoBias: ["thunder"], desc: "Heavenly Thunder kinship: −12% tribulation fury, +5% crit, Thunder Dao affinity." },

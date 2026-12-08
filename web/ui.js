@@ -129,7 +129,7 @@ function checkAchievements() {
   if (spouses >= 3) award("harem");
   if (c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive).length >= 5) award("dynasty");
   if ((c.generation || 1) > 1) award("bloodline");
-  if ((c.bodyRealm || 0) >= 5) { award("bodysaint"); if (c.root && c.root.key === "none") award("rootless_legend"); }
+  if ((c.bodyRealm || 0) >= 5) { award("bodysaint"); if (c.root?.key === "none" || c.root?.key === D.TRUE_FIVE_ROOT[0]) award("rootless_legend"); }
   if (c.reincarnationCount >= 5) award("eternal");
   if (c.sectKey && c.sectRank >= D.SECT_RANKS.length - 1) award("sectmaster");
   const t = c.titles || [];

@@ -138,7 +138,7 @@ export const CODEX_ARTICLES = [
     body: [
       "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself across nine realms — from [[bodyrealm:1|Skin-Tempering]] up to [[bodyrealm:8|Immortal Sovereign Flesh]].",
       "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your maximum body realm), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
-      "Even [[guide_npc_world|NPCs]] born rootless with strong body physiques independently temper their flesh and climb body realms."
+      "Mortal Veins awaken into a [[root:true_five|True Five Root]] upon reaching Indestructible God-Body. Rootless [[guide_npc_world|NPCs]] who reach that realm can earn it too."
     ],
     tips: [
       "If you are born humble without a Cultivation Method yet, temper your body early so you stay strong while hunting for your first breathing scroll.",

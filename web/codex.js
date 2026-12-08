@@ -122,7 +122,8 @@ function combos(arr, k) {
 // Representative element sets a root of this kind can be born with.
 function rootElementSamples(key) {
   switch (key) {
-    case "waste": return [D.ELEMENTS.slice()];
+    case "waste":
+    case "true_five": return [D.ELEMENTS.slice()];
     case "quad": return combos(D.ELEMENTS, 4);
     case "triple": return combos(D.ELEMENTS, 3);
     case "dual": return combos(D.ELEMENTS, 2);
@@ -225,25 +226,28 @@ if (D.BODY_REALMS.length === 8) {
 
 /* ======================= 3. birth & destiny =============================== */
 const ROOT_TOTAL = D.ROOT_TYPES.reduce((s, r) => s + r[4], 0);
-for (const [key, display, mult, comp, weight, blurb] of D.ROOT_TYPES) {
+for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
   const [title, cn] = splitCn(display);
   const p = weight / ROOT_TOTAL;
   const fx = D.ROOT_EFFECTS[key];
   const methods = bestMethodsForRoot(key);
   const syns = synergiesWith(`root:${key}`);
   const els = rootElementSamples(key);
-  const elText = key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
+  const elText = key === "true_five" ? "all five elements, in balance" :
+    key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
     els.length === 1 ? `${els[0].join("")}` : `${els[0].length} of the five elements, rolled at birth`;
+  const availability = weight ? `${(p * 100).toFixed(2)}% roll` : "Earned at Indestructible God-Body";
   const body = [blurb,
-    `Rolled at the ${L("guide_awakening", "Age-6 Awakening")}: **${(p * 100).toFixed(2)}%** of standard random births (about 1 in ${Math.round(1 / p)}). ` +
+    (weight ? `Rolled at the ${L("guide_awakening", "Age-6 Awakening")}: **${(p * 100).toFixed(2)}%** of standard random births (about 1 in ${Math.round(1 / p)}). ` : "") +
     `It multiplies qi cultivation ×${mult}, ${comp >= 0 ? "adds" : "costs"} ${Math.abs(comp)} Comprehension and carries ${elText}.`];
   if (fx?.desc) body.push(`**Lifelong passive:** ${fx.desc}`);
   if (key === "none") body.push(`No ${L("guide_methods", "breathing method")} can draw qi through mortal veins — walk the ${L("guide_body", "Body Cultivation")} road instead, from ${L("bodyrealm:1", D.BODY_REALMS[1][0])} upward.`);
   else if (methods.length) body.push(`Best-resonating ${L("guide_methods_compat", "Cultivation Methods")}: ${methods.map(x => `${L(`method:${x.m.key}`, x.m.name)} (${E.METHOD_GRADES[x.f.grade]?.label || x.f.grade})`).join(", ")}.`);
   if (syns.length) body.push(`Part of the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
-  add({ id: `root:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
+  add({ id: `root:${key}`, title, cn, category: "birth", summary: `${availability} · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
     body, facts: [["Root tier", D.ROOT_TIER[key] ?? 0], ["Cultivation ×", mult], ["Comprehension", `${comp >= 0 ? "+" : ""}${comp}`],
-      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ["Rarity", `~1 in ${Math.round(1 / p)}`], ["Elements", cap(elText)],
+      ...(weight ? [["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ["Rarity", `~1 in ${Math.round(1 / p)}`]] : [["Availability", availability]]),
+      ["Elements", cap(elText)],
       ...(fx ? [["Passive", effectsText(fx)]] : [])],
     related: ["guide_roots", "guide_awakening", "guide_methods_compat", ...methods.slice(0, 3).map(x => `method:${x.m.key}`), ...syns],
     tags: ["root", "birth", ...els.flat().map(e => e.toLowerCase())], order: D.ROOT_TIER[key] ?? 0 });

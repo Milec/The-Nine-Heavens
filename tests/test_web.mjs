@@ -1647,6 +1647,40 @@ function testYearlySchedule() {
   assert(L.runYearlySchedule(c, rng, deeds).includes("Rest & Recover") && c.health === 78, "the plan repeats when resumed");
 }
 
+function testTrueFiveRoot() {
+  const rng = new E.RNG(703);
+  const c = L.bornCharacter(rng, "Tempered", null, { rootKey: "none", physiqueKey: "titan" });
+  c.awakened = true;
+  c.bodyRealm = D.BODY_REALMS.length - 2;
+  c.temper = D.BODY_REALMS.at(-1)[2] - 1;
+  const heavenly = D.ROOT_TYPES.find(r => r[0] === "heavenly");
+  const mind = c.comprehension;
+  const lines = E.temperBody(c, rng);
+  assert(lines.some(line => line.includes("True Five Root")), "the body breakthrough announces the new root");
+  assert(c.root.key === "true_five" && c.root.multiplier === heavenly[2], "Mortal Veins gain Heavenly Root cultivation power at the peak");
+  assert(D.ROOT_TIER[c.root.key] === D.ROOT_TIER.heavenly && c.root.elements.join() === D.ELEMENTS.join(), "the earned root is tier four with all five elements");
+  assert(c.comprehension === Math.min(160, mind + 15), "the root upgrades Comprehension once");
+  assert(!E.awakenTrueFiveRoot(c), "the reward is idempotent");
+  c.cultivationMethods = ["mortal_breathing"]; c.activeMethod = "mortal_breathing";
+  assert(E.canCultivateQi(c).ok, "the earned root can circulate a compatible breathing method");
+
+  const capped = L.bornCharacter(rng, "Ordinary", null, { rootKey: "none", physiqueKey: "ordinary" });
+  E.temperBody(capped, rng, 100000);
+  assert(capped.root.key === "none", "a lower physique cap does not meet the peak");
+  const alreadyRooted = L.bornCharacter(rng, "Heavenly", null, { rootKey: "heavenly", physiqueKey: "titan" });
+  E.temperBody(alreadyRooted, rng, 100000);
+  assert(alreadyRooted.root.key === "heavenly", "existing roots are preserved");
+  capped.bodyRealm = D.BODY_REALMS.length - 1;
+  assert(E.migrateSave(capped, rng).root.key === "true_five", "existing peak saves receive the reward");
+
+  const npc = E.ensureNpcProfile({ name: "Tempered Friend", role: "friend", alive: true,
+    geno: { ...E.playerGenome(c), rootKey: "none", physiqueKey: "titan" } }, rng, { realm: 0 });
+  npc.bodyRealm = D.BODY_REALMS.length - 2;
+  npc.bodyExp = D.BODY_REALMS.at(-1)[2] - 1;
+  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at the last body breakthrough");
+  assert(E.npcMethodSpeedMult(npc) > 0, "the NPC can cultivate with the acquired root");
+}
+
 function testDeedsDoNotAge() {
   const rng = new E.RNG(19), c = L.bornCharacter(rng, "Deeds", null);
   c.age = c.maxAge; c.realm = 6; c.awakened = true; c.herbs = 100;
@@ -6165,6 +6199,7 @@ try {
   test("grid combat carries over boss, talisman, Dao and wound mechanics", testGridParity);
   test("grid AI uses weighted basic, attack and support moves", testGridAIWeights);
   test("deeds do not age the character", testDeedsDoNotAge);
+  test("peak body tempering awakens a Heavenly-tier True Five Root", testTrueFiveRoot);
   test("yearly schedules repeat eligible deeds within the current year's budget", testYearlySchedule);
   test("legacy saves migrate without losing state", testSaveMigration);
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);

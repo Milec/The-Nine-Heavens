@@ -406,6 +406,7 @@ const addBodyTemperSafe = (c, amt) => {
     try { E.recomputeMaxHp?.(c); } catch (_) { /* bare state */ }
     try { E.recomputeMaxAge?.(c); } catch (_) { /* bare state */ }
   }
+  E.awakenTrueFiveRoot(c);
 };
 const setStanceSafe = (c, key) => {
   if (!D.TRIBULATION_STANCE_BY_KEY?.[key]) return;

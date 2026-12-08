@@ -757,7 +757,22 @@ function advanceBodyTempering(c, amount) {
     note(c, `Body realm broke through to ${br[0]} (${br[1]}).`);
     msgs.push(`⛰ Your body breaks through to the ${br[0]} (${br[1]})! Flesh and bone reforged.`);
   }
+  const rootMessage = awakenTrueFiveRoot(c);
+  if (rootMessage) msgs.push(rootMessage);
   return msgs;
+}
+const earnedTrueFiveRoot = (key, realm) => key === "none" && realm >= D.BODY_REALMS.length - 1;
+
+export function awakenTrueFiveRoot(c) {
+  if (!c.alive || !earnedTrueFiveRoot(c.root?.key, c.bodyRealm)) return "";
+  const [key, display, multiplier, comprehensionBonus, , blurb] = D.TRUE_FIVE_ROOT;
+  const gain = comprehensionBonus - (c.root.comprehensionBonus ?? -5);
+  c.root = { key, display, multiplier, comprehensionBonus, elements: D.ELEMENTS.slice(), blurb };
+  c.comprehension = Math.min(160, c.comprehension + gain);
+  recomputeMaxAge(c);
+  const message = "⛰ Your mortal veins open into a True Five Root. All five elements now answer your breath.";
+  if (c.log) note(c, message);
+  return message;
 }
 export const karmaLabelFor = c => D.karmaLabel(c.karma);
 
@@ -799,10 +814,10 @@ function makeName(rng) {
   return `${rng.choice(D.SURNAMES)} ${given}`;
 }
 function rollRoot(rng, forcedKey) {
-  const row = forcedKey ? D.ROOT_TYPES.find(r => r[0] === forcedKey) : weightedChoice(rng, D.ROOT_TYPES, 4);
+  const row = forcedKey ? D.ROOT_CATALOG.find(r => r[0] === forcedKey) || weightedChoice(rng, D.ROOT_TYPES, 4) : weightedChoice(rng, D.ROOT_TYPES, 4);
   const [key, display, mult0, comp, , blurb] = row;
   let elements = [];
-  if (key === "waste") elements = D.ELEMENTS.slice();
+  if (key === "waste" || key === D.TRUE_FIVE_ROOT[0]) elements = D.ELEMENTS.slice();
   else if (key === "quad") elements = rng.sample(D.ELEMENTS, 4);
   else if (key === "triple") elements = rng.sample(D.ELEMENTS, 3);
   else if (key === "dual") elements = rng.sample(D.ELEMENTS, 2);
@@ -945,6 +960,7 @@ export function migrateSave(c, rng = new RNG()) {
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
   migrateImperialBirth(c, legacyCapital);
+  awakenTrueFiveRoot(c);
   ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
   ensureNobility(c);
@@ -1098,7 +1114,7 @@ export function generateCharacter(rng, name, opts = {}) {
   const c = newCharacter();
   c.name = name || makeName(rng);
   c.orientation = normalizeOrientation(opts.orientation ?? opts.pastLife?.orientation);
-  c.root = rollRoot(rng, opts.rootKey);
+  c.root = rollRoot(rng, opts.rootKey === D.TRUE_FIVE_ROOT[0] ? undefined : opts.rootKey);
 
   const [pk, pdisp, pblurb, bodyM, qiM, soulM, luckB] = pick(D.PHYSIQUES, 7, opts.physiqueKey);
   c.physiqueKey = pk; c.physiqueName = pdisp; c.physiqueBlurb = pblurb;
@@ -1305,7 +1321,7 @@ export function inheritGenome(ga, gb, rng) {
 export function inheritedTraits(geno) {
   if (!geno) return [];
   const out = [];
-  const root = D.ROOT_TYPES.find(r => r[0] === geno.rootKey);
+  const root = D.ROOT_CATALOG.find(r => r[0] === geno.rootKey);
   if (root) out.push(root[1]);
   const phys = D.PHYSIQUES.find(p => p[0] === geno.physiqueKey);
   if (phys && geno.physiqueKey !== "ordinary") out.push(phys[1]);
@@ -1365,7 +1381,7 @@ export function npcPower(npc) {
   return Math.max(2, Math.round(p + D.bodyRealmAt(npc.bodyRealm)[3]));
 }
 export const npcRealmName = npc => D.REALMS[npc.realm || 0][0];
-export const npcRootName = npc => { const r = D.ROOT_TYPES.find(x => x[0] === (npc.geno && npc.geno.rootKey)); return r ? r[1] : "Unknown"; };
+export const npcRootName = npc => { const r = D.ROOT_CATALOG.find(x => x[0] === (npc.geno && npc.geno.rootKey)); return r ? r[1] : "Unknown"; };
 // Fill in any missing cultivator fields (idempotent; back-derives realm from an
 // existing power for older saves). opts: { realm, stage, power }.
 export function ensureNpcProfile(npc, rng, opts = {}) {
@@ -1410,7 +1426,7 @@ export function ensureNpcProfile(npc, rng, opts = {}) {
 
 // How far an NPC can climb, by the talent of their spiritual root (their destiny,
 // as yours is yours). The rootless cannot gather qi at all.
-const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10 };
+const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, true_five: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10 };
 export const isMortalNpc = npc => !!(npc && (npc.isMortal || npc.role === "mortal"));
 // The qi-realm ceiling reflects the NPC's root, bloodline, destiny and potential.
 export function npcRealmCap(npc) {
@@ -1512,9 +1528,21 @@ export function npcMethodSpeedMult(npc) {
   return methodEffectiveMult(npcMethodUser(npc), npc.methodKey);
 }
 
+function awakenNpcTrueFiveRoot(npc) {
+  if (!earnedTrueFiveRoot(npc.geno.rootKey, npc.bodyRealm)) return;
+  npc.geno.rootKey = D.TRUE_FIVE_ROOT[0];
+  npc.geno.comprehension = Math.min(160, (npc.geno.comprehension || 30) + 15);
+  npc.geno.potential = genomeQuality(npc.geno);
+  npc.rootElements = D.ELEMENTS.slice();
+  npc.element = npc.rootElements[0];
+  npc.methodKey = selectNpcMethod(npc, npcSectMethods(npc)) ||
+    selectNpcMethod(npc, npcPublicMethods(npc, Math.min(4, 1 + Math.floor(npc.realm / 2))));
+}
+
 // Returns the progression axis advanced this tick, or null.
 export function advanceNpc(npc, rng, world = null) {
   if (!npc?.alive || npc.realm == null || !npc.geno || isMortalNpc(npc) || npc._awakened === false) return null;
+  awakenNpcTrueFiveRoot(npc);
   const rootKey = npc.geno.rootKey || "waste";
   const pace = npcMethodSpeedMult(npc);
   if (!pace) {
@@ -1524,6 +1552,7 @@ export function advanceNpc(npc, rng, world = null) {
     if (npc.bodyExp < D.bodyRealmAt((npc.bodyRealm || 0) + 1)[2]) return null;
     const oldBodyRealm = npc.bodyRealm || 0;
     npc.bodyRealm = oldBodyRealm + 1;
+    awakenNpcTrueFiveRoot(npc);
     npc.maxAge = (npc.maxAge ?? D.REALMS[npc.realm][3]) + D.bodyRealmAt(npc.bodyRealm)[5] - D.bodyRealmAt(oldBodyRealm)[5];
     npc.power = Math.max(npc.power || 0, npcPower(npc));
     return "body";
