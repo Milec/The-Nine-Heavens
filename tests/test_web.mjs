@@ -5497,6 +5497,140 @@ function testImperialHeirStanding() {
   assert(Codex.getCodexEntry("bg:imperial_heir")?.cn === "皇储" && Codex.validateCodexLinks().length === 0, "Imperial Heir is indexed and all Codex links resolve");
 }
 
+function testImperialClanIdentity() {
+  const rng = new E.RNG(87531);
+  const fresh = () => L.bornCharacter(new E.RNG(87531), "Lin Crown", "male", { backgroundKey: "imperial_heir", rootKey: "swordroot" });
+  const fatherOf = c => c.relationships.find(n => n.kin === "Father");
+  const heads = c => c.clan.kinsmen.filter(k => k.alive && k.clanRank >= 4);
+
+  // ---- fresh birth: one father, one head of house, a Crown Heir standing ----
+  const c = fresh();
+  const father = fatherOf(c);
+  assert(c.location === father.home && c.world.npcs.includes(father), "the heir's father is a denizen of the heir's own capital");
+  const here = E.peopleHere(c).cultivators;
+  assert(!here.some(n => E.sameNpc(n, father)) && !here.some(n => n.name === father.name),
+    "the Sovereign father is listed once in People, under Family, not again among local cultivators");
+  assert(E.clanPatriarch(c).person === father && c.clan.patriarchNid === father.nid && E.isClanPatriarch(c, father) &&
+    father.clanRank === 4 && father.clanName === c.clan.name, "the reigning father is the imperial clan's Patriarch on his own record");
+  assert(!heads(c).length && c.clan.kinsmen.length === 7 && c.clan.kinsmen.every(k => k.clanRank > 0) &&
+    !c.clan.kinsmen.some(k => k.name === father.name), "no seeded kinsman holds a rival headship or duplicates the father");
+  const st = E.clanStanding(c);
+  assert(st.crownHeir && st.name === "Crown Heir" && st.cn === D.CROWN_HEIR_STANDING.cn && st.rank === 0 &&
+    /Clansman privileges/.test(st.note) && /Deacon at 16/.test(st.note), "a child heir reads as Crown Heir, not a bare Clansman");
+  assert(c.clan.memberRank === 2 && E.clanRankOf(c) === 0 && !E.canClanAction(c, "nurtureKinsman"), "Crown Heir standing keeps the age gates");
+  c.age = 16;
+  assert(E.clanRankOf(c) === 2 && E.canClanAction(c, "nurtureKinsman") && E.clanStanding(c).label === "Crown Heir · Deacon",
+    "the Crown Heir takes up Deacon privileges at sixteen");
+  c.realm = 6; c.clan.contribution = 9999; c.clan.standing = 9999; c.clan.memberRank = 3;
+  const promo = E.clanPromotionStatus(c);
+  assert(!promo.ready && promo.reqs.some(r => r.key === "headship" && !r.ok) && !E.promoteClanRank(c).ok && c.clan.memberRank === 3,
+    "the headship cannot be taken from the reigning Sovereign by promotion");
+  c.clan.memberRank = 4;
+  assert(E.clanRankOf(c) === 3 && E.clanPatriarch(c).person === father, "a stale held headship yields to the reigning head");
+  c.clan.memberRank = 2;
+
+  // ---- a save written straight after birth: the father had no nid yet ----
+  const lazy = JSON.parse(JSON.stringify(fresh()));
+  const lazyFather = fatherOf(lazy);
+  assert(lazyFather.nid == null && lazy.world.npcs.some(n => n.familyId === lazyFather.familyId && n.nid != null),
+    "a just-born save serializes the father before the world assigns his nid");
+  E.migrateSave(lazy, rng);
+  assert(lazy.world.npcs.filter(n => n.familyId === lazyFather.familyId).length === 1 &&
+    lazy.world.npcs.includes(fatherOf(lazy)) && fatherOf(lazy).nobilityRank === 7 &&
+    !lazy.world.npcs.some(n => n.name === lazyFather.name && n.nobilityRank === 6),
+  "loading re-joins the father with his world record instead of splitting off a Prince-Regent clone");
+
+  // ---- a serialized pre-fix save: duplicate records, a split clone, a rival patriarch, a namesake ----
+  const played = fresh();
+  E.ensureEmpire(played, rng);
+  const legacy = JSON.parse(JSON.stringify(played));
+  const lf = fatherOf(legacy);
+  delete legacy.clan.patriarchNid;
+  delete lf.clanRank; delete lf.clanName;
+  legacy.clan.kinsmen[0].clanRank = 4;                           // the old seed's second Patriarch
+  const worldCopy = legacy.world.npcs.find(n => n.nid === lf.nid);
+  delete lf.courtFavor;
+  worldCopy.courtFavor = 111;                                      // recorded only on the world copy
+  legacy.world.npcs.push({ ...worldCopy, bonds: [{ kind: "friend", nid: 4242 }] });   // the same man twice in the world
+  legacy.relationships.push({ nid: lf.nid, name: lf.name, alive: true, role: "court", affinity: 10, staleCopy: true });
+  const clone = { ...worldCopy, nid: legacy.world._nid++, nobilityRank: 6, title: "Prince-Regent", mandate: 0, bonds: [], cloneOnly: 7 };
+  legacy.world.npcs.push(clone);                                   // the split a pre-fix load left behind
+  const friend = legacy.world.npcs.find(n => n.alive && n.nid !== lf.nid && n.familyId == null && !n.courtOffice);
+  (friend.bonds ||= []).push({ kind: "friend", nid: clone.nid });
+  const namesake = { ...worldCopy, nid: legacy.world._nid++, nobilityRank: 0, title: null, courtOffice: undefined, bonds: [] };
+  delete namesake.familyId; delete namesake.kin;
+  namesake.role = "rogue";
+  legacy.world.npcs.push(namesake);                                // an unrelated man who shares the name
+  const affinity = lf.affinity;
+  E.migrateSave(legacy, rng);
+  const lf2 = fatherOf(legacy);
+  const records = list => list.filter(n => n.nid === lf2.nid);
+  assert(records(legacy.relationships).length === 1 && records(legacy.world.npcs).length === 1 &&
+    legacy.world.npcs.includes(lf2), "migration folds duplicate records of the father into one shared person");
+  assert(lf2.kin === "Father" && lf2.affinity === affinity && lf2.familyId && lf2.alive && lf2.nobilityRank === 7 &&
+    lf2.courtOffice === "sovereign" && lf2.courtFavor === 111 && lf2.staleCopy && lf2.bonds.some(b => b.nid === 4242),
+  "the merged father keeps kinship, affinity, family-tree link, office, life and bonds");
+  assert(legacy.familyTree.nodes.filter(n => n.id === lf2.familyId).length === 1, "the family tree keeps a single node for the father");
+  assert(!legacy.world.npcs.some(n => n.nid === clone.nid) && lf2.cloneOnly === 7 && lf2.nobilityRank === 7 &&
+    legacy.world.npcs.find(n => n.nid === friend.nid).bonds.some(b => b.kind === "friend" && b.nid === lf2.nid),
+  "a split clone is folded back into the father and bonds to it follow him");
+  const keptNamesake = legacy.world.npcs.find(n => n.nid === namesake.nid);
+  assert(keptNamesake && keptNamesake !== lf2 && keptNamesake.name === lf2.name && keptNamesake.alive,
+    "an unrelated namesake is never merged into the father");
+  legacy.location = keptNamesake.home;
+  assert(E.peopleHere(legacy).cultivators.includes(keptNamesake) && !E.peopleHere(legacy).cultivators.includes(lf2),
+    "People still lists the namesake while the father appears only under Family");
+  assert(legacy.clan.patriarchNid === lf2.nid && lf2.clanRank === 4 && !heads(legacy).length &&
+    legacy.clan.kinsmen[0].clanRank === 3 && E.clanStanding(legacy).crownHeir, "migration seats the Sovereign as Patriarch and restores Crown Heir standing");
+  const again = JSON.parse(JSON.stringify(legacy));
+  E.migrateSave(again, rng);
+  assert(fatherOf(again).clanRank === 4 && again.clan.patriarchNid === fatherOf(again).nid && !heads(again).length &&
+    again.world.npcs.filter(n => n.name === lf2.name).length === 2, "a reconciled save round-trips unchanged");
+
+  // ---- succession: the player inherits the headship with the throne ----
+  const s = fresh();
+  s.age = 30; s.realm = 6; s.awakened = true;
+  const sf = fatherOf(s);
+  sf.alive = false;
+  E.resolveImperialSuccession(s, sf, rng);
+  assert(s.world.throneVacant && s.clan.patriarchNid === null && !heads(s).length && E.clanPatriarch(s) === null &&
+    !E.isClanPatriarch(s, sf), "a fallen Sovereign no longer heads the house; the headship waits on the throne");
+  assert(E.clanStanding(s).crownHeir && E.clanStanding(s).name === "Crown Heir", "the claimant remains Crown Heir until crowned");
+  s.location = E.getImperialCapital(s).id;
+  Object.assign(s.nobility, { courtFavor: 100, mandate: 100 });
+  assert(E.claimDragonThrone(s).ok, "the heir claims the vacant throne");
+  assert(s.clan.patriarchNid === "player" && E.clanPatriarch(s).isPlayer && E.clanRankOf(s) === 4 && !heads(s).length &&
+    !E.clanStanding(s).crownHeir && E.clanStanding(s).name === "Patriarch", "the new Sovereign heads the house as Patriarch");
+
+  // ---- abdication: a living father yields both throne and headship ----
+  const a = fresh();
+  a.age = 30; a.realm = 6; a.awakened = true; a.location = E.getImperialCapital(a).id;
+  Object.assign(a.nobility, { courtFavor: 200, mandate: 100 });
+  const af = fatherOf(a);
+  assert(E.claimDragonThrone(a).ok && a.clan.patriarchNid === "player" && af.alive && af.clanRank === 3 &&
+    !E.isClanPatriarch(a, af), "an abdicating father sits among the elders, not as a second head");
+
+  // ---- another eligible relative succeeds: the headship moves with the crown ----
+  const r = fresh();
+  r.age = 20;
+  r.backgroundKey = "noble";                                     // no longer holds a claim of their own
+  r.nobility.rank = 5;
+  const rf = fatherOf(r);
+  rf.alive = false;
+  E.resolveImperialSuccession(r, rf, rng);
+  const ruler = E.getSittingSovereign(r)?.person;
+  assert(ruler && r.relationships.includes(ruler) && ruler !== rf && ruler.nobilityRank === 7, "an imperial relative takes the throne");
+  assert(r.clan.patriarchNid === ruler.nid && ruler.clanRank === 4 && E.isClanPatriarch(r, ruler) && !heads(r).length &&
+    r.world.npcs.filter(n => n.nobilityRank === 7 && n.alive).length === 1, "the successor relative heads the house without a duplicate");
+  assert(!E.clanStanding(r).crownHeir, "a cadet without a claim is not shown as Crown Heir");
+
+  // ---- the UI reads the same model ----
+  const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  for (const needle of ["E.peopleHere(c)", "E.uniquePeople(", "E.clanStanding(c)", "E.clanPatriarch(c)", "E.isClanPatriarch(state.c, n)", "Head of House"])
+    assert(ui.includes(needle), `ui.js uses ${needle}`);
+  assert(!/n\.alive && n\.home === c\.location\);/.test(ui), "People no longer lists local residents without excluding known relatives");
+}
+
 function testBirthSystemOverhaul() {
   // 1. Catalog completeness: 24 destinies, 18 backgrounds, 20 omen imprints, 12 roots, 10 synergies
   assert(D.BIRTH_DESTINIES.length >= 24, `expected >= 24 Innate Destinies, got ${D.BIRTH_DESTINIES.length}`);
@@ -6304,6 +6438,7 @@ try {
   test("Imperial dynasty, capital, court, reign and succession share state", testUnifiedImperialSystem);
   test("the physical Imperial Court persists and its officers wear regalia", testPhysicalPersistentEmpireAndPortraits);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
+  test("imperial family, clan and court share one identity: sole People entries, Crown Heir standing, Sovereign Patriarch & succession", testImperialClanIdentity);
   test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);

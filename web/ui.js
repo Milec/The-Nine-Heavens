@@ -282,7 +282,7 @@ function affiliationLabel(c) {
   const dynasty = () => (c.world && E.imperialDynastyName(c)) || "the Dynasty";
   if (nob && (nob.rank >= 1 || nob.imperialBlood)) return `${nob.rank >= 1 ? E.nobilityRankName(c) : "Imperial Scion"} · ${dynasty()}`;
   if (nob?.courtService) return `Imperial Retainer · ${dynasty()}`;
-  if ((c.clan?.hallTier || 0) >= 2) return `${D.clanRankName(E.clanRankOf(c), c.sex)} · ${c.clan.name}`;
+  if ((c.clan?.hallTier || 0) >= 2) return `${E.clanStanding(c).name} · ${c.clan.name}`;
   return "Rogue Cultivator";
 }
 // Compact cross-system status chips for the HUD (only when relevant): the active
@@ -301,8 +301,7 @@ function profileSystemChips(c) {
     out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : nob.rank >= 1 ? "爵" : "供", val: escapeHtml(nob.rank >= 1 ? row.name : nob.imperialBlood ? "Imperial Blood" : "Retainer"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt(nob.rank >= 1 || nob.imperialBlood ? "Court" : "Pavilion") });
   }
   if (c.awakened && c.clan) {
-    const r = E.clanRankOf(c);
-    out.push({ key: "clan", label: "族", val: escapeHtml(D.clanRankName(r, c.sex)), cls: "hud-chip hud-clan", open: () => openClanHall("Overview") });
+    out.push({ key: "clan", label: "族", val: escapeHtml(E.clanStanding(c).name), cls: "hud-chip hud-clan", open: () => openClanHall("Overview") });
   }
   return out;
 }
@@ -1494,7 +1493,9 @@ function foldControl(parent, keys, rerender) {
 function openPeople(filter = "All") {
   const c = state.c;
   openOverlay("People", body => {
-    const all = c.relationships.filter(n => n.alive);
+    // One row per real person: a relative who is also a world denizen (the
+    // Sovereign father at the capital) is listed once, under their kinship.
+    const all = E.uniquePeople(c.relationships.filter(n => n.alive));
     // Backfill cultivator profiles (root, realm, age…) so every row can show them.
     all.forEach(n => { if (n.kin !== "Son" && n.kin !== "Daughter") E.ensureNpcProfile(n, state.rng); });
     const family = all.filter(n => E.effectiveRole(n) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
@@ -1528,7 +1529,7 @@ function openPeople(filter = "All") {
           ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
         ]));
         const cg = leafGrid(w);
-        cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : `${D.clanRankName(E.clanRankOf(c), c.sex)} · hall, kinsmen, vault & noble houses`, () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
+        cg.mk("Enter Clan Hall 世家宗祠", clan.crisis ? "⚠ Crisis active — lead defense & manage house" : `${E.clanStanding(c).label} · hall, kinsmen, vault & noble houses`, () => openClanHall("Overview"), { full: true, primary: true, splash: "deed_clan" });
         const acc = E.courtAccess(c);
         cg.mk("Imperial Court 朝堂", acc.ok ? `${E.nobilityRankName(c)} · peerage, fief & decrees` : `🔒 ${acc.reason}`, () => openNobilityCourt("Court"), { full: true, splash: "deed_nobility" });
         if (c.realm >= 4 && c.nobility.rank < 7) {
@@ -1549,9 +1550,7 @@ function openPeople(filter = "All") {
       } else if (filter === label) body.appendChild(el("p", "note", `No living ${label.toLowerCase()} yet.`));
     }
     if (filter === "All") {
-      const residents = (c.world?.npcs || []).filter(n => n.alive && n.home === c.location);
-      const here = residents.filter(n => !E.isMortalNpc(n)).sort((a, b) => (b.power || 0) - (a.power || 0));
-      const mortalsHere = residents.length - here.length;
+      const { cultivators: here, mortals: mortalsHere } = E.peopleHere(c);
       if (here.length) {
         const locals = menuSection(body, "Cultivators Here");
         if (mortalsHere) locals.appendChild(el("p", "note", `${kindBadgeHtml({ isMortal: true })} ${mortalsHere} mortals also live here — farmers, artisans and merchants who never touch qi.`));
@@ -1598,6 +1597,8 @@ function relLabel(n) {
     const bond = n.married ? (n.kin || "Spouse") : "Sweetheart";
     return n.courtOffice && n.title ? `${bond} · ${n.title}` : bond;   // an officeholder keeps their seat
   }
+  if (n.kin && state.c && E.isClanPatriarch(state.c, n))
+    return `${n.kin} · ${n.nobilityRank === 7 && n.title ? `${n.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
   return n.kin || E.npcRoleLabel(n);
 }
 function personRow(n) {
@@ -5785,9 +5786,9 @@ function creatorSystemRows(c, veilRoot = false) {
   const nob = E.ensureNobility(c);
   const peer = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
   const peerTxt = `${peer.name} (${peer.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`;
-  const rank = E.clanRankOf(c);
   const clan = E.ensureClan(c);
-  const clanTxt = `${D.clanRankName(rank, c.sex)} (${D.CLAN_RANKS[rank].cn}) of the ${clan.name}`;
+  const standing = E.clanStanding(c);
+  const clanTxt = `${standing.name} (${standing.cn}) of the ${clan.name}${standing.crownHeir ? ` · ${standing.note}` : ""}`;
   const rows = [["Cultivation Method", methodTxt], ["Peerage", peerTxt], ["Clan Rank", clanTxt]];
   if (c.backgroundKey === "imperial_heir") {
     const canon = E.methodOf(D.IMPERIAL_METHOD_KEY);
@@ -6992,10 +6993,22 @@ function openClanHall(tab = "Overview") {
   // Clan rank gating: each action names the rank it needs; locked ones say why.
   const lock = action => E.clanActionLockReason(c, action);
   const myRank = E.clanRankOf(c);
+  const standing = E.clanStanding(c);
+  const head = E.clanPatriarch(c);
+  const headRow = () => {
+    if (!head || head.isPlayer) return null;
+    const p = head.person;
+    const row = el("div", "listrow");
+    row.innerHTML = `<div class="lr-ava tint-gold">${icon("people", { size: 16 })}</div>
+      <div class="lr-main"><div class="lr-title">${escapeHtml(head.name)} · ${escapeHtml(D.clanRankName(4, p.sex))} (${escapeHtml(D.CLAN_RANKS[4].cn)})</div>
+      <div class="lr-sub">Head of the house${head.kin ? ` · your ${escapeHtml(head.kin)}` : ""}${head.sovereign ? ` · ${escapeHtml(p.title || "Imperial Sovereign")} — the headship passes with the throne` : ""}</div></div>`;
+    row.onclick = () => openPerson(p);
+    return row;
+  };
   openOverlay(`${clan.name} · Ancestral Hall 世家`, body => {
     segments(body, "Ancestral Clan Hall", ["Overview", "Kinsmen & Hall", "Vault & Manuals", "Noble Houses"], tab, openClanHall);
     if (tab === "Overview") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_clan_council", `${clan.name} · 世家宗祠`, "ev-splash"));
-    body.appendChild(el("p", "note clan-rank-strip", `<span class="clan-rank-badge r${myRank}">${escapeHtml(D.clanRankName(myRank, c.sex))} · ${escapeHtml(D.CLAN_RANKS[myRank].cn)}</span> ${clan.contribution || 0} contribution`));
+    body.appendChild(el("p", "note clan-rank-strip", `<span class="clan-rank-badge r${myRank}${standing.crownHeir ? " crown-heir" : ""}">${escapeHtml(standing.name)} · ${escapeHtml(standing.cn)}</span>${standing.crownHeir ? ` ${escapeHtml(standing.note)} ·` : ""} ${clan.contribution || 0} contribution`));
     familyTreeButton(body, () => openClanHall(tab));
 
     if (tab === "Kinsmen & Hall") {
@@ -7017,6 +7030,8 @@ function openClanHall(tab = "Overview") {
       }
 
       body.appendChild(el("div", "section-h", `Living Clan Roster 族中英杰 (${clan.kinsmen.filter(k => k.alive).length}/${hall.maxKinsmen})`));
+      const headEntry = headRow();
+      if (headEntry && !head.kinsman) body.appendChild(headEntry);
       for (const k of clan.kinsmen.filter(x => x.alive)) {
         const rm = D.CLAN_ROLE_BY_KEY[k.role] || D.CLAN_ROLES[0];
         const cost = 40 + k.realm * 25;
@@ -7198,7 +7213,9 @@ function openClanHall(tab = "Overview") {
     const pacts = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
     body.appendChild(infoRows([
       ["Clan Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
-      ["Your Clan Rank", `${D.clanRankName(myRank, c.sex)} (${D.CLAN_RANKS[myRank].cn}) · ${clan.contribution || 0} contribution`, "clanRank"],
+      ["Your Clan Rank", `${standing.name} (${standing.cn})${standing.crownHeir ? ` · ${standing.note}` : ""} · ${clan.contribution || 0} contribution`, "clanRank"],
+      ...(head && !head.isPlayer ? [["Head of House", `${head.name} · ${D.clanRankName(4, head.person.sex)}${head.kin ? ` (your ${head.kin})` : ""}${head.sovereign ? " · Imperial Sovereign" : ""}`]]
+        : !head && E.isImperialHouse(c) && c.world?.throneVacant ? [["Head of House", "Vacant — the headship passes with the Dragon Throne"]] : []),
       ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`],
       ["Clan Treasury & Power", `${clan.wealth} 💎 treasury · Martial Power ${E.clanMartialPower(c)}`],
       ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${pacts ? ` (+${pacts * 15} 💎 alliances)` : ""}${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
