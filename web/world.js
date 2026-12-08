@@ -345,6 +345,24 @@ export function syncLocation(c) {
   if (l) { c.region = l.biome; c.priceMult = locPriceMult(c); }
 }
 
+export function getImperialCapital(c) {
+  const world = c.world;
+  const locations = world?.locations;
+  if (!locations?.length) return null;
+  const capital = locations.find(l => l.id === world.capitalLocId)
+    || locations.find(l => l.id === world.empire?.capitalLocId)
+    || locations.find(l => l.id === world.start && l.type === "city")
+    || locations.find(l => l.type === "city")
+    || locations.find(l => typeOf(l)?.settle);
+  if (!capital) return null;
+  world.capitalLocId = capital.id;
+  for (const loc of locations) {
+    if (loc === capital) loc.isCapital = true;
+    else if (loc.isCapital) delete loc.isCapital;
+  }
+  return capital;
+}
+
 // Pick a fitting birthplace on the map matching the soul's background biome & type.
 export function pickBirthLocation(world, backgroundKey, rng) {
   const locs = world?.locations || [];
@@ -363,7 +381,8 @@ export function pickBirthLocation(world, backgroundKey, rng) {
 
 export function placeAtBirthplace(c, rng) {
   if (!c?.world?.locations?.length) return null;
-  const loc = pickBirthLocation(c.world, c.backgroundKey, rng);
+  const loc = (c.backgroundKey === "imperial_heir" && getImperialCapital(c))
+    || pickBirthLocation(c.world, c.backgroundKey, rng);
   if (loc) {
     c.location = loc.id;
     c.birthLocId = loc.id;

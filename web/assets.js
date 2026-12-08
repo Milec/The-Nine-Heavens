@@ -194,8 +194,37 @@ export function describePortrait(subject = {}) {
     || s.role === "rogue" || /wander|rogue|vagabond|drifter|bandit|corsair/i.test(identity);
   const isHumbleMortal = !awakened && realm === 0 && (bgKey === "peasant" || bgKey === "beggar" || bgKey === "slave");
 
+  const nobRank = s.nobility?.rank ?? s.nobilityRank ?? 0;
+  const title = [s.title, ...(s.titles || [])].filter(Boolean).join(" ");
+  const sovereign = nobRank >= 7 || s.courtOffice === "sovereign" || /\b(sovereign|emperor|empress)\b/i.test(title);
+  const highKin = nobRank >= 6 || bgKey === "imperial_heir";
+  const courtier = nobRank >= 1 || s.nobility?.imperialBlood || s.imperialBlood || s.geno?.imperialBlood
+    || s.role === "court" || s.courtOffice || ["noble", "royal"].includes(bgKey)
+    || /\b(imperial|royal|prince|princess|marquis|noble)\b/i.test(title);
+  const imperial = !!(sovereign || nobRank >= 5 || s.courtOffice);
+  const portraitSeed = stableHash(String(s.nid ?? s.name ?? ""));
+
+  // saint_m / sectmaster are aged, bearded paintings: a young or prime man must
+  // never wear them. Young male saints keep a youthful face (the golden saintly
+  // halo still comes from the overlay), and young male rulers take "noble".
+  const youngPrimeMale = !female && lifeStage !== "venerable" && lifeStage !== "twilight"
+    && (lifeRatio == null || lifeRatio < 0.45);
+  const youngMaleRuler = !female && (lifeStage === "young_adult" || (lifeRatio != null && lifeRatio < 0.35))
+    && (age == null || age < 40);
+  const rulerFace = youngMaleRuler ? "noble" : "sectmaster";
+  const saintYouth = alignment === "saintly" && youngPrimeMale;
+
   let face = "cultivator";
-  if (lifeStage === "child") {
+  if (sovereign) {
+    face = ascended ? "immortal" : rulerFace;
+  } else if (highKin) {
+    face = ["noble", rulerFace][portraitSeed % 2];
+  } else if (courtier) {
+    const pool = nobRank >= 4 || s.courtOffice
+      ? ["noble", rulerFace, "astral", "peerless"]
+      : ["noble", "astral", "peerless", "companion"];
+    face = pool[portraitSeed % pool.length];
+  } else if (lifeStage === "child") {
     face = "child";
   } else if (lifeStage === "youth") {
     face = (alignment === "demonic" && age != null && age >= 12) ? "demon" : "youth";
@@ -208,8 +237,9 @@ export function describePortrait(subject = {}) {
   } else if (beautyTier === "scarred") {
     face = "scarred";
   } else if (s.role === "sectmaster" || /sect master|patriarch|matriarch/i.test(identity)) {
-    face = alignment === "saintly" ? "saint" : alignment === "sinister" ? "sinister" : "sectmaster";
-  } else if (alignment === "saintly") {
+    face = alignment === "saintly" ? (saintYouth ? (youngMaleRuler ? "noble" : "immortal") : "saint")
+      : alignment === "sinister" ? "sinister" : rulerFace;
+  } else if (alignment === "saintly" && !saintYouth) {
     face = "saint";
   } else if (lifeStage === "venerable" || ((s.role === "elder" || s.role === "master" || /elder|abbot/i.test(identity)) && (lifeRatio == null || lifeRatio >= 0.45))) {
     face = "elder";
@@ -244,6 +274,10 @@ export function describePortrait(subject = {}) {
         : ["cultivator", "plain", "rogue", "youth"];
     const key = String(s.nid != null ? s.nid : (s.name || ""));
     face = pool[stableHash(key) % pool.length];
+  }
+  if (saintYouth && !sovereign && !highKin && !courtier && lifeStage !== "child" && lifeStage !== "youth"
+      && !["peerless", "alchemist", "frost", "astral", "sword", "noble", "immortal"].includes(face)) {
+    face = "immortal"; // radiant youthful immortal robes rather than the aged saint_m painting
   }
 
   const beautyLabel = beautyTier === "plain" && appearanceKey === "weathered"
@@ -294,6 +328,7 @@ export function describePortrait(subject = {}) {
     qiDeviation,
     deceased,
     ascended,
+    imperial,
     summary,
     traits,
   };
@@ -397,6 +432,10 @@ function portraitOverlaySvg(d, compact = false) {
   }
 
   if (!layers.length) return "";
+  if (d.imperial) {
+    defs.push(`<radialGradient id="pt-imperial-gold" cx="50%" cy="0%" r="80%"><stop offset="0%" stop-color="#ffe6a4" stop-opacity=".42"/><stop offset="100%" stop-color="#dba94b" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-imperial-gold)"/>`);
+  }
   return `<svg class="pt-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${layers.join("")}</svg>`;
 }
 
@@ -413,6 +452,7 @@ export function renderDynamicPortrait(desc, alt = "", cls = "", opts = {}) {
     desc.qiDeviation ? "pt-qidev" : "",
     desc.deceased ? "pt-deceased" : "",
     desc.ascended ? "pt-ascended" : "",
+    desc.imperial ? "pt-imperial" : "",
     compact ? "pt-compact" : "",
     cls,
   ].filter(Boolean).join(" ");
@@ -538,7 +578,7 @@ export function techIconHtml(skillOrKey, alt = "", cls = "") {
 export const EVENT_SPLASH_KEYS = [
   "ev_abyssal_chasm", "ev_ambush", "ev_artifact_forge", "ev_auction", "ev_awakening", "ev_beast_tide",
   "ev_bottleneck", "ev_calamity", "ev_childhood", "ev_clan_council", "ev_cultivation_manual", "ev_dao_debate", "ev_dao_lecture",
-  "ev_duel", "ev_epiphany", "ev_festival", "ev_formation_array", "ev_grand_assembly", "ev_grand_codex",
+  "ev_duel", "ev_epiphany", "ev_family_tree", "ev_festival", "ev_formation_array", "ev_grand_assembly", "ev_grand_codex",
   "ev_heart_demon", "ev_illness", "ev_imperial_court", "ev_marriage", "ev_mortal_town", "ev_relic_appraisal", "ev_romance", "ev_ruin", "ev_sect_hall",
   "ev_sect_war", "ev_soul_avatar", "ev_spirit_spring", "ev_spirit_swarm", "ev_starfall_crater", "ev_tianji_pavilion", "ev_twilight",
   "ev_wandering_sage", "ev_wheel_of_fate", "ev_wild_beast", "ev_world_calamity",
@@ -805,6 +845,7 @@ export const EVENT_SPLASH_MAP = {
   fox_spirit_inn: "ev_romance", dlg_ghost_bride: "ev_romance",
 
   // Marriage, children & dynasty
+  fam_dynasty_pedigree_scroll: "ev_family_tree", mentor_shatter_ceiling_epiphany: "ev_epiphany",
   marriage: "ev_marriage", have_child: "ev_marriage", grandchild: "ev_marriage",
   harem_harmony: "ev_marriage", bloodline_descendant: "ev_marriage",
 
@@ -978,9 +1019,15 @@ export const EVENT_SPLASH_MAP = {
   birth_orig_imperial_heir_coronation_rehearsal: "ev_imperial_court",
   birth_orig_imperial_heir_succession_test: "ev_clan_council",
   dlg_birth_imperial_heir_tutor: "ev_imperial_court",
+
+  // Imperial Court Service, Patronage & Dragon-Vein Cultivation
+  imperial_prodigy_recruitment: "ev_imperial_court",
+  imperial_court_patronage_offer: "ev_imperial_court",
+  imperial_clan_dragon_pool_surge: "ev_clan_council",
 };
 
 const RELATION_DEED_MAP = {
+  breakceiling: "deed_teach_art",
   court: "deed_courtship", propose: "deed_courtship", trychild: "deed_courtship",
   dual: "deed_dual_cultivate",
   teach: "deed_teach_art", seekteaching: "deed_teach_art",

@@ -120,7 +120,7 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "How righteous merit and blood-soaked sin reshape Fortune, Tribulations, Monikers, and bounty hunters.",
     body: [
-      "**Karma (业力)** weighs your deeds across the mortal and immortal worlds. Righteous merit raises Fortune, calms Heavenly Tribulations, and wins warm regional sentiment; deep sin attracts demonic whispers, darkens your portrait aura, invites [[guide_dao_heart|Heart-Demon Haze]], and marks you **Wanted** by orthodox bounty hunters.",
+      "**Karma (业力)** weighs your deeds across the mortal and immortal worlds. Righteous merit raises Fortune, calms Heavenly Tribulations, wins warm regional sentiment, and crowns young Living Saints with a radiant golden halo while preserving their youthful appearance (only venerable elders wear the white-bearded sage portrait); deep sin attracts demonic whispers, darkens your portrait aura, invites [[guide_dao_heart|Heart-Demon Haze]], and marks you **Wanted** by orthodox bounty hunters.",
       "**Fame (声望)** measures how widely ten thousand li know your name — from Unknown up to Legendary. Fame amplifies invitations from [[guide_sects|Great Sects]], deepens [[guide_clans|Clan]] prestige, and unlocks **Monikers (名号)** reflecting your deeds, Daos, and alignment."
     ],
     tips: [
@@ -175,7 +175,24 @@ export const CODEX_ARTICLES = [
     tips: [
       "Spend ages 0–5 enjoying childhood events and bonding with parents; once you awaken at 6, immediately check whether you possess a Cultivation Method."
     ],
-    related: ["guide_awakening", "guide_deeds", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
+    related: ["guide_awakening", "guide_deeds", "guide_romance", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
+  },
+  {
+    id: "guide_romance",
+    title: "Romance, Orientation & Courting Friends",
+    cn: "情缘道侣",
+    category: "guides",
+    summary: "Choosing your romance preference, courting friends and peers into Dao Companions, wedding, dual cultivation, and raising heirs.",
+    body: [
+      "Matters of the heart open once you come of age (16+). You control your **Romance Preference (情缘取向)** — **Opposite Sex (异性)**, **Same Sex (同性)**, or **Any (不限)** — from birth and may update it anytime on your Character Sheet. Every random romance encounter, social mingle, and reborn bond honours your preference.",
+      "You never have to rely on random chance to find love: befriend any cultivator or court official, build rapport, and choose **Confess feelings & court (倾心相求)** to let friendship (or a warmed-up rivalry at affinity 25+) blossom into romance. Court officeholders who become your Dao Companion retain their political office, peerage, and imperial standing seamlessly.",
+      "Once affinity reaches 55+, propose marriage to share **Dual Cultivation**, invite your spouse to live at your [[guide_abode|Cave Abode]], trigger **Companion Resonance**, and bear children (age 18+) whose genomes inherit from both parents on your [[guide_family_tree|Family Tree]]."
+    ],
+    tips: [
+      "Neutral social events such as Grand Banquets and Lantern Festivals introduce warm friends rather than forcing a partner — court them in People only if you choose.",
+      "Higher Charm, striking appearance, and deeper friendship affinity sharply improve the odds that a friend accepts your confession."
+    ],
+    related: ["guide_age_gating", "guide_genetics", "guide_family_tree", "guide_abode", "guide_nobility", "guide_npc_world"]
   },
   {
     id: "guide_awakening",
@@ -274,7 +291,24 @@ export const CODEX_ARTICLES = [
       "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
       "World NPC couples also marry and bear children using the same genetic inheritance rules."
     ],
-    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_legacy", "guide_npc_world"]
+    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
+  },
+  {
+    id: "guide_family_tree",
+    title: "Family Trees, Imperial Dynasties & Guiding Past Ceilings",
+    cn: "家族世系·破境引渡",
+    category: "clans",
+    summary: "Shared dynasty surnames, multi-generation interactive Family Trees, and how higher-realm mentors shatter an NPC's innate realm ceiling.",
+    body: [
+      "Every lineage in *The Nine Heavens* shares a consistent house surname — including the **Imperial Dynasty (皇朝)** itself. All members of the ruling Imperial Family (the sitting Sovereign, Prince-Regent, imperial parents, siblings, and imperial-blooded scions) share the dynasty's surname, while Rival Noble Houses carry their ancestral house surname.",
+      "Open the interactive **Family Tree (家族世系图)** from **People → Family**, the **Clan Hall**, or your **Character Sheet** to trace ancestors, parents, siblings, spouses, children, and grandchildren across generations. When you continue as an heir via [[guide_genetics|Heir Succession]], your previous character takes their place in the parent generation while older ancestors remain recorded.",
+      "**Guiding NPCs Past Their Ceiling (逆天引渡)**: Every NPC's spiritual root sets an innate realm ceiling (for example, False Five Roots normally halt at Core Formation). However, a cultivator of a **strictly higher realm** may spend spirit stones and Dao insight via **Guide Past Ceiling** on a bonded companion, kin, or disciple approaching their limit — permanently lifting their realm ceiling by +1 realm (up to the mentor's own realm) so love and mentorship can defy even humble birth."
+    ],
+    tips: [
+      "Tap any node on the Family Tree to jump straight to that person's Dossier — inspect their realm, ceiling, Cultivation Method, and Genetic Potential.",
+      "Guiding a spouse, child, or disciple past their innate ceiling opens at age 16 whenever your realm exceeds theirs and they stand near their cap."
+    ],
+    related: ["guide_genetics", "guide_clans", "guide_nobility", "guide_npc_world", "guide_breakthrough"]
   },
 
   /* ========================== Cultivation Methods ========================== */
@@ -424,7 +458,7 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Building your generational noble house, upgrading halls, storing heirlooms, mentoring kinsmen, and dealing with rival houses.",
     body: [
-      "Your **Ancestral Clan (世家)** is a generational pillar that endures across heirs. Inside the **Clan Hall**, you upgrade ancestral compounds, store heirlooms in the Clan Vault, enshrine [[guide_methods|Cultivation Methods]] and combat manuals for descendants, nurture kinsmen, defend against clan crises, and negotiate alliances or marriage pacts with **Rival Noble Houses**.",
+      "Your **Ancestral Clan (世家)** is a generational pillar that endures across heirs. Inside the **Clan Hall**, upgrading your compound from Cottage up to an **Immortal Dynasty Citadel** boosts your cultivation speed directly (+8% / +18% / +32% / **+55%** at Tier 4) and steadies breakthroughs (up to +4%), letting a Sovereign Dynasty Clan rival and surpass [[guide_sects|great sects]] without ever joining one. You can also meditate inside your **Ancestral Spirit-Array (宗祠灵阵修行)**, store heirlooms in the Clan Vault, enshrine [[guide_methods|Cultivation Methods]] and combat manuals for descendants, nurture kinsmen, and seal alliances or marriage pacts with **Rival Noble Houses**.",
       "Authority inside your house is never handed out for free — it is governed strictly by your [[guide_clan_ranks|Clan Rank]]."
     ],
     tips: [
@@ -454,17 +488,19 @@ export const CODEX_ARTICLES = [
     title: "Nobility, Imperial Blood & The Imperial Court",
     cn: "爵位朝堂",
     category: "clans",
-    summary: "Climbing the mortal dynasty's eight-tier peerage alongside sects and clans, taxing fiefs, issuing decrees, and claiming the Dragon Throne.",
+    summary: "Climbing the dynasty's eight-tier peerage seated at the Imperial Capital, taxing fiefs, issuing decrees, serving as State Preceptor, and ruling from the Dragon Throne.",
     body: [
-      "Running parallel to [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the mortal dynasty. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
-      "**Imperial Blood (皇族血脉)** — born to [[bg:imperial_heir|Imperial Heir]] or [[bg:royal|Imperial Bloodline]], inherited via [[guide_genetics|Genetics]], or claimed on the Dragon Throne — grants immediate court access (from age 14), starts Royal births as Viscount (and Imperial Heirs as Prince-Regent atop a Sovereign Dynasty Clan), speeds favor and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, grants resonance with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)**.",
-      "Every peerage rank channels **Dragon Qi** into a single-stacked bonus for both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]]. Titled peers govern a **Fief** (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees**, and interact with real [[guide_npc_world|NPC peers and the sitting Imperial Sovereign]] — whom an ambitious Prince-Regent may ultimately succeed or depose."
+      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a physicalized, persistent world institution (`c.world.empire`) anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Crown Heir / Prince-Regent, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
+      "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as Prince-Regent atop the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
+      "**Imperial Blood (皇族血脉)** grants court access from age 14, speeds favour and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, resonates with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)** — a single-stacked bonus to both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]].",
+      "Even **non-imperial prodigies** (age 14+) may be scouted by an Imperial Censor or apply at the Capital to enter **Imperial Court Service (朝廷供奉)** — unlocking the **Pavilion** for **Imperial Commissions (皇命差事)**, **Dragon-Vein Pool Cultivation (龙脉灵池)**, **Imperial Academy Lectures**, and the **Imperial Armory (内库兑换)** (Qi Pills, Breakthrough Pills, spirit supplies, techniques, and a Profound breathing canon). Titled peers also govern a **Fief** marked on the World Map, issue **Imperial Decrees**, and seek **Imperial Audience** with the Sovereign. In-person Palace actions require standing at the Imperial Capital (with a 1-click Journey button when afar). Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)**, manage the **Imperial Treasury**, elevate your Clan into the ruling dynasty, and **Bestow Peerages (封爵)** upon kin and allies."
     ],
     tips: [
-      "Commoners without Imperial Blood can still open the palace gates by reaching Golden Core (Realm 4+), becoming State Preceptor (国师), or restoring a Fallen Noble patent.",
+      "Visit the Imperial Capital on the World Map (or People → Clan & Court) to enter the Imperial Court, inspect the sitting Sovereign, or manage your Fief.",
+      "If the sitting Imperial Sovereign passes away, a Prince-Regent or designated Imperial Heir gains an immediate succession opening to claim the vacant Dragon Throne.",
       "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
     ],
-    related: ["guide_clans", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
+    related: ["guide_clans", "guide_family_tree", "guide_world", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]
   },
 
   /* =========================== World & Mortals ============================= */

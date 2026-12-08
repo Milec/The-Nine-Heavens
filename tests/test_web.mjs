@@ -174,6 +174,7 @@ function testCrossSystemIntegrationPolish() {
     const key = D.IMPERIAL_METHOD_KEY, m = D.CULTIVATION_METHOD_BY_KEY[key];
     assert(m && m.imperial && m.tier >= 4, "the dynasty's Imperial Dragon canon is a Heaven+ tier method");
     const royal = mk(520, { bg: "royal", realm: 3, age: 20 });
+    royal.location = E.getImperialCapital(royal).id;
     const nob = E.ensureNobility(royal);
     assert(nob.imperialBlood && nob.rank === 2, "royal birth: Viscount with Imperial Blood");
     assert(!E.marketMethods(royal).some(o => o.key === key), "the imperial canon is never sold on the open market");
@@ -183,7 +184,7 @@ function testCrossSystemIntegrationPolish() {
     const res = E.claimImperialMethod(royal);
     assert(res.ok && royal.cultivationMethods.includes(key) && nob.courtFavor === 100 - D.IMPERIAL_METHOD_COST, "Imperial-Blood Viscount claims the canon for court favour");
     assert(!E.claimImperialMethod(royal).ok, "the canon cannot be claimed twice");
-    const commoner = mk(521, { realm: 3, age: 20 }); const cn = E.ensureNobility(commoner); cn.rank = 2; cn.courtFavor = 100;
+    const commoner = mk(521, { realm: 3, age: 20 }); const cn = E.ensureNobility(commoner); commoner.location = E.getImperialCapital(commoner).id; cn.rank = 2; cn.courtFavor = 100;
     assert(!E.claimImperialMethod(commoner).ok, "a Viscount without Imperial Blood is refused");
     cn.rank = 3;
     assert(E.claimImperialMethod(commoner).ok, "an Earl may claim the canon");
@@ -2207,7 +2208,7 @@ function testDynamicPortraits() {
   c.sectKey = "heavensword";
   assert(Assets.describePlayerPortrait(c).face === "sword", "heavensword -> sword face");
   c.sectKey = null; c.backgroundKey = "royal";
-  assert(Assets.describePlayerPortrait(c).face === "noble", "royal -> noble face");
+  assert(["noble", "astral", "peerless", "companion"].includes(Assets.describePlayerPortrait(c).face), "royal background uses a formal court portrait");
   c.backgroundKey = "corsair";
   assert(Assets.describePlayerPortrait(c).face === "rogue", "corsair -> rogue face");
   c.backgroundKey = "peasant";
@@ -4274,6 +4275,8 @@ function testWorldSystemsOverhaul() {
   assert(commoner.nobility.rank === 0 && !commoner.nobility.imperialBlood, "peasant: a plain commoner");
   const mandateRoyal = L.bornCharacter(new E.RNG(200010), "Long Xuan", "male", { backgroundKey: "royal", destinyKey: "imperial_mandate" });
   assert(mandateRoyal.nobility.courtFavor > royal.nobility.courtFavor && mandateRoyal.nobility.mandate > royal.nobility.mandate, "imperial_mandate lifts favour & mandate by 25%");
+  royal.location = E.getImperialCapital(royal).id;
+  commoner.location = E.getImperialCapital(commoner).id;
   // Court is age-gated.
   royal.age = 10;
   assert(!E.attendImperialCourt(royal, new E.RNG(3)).ok && !E.courtAccess(royal).ok, "the Imperial Court refuses a child under 14");
@@ -4465,6 +4468,311 @@ function testWorldSystemsOverhaul() {
   const sweet = { name: "Lan", role: "companion", affinity: 70, alive: true, power: 2 };
   tot.age = 15;
   assert(!L.relationActions(tot, sweet).some(a => a.id === "court") && /too young/i.test(L.doRelationAction(tot, sweet, "court", new E.RNG(1)).join(" ")), "courting waits for 16");
+}
+
+function testUnifiedImperialSystem() {
+  const rng = new E.RNG(8451);
+  const born = backgroundKey => L.bornCharacter(rng, "Zhao Ming", "male", { backgroundKey });
+  const c = born("imperial_heir");
+  const capital = E.getImperialCapital(c);
+  const village = { id: 0, type: "village" }, city = { id: 1, type: "city" };
+  const fallback = { world: { start: 0, locations: [village, city] } };
+  assert(E.getImperialCapital(fallback) === city && fallback.world.capitalLocId === 1, "the first city supersedes a non-city start");
+  fallback.world.locations.pop();
+  assert(E.getImperialCapital(fallback) === village && village.isCapital, "the first settlement replaces a missing capital");
+  const father = c.relationships.find(n => n.kin === "Father");
+  const mother = c.relationships.find(n => n.kin === "Mother");
+  const livingRankSeven = soul => new Set([...soul.relationships, ...soul.world.npcs]
+    .filter(n => n.alive && n.nobilityRank === 7));
+  assert(capital.isCapital && c.world.capitalLocId === capital.id && E.getImperialCapital(c) === capital &&
+    [c.location, c.birthLocId, c.clan.seatLoc, c.nobility.fiefLocId].every(id => id === capital.id),
+  "the imperial heir is born, seated, and enfeoffed at the one capital");
+  assert(E.imperialDynastyName(c) === c.clan.name && c.clan.name === "Imperial House of Zhao", "clan and world share their dynasty");
+  assert(E.getSittingSovereign(c).person === father && E.getSittingSovereign(c).kin === "Father" &&
+    livingRankSeven(c).size === 1, "the father is the sole Sovereign and is shared with the world roster");
+  assert(mother.nobilityRank === 6 && mother.title === "Empress Consort" &&
+    c.relationships.every(n => n.home === capital.id && n.imperialBlood) &&
+    c.relationships.filter(n => ["Brother", "Sister"].includes(n.kin)).every(n => n.nobilityRank === 5),
+  "birth family shares the capital and holds its proper peerage");
+
+  const legacy = JSON.parse(JSON.stringify(c));
+  const copy = legacy.world.npcs.find(n => n.nobilityRank === 7);
+  legacy.world.npcs.push({ ...copy, nid: legacy.world._nid++, name: "Rival Pretender" });
+  delete legacy.world.capitalLocId;
+  legacy.world.dynastyName = "Stale Dynasty";
+  E.migrateSave(legacy, rng);
+  assert(livingRankSeven(legacy).size === 1 && E.getSittingSovereign(legacy).person === legacy.relationships.find(n => n.kin === "Father") &&
+    E.imperialDynastyName(legacy) === c.clan.name, "save migration reconciles duplicate sovereigns and dynasty names");
+  legacy.world.npcs.push({ ...copy, nid: legacy.world._nid++ });
+  E.ensureNobility(legacy);
+  assert(livingRankSeven(legacy).size === 1, "nobility repair keeps one Sovereign");
+  const oldFather = E.getSittingSovereign(legacy).person;
+  oldFather.maxAge = oldFather.age;
+  const { events } = L.ageUp(legacy, rng);
+  assert(!oldFather.alive && legacy.world.throneVacant && !E.getSittingSovereign(legacy) &&
+    events.some(event => event.id === "imperial_succession"), "Father's natural death opens succession and alerts the heir");
+
+  c.age = D.COURT_MIN_AGE - 1;
+  assert(!E.seekImperialAudience(c, father).ok && !L.relationActions(c, father).some(a => a.id === "audience"),
+    "private court audiences enforce the age gate through both entry points");
+  c.age++;
+  c.realm = 4;
+  father.affinity = 30;
+  assert(L.relationActions(c, father).some(a => a.id === "audience"), "Father offers a private audience");
+  assert(L.doRelationAction(c, father, "audience", rng).join().includes("receives you") &&
+    father.affinity === 35 && !E.seekImperialAudience(c, father).ok, "audience strengthens bonds once a year");
+  assert(E.attendImperialCourt(c, rng).messages.join().includes("your Father") && father.affinity === 38,
+    "court attendance recognizes the sovereign's kinship");
+  E.acceptStatePreceptor(c);
+  assert(c.statePreceptor?.locId === capital.id && father.affinity === 53, "the Preceptor serves at the capital with the Sovereign's support");
+
+  Object.assign(c, { age: 20, realm: 6 });
+  Object.assign(c.nobility, { courtFavor: 100, mandate: 70 });
+  const spouse = { name: "Lin Mei", role: "companion", married: true, age: 20, alive: true, affinity: 50 };
+  const child = { name: "Zhao Yue", role: "family", kin: "Daughter", born: 19, alive: true };
+  c.relationships.push(spouse, child);
+  const standing = c.clan.standing;
+  assert(E.claimDragonThrone(c).ok && father.title === "Grand Retired Sovereign (太上皇)" && father.nobilityRank === 6 &&
+    !c.statePreceptor && !c.world.throneVacant && E.getSittingSovereign(c).person === c &&
+    livingRankSeven(c).size === 0 && c.clan.standing === standing + 100 && c.clan.memberRank >= 4 &&
+    spouse.imperialBlood && child.imperialBlood, "enthronement retires the former Sovereign and elevates the clan and household");
+  const courtFavor = c.nobility.courtFavor, stones = c.spiritStones, mandate = c.nobility.mandate;
+  assert(E.attendImperialCourt(c, rng).messages.join().includes("hold Imperial Court") &&
+    c.nobility.courtFavor === courtFavor && c.spiritStones > stones && c.nobility.mandate > mandate &&
+    !E.attendImperialCourt(c, rng).ok, "the ruler holds court for rewards once a year");
+  E.acceptStatePreceptor(c);
+  assert(!c.statePreceptor && !E.bestowPeerage(c, child).ok, "a ruler cannot serve as Preceptor or enfeoff an infant");
+  assert(L.relationActions(c, spouse).some(a => a.id === "enfeoff") &&
+    L.doRelationAction(c, spouse, "enfeoff", rng).join().includes("Baron") &&
+    c.familyTree.nodes.find(n => n.id === spouse.familyId)?.nobilityRank === 1,
+  "the household can grant an adult a peerage and records it in the pedigree");
+
+  c.spiritStones = 1000;
+  const fief = c.world.locations.find(l => l.type === "town");
+  c.nobility.fiefLocId = fief.id;
+  for (const loc of [capital, fief]) Object.assign(loc, { prosperity: 50, unrest: 30 });
+  assert(E.issueImperialDecree(c, "grain_relief").ok && [capital, fief].every(l => l.prosperity === 55 && l.unrest === 20) &&
+    c.world.chronicle.at(-1).text.includes("Open the Granaries"),
+  "decrees change both seats and enter the Annals");
+
+  const royal = born("royal");
+  const predecessor = E.getSittingSovereign(royal).person;
+  assert(royal.relationships.filter(n => ["Father", "Mother"].includes(n.kin))
+    .every(n => n.nobilityRank === 5 && n.imperialBlood && n.surname === royal.world.imperialSurname) &&
+    predecessor.surname === royal.world.imperialSurname, "royal parents share the sitting dynasty and Duke peerage");
+  E.ascendNpc(royal, predecessor, rng);
+  assert(royal.world.throneVacant && !E.getSittingSovereign(royal) &&
+    royal.world.chronicle.some(a => a.text.includes("calls you to claim the succession")), "a royal heir receives the succession call");
+  E.simulateSociety(royal, rng);
+  assert(!E.getSittingSovereign(royal), "world promotions respect a reserved vacancy");
+  Object.assign(royal, { age: 16, realm: 2, location: E.getImperialCapital(royal).id });
+  Object.assign(royal.nobility, { courtFavor: 40, mandate: 50 });
+  assert(E.dragonThroneStatus(royal).ready && E.claimDragonThrone(royal).ok &&
+    royal.nobility.courtFavor === 0 && !royal.world.throneVacant, "a royal heir may claim the vacant throne at the eased thresholds");
+
+  const commoner = born("scholar");
+  const incumbent = E.getSittingSovereign(commoner).person;
+  const successor = E.imperialPeers(commoner).find(n => n !== incumbent && n.imperialBlood);
+  E.ascendNpc(commoner, incumbent, rng);
+  assert(E.getSittingSovereign(commoner).person === successor &&
+    successor.home === E.getImperialCapital(commoner).id && livingRankSeven(commoner).size === 1,
+  "without a player claim the highest living dynast succeeds at the capital");
+  for (const peer of E.imperialPeers(commoner)) {
+    peer.imperialBlood = false;
+    if (peer.geno) peer.geno.imperialBlood = false;
+  }
+  E.ascendNpc(commoner, successor, rng);
+  const newDynast = E.getSittingSovereign(commoner).person;
+  assert(newDynast !== successor && newDynast.surname === commoner.world.imperialSurname &&
+    newDynast.home === E.getImperialCapital(commoner).id, "an extinct dynasty receives a successor at the capital");
+  const newSurname = commoner.world.imperialSurname === "Han" ? "Chen" : "Han";
+  commoner.name = `${newSurname} Ming`;
+  commoner.surname = newSurname;
+  Object.assign(commoner, { age: 25, realm: 6, location: E.getImperialCapital(commoner).id });
+  Object.assign(commoner.nobility, { rank: 6, courtFavor: 100, mandate: 100 });
+  assert(E.claimDragonThrone(commoner).ok && commoner.world.imperialSurname === newSurname &&
+    E.imperialDynastyName(commoner) === `Imperial House of ${newSurname}`, "a new ruling surname founds a new dynasty");
+}
+
+function testPhysicalPersistentEmpireAndPortraits() {
+  const rng = new E.RNG(26631);
+  const c = L.bornCharacter(rng, "Zhao Liang", "male", { backgroundKey: "noble" });
+  const capital = E.getImperialCapital(c);
+  const empire = E.ensureEmpire(c, rng);
+  const firstRuler = E.getSittingSovereign(c).person;
+  const firstReign = empire.reignYears, initialTreasury = empire.treasury;
+  assert(empire.capitalLocId === capital.id && empire.sovereignCount === 1 &&
+    empire.offices.sovereign === firstRuler.nid, "the map capital and sitting emperor are bound to the empire");
+  for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
+    const holder = E.npcByNid(c, empire.offices[office]);
+    assert(holder?.courtOffice === office && holder.role === "court" && holder.title === title &&
+      holder.home === capital.id, `${title} lives at the capital`);
+  }
+
+  const formerCensor = E.npcByNid(c, empire.offices.censor);
+  formerCensor.alive = false;
+  L.ageUp(c, rng);
+  assert(empire.reignYears === firstReign + 1 && empire.treasury > initialTreasury &&
+    E.npcByNid(c, empire.offices.censor) && empire.offices.censor !== formerCensor.nid,
+    "the year advances the reign, collects taxes and fills a dead official's seat");
+
+  Object.assign(c, { age: 31, realm: 6, awakened: true, spiritStones: 2000 });
+  Object.assign(c.nobility, { rank: 6, mandate: 100, courtFavor: 200 });
+  c.location = capital.links[0];
+  for (const action of [E.attendImperialCourt, E.petitionPeerage, E.claimImperialMethod, E.claimDragonThrone,
+    ch => E.imperialTreasuryAction(ch, "stipend")]) {
+    const result = action(c);
+    assert(!result.ok && result.messages.join().includes(capital.name), "Palace actions direct travelers to the Capital");
+  }
+  assert(E.collectFiefTax(c).ok && E.issueImperialDecree(c, "grain_relief").ok &&
+    empire.edicts.at(-1).issuer === c.name, "stewards and couriers operate remotely and the edict enters the chronicle");
+
+  const reload = JSON.parse(JSON.stringify(c));
+  E.migrateSave(reload, rng);
+  assert(JSON.stringify(reload.world.empire) === JSON.stringify(empire), "save migration preserves the empire");
+  const heir = L.succeedAsHeir(c, { name: "Zhao He", sex: "male", born: 0 }, rng);
+  const inherited = heir.world.empire;
+  for (const key of ["dynastyName", "surname", "sovereignCount", "reignYears", "treasury", "stability"]) {
+    assert(inherited[key] === empire[key], `${key} survives heir succession`);
+  }
+  assert(inherited.capitalLocId === E.getImperialCapital(heir).id &&
+    E.getSittingSovereign(heir).person.name === firstRuler.name &&
+    inherited.edicts[0].key === empire.edicts[0].key && inherited.edicts !== empire.edicts, "heir succession rebinds the capital and preserves court history");
+
+  c.location = capital.id;
+  c.nobility.mandate = 100;
+  assert(E.claimDragonThrone(c).ok && empire.offices.sovereign === "player" &&
+    empire.pastSovereigns.at(-1).name === firstRuler.name && empire.pastSovereigns.at(-1).fate === "usurpation",
+    "enthronement archives the former ruler and opens a new reign");
+  const treasury = empire.treasury, stones = c.spiritStones;
+  assert(E.imperialTreasuryAction(c, "stipend").ok && !E.imperialTreasuryAction(c, "stipend").ok &&
+    c.spiritStones === stones + 120 && empire.treasury === treasury - 120, "the ruler receives one treasury stipend a year");
+  empire.stability = 60;
+  capital.unrest = 25;
+  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 220 &&
+    empire.stability === 72 && capital.unrest === 15, "treasury relief raises stability and cuts urban unrest");
+  const regent = E.npcByNid(heir, inherited.offices.sovereign);
+  E.ascendNpc(heir, regent, rng);
+  assert(inherited.pastSovereigns.at(-1)?.fate === "death", "a departed ruler is added to the chronicle");
+
+  const styles = ["noble", "sectmaster", "astral", "peerless", "companion"];
+  for (const subject of [...c.world.npcs.filter(n => n.role === "court"),
+    { nobilityRank: 1 }, { imperialBlood: true }, { backgroundKey: "royal" },
+    { backgroundKey: "noble" }, { courtOffice: "censor" }, { title: "Imperial Consort" }]) {
+    const desc = Assets.describePortrait({ ...subject, demonic: true, charm: 0, appearanceKey: "hideous" });
+    assert(styles.includes(desc.face), `court portraits remain formal even for harsh looks: ${desc.face}`);
+  }
+  for (const subject of [{ nobility: { rank: 7 } }, { courtOffice: "sovereign" }, { title: "Empress" }]) {
+    const desc = Assets.describePortrait({ ...subject, age: 10, demonic: true });
+    // a youthful ruler wears the dragon crown (noble); a mature one the bearded regalia
+    assert(["sectmaster", "noble"].includes(desc.face) && desc.imperial &&
+      Assets.renderDynamicPortrait(desc).includes("pt-imperial"), "the Sovereign always has regalia and a gold rim");
+    assert(Assets.describePortrait({ ...subject, ascended: true }).face === "immortal", "ascended rulers wear immortal regalia");
+  }
+}
+
+function testFamilyTreeAndCeilingGuidance() {
+  const rng = new E.RNG(8451);
+  const c = L.bornCharacter(rng, "Zhao Ming", "male", { backgroundKey: "imperial_heir" });
+  const father = c.relationships.find(n => n.kin === "Father");
+  const mother = c.relationships.find(n => n.kin === "Mother");
+  const royals = c.world.npcs.filter(n => n.imperialBlood || n.geno?.imperialBlood);
+  assert(c.world.imperialSurname === "Zhao" && c.world.dynastyName === "Imperial House of Zhao", "the world takes its heir's surname");
+  assert(royals.length && royals.every(n => n.surname === "Zhao"), "the Imperial Family shares the dynasty surname");
+  assert(c.world.npcs.filter(n => n.nobilityRank === 7).length === 1 &&
+    c.world.npcs.includes(father) && !c.world.npcs.some(n => n.nobilityRank === 6), "the sovereign is the heir's father and the regency is occupied by the player");
+  assert(mother.maidenSurname && mother.maidenSurname !== "Zhao" && mother.title === "Empress Consort", "the Consort retains her natal surname");
+  for (const house of D.RIVAL_CLANS) {
+    const members = c.world.npcs.filter(n => n.clanKey === house.key);
+    assert(members.length && members.every(n => n.name.startsWith(house.name.split(" ")[1] + " ")), house.name);
+  }
+  const commoner = L.bornCharacter(new E.RNG(8452), "Common Ming", "male", { backgroundKey: "scholar" });
+  const dynasty = commoner.world.imperialSurname;
+  assert(D.SURNAMES.includes(dynasty) && commoner.world.npcs.filter(n => n.nobilityRank >= 6)
+    .every(n => n.name.startsWith(dynasty + " ")), "non-imperial starts share a single rolled court surname");
+
+  const couples = [true, false].flatMap((imperialBlood, i) => {
+    const nid = 2 * i + 1;
+    return [
+      { name: "Bai Jian", nid, imperialBlood, sex: "male", clanKey: "house_bai" },
+      { name: "Su Hua", nid: nid + 1, imperialBlood: false, sex: "female" },
+    ].map((n, index) => E.ensureNpcProfile({
+      ...n, alive: true, age: 30, realm: 1, role: "clan",
+      bonds: [{ kind: "spouse", nid: nid + (1 - index) }],
+    }, rng));
+  });
+  commoner.world.npcs = couples;
+  const birthRng = new E.RNG(8455);
+  birthRng.random = () => 0.1;
+  E.simulateSociety(commoner, birthRng);
+  const newborns = couples.filter(n => n.role === "heir");
+  assert(newborns.length === 2 && newborns.find(n => n.imperialBlood)?.surname === dynasty &&
+    newborns.find(n => !n.imperialBlood)?.surname === "Bai", "world births carry the imperial or clan surname");
+
+  const lineageRng = new E.RNG(8453);
+  const random = lineageRng.random.bind(lineageRng);
+  let forcedEvent = "have_child";
+  lineageRng.choices = function (pool, weights) {
+    return pool.find(e => e.id === forcedEvent) || E.RNG.prototype.choices.call(this, pool, weights);
+  };
+  c.age = 25;
+  c.awakened = true;
+  const spouse = E.ensureNpcProfile({ name: "Bai Yun", sex: "female", role: "companion", alive: true, affinity: 80 }, rng);
+  c.relationships.push(spouse);
+  L.doRelationAction(c, spouse, "propose", rng);
+  assert(c.familyTree.nodes.find(n => n.isPlayer).spouseIds.includes(spouse.familyId), "marriage stores a reciprocal link");
+  lineageRng.random = () => 0.1;
+  L.tryForChild(c, spouse, lineageRng);
+  lineageRng.random = random;
+  const child = L.childrenOf(c)[0];
+  assert(child && c.familyTree.nodes.find(n => n.id === child.familyId).generation === 1, "the Try for a Child deed adds a child");
+  const birthEvent = L.ageUp(c, lineageRng).events.find(e => e.id === "have_child");
+  assert(birthEvent, "the scripted child birth can be drawn");
+  birthEvent.choices[0].fn();
+  assert(c.familyTree.nodes.filter(n => n.generation === 1).length === 2, "the scripted birth adds a second child");
+  c.age = 48;
+  forcedEvent = "grandchild";
+  assert(L.ageUp(c, lineageRng).events.some(e => e.id === "grandchild"), "the grandchild event can be drawn");
+  const grandchild = c.familyTree.nodes.find(n => n.generation === 2);
+  const childNode = c.familyTree.nodes.find(n => n.id === child.familyId);
+  assert(childNode.fatherId === c.familyId && childNode.motherId === spouse.familyId &&
+    childNode.childIds.includes(grandchild?.id), "children and grandchildren point to their actual parents");
+  c.alive = false;
+  const heir = L.succeedAsHeir(c, child, rng);
+  const loaded = E.migrateSave(JSON.parse(JSON.stringify(heir)), rng);
+  const loadedNodes = new Map(loaded.familyTree.nodes.map(n => [n.id, n]));
+  assert(loadedNodes.get(child.familyId).isPlayer && loadedNodes.get(child.familyId).generation === 0 &&
+    !loadedNodes.get(c.familyId).alive && loadedNodes.get(c.familyId).generation === -1 &&
+    loadedNodes.get(father.familyId).generation === -2 && loadedNodes.get(grandchild.id).generation === 1,
+    "succession and load retain identities, living descendants and departed ancestors");
+  assert(loaded.world.imperialSurname === "Zhao", "succession preserves the world dynasty");
+
+  const mentor = { alive: true, age: 25, realm: 5, spiritStones: 1000, techniques: [] };
+  const student = E.ensureNpcProfile({
+    name: "Bai Xue", role: "disciple", alive: true, affinity: 10, realm: 3,
+    geno: { rootKey: "waste", potential: 50 },
+  }, rng);
+  const poor = { ...mentor, spiritStones: 0 };
+  E.guideNpcBeyondCeiling(poor, student, rng);
+  assert(E.npcRealmCap(student) === 3 && poor.spiritStones === 0, "a failed payment changes neither character");
+  const action = L.relationActions({ ...mentor, age: 16 }, student).find(a => a.id === "breakceiling");
+  assert(action && !L.relationActions({ ...mentor, age: 15 }, student).some(a => a.id === "breakceiling"), "guidance opens at sixteen");
+  L.doRelationAction(mentor, student, action.id, rng);
+  assert(E.npcRealmCap(student) === 4 && student.affinity === 22 && mentor.spiritStones === 800 &&
+    mentor.karma === 8 && mentor.daoInsight === 5 && mentor.log.length === 1, "a paid lesson raises the ceiling and grants the rewards");
+  E.guideNpcBeyondCeiling(mentor, student, rng, { free: true });
+  assert(E.npcRealmCap(student) === 5 && !E.canGuidePastCeiling(mentor, student).ok && mentor.spiritStones === 800,
+    "a free lesson cannot lift their ceiling above the mentor's realm");
+  const rootless = { name: "Ren Li", alive: true, role: "family", isMortal: true, realm: 0, geno: { rootKey: "none" } };
+  assert(!E.canGuidePastCeiling({ ...mentor, realm: 3 }, rootless).ok &&
+    !E.canGuidePastCeiling(mentor, { ...rootless, role: "friend" }).ok, "rootless guidance requires both Golden Core and a supported bond");
+  E.guideNpcBeyondCeiling(mentor, rootless, rng, { free: true });
+  assert(!E.isMortalNpc(rootless) && E.npcRealmCap(rootless) === 1 && E.npcMethodSpeedMult(rootless) > 0,
+    "a guided rootless relative can now cultivate");
+  assert(Codex.getCodexEntry("guide_family_tree") && Codex.validateCodexLinks().length === 0, "family guide and all Codex links resolve");
+  assert(Assets.eventSplashKey("fam_dynasty_pedigree_scroll") === "ev_family_tree" &&
+    Assets.eventSplashKey("mentor_shatter_ceiling_epiphany") === "ev_epiphany" &&
+    Assets.deedSplashKey("breakceiling") === "deed_teach_art", "the two events and guidance deed use their splash art");
 }
 
 function testGrandCodexWiki() {
@@ -4823,6 +5131,152 @@ function testCultivationMethodsSystem() {
   for (const needle of ["function openCultivationMethods", "methodCard(w, c, qiGate)", "E.buyCultivationMethod", "E.learnSectMethod", "E.claimClanMethod", "E.enshrineClanMethod", "\"Cultivation Method 功法\"", "cultivationMethod: [", "disabled: !qiGate.ok"])
     assert(uiSrc.includes(needle), `ui.js wires cultivation methods: ${needle}`);
   assert(!swSrc.includes('"nineheavens-v88"'), "sw.js CACHE bumped for the cultivation-method UI");
+}
+
+// Imperial Clan & Court as a sect-surpassing cultivation & political path:
+// clan Spirit-Array, Court Service for non-imperial prodigies, Commissions,
+// Dragon-Vein Pool, Imperial Academy, Imperial Armory and the road to peerage.
+function testImperialCultivationAndProdigyService() {
+  const mk = (seed, bg = "peasant", rootKey = "dual") => {
+    const c = L.bornCharacter(new E.RNG(seed), "Court Tester", "male", { backgroundKey: bg, rootKey });
+    c.awakened = true; c.alive = true; c.age = 18; c.realm = 1; c.stage = 0; c.qi = 0;
+    return withMethod(c);
+  };
+  // ---- 1. Clan Spirit-Array: a Sovereign Dynasty Clan surpasses an ordinary sect ----
+  assert(D.CLAN_HALL_SPEED.join() === "0,0.08,0.18,0.32,0.55" && D.CLAN_HALL_BREAK.join() === "0,0.005,0.012,0.024,0.04", "clan hall tiers carry the Spirit-Array table");
+  const s = mk(9101);
+  E.ensureClan(s).hallTier = 0;
+  s.sectKey = "cloudmist"; s.sectRank = 0;
+  const sectSpeed = E.cultivationSpeed(s), sectBonus = E.sectSpeedBonus(s);
+  assert(sectBonus > 0 && E.lineageSpeedBonus(s) === sectBonus, "a sect alone stacks exactly once");
+  s.sectKey = null;
+  s.realm = 4; s.luck = s.comprehension = s.soul = 10; s.happiness = 50; s.breakthroughPills = 0;
+  const bareBreakAt = () => E.breakthroughChance(s);
+  const bareBreak = bareBreakAt();
+  s.realm = 1;
+  const bare = E.cultivationSpeed(s);
+  s.clan.hallTier = 4;
+  assert(E.clanSpeedBonus(s) === 0.55 && E.clanBreakBonus(s) === 0.04, "the Immortal Dynasty Citadel gives +55% speed, +4% breakthrough");
+  const clanSpeed = E.cultivationSpeed(s);
+  assert(clanSpeed > sectSpeed && clanSpeed > bare, `Sovereign Dynasty Clan (${clanSpeed.toFixed(3)}) out-cultivates an ordinary sect (${sectSpeed.toFixed(3)})`);
+  s.realm = 4;
+  assert(bareBreak > 0.02 && bareBreak < 0.9 && Math.abs(bareBreakAt() - bareBreak - 0.04) < 1e-9, `the Citadel adds its breakthrough bonus once (${bareBreak} → ${bareBreakAt()})`);
+  s.realm = 1;
+  s.sectKey = "heavensword"; s.sectRank = 4;
+  const hs = E.sectSpeedBonus(s);
+  assert(Math.abs(E.lineageSpeedBonus(s) - (Math.max(hs, 0.55) + 0.35 * Math.min(hs, 0.55))) < 1e-9 && E.lineageSpeedBonus(s) < hs + 0.55, "sect + clan single-stack: the weaker adds only 35%");
+  s.sectKey = null;
+  // Ancestral Array: 1 Cultivation deed, (1.25 + tier×0.22)× qi, +2 Dao Heart, +4 contribution.
+  const n0 = mk(9102, "noble");
+  const nc = E.ensureClan(n0);
+  assert(nc.hallTier === 1 && E.clanArrayStatus(n0).ok && E.clanArrayStatus(n0).mult === 1.47, "a noble's Timber Hall powers a 1.47× array");
+  const contrib = nc.contribution, heart = n0.daoHeart ?? 10;
+  const arr = E.clanArrayCultivate(n0, new E.RNG(4));
+  assert(arr.ok && n0.qi > 0 && nc.contribution === contrib + 4 && n0.daoHeart === heart + 2, "array cultivation grants qi, Dao Heart and contribution");
+  nc.hallTier = 0;
+  assert(!E.clanArrayCultivate(n0, new E.RNG(4)).ok, "a weathered shrine has no array");
+  const sealed = mk(9103, "noble"); sealed.cultivationMethods = []; sealed.activeMethod = null;
+  assert(!E.clanArrayStatus(sealed).ok, "the array still needs a breathing method");
+
+  // ---- 2. Imperial Court Service for a non-imperial prodigy ----
+  const p = mk(9104);
+  const capital = E.getImperialCapital(p);
+  const away = p.world.locations.find(l => l.id !== capital.id);
+  p.location = away.id;
+  const nob = E.ensureNobility(p);
+  assert(nob.courtService === false && nob.rank === 0 && !nob.imperialBlood && !E.courtAccess(p).ok, "a commoner starts outside the court");
+  assert(!E.joinImperialCourt(p).ok, "self-presentation requires the capital");
+  const young = mk(9105); young.age = 12; young.location = capital.id;
+  assert(!E.joinImperialCourt(young).ok, "the court recruits none under fourteen");
+  const dull = mk(9106, "peasant", "quad"); dull.realm = 0; dull.reputation = 0; dull.charm = 10; dull.location = capital.id;
+  assert(!E.imperialServiceStatus(dull).ok && E.imperialServiceStatus(dull, { invited: true }).ok, "unproven talents need an invitation");
+  p.location = capital.id;
+  const rep = p.reputation || 0;
+  const join = E.joinImperialCourt(p);
+  assert(join.ok && nob.courtService && nob.courtFavor === 25 && nob.mandate === 10 && p.reputation === rep + 8, "entering service grants the retainer's seal, favour, mandate and renown");
+  assert(E.courtAccess(p).ok && !E.joinImperialCourt(p).ok, "a retainer has court access and cannot enlist twice");
+
+  // Commissions (1 Pursuit deed each in UI).
+  {
+    const unrest0 = capital.unrest || 0, stones0 = p.spiritStones;
+    const com = E.doImperialCommission(p, "patrol_wards", new E.RNG(5));
+    assert(com.ok && nob.courtFavor > 25 && p.spiritStones > stones0 && (capital.unrest || 0) <= unrest0, "patrolling the wards earns favour and stones and calms the capital");
+    assert(!E.doImperialCommission(p, "patrol_wards", new E.RNG(5)).ok, "each commission runs once a year");
+    assert(E.doImperialCommission(p, "escort_tribute", new E.RNG(6)).ok, "a Realm-1 retainer can escort tribute");
+    assert(!E.imperialCommissionStatus(p, "suppress_rebels").ok && !E.imperialCommissionStatus(p, "guard_dragon_vein").ok, "realm gates guard harder commissions");
+    assert(D.IMPERIAL_COMMISSIONS.length === 4 && D.IMPERIAL_SUPPLIES.length === 5, "4 commissions and 5 armory supplies");
+  }
+
+  // Dragon-Vein Pool: (1.75 + rank×0.12 + stability×0.003)× normal qi + 3 Dao Heart.
+  const mult = E.dragonPoolMultiplier(p);
+  assert(Math.abs(mult - (1.75 + (p.world.empire?.stability ?? 70) * 0.003)) < 1e-3 && mult > E.clanArrayStatus(n0).mult, "a retainer's pool multiplier follows rank and stability");
+  const twin = mk(9104); twin.location = capital.id; twin.qi = 0; p.qi = 0; twin.stage = p.stage = 0;
+  E.gainQi(twin, new E.RNG(77), 0.15);
+  const dh = p.daoHeart ?? 10;
+  const pool = E.imperialCultivate(p, "dragon_pool", new E.RNG(77));
+  assert(pool.ok && p.daoHeart === dh + 3, "Dragon-Vein Pool meditation succeeds with +3 Dao Heart");
+  assert(twin.stage === 0 && p.stage === 0, "one deed stays within the stage"); assert(p.qi > twin.qi * 1.7, `the pool out-gathers ordinary meditation (${p.qi.toFixed(1)} vs ${twin.qi.toFixed(1)})`);
+  p.location = away.id;
+  assert(!E.imperialCultivate(p, "dragon_pool", new E.RNG(1)).ok, "the pool lies beneath the capital");
+  p.location = capital.id;
+
+  // Imperial Academy: once a year, 15 favour, +Comprehension, +15 Insight, a court art.
+  const fav = nob.courtFavor, comp = p.comprehension, ins = p.daoInsight || 0, techs = p.techniques.length;
+  const acad = E.imperialCultivate(p, "academy", new E.RNG(8));
+  assert(acad.ok && nob.courtFavor === fav - 15 && p.comprehension - comp >= 2 && p.comprehension - comp <= 3 && p.daoInsight === ins + 15 && p.techniques.length === techs + 1, "the Academy teaches comprehension, insight and a court art");
+  assert(!E.imperialCultivate(p, "academy", new E.RNG(8)).ok, "the Academy lectures once a year");
+
+  // Imperial Armory.
+  nob.courtFavor = 150;
+  const pills = p.pills, bp = p.breakthroughPills;
+  assert(E.claimImperialSupply(p, "qi_pills", new E.RNG(1)).ok && p.pills === pills + 2 && nob.courtFavor === 135, "qi pills cost 15 favour");
+  assert(E.claimImperialSupply(p, "break_pill", new E.RNG(1)).ok && p.breakthroughPills === bp + 1, "the Armory issues breakthrough pills");
+  const st0 = p.spiritStones, hb0 = p.herbs;
+  assert(E.claimImperialSupply(p, "grant_kit").ok && p.spiritStones === st0 + 80 && p.herbs === hb0 + 5, "the provision grant pays stones and herbs");
+  const tk = p.techniques.length;
+  assert(E.claimImperialSupply(p, "court_manual", new E.RNG(2)).ok && p.techniques.length === tk + 1 && [2, 3].includes(D.TECHNIQUES[p.techniques.at(-1)][1]), "the court manual teaches a Tier 2-3 technique");
+  const canon = E.claimImperialSupply(p, "retainer_canon");
+  const learned = p.cultivationMethods.at(-1);
+  assert(canon.ok && E.methodOf(learned).tier === 2 && E.methodCompatibility(p, learned).usable, "the retainer canon is a compatible Profound method");
+  p.location = away.id;
+  assert(!E.claimImperialSupply(p, "qi_pills").ok, "a mere retainer must collect supplies in person");
+  p.location = capital.id;
+
+  // Peerage: the favour earned buys a barony; the dynasty now knows the name.
+  nob.courtFavor = Math.max(nob.courtFavor, 40);
+  const peer = E.petitionPeerage(p);
+  assert(peer.ok && nob.rank === 1 && E.nobilityDragonQiBonus(p).cult > 0, "a retainer petitions their way into the peerage and Dragon Qi");
+  p.location = away.id;
+  assert(!E.imperialSupplyStatus(p, "qi_pills").ok, "a Baron still collects in person");
+  nob.rank = 2; nob.courtFavor = 40;
+  assert(E.imperialSupplyStatus(p, "qi_pills").ok && E.imperialSupplyStatus(p, "qi_pills").remote, "Viscounts receive supplies by courier");
+
+  // ---- 3. Imperial Heir: Dragon Pool at the Citadel, free Academy ----
+  const h = L.bornCharacter(new E.RNG(87531), "Lin Crown", null, { backgroundKey: "imperial_heir", rootKey: "swordroot" });
+  h.awakened = true; h.age = 16;
+  E.ensureClan(h);
+  assert(E.imperialCultivationSite(h) && E.imperialCultivate(h, "dragon_pool", new E.RNG(3)).ok, "the heir meditates in the Dragon-Vein Pool");
+  const hf = h.nobility.courtFavor;
+  assert(E.imperialCultivate(h, "academy", new E.RNG(3)).ok && h.nobility.courtFavor === hf, "Imperial Blood attends the Academy free");
+  assert(E.dragonPoolMultiplier(h) > mult, "a Prince-Regent's pool runs deeper than a retainer's");
+  assert(E.clanArrayStatus(h).mult === 2.13, "the Citadel's Ancestral Array runs at 2.13×");
+
+  // ---- 4. Prodigy recruitment event, legacy saves & splash coverage ----
+  const ev = Ev.EVENTS.find(e => e.id === "imperial_prodigy_recruitment");
+  const r = mk(9107); r.location = away.id; r.fame = r.fame || 0;
+  assert(ev.cond(r), "a rising prodigy draws the Imperial Censor");
+  ev.choices[0].result(r, new E.RNG(1), { stones: n => { r.spiritStones += n; } });
+  assert(r.nobility.courtService && E.courtAccess(r).ok && !ev.cond(r), "accepting the censor's seal enters Court Service from afar");
+  const legacy = mk(9108); delete legacy.nobility.courtService; delete legacy.nobility.commissions;
+  assert(E.ensureNobility(legacy).courtService === false && typeof legacy.nobility.commissions === "object", "legacy saves migrate the service fields");
+  for (const id of ["imperial_prodigy_recruitment", "imperial_court_patronage_offer", "imperial_clan_dragon_pool_surge"])
+    assert(Assets.EVENT_SPLASH_MAP[id], `${id} has a splash card`);
+  assert(Assets.EVENT_SPLASH_MAP.imperial_prodigy_recruitment === "ev_imperial_court" && Assets.EVENT_SPLASH_MAP.imperial_clan_dragon_pool_surge === "ev_clan_council", "imperial events map to court & council art");
+
+  // ---- 5. UI wiring ----
+  const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  for (const needle of ["Enter Imperial Service 入仕朝堂", "\"Pavilion\"", "Dragon-Vein Pool Meditation", "Imperial Academy Lecture", "Imperial Armory 御库", "Cultivate in Ancestral Array 宗祠灵阵修行", "Imperial Retainer · ", "function affiliationLabel"])
+    assert(ui.includes(needle), `ui.js wires ${needle}`);
 }
 
 function testImperialHeirStanding() {
@@ -5230,6 +5684,143 @@ function testBirthDeepWiring(uiSrc) {
 }
 
 
+function testSaintPortraitOrientationAndFriendCourtship() {
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  // 1) Young male Living Saints & young Sovereigns never wear the aged, bearded paintings.
+  const rng = new E.RNG(2468);
+  const saint = L.bornCharacter(rng, "Bai Chen", "male", { appearanceKey: "ordinary" });
+  Object.assign(saint, { age: 24, realm: 3, maxAge: 600, awakened: true, karma: 150, sectKey: null, ownSect: null, demonic: false });
+  let d = Assets.describePlayerPortrait(saint);
+  assert(d.alignment === "saintly" && d.face !== "saint" && d.face !== "sectmaster" && d.face !== "elder",
+    `24yo male Living Saint keeps a youthful face (${d.alignment}/${d.face})`);
+  const html = Assets.renderDynamicPortrait(d, saint.name);
+  assert(html.includes("pt-halo-snt") && html.includes("pt-mote"), "young Living Saint still radiates the golden halo & motes");
+  assert(!html.includes("saint_m"), "young Living Saint never loads saint_m.webp");
+  for (const age of [18, 30, 45]) {
+    const f = Assets.describePortrait({ sex: "male", age, maxAge: 800, realm: 4, karma: 140, nid: age });
+    assert(f.face !== "saint", `male saint aged ${age}/800 stays youthful (${f.face})`);
+  }
+  saint.age = 420; saint.maxAge = 600; saint.realm = 3;
+  d = Assets.describePlayerPortrait(saint);
+  assert(d.face === "saint", `venerable male saint keeps saint_m (${d.lifeStage}/${d.face})`);
+  const fSaint = Assets.describePortrait({ sex: "female", age: 24, maxAge: 600, realm: 3, karma: 150 });
+  assert(fSaint.face === "saint", `female Living Saint keeps saint_f (${fSaint.face})`);
+  const youngSov = Assets.describePortrait({ sex: "male", age: 26, maxAge: 800, realm: 4, nobilityRank: 7, courtOffice: "sovereign", nid: 7 });
+  assert(youngSov.face === "noble", `young male Sovereign wears the dragon crown (${youngSov.face})`);
+  const oldSov = Assets.describePortrait({ sex: "male", age: 520, maxAge: 800, realm: 4, nobilityRank: 7, courtOffice: "sovereign", nid: 7 });
+  assert(oldSov.face === "sectmaster", `mature Sovereign keeps sectmaster (${oldSov.face})`);
+  const youngMaster = Assets.describePortrait({ sex: "male", age: 30, maxAge: 1200, realm: 5, role: "sectmaster", karma: 10, nid: 3 });
+  assert(youngMaster.face === "noble", `young male Sect Master looks youthful (${youngMaster.face})`);
+  const oldMaster = Assets.describePortrait({ sex: "male", age: 900, maxAge: 1200, realm: 5, role: "sectmaster", karma: 10, nid: 3 });
+  assert(oldMaster.face === "sectmaster", `elderly Sect Master keeps sectmaster (${oldMaster.face})`);
+
+  // 2) Romance orientation: data, helpers, birth, migration, heirs, rebirth.
+  assert(D.ORIENTATIONS.map(o => o.key).join() === "opposite,same,any", "three orientations defined");
+  assert(D.ORIENTATIONS.every(o => o.name && o.cn), "orientations carry English & Chinese labels");
+  assert(E.normalizeOrientation("bogus") === "opposite" && E.normalizeOrientation("same") === "same", "normalizeOrientation defaults to opposite");
+  const born = L.bornCharacter(new E.RNG(5), "Su Ling", "female", { orientation: "same" });
+  assert(born.orientation === "same", "bornCharacter stores the chosen orientation");
+  assert(L.bornCharacter(new E.RNG(6), "Wu Ji", "male").orientation === "opposite", "orientation defaults to opposite");
+  const legacy = L.bornCharacter(new E.RNG(7), "Old Save", "male");
+  delete legacy.orientation;
+  E.migrateSave(legacy, new E.RNG(7));
+  assert(legacy.orientation === "opposite", "migrateSave backfills orientation");
+  const r = new E.RNG(99);
+  for (let i = 0; i < 40; i++) {
+    assert(E.preferredPartnerSex({ sex: "male", orientation: "opposite" }, r) === "female", "opposite for male -> female");
+    assert(E.preferredPartnerSex({ sex: "female", orientation: "opposite" }, r) === "male", "opposite for female -> male");
+    assert(E.preferredPartnerSex({ sex: "male", orientation: "same" }, r) === "male", "same for male -> male");
+    assert(E.preferredPartnerSex({ sex: "female", orientation: "same" }, r) === "female", "same for female -> female");
+  }
+  const anySexes = new Set(Array.from({ length: 60 }, () => E.preferredPartnerSex({ sex: "male", orientation: "any" }, r)));
+  assert(anySexes.size === 2, "any yields both sexes");
+  assert(E.matchesOrientation({ sex: "male", orientation: "opposite" }, { sex: "female" }), "opposite match");
+  assert(!E.matchesOrientation({ sex: "male", orientation: "opposite" }, { sex: "male" }), "opposite mismatch");
+  assert(E.matchesOrientation({ sex: "female", orientation: "same" }, { sex: "female" }), "same match");
+  assert(!E.matchesOrientation({ sex: "female", orientation: "same" }, { sex: "male" }), "same mismatch");
+  assert(E.matchesOrientation({ sex: "male", orientation: "any" }, { sex: "male" }) && E.matchesOrientation({ sex: "male" }, {}), "any / unknown sex match");
+  for (const [sex, orientation, want] of [["male", "same", "male"], ["female", "same", "female"], ["male", "opposite", "female"], ["female", "opposite", "male"]]) {
+    const lover = L.bornCharacter(new E.RNG(31), "Heart Seeker", sex, { orientation });
+    lover.age = 22;
+    lover.charm = 200;
+    for (let i = 0; i < 60; i++) { L.mingle(lover, new E.RNG(400 + i)); lover.relationships.forEach(n => { if (n.role === "companion") n.alive = false; }); }
+    const sweethearts = lover.relationships.filter(n => n.role === "companion");
+    assert(sweethearts.length >= 5, `mingling found romances (${sweethearts.length})`);
+    assert(sweethearts.every(n => n.sex === want), `${sex}/${orientation} suitors are all ${want}`);
+  }
+  const heirParent = L.bornCharacter(new E.RNG(41), "Lineage Head", "male", { orientation: "any" });
+  heirParent.age = 60;
+  const child = { name: "Lineage Heir", sex: "female", kin: "Daughter", born: 20, alive: true, role: "family" };
+  heirParent.relationships.push(child);
+  const heir = L.succeedAsHeir(heirParent, child, new E.RNG(42));
+  assert(heir.orientation === "any", "succeedAsHeir carries the player's romance preference");
+  const past = L.bornCharacter(new E.RNG(51), "Past Life", "male", { orientation: "same" });
+  past.relationships.push({ name: "Old Flame", role: "companion", sex: "female", affinity: 95, alive: false, power: 1 });
+  let carried = 0;
+  for (let i = 0; i < 12; i++) {
+    const next = L.reincarnateLife(past, new E.RNG(600 + i), "Reborn Soul");
+    assert(next.orientation === "same", "reincarnation keeps orientation");
+    if (next.rebornBond?.kind === "love") { carried++; assert(next.rebornBond.sex == null || E.matchesOrientation(next, { sex: next.rebornBond.sex }), "reborn love bond obeys orientation"); }
+  }
+
+  // 3) Courting a friend into a dao companion.
+  const wooer = L.bornCharacter(new E.RNG(77), "Qin Feng", "male", { orientation: "opposite" });
+  wooer.age = 24; wooer.charm = 80;
+  wooer.relationships = wooer.relationships.filter(n => n.role !== "companion");
+  const friend = { name: "Lan Xue", role: "friend", sex: "female", age: 23, affinity: 60, alive: true, power: 5,
+    courtOffice: "chancellor", nobilityRank: 4, title: "Grand Chancellor", sectKey: "frostpalace", clanKey: "x_clan",
+    beforeCourt: { role: "friend", title: "Lady" } };
+  friend.role = "court";
+  wooer.relationships.push(friend);
+  assert(L.relationActions(wooer, friend).some(a => a.id === "court"), "a warm friend can be courted");
+  const sameFriend = { name: "Zhou Bo", role: "friend", sex: "male", age: 25, affinity: 60, alive: true, power: 5 };
+  wooer.relationships.push(sameFriend);
+  assert(!L.relationActions(wooer, sameFriend).some(a => a.id === "court"), "friends outside your orientation cannot be courted");
+  assert(L.doRelationAction(wooer, sameFriend, "court", new E.RNG(1))[0].includes("Romance Preference"), "court on a mismatched friend is refused");
+  const kid = { name: "Little Mei", role: "friend", sex: "female", age: 12, affinity: 80, alive: true, power: 1 };
+  assert(!L.relationActions(wooer, kid).some(a => a.id === "court"), "under-age friends cannot be courted");
+  const sister = { name: "Qin Yu", role: "family", kin: "Sister", sex: "female", age: 22, affinity: 90, alive: true };
+  assert(!L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("Confess")), "family cannot be courted");
+  const coldRival = { name: "Han Shu", role: "rival", sex: "female", age: 24, affinity: 10, alive: true, power: 5 };
+  const warmRival = { ...coldRival, name: "Han Lu", affinity: 30 };
+  assert(!L.relationActions(wooer, coldRival).some(a => a.id === "court") && L.relationActions(wooer, warmRival).some(a => a.id === "court"), "only warmed-up rivals can be courted");
+  let won = false;
+  for (let i = 0; i < 30 && !won; i++) {
+    const before = friend.affinity;
+    const msg = L.doRelationAction(wooer, friend, "court", new E.RNG(1000 + i))[0];
+    if ((friend.beforeCourt?.role || friend.role) === "companion") {
+      won = true;
+      assert(friend.affinity >= Math.min(100, before + 12) - 0, "accepted confession warms affinity by 12");
+      assert(friend.courtOffice === "chancellor" && friend.nobilityRank === 4 && friend.title === "Grand Chancellor"
+        && friend.sectKey === "frostpalace" && friend.clanKey === "x_clan", "court office, rank, title, sect & clan preserved");
+      assert(/companion|together|warmer|courtship|yes/i.test(msg), "acceptance returns romantic prose");
+    }
+  }
+  assert(won, "a warm friend eventually accepts the confession");
+  assert(L.livingLovers(wooer).includes(friend), "the courted friend now counts as a dao companion");
+  assert(L.relationActions(wooer, friend).some(a => a.id === "propose" || a.label === "Woo them with sweet words"), "new companion offers the companion actions");
+  const shy = { name: "Ning Yao", role: "friend", sex: "female", age: 24, affinity: 0, alive: true, power: 5 };
+  wooer.relationships.push(shy);
+  let declined = false;
+  for (let i = 0; i < 40 && !declined; i++) {
+    const before = shy.affinity;
+    L.doRelationAction(wooer, shy, "court", new E.RNG(2000 + i));
+    if (shy.role === "friend") { declined = true; assert(shy.affinity === before - 2, "a cool friend's gentle refusal costs 2 affinity"); }
+    else break;
+  }
+  assert(declined, "a cool friend can decline");
+  const full = L.bornCharacter(new E.RNG(88), "Full Heart", "male");
+  full.age = 30;
+  for (let i = 0; i < D.HAREM_CAP; i++) full.relationships.push({ name: `Lover ${i}`, role: "companion", sex: "female", age: 30, affinity: 50, alive: true });
+  const extra = { name: "One More", role: "friend", sex: "female", age: 25, affinity: 90, alive: true, power: 3 };
+  assert(!L.relationActions(full, extra).some(a => a.label?.includes("Confess")), "harem cap blocks new confessions");
+
+  // UI: creator pills & sheet toggle are wired.
+  assert(/orientationPills\(E\.normalizeOrientation\(cr\.orientation\)/.test(uiSrc), "Character Creator offers Romance Preference pills");
+  assert(/orientationPills\(E\.normalizeOrientation\(c\.orientation\)/.test(uiSrc), "Character Sheet offers an editable Romance Preference");
+  assert(/o\.orientation = E\.normalizeOrientation\(cr\.orientation\)/.test(uiSrc), "creator passes orientation into birth");
+}
+
 function testNpcFullSystemsSimulation() {
   const rng = new E.RNG(9373);
   const c = L.bornCharacter(rng, "Court Witness", null, { backgroundKey: "royal" });
@@ -5299,6 +5890,7 @@ function testNpcFullSystemsSimulation() {
   c.age = 32;
   c.realm = 6;
   Object.assign(E.ensureNobility(c), { rank: 6, imperialBlood: true, mandate: 80, courtFavor: 100 });
+  c.location = E.getImperialCapital(c).id;
   assert(E.claimDragonThrone(c).ok && sovereign.nobilityRank === 6 && !pop.some(n => n.nobilityRank === 7), "claiming the throne deposes the NPC sovereign");
 
   const parents = [
@@ -5343,6 +5935,127 @@ function testNpcFullSystemsSimulation() {
   assert(kin.methodKey === clan.ancestralMethod && kin.clanRank === 2 && kin.realm === 3, "kinsmen cultivate clan methods and earn age-gated rank");
   const reborn = E.reincarnate(c, rng, "Reborn Witness");
   assert(!E.canCultivateQi(reborn).ok && reborn.qi === 0, "unawakened rebirth seeds no qi");
+}
+function testPolishCrossIntegrationAndWiki() {
+  // 1) Effective-role helpers see through a Court Office to the personal bond.
+  assert(typeof E.isCompanion === "function" && typeof E.effectiveRole === "function", "engine exports isCompanion & effectiveRole");
+  assert(E.effectiveRole(null) === null && E.isCompanion(null) === false && E.isCompanion(undefined) === false, "helpers are null-safe");
+  const c = L.bornCharacter(new E.RNG(4343), "Wen Lan", "female", { orientation: "opposite" });
+  c.age = 30; c.awakened = true; c.realm = Math.max(c.realm || 0, 2);
+  c.relationships = c.relationships.filter(n => !E.isCompanion(n));
+  const officer = { name: "Lu Chen", role: "court", sex: "male", age: 32, affinity: 80, alive: true, power: 9, realm: 3,
+    courtOffice: "chancellor", nobilityRank: 4, title: "Grand Chancellor", beforeCourt: { role: "companion", title: "Young Master" } };
+  c.relationships.push(officer);
+  assert(E.effectiveRole(officer) === "companion" && E.isCompanion(officer), "an officeholder sweetheart is a companion");
+  assert(L.livingLovers(c).includes(officer) && !L.livingSpouses(c).includes(officer), "courted officeholder counts as a lover, not yet a spouse");
+
+  // Solitary destiny: an unmarried cultivator in a sect keeps the bonus; a wed one loses it.
+  c.destinies = ["solitary_star"]; c.sectKey = D.SECTS[0][0];
+  L.marry(c, officer, new E.RNG(5));
+  assert(officer.married && officer.courtOffice === "chancellor" && officer.role === "court" && officer.title === "Grand Chancellor"
+    && officer.nobilityRank === 4, "marrying an officeholder keeps their seat, role & title");
+  assert(L.livingSpouses(c).includes(officer) && E.isCompanion(officer), "the wed officeholder counts as a spouse");
+  const wedSpeed = E.cultivationSpeed(c);
+  officer.married = false;
+  const soloSpeed = E.cultivationSpeed(c);
+  officer.married = true;
+  assert(wedSpeed < soloSpeed, "a wed officeholder ends the Lonely Heaven-Star's solitary bonus");
+  const dual = L.relationActions(c, officer).map(a => a.id);
+  assert(dual.includes("dual") && dual.includes("trychild"), "wed officeholder offers dual cultivation & children");
+
+  // Abode residence: the officeholder spouse is the abode's mate.
+  c.abode = Math.max(c.abode || 0, 1); officer.resides = true;
+  assert(L.abodeResidents(c).includes(officer), "officeholder spouse resides at the abode");
+  const sec = L.secludeInAbode(c, new E.RNG(7));
+  assert(!E.canCultivateQi(c).ok || sec[0].includes(officer.name), "seclusion treats the officeholder spouse as your mate");
+
+  // Breaking off / souring keeps the seat and rewrites only the hidden bond.
+  const sweet = { name: "Su Ying", role: "court", sex: "male", age: 28, affinity: 40, alive: true, power: 4,
+    courtOffice: "censor", title: "Imperial Censor", beforeCourt: { role: "companion", title: "" } };
+  c.relationships.push(sweet);
+  L.doRelationAction(c, sweet, "breakup", new E.RNG(3));
+  assert(sweet.courtOffice === "censor" && sweet.role === "court" && ["friend", "enemy"].includes(sweet.beforeCourt.role)
+    && !E.isCompanion(sweet), "breaking off with an officeholder preserves the office and sets beforeCourt.role");
+
+  // Reincarnation remembers a beloved officeholder.
+  officer.affinity = 95;
+  let reborn = 0;
+  for (let i = 0; i < 16; i++) {
+    const next = L.reincarnateLife(c, new E.RNG(900 + i), "Reborn Wen");
+    if (next.rebornBond?.kind === "love") { reborn++; assert(next.rebornBond.name === officer.name, "the reborn love is the officeholder spouse"); }
+  }
+  assert(reborn > 0, "a beloved officeholder can be reborn as your lost love");
+  assert(officer.courtOffice === "chancellor", "reincarnation leaves the officeholder's seat intact");
+
+  // 2) Grand Codex: PR #43 systems indexed under clans, 0 broken links, live badges.
+  assert(Codex.validateCodexLinks().length === 0, "0 broken Grand Codex links");
+  const ids = Codex.allCodexIds();
+  for (const h of D.CLAN_HALLS) {
+    const e = Codex.getCodexEntry(`clanhall:${h.tier}`);
+    assert(e && e.category === "clans" && e.title === h.name && e.related.includes("guide_clans") && e.related.includes("guide_clan_ranks"), `clanhall:${h.tier} indexed`);
+    const facts = Object.fromEntries(e.facts);
+    assert(facts["Vault cap"] === h.vaultCap && facts["Kinsmen cap"] === h.maxKinsmen, `clanhall:${h.tier} shows vault & kinsmen caps`);
+    assert(e.body.some(t => t.includes("Ancestral Spirit-Array")), `clanhall:${h.tier} explains the Spirit-Array`);
+  }
+  assert(Codex.getCodexEntry("clanhall:4").summary.includes(`${Math.round(D.CLAN_HALL_SPEED[4] * 100)}%`), "Citadel summary shows its Spirit-Array speed");
+  for (const m of D.IMPERIAL_COMMISSIONS) {
+    const e = Codex.getCodexEntry(`commission:${m.key}`);
+    assert(e && e.category === "clans" && e.related.includes("guide_nobility") && Object.fromEntries(e.facts)["Court favour"] === `+${m.favor}`, `commission:${m.key} indexed`);
+  }
+  for (const sp of D.IMPERIAL_SUPPLIES) {
+    const e = Codex.getCodexEntry(`supply:${sp.key}`);
+    assert(e && e.category === "clans" && e.related.includes("guide_nobility") && Object.fromEntries(e.facts)["Favour cost"] === sp.cost
+      && e.body.some(t => /courier/.test(t)), `supply:${sp.key} indexed with delivery note`);
+  }
+  for (const key of ["sovereign", "heir", "chancellor", "marshal", "preceptor", "censor"]) {
+    const e = Codex.getCodexEntry(`office:${key}`);
+    assert(e && e.category === "clans" && e.title === E.COURT_OFFICES[key] && Object.fromEntries(e.facts).Stationed === "Imperial Capital"
+      && e.related.includes("guide_nobility"), `office:${key} indexed`);
+  }
+  assert(ids.includes("guide_romance"), "guide_romance indexed");
+  const heirBg = Codex.getCodexEntry("bg:imperial_heir");
+  for (const r of ["clanhall:4", "office:sovereign", "office:heir"]) assert(heirBg.related.includes(r), `bg:imperial_heir links ${r}`);
+  assert(Codex.getCodexEntry("noble:2").related.some(r => r.startsWith("supply:")) && Codex.getCodexEntry("noble:0").related.some(r => r.startsWith("commission:")),
+    "noble ranks cross-link commissions & supplies");
+  assert(Codex.searchCodex("Grand Chancellor")[0]?.id === "office:chancellor", "search finds the Grand Chancellor office");
+  assert(Codex.searchCodex("Immortal Dynasty Citadel")[0]?.id === "clanhall:4", "search finds the Citadel hall");
+  assert(Codex.searchCodex("Imperial Commission").some(e => e.kind === "commission"), "search finds Imperial Commissions");
+  assert(Codex.searchCodex("Romance")[0]?.id === "guide_romance", "search finds the Romance guide");
+
+  const p = L.bornCharacter(new E.RNG(31), "Badge Bearer", "male", { backgroundKey: "noble", orientation: "any" });
+  E.ensureClan(p); p.clan.hallTier = 2;
+  const labels = id => Codex.getCodexEntry(id, p).badges.map(b => b.label);
+  assert(labels("clanhall:2").includes("Current Hall") && !labels("clanhall:3").includes("Current Hall"), "Current Hall badge");
+  p.courtOffice = "marshal";
+  assert(labels("office:marshal").includes("Held by You") && !labels("office:censor").includes("Held by You"), "Held by You office badge");
+  E.ensureNobility(p);
+  assert(labels("guide_nobility").some(l => l.startsWith("Peerage")), "guide_nobility shows your peerage");
+  p.nobility.rank = 7;
+  assert(labels("guide_nobility").includes("Sitting Sovereign") && labels("office:sovereign").includes("Held by You"), "Sovereign badges");
+  p.nobility.rank = 0; p.nobility.courtService = true;
+  assert(labels("guide_nobility").includes("Imperial Retainer"), "Imperial Retainer badge");
+  assert(labels("guide_romance").includes("Preference · Any"), "guide_romance shows current orientation");
+
+  // 3) Opening screen: Romance Preference threads into the Wheel of Fate and Creator.
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  assert(/let chosenOrientation = "opposite"/.test(uiSrc) && /orientationPills\(chosenOrientation/.test(uiSrc), "title card offers orientation pills");
+  assert(uiSrc.indexOf("card.appendChild(seg);") < uiSrc.indexOf("card.appendChild(oriSlot);"), "orientation pills sit right below Gender");
+  assert(uiSrc.includes("openFateRoll(input.value.trim(), chosenSex, chosenOrientation)") && uiSrc.includes("openCreator(input.value.trim(), chosenSex, chosenOrientation)"),
+    "orientation passed into both Fate Roll & Creator");
+  assert(/function openFateRoll\(name, sex, orientation\)/.test(uiSrc) && /orientation: fr\.orientation/.test(uiSrc), "Fate Roll births with the chosen orientation");
+  const fated = L.bornCharacter(new E.RNG(12), null, null, { favor: 0, orientation: "same" });
+  assert(fated.orientation === "same", "a fate-rolled soul keeps the chosen orientation");
+  assert(!/n\.role === "companion"/.test(uiSrc), "ui.js has no raw companion role checks");
+  const lifeSrc = readFileSync(new URL("../web/life.js", import.meta.url), "utf8");
+  const engSrc = readFileSync(new URL("../web/engine.js", import.meta.url), "utf8");
+  assert(!/(n|npc)\.role === "companion"/.test(lifeSrc) && !/(n|npc)\.role === "companion"/.test(engSrc), "engine/life have no raw companion role checks");
+
+  // 4) 6-tab Imperial Court bar reflows on mobile; sw cache bumped & paths exist.
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert(/\.game-seg\[data-count="6"\][^{]*\{[^}]*repeat\(3/.test(css) && uiSrc.includes("group.dataset.count"), "6-tab segmented bars fold into 3 columns on mobile");
+  const sw = readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+  assert(Number(sw.match(/nineheavens-v(\d+)/)[1]) >= 96, "sw.js cache bumped");
+  for (const path of sw.match(/"\.\/[^"]+"/g).map(x => x.slice(3, -1))) assert(existsSync(new URL(`../web/${path}`, import.meta.url)), `cached path exists: ${path}`);
 }
 /* ------------------------------- runner ---------------------------------- */
 console.log("The Nine Heavens — web build tests\n");
@@ -5407,13 +6120,19 @@ try {
   test("consolidation pass: cross-system synergies (no double-stack) and streamlined 4/3/3 menu navigation", testConsolidationSynergiesAndNavigation);
   test("interactive mini-games: tribulation trial, forge/refine anvil, talisman trace, bagua array, astrolabe, relic probe, flame tame & ancient cauldron", testInteractiveMinigames);
   test("ancestral clans: background origins, hall upgrades, treasury, heirloom vault, kinsmen, noble houses, crises, shrine ritual & heir succession", testAncestralClanSystem);
+  test("imperial surnames, persistent family trees and NPC ceiling guidance", testFamilyTreeAndCeilingGuidance);
   test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
+  test("Imperial dynasty, capital, court, reign and succession share state", testUnifiedImperialSystem);
+  test("the physical Imperial Court persists and its officers wear regalia", testPhysicalPersistentEmpireAndPortraits);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
   test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
   test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
+  test("young Living Saint portraits, romance orientation & courting friends", testSaintPortraitOrientationAndFriendCourtship);
+  test("Imperial Clan & Court: sect-surpassing Spirit-Array, Court Service prodigies, Commissions, Dragon Pool, Academy, Armory & peerage", testImperialCultivationAndProdigyService);
+  test("polish: officeholder romance via E.isCompanion, Grand Codex halls/commissions/supplies/offices/romance & live badges, title orientation pills, 6-tab Court reflow", testPolishCrossIntegrationAndWiki);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

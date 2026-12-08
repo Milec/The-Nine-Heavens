@@ -108,11 +108,36 @@ const dh = (c, n) => { c.daoHeart = clampN((c.daoHeart || 0) + n, 0, E.DAO_HEART
 const bumpAff = (n, d) => { if (n) n.affinity = clampN((n.affinity || 0) + d, -100, 100); };
 const nm = (n, fallback) => (n && n.name) || fallback;
 const rels = c => c.relationships || [];
-const livingCompanion = c => rels(c).find(n => n.alive && n.role === "companion" && n.married)
-  || rels(c).find(n => n.alive && n.role === "companion") || null;
+const isComp = n => typeof E.isCompanion === "function"
+  ? E.isCompanion(n)
+  : !!(n && ((n.beforeCourt?.role || n.role) === "companion" || n.married));
+const livingCompanion = c => rels(c).find(n => n.alive && isComp(n) && n.married)
+  || rels(c).find(n => n.alive && isComp(n)) || null;
 const livingNemesis = c => rels(c).find(n => n.alive && n.role === "nemesis") || null;
 const livingDisciples = c => rels(c).filter(n => n.alive && n.role === "disciple");
 const realmName = r => D.REALMS[clampN(r || 0, 0, D.REALMS.length - 1)][0];
+const dynastyNameOf = c => {
+  if (typeof E.imperialDynastyName === "function") return E.imperialDynastyName(c);
+  if (c?.world?.dynastyName) return c.world.dynastyName;
+  const sur = c?.world?.imperialSurname || (c?.name || "Lin").split(/\s+/)[0];
+  return `Great ${sur} Dynasty`;
+};
+const capitalNameOf = c => {
+  if (typeof E.getImperialCapital === "function") {
+    const capLoc = E.getImperialCapital(c);
+    if (capLoc?.name) return capLoc.name;
+  }
+  const city = (c?.world?.locations || []).find(l => l.isCapital || l.type === "city");
+  return city?.name || locName(c);
+};
+const sovereignRefOf = c => {
+  if (typeof E.getSittingSovereign === "function") return E.getSittingSovereign(c);
+  if ((c?.nobility?.rank || 0) >= 7) return { isPlayer: true, person: c, kin: "Self" };
+  const relSov = rels(c).find(n => n.alive && n.nobilityRank === 7);
+  if (relSov) return { isPlayer: false, person: relSov, kin: relSov.kin || null };
+  const worldSov = (c?.world?.npcs || []).find(n => n.alive && n.nobilityRank === 7);
+  return worldSov ? { isPlayer: false, person: worldSov, kin: null } : null;
+};
 const sectName = c => c.ownSect ? (c.ownSect.name || "your sect")
   : (c.sectKey && D.SECT_BY_KEY[c.sectKey]) ? D.SECT_BY_KEY[c.sectKey][1].split(" (")[0] : "your sect";
 const sectMerit = (c, n) => { if (c.ownSect) c.ownSect.prestige = (c.ownSect.prestige || 0) + n; else if (c.sectKey) c.contribution = (c.contribution || 0) + n * 4; };
@@ -1439,7 +1464,7 @@ export const EVENTS = [
   },
   {
     id: "romance", weight: 5, minAge: 16, maxAge: 9000,
-    cond: c => c.charm > 25 && c.relationships.filter(n => n.role === "companion" && n.alive).length < D.HAREM_CAP,
+    cond: c => c.charm > 25 && c.relationships.filter(n => isComp(n) && n.alive).length < D.HAREM_CAP,
     text: c => `Beneath the lantern-light at a gathering, a graceful young cultivator catches your eye — and holds it.`,
     choices: [
       { label: "Pursue them", result: (c, rng, A) => { if (rng.random() < 0.4 + c.charm / 200) { const n = A.meet("companion", { affinity: 28 }); A.happy(12); return `Words become walks, walks become promises. ${n.name} may yet become your dao companion — court them in the People tab.`; } A.happy(-5); return "Your heart races; their eyes slide past you to another. Rejection stings like cold rain."; } },
@@ -1448,19 +1473,19 @@ export const EVENTS = [
   },
   {
     id: "marriage", weight: 7, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive && !n.married && n.affinity >= 55),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); return `Beneath a silver full moon, ${n ? n.name : "your beloved"} takes your hands: "Walk the long road to immortality at my side — as my spouse, forever."`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive && !n.married && n.affinity >= 55),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); return `Beneath a silver full moon, ${n ? n.name : "your beloved"} takes your hands: "Walk the long road to immortality at my side — as my spouse, forever."`; },
     choices: [
-      { label: "Pledge yourselves — wed", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); return n ? A.marry(n) : "The moment slips away."; } },
-      { label: "You are not ready", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); if (n) n.affinity = Math.max(-100, n.affinity - 12); A.happy(-8); return "You hesitate, and something in their eyes dims. Perhaps another night."; } },
+      { label: "Pledge yourselves — wed", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); return n ? A.marry(n) : "The moment slips away."; } },
+      { label: "You are not ready", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); if (n) n.affinity = Math.max(-100, n.affinity - 12); A.happy(-8); return "You hesitate, and something in their eyes dims. Perhaps another night."; } },
     ],
   },
   {
     id: "have_child", weight: 5, minAge: 18, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.married && n.alive) && c.relationships.filter(n => n.kin === "Son" || n.kin === "Daughter").length < 10,
-    text: c => { const sp = c.relationships.find(n => n.role === "companion" && n.married && n.alive); return `Your ${sp ? sp.kin.toLowerCase() : "spouse"} ${sp ? sp.name : ""} shares joyful news: a child is coming.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.married && n.alive) && c.relationships.filter(n => n.kin === "Son" || n.kin === "Daughter").length < 10,
+    text: c => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); return `Your ${sp ? sp.kin.toLowerCase() : "spouse"} ${sp ? sp.name : ""} shares joyful news: a child is coming.`; },
     choices: [
-      { label: "Welcome the child", result: (c, rng, A) => { const sp = c.relationships.find(n => n.role === "companion" && n.married && n.alive); const child = A.meet("family", { kin: rng.random() < 0.5 ? "Son" : "Daughter", affinity: 70, born: c.age, parent: sp ? sp.name : null }); if (sp) { if (!sp.geno) sp.geno = E.rollGenome(rng); child.geno = E.inheritGenome(E.playerGenome(c), sp.geno, rng); } A.happy(15); return `A child is born to your line — ${child.name}${sp ? `, ${sp.name}'s ${child.kin.toLowerCase()}` : ""}. A spark of your blood to carry the dao onward.`; } },
+      { label: "Welcome the child", result: (c, rng, A) => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); const child = A.meet("family", { kin: rng.random() < 0.5 ? "Son" : "Daughter", affinity: 70, born: c.age, parent: sp ? sp.name : null }); if (sp) { if (!sp.geno) sp.geno = E.rollGenome(rng); child.geno = E.inheritGenome(E.playerGenome(c), sp.geno, rng); } A.happy(15); return `A child is born to your line — ${child.name}${sp ? `, ${sp.name}'s ${child.kin.toLowerCase()}` : ""}. A spark of your blood to carry the dao onward.`; } },
     ],
   },
   {
@@ -1470,25 +1495,25 @@ export const EVENTS = [
   },
   {
     id: "harem_jealousy", weight: 4, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.filter(n => n.role === "companion" && n.alive).length >= 2,
-    text: c => { const ls = c.relationships.filter(n => n.role === "companion" && n.alive); return `Two of your dao companions, ${ls[0]?.name || "one companion"} and ${ls[1]?.name || "another"}, fall to bitter quarrelling over your divided attentions.`; },
+    cond: c => c.relationships.filter(n => isComp(n) && n.alive).length >= 2,
+    text: c => { const ls = c.relationships.filter(n => isComp(n) && n.alive); return `Two of your dao companions, ${ls[0]?.name || "one companion"} and ${ls[1]?.name || "another"}, fall to bitter quarrelling over your divided attentions.`; },
     choices: [
-      { label: "Soothe them with wisdom and grace", result: (c, rng, A) => { if (rng.random() < 0.4 + (c.charm + c.soul) / 400) { A.happy(8); for (const n of c.relationships) if (n.role === "companion" && n.alive) n.affinity = Math.min(100, n.affinity + 4); return "You speak to each heart in turn, and turn rivalry into household accord. Your household finds harmony — for now."; } A.happy(-6); const ls = c.relationships.filter(n => n.role === "companion" && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 6)); return "Your clumsy words please no one; both feel slighted, and the chill in your home deepens."; } },
-      { label: "Let them sort it out themselves", result: (c, rng, A) => { A.happy(-4); const ls = c.relationships.filter(n => n.role === "companion" && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 4)); return "You stay out of it. The feud simmers; both grow a little cooler toward you."; } },
+      { label: "Soothe them with wisdom and grace", result: (c, rng, A) => { if (rng.random() < 0.4 + (c.charm + c.soul) / 400) { A.happy(8); for (const n of c.relationships) if (isComp(n) && n.alive) n.affinity = Math.min(100, n.affinity + 4); return "You speak to each heart in turn, and turn rivalry into household accord. Your household finds harmony — for now."; } A.happy(-6); const ls = c.relationships.filter(n => isComp(n) && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 6)); return "Your clumsy words please no one; both feel slighted, and the chill in your home deepens."; } },
+      { label: "Let them sort it out themselves", result: (c, rng, A) => { A.happy(-4); const ls = c.relationships.filter(n => isComp(n) && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 4)); return "You stay out of it. The feud simmers; both grow a little cooler toward you."; } },
     ],
   },
   {
     id: "harem_harmony", weight: 3, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.filter(n => n.role === "companion" && n.married && n.alive).length >= 2 && (c.charm + c.soul) >= 120,
-    auto: (c, rng, A) => { A.happy(7); for (const n of c.relationships) if (n.role === "companion" && n.married && n.alive) n.affinity = Math.min(100, n.affinity + 3); return "Your dao companions move through your household like one mind in many bodies — a rare and harmonious union that is the envy of the cultivation world."; },
+    cond: c => c.relationships.filter(n => isComp(n) && n.married && n.alive).length >= 2 && (c.charm + c.soul) >= 120,
+    auto: (c, rng, A) => { A.happy(7); for (const n of c.relationships) if (isComp(n) && n.married && n.alive) n.affinity = Math.min(100, n.affinity + 3); return "Your dao companions move through your household like one mind in many bodies — a rare and harmonious union that is the envy of the cultivation world."; },
   },
   {
     id: "lover_neglected", weight: 3, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive && !n.married && n.affinity < 30),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); return `${n ? n.name : "A companion"}, long left wanting for your attention, asks quietly whether your heart is truly in this.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive && !n.married && n.affinity < 30),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); return `${n ? n.name : "A companion"}, long left wanting for your attention, asks quietly whether your heart is truly in this.`; },
     choices: [
-      { label: "Rekindle the romance", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); if (n) n.affinity = Math.min(100, n.affinity + 18); A.happy(4); return `You set everything aside for them, and the warmth returns to ${n ? n.name : "their"} eyes.`; } },
-      { label: "Let them go", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); if (n) { n.role = "friend"; n.kin = null; } A.happy(-4); return `You part ways gently. ${n ? n.name : "They"} remains a friend, but the romance fades to memory.`; } },
+      { label: "Rekindle the romance", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); if (n) n.affinity = Math.min(100, n.affinity + 18); A.happy(4); return `You set everything aside for them, and the warmth returns to ${n ? n.name : "their"} eyes.`; } },
+      { label: "Let them go", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); if (n) { if (n.beforeCourt) n.beforeCourt.role = "friend"; else n.role = "friend"; n.kin = null; } A.happy(-4); return `You part ways gently. ${n ? n.name : "They"} remains a friend, but the romance fades to memory.`; } },
     ],
   },
 
@@ -1699,7 +1724,7 @@ export const EVENTS = [
     cond: c => c.reputation >= 40,
     text: () => "You are seated as a guest of honour at a grand cultivators' banquet, wine flowing and dao-debate sparkling.",
     choices: [
-      { label: "Mingle with the elite", result: (c, rng, A) => { c.reputation += 3; A.happy(6); if (!c.relationships.some(n => n.role === "companion" && n.alive) && rng.random() < 0.3) { const n = A.meet("companion", { affinity: 26 }); return `Amid the lanterns, ${n.name} seeks you out, and something kindles.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; } },
+      { label: "Mingle with the elite", result: (c, rng, A) => { c.reputation += 3; A.happy(6); if (c.age >= D.ageMin("romance") && rng.random() < 0.3) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `Amid the lanterns, ${f.name} seeks you out and trades warm conversation. A close bond sparks — you may court them in People if your heart moves you.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; } },
       { label: "Watch from the shadows", result: (c, rng, A) => { cap(c, "comprehension", 1); return "You observe the powerful and learn the shape of their ambitions."; } },
     ],
   },
@@ -1823,7 +1848,7 @@ export const EVENTS = [
   },
   {
     id: "youth_firstcrush", weight: 5, minAge: 13, maxAge: 17,
-    cond: c => !c.relationships.some(n => n.role === "companion" && n.alive),
+    cond: c => !c.relationships.some(n => isComp(n) && n.alive),
     text: () => "Your heart does something strange and new whenever a certain someone you have grown used to seeing passes by.",
     choices: [
       { label: "Work up the courage to talk to them", result: (c, rng, A) => { if (rng.random() < 0.4 + c.charm / 200) { const n = A.meet("friend", { affinity: 22 }); A.happy(8); return `You stammer out a greeting and ${n.name} smiles back. A sweet, awkward friendship blooms.`; } A.happy(-5); return "You freeze, say something idiotic, and flee crimson-faced. Mortifying."; } },
@@ -1906,7 +1931,7 @@ export const EVENTS = [
     id: "lantern_festival", weight: 5, minAge: 14, maxAge: 9000,
     text: () => "A great lantern festival lights the river with a thousand floating flames.",
     choices: [
-      { label: "Float a lantern with a wish", result: (c, rng, A) => { A.happy(8); if (!c.relationships.some(n => n.role === "companion" && n.alive) && c.age >= D.ageMin("romance") && rng.random() < 0.25) { const n = A.meet("companion", { affinity: 24 }); return `As your lantern drifts off, your hand brushes another's at the rail — ${n.name}. Fate, perhaps.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; } },
+      { label: "Float a lantern with a wish", result: (c, rng, A) => { A.happy(8); if (c.age >= D.ageMin("romance") && rng.random() < 0.25) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `As your lantern drifts off, your hand brushes ${f.name}'s at the rail and you walk the riverbank talking until moonset. You may court them in People if fate lingers.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; } },
       { label: "Sell trinkets to the crowd", result: (c, rng, A) => { A.stones(rng.randint(4, 12)); return "You hawk paper charms to lovers and families, turning a tidy profit on the festival mood."; } },
     ],
   },
@@ -2002,11 +2027,11 @@ export const EVENTS = [
   },
   {
     id: "companion_peril", weight: 4, awakened: true,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
     choices: [
-      { label: "Storm the enemy stronghold", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
-      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
+      { label: "Storm the enemy stronghold", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
+      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
     ],
   },
   {
@@ -2180,7 +2205,7 @@ export const EVENTS = [
   },
   {
     id: "fated_meeting", weight: 4, minAge: 16, maxAge: 9000,
-    cond: c => !c.relationships.some(n => n.role === "companion" && n.alive) && c.charm > 25,
+    cond: c => !c.relationships.some(n => isComp(n) && n.alive) && c.charm > 25,
     text: () => "Sheltering from a sudden downpour beneath the same plum tree, you and a stranger share a long, easy silence — and then a longer conversation.",
     choices: [
       { label: "Let fate take its course", result: (c, rng, A) => { if (rng.random() < 0.45 + c.charm / 200) { const n = A.meet("companion", { affinity: 28 }); A.happy(10); return `By the time the rain clears, you have learned ${n.name}'s name, their dao, and the shape of their laugh. Something has begun.`; } const f = A.meet("friend", { affinity: 18 }); return `The rain ends too soon. You part as friends — ${f.name} — with a small, unspoken regret.`; } },
@@ -3299,8 +3324,9 @@ export const EVENTS = [
    * take an interest. All health changes stay on the 0-100 scale via A.heal(). */
   {
     id: "emperor_tribute", weight: 5, minRealm: 6, awakened: true, cooldown: 40,
+    cond: c => (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
     speaker: () => "An Imperial Herald",
-    text: c => `A procession a mile long winds up your mountain: banners, elephants, a hundred kneeling ministers. The Son of Heaven himself — a frightened old man in dragon-silk — kowtows at your gate. "Immortal ${c.name.split(" ")[0]}, the dynasty my ancestors founded is rotting from within. Be its guardian, and the empire's tribute is yours for as long as our line endures."`,
+    text: c => `A procession a mile long winds up your mountain: banners, elephants, a hundred kneeling ministers of the ${dynastyNameOf(c)}. The Son of Heaven himself — a frightened sovereign in dragon-silk — kowtows at your gate. "Immortal ${c.name.split(" ")[0]}, the dynasty my ancestors founded is rotting from within. Be its guardian, and the empire's tribute is yours for as long as our line endures."`,
     choices: [
       { label: "Become the dynasty's hidden guardian", result: (c, rng, A) => { const g = rng.randint(200, 500) * (c.realm - 4); A.stones(g); c.reputation += 6; A.karma(4); A.note("Swore to guard a mortal dynasty."); return [`You accept the jade seal of guardianship. Mortal treasuries pour ${g} spirit stones into your coffers — and somewhere in a palace, a dying dynasty sleeps soundly for the first time in a generation. You will outlive this emperor, and his grandson, and theirs.`]; } },
       { label: "Demand the imperial dragon-vein instead", result: (c, rng, A) => { A.qi(rng.uniform(0.6, 1.1)); A.karma(-10); c.reputation += 2; return ["You ask not for gold but for the dragon-vein that sleeps beneath the capital — the qi-root of the empire itself. The emperor's face turns ashen, but he cannot refuse. You drain it over a single winter. Within a decade, the dynasty falls. History will not remember why."]; } },
@@ -5251,8 +5277,9 @@ export const EVENTS = [
   },
   {
     id: "w3_mortal_court_kowtow", weight: 6, minRealm: 5, awakened: true, cooldown: 20,
+    cond: c => (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
     speaker: () => "The Young Mortal Emperor",
-    text: () => "Passing ten zhang above a walled mortal capital on a bank of autumn cloud, your Nascent Soul aura inadvertently parts the smog. Below, bronze bells toll nine times in sudden panic and awe. The imperial carriage halts on the Vermilion Avenue; a young emperor in dragon-silk steps barefoot onto the cobblestones and kowtows beside three hundred trembling ministers. \"Forefather of the Azure Clouds (元婴老祖)!\" his voice quavers upward. \"Three provinces wither in drought — spare one breath of grace for ten million mortals!\"",
+    text: c => `Passing ten zhang above ${capitalNameOf(c)} on a bank of autumn cloud, your Nascent Soul aura inadvertently parts the smog. Below, bronze bells toll nine times in sudden panic and awe. The imperial carriage of the ${dynastyNameOf(c)} halts on the Vermilion Avenue; its sovereign in dragon-silk steps barefoot onto the cobblestones and kowtows beside three hundred trembling ministers. "Forefather of the Azure Clouds (元婴老祖)!" their voice quavers upward. "Three provinces wither in drought — spare one breath of grace for ten million mortals!"`,
     choices: [
       { label: "Part your sleeve and summon three days of gentle spirit-rain", result: (c, rng, A) => {
         A.qi(-0.08); A.karma(18); c.reputation += 12; A.happy(8);
@@ -5943,9 +5970,9 @@ export const EVENTS = [
   //   cultivator to serve as State Preceptor (国师), weighing Karma vs attachment.
   {
     id: "mortalcrown_start", arc: true, weight: 7, minRealm: 5, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "mortalcrown") === 0,
-    speaker: () => "Crown Prince Zhao of the Fallen Banner",
-    text: () => "Three days of sleet have glazed your mountain stairs. At dusk, a gaunt mortal youth in torn dragon-brocade drags himself to your threshold on bleeding knees, flanked by two shivering old ministers clutching a cracked imperial jade seal. \"Great Ancestor,\" the prince gasps, forehead pressed to the frozen flagstones. \"Rebel dukes and a rogue demon-cultivator have ringed our capital. Ten million subjects wait behind crumbling brick. Descend as our State Preceptor (国师) — name any treasury, any mountain vein, only save the dynasty!\"",
+    cond: c => arcStage(c, "mortalcrown") === 0 && (c.nobility?.rank || 0) < 6 && c.backgroundKey !== "imperial_heir",
+    speaker: c => `Imperial Envoy of the ${dynastyNameOf(c)}`,
+    text: c => `Three days of sleet have glazed your mountain stairs. At dusk, a gaunt young prince of the ${dynastyNameOf(c)} in torn dragon-brocade drags himself to your threshold on bleeding knees, flanked by two shivering old ministers from ${capitalNameOf(c)} clutching a cracked imperial jade seal. "Great Ancestor," the prince gasps, forehead pressed to the frozen flagstones. "Rebel dukes and a rogue demon-cultivator have ringed our capital. Ten million subjects wait behind crumbling brick. Descend as our State Preceptor (国师) — name any treasury, any mountain vein, only save the dynasty!"`,
     choices: [
       { label: "Accept the jade seal and descend openly as State Preceptor (国师)", result: (c, rng, A) => {
         if (!c.statePreceptor) {
@@ -6016,8 +6043,15 @@ export const EVENTS = [
   {
     id: "mortalcrown_climax", arc: true, weight: 30, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "mortalcrown") === 2 && arcYears(c, "mortalcrown") >= 2,
-    speaker: () => "Emperor Zhao",
-    text: () => "Peace returns to the river-plains. In the great Hall of Supreme Harmony, the young Emperor Zhao kneels before a towering gilded statue carved in your likeness, offering a golden decree: \"Because of you, our dynasty endures. Let every prefecture raise incense-shrines to our Eternal State Preceptor (国师) — binding the realm's mortal fate-luck (王朝气运) to your name forever!\" Yet as the incense smoke rises, you feel it curling like silk chains around your Nascent Soul: heavy with mortal karma, sweet and perilous.",
+    speaker: c => {
+      const sov = sovereignRefOf(c);
+      return (!sov || sov.isPlayer) ? `Sovereign of the ${dynastyNameOf(c)}` : `Imperial Sovereign ${sov.person.name}`;
+    },
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovLabel = (!sov || sov.isPlayer) ? `the young sovereign of the ${dynastyNameOf(c)}` : `Imperial Sovereign ${sov.person.name} of the ${dynastyNameOf(c)}`;
+      return `Peace returns to the river-plains around ${capitalNameOf(c)}. In the great Hall of Supreme Harmony, ${sovLabel} kneels before a towering gilded statue carved in your likeness, offering a golden decree: "Because of you, our dynasty endures. Let every prefecture raise incense-shrines to our Eternal State Preceptor (国师) — binding the realm's mortal fate-luck (王朝气运) to your name forever!" Yet as the incense smoke rises, you feel it curling like silk chains around your Nascent Soul: heavy with mortal karma, sweet and perilous.`;
+    },
     choices: [
       { label: "Shatter the golden statue and depart cleanly — let mortals rule mortals", result: (c, rng, A) => {
         arcSet(c, "mortalcrown", 99);
@@ -12130,9 +12164,19 @@ export const EVENTS = [
   // ── World Systems Narrative Pack (Gemini): Nobility & Imperial Court, Clan Rank, Mortals, Genetics & Arms ──
   {
     id: "noble_imperial_audience", weight: 6, minAge: 14, awakened: true, cooldown: 20,
-    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble" || c.backgroundKey === "imperial_heir",
     speaker: () => "Herald of the Vermilion Palace",
-    text: c => `Gold-tasseled lanterns line the white marble steps of the Imperial Court in ${locName(c)}. A silk-robed chamberlain announces your name before the jade dais, where rival dukes and court censors weigh your bearing with sharp eyes.`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const dyn = dynastyNameOf(c);
+      const capLoc = capitalNameOf(c);
+      if (sov?.isPlayer) return `Gold-tasseled lanterns line the white marble steps of your Imperial Court in ${capLoc}. From the Dragon Throne of the ${dyn}, you look down across bowed dukes and court censors awaiting your imperial verdict on border security and spirit-vein taxes.`;
+      const throneNote = sov?.person
+        ? (sov.kin === "Father" ? `your father, Imperial Sovereign ${sov.person.name}, watches closely from the Dragon Throne of the ${dyn}`
+          : `Imperial Sovereign ${sov.person.name} presides from the Dragon Throne of the ${dyn}`)
+        : `the jade dais of the ${dyn} rises ahead`;
+      return `Gold-tasseled lanterns line the white marble steps of the Imperial Court in ${capLoc}. A silk-robed chamberlain announces your name while ${throneNote}, and rival dukes and court censors weigh your bearing with sharp eyes.`;
+    },
     choices: [
       { label: "Present a measured memorial on border security and spirit-vein taxes", result: (c, rng, A) => {
         if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 14; c.nobility.mandate = (c.nobility.mandate || 0) + 6; }
@@ -12883,9 +12927,15 @@ export const EVENTS = [
   // ── Imperial Heir (皇储) Origin Narrative Events & Dialogue (Gemini) ──
   {
     id: "birth_orig_imperial_heir_coronation_rehearsal", weight: 7, minAge: 10, cooldown: 28,
-    cond: c => c.backgroundKey === "imperial_heir",
+    cond: c => c.backgroundKey === "imperial_heir" && (c.nobility?.rank || 0) < 7,
     speaker: () => "Veranda of the Immortal Dynasty Citadel",
-    text: c => `Golden dragon banners ripple across the nine marble terraces of ${ensureClanSafe(c).name}'s Immortal Dynasty Citadel. As the acknowledged Imperial Heir, ministers, palace guards, and clan elders bow as one when you step onto the sunlit gallery — yet behind silken fans, rival court factions already weigh whether the future Sovereign will rule with steel, mercy, or immortal detachment.`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const fatherLine = sov?.person && sov.kin === "Father"
+        ? ` Beside the dragon balustrade, your father — Imperial Sovereign ${sov.person.name} — watches silently to see how you carry the weight of the ${dynastyNameOf(c)}.`
+        : "";
+      return `Golden dragon banners ripple across the nine marble terraces of ${ensureClanSafe(c).name}'s Immortal Dynasty Citadel in ${capitalNameOf(c)}. As the acknowledged Imperial Heir, ministers, palace guards, and clan elders bow as one when you step onto the sunlit gallery — yet behind silken fans, rival court factions already weigh whether the future Sovereign will rule with steel, mercy, or immortal detachment.${fatherLine}`;
+    },
     choices: [
       { label: "Inspect the citadel's outer spirit-wards and drill with the imperial guard captains", result: (c, rng, A) => {
         const clan = ensureClanSafe(c);
@@ -12911,9 +12961,15 @@ export const EVENTS = [
   },
   {
     id: "birth_orig_imperial_heir_succession_test", weight: 6, minAge: 16, awakened: true, once: true,
-    cond: c => c.backgroundKey === "imperial_heir",
+    cond: c => c.backgroundKey === "imperial_heir" && (c.nobility?.rank || 0) < 7,
     speaker: () => "The Sovereign Ancestral Council",
-    text: c => `Inside the deepest jade sanctum of ${ensureClanSafe(c).name}, the Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovNote = sov?.person && sov.kin === "Father"
+        ? `With your father, Imperial Sovereign ${sov.person.name}, seated at the head of the hall, the`
+        : "The";
+      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
+    },
     choices: [
       { label: "\"The Dragon Throne rests on Immortal Strength — I shall reach Soul Transformation and beyond.\"", result: (c, rng, A) => {
         A.qi(0.55); bumpDaoInsight(c, 22); dh(c, 6);
@@ -12962,6 +13018,179 @@ export const EVENTS = [
         gainWeaponIntentSafe(c, 15, "sword"); dh(c, 6);
         if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 8);
         return ["The Preceptor strokes his silver beard thoughtfully. \"A sovereign's edge! Keep it tempered with wisdom.\" (+15 Sword Intent, +6 Dao Heart, +8 Mandate)"];
+      } },
+    ],
+  },
+
+  // ── Family Tree, Dynasty Lineage & Guiding Past Ceiling Events (Gemini) ──
+  {
+    id: "fam_dynasty_pedigree_scroll", weight: 5, minAge: 14, cooldown: 28,
+    cond: c => (c.relationships || []).some(n => n.alive && (n.role === "family" || n.kin === "Son" || n.kin === "Daughter" || n.married)),
+    speaker: () => "Silk Scroll of the Family Tree",
+    text: c => {
+      const surname = (c.name || "Lin").split(/\s+/)[0];
+      const imp = c.nobility?.imperialBlood ? `${dynastyNameOf(c)} (${surname} Imperial Line)` : `House of ${surname}`;
+      return `On a quiet rain-washed afternoon, the clan chronicler unrolls the crimson silk pedigree scroll of the ${imp} across the cedar table — ink-brushed boughs tracing ancestors, parents, siblings, spouses, and rising descendants across the generations.`;
+    },
+    choices: [
+      { label: "Inscribe fresh deeds and gather living kin beneath the ancestral lanterns", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 14; clan.contribution = (clan.contribution || 0) + 18;
+        for (const n of (c.relationships || [])) {
+          if (n.alive && (n.role === "family" || n.kin === "Son" || n.kin === "Daughter" || n.married))
+            n.affinity = clampN((n.affinity || 50) + 8, -100, 100);
+        }
+        if (c.nobility?.imperialBlood) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 5);
+        A.happy(8);
+        return ["Warm laughter fills the courtyard as three generations share tea beside the illuminated pedigree scroll (+14 Clan Standing, +18 Clan Contribution, +8 Family Affinity, +8 Happiness)."];
+      } },
+      { label: "Study the lineage branches in silence and honor those who came before", result: (c, rng, A) => {
+        dh(c, 7); bumpDaoInsight(c, 16);
+        return ["Seeing your own name anchored between forebears and heirs steadies your Dao Heart against the passing centuries (+7 Dao Heart, +16 Dao Insight)."];
+      } },
+    ],
+  },
+  {
+    id: "mentor_shatter_ceiling_epiphany", weight: 6, minAge: 18, minRealm: 3, awakened: true, cooldown: 22,
+    cond: c => (c.relationships || []).some(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok),
+    speaker: () => "Shattering a Mortal Shackle",
+    text: c => {
+      const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+      const tName = target ? target.name : "a close companion";
+      const tRealm = target ? (D.REALMS[target.realm || 0]?.[0] || "Mortal") : "their peak";
+      return `Beneath silver starlight in the courtyard, you find ${tName} sitting in frustrated silence at ${tRealm} — their meridians pressed tight against the innate ceiling of their spiritual root. Standing a realm above them, you can see the exact hairline crack where a superior cultivator's Dao could pry their ceiling wide open.`;
+    },
+    choices: [
+      { label: "Press your palm to their back and channel your higher-realm Dao to shatter their ceiling", result: (c, rng, A) => {
+        const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+        if (target && typeof E.guideNpcBeyondCeiling === "function") {
+          const res = E.guideNpcBeyondCeiling(c, target, rng, { free: true });
+          const lines = Array.isArray(res) ? res : (res?.messages || [String(res)]);
+          return ["Golden Dao-resonance hums between your palms as a crisp chime echoes through their sea of consciousness!", ...lines];
+        }
+        dh(c, 6); A.karma(12);
+        return ["You spend the night tracing cleaner meridian channels for them, leaving their spirit calm and renewed (+6 Dao Heart, +12 Karma)."];
+      } },
+      { label: "Leave only three quiet hints so they wrestle the wall on their own will", result: (c, rng, A) => {
+        const target = (c.relationships || []).find(n => n?.alive && typeof E.canGuidePastCeiling === "function" && E.canGuidePastCeiling(c, n).ok);
+        if (target) target.affinity = clampN((target.affinity || 50) + 6, -100, 100);
+        bumpDaoInsight(c, 18); dh(c, 5);
+        return ["\"Heaven's lock opens best from within,\" you murmur softly — your restraint sharpens your own comprehension (+18 Dao Insight, +5 Dao Heart)."];
+      } },
+    ],
+  },
+
+  // ── Imperial Court Prodigy Recruitment, Political Patronage & Dragon Vein Cultivation (Gemini) ──
+  {
+    id: "imperial_prodigy_recruitment", weight: 7, minAge: 14, maxAge: 55, awakened: true, cooldown: 24,
+    cond: c => {
+      const nob = c.nobility || {};
+      if ((nob.rank || 0) >= 1 || nob.courtService || nob.imperialBlood) return false;
+      const tier = D.ROOT_TIER[c.root?.key] || 0;
+      return (c.realm || 0) >= 1 || tier >= 3 || (c.reputation || 0) >= 20 || (c.charm || 0) >= 55;
+    },
+    speaker: c => `Imperial Censor of the ${dynastyNameOf(c)}`,
+    text: c => `Before the lanterns of ${locName(c)}, a crimson-cloaked envoy bearing the gilded jade tally of the ${dynastyNameOf(c)} halts and bows with studied courtesy. "The court at ${capitalNameOf(c)} is always watching for rising young prodigies — sects are not the only road to heaven. Accept this Imperial Retainer's seal: the Dragon-Vein Pool, the Imperial Armory's breakthrough pills, and a direct ladder to peerage await your name."`,
+    choices: [
+      { label: "Accept the Imperial Retainer's seal and enter Court Service (入仕朝堂)", result: (c, rng, A) => {
+        if (typeof E.joinImperialCourt === "function") {
+          const res = E.joinImperialCourt(c, { invited: true });
+          const lines = Array.isArray(res) ? res : (res?.messages || [String(res)]);
+          c.pills = (c.pills || 0) + 1;
+          E.gainFame(c, 12);
+          return [`You clasp the warm dragon-carved tally; silk banners part along the road toward ${capitalNameOf(c)}!`, ...lines, "The envoy leaves a jade phial of Imperial Spirit-Gathering Pills (+1 Qi Pill, +Fame)."];
+        }
+        const nob = E.ensureNobility(c);
+        nob.courtService = true;
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 25);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 10);
+        c.pills = (c.pills || 0) + 1;
+        return [`You accept the Imperial Retainer's seal of the ${dynastyNameOf(c)} (+25 Court Favour, +10 Mandate, +1 Qi Pill). The palace gates of ${capitalNameOf(c)} now open to your name!`];
+      } },
+      { label: "Keep your independence, yet accept a discreet favour-token for future dealings", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 15);
+        A.stones(45); E.gainFame(c, 8);
+        return [`The envoy laughs softly and tucks a carved silver token into your sleeve. "Unbound heroes are still worth knowing." (+15 Court Favour, +45 spirit stones, +Fame)`];
+      } },
+      { label: "Decline politely — your Dao answers to no mortal throne", result: (c, rng, A) => {
+        dh(c, 6); cap(c, "soul", 2);
+        return ["\"Crowns come and go; only the mountain stands,\" you reply calmly. The censor salutes your resolve and rides back toward the capital (+6 Dao Heart, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "imperial_court_patronage_offer", weight: 6, minAge: 15, awakened: true, cooldown: 20,
+    cond: c => {
+      const nob = c.nobility || {};
+      return (nob.rank || 0) >= 1 || nob.courtService || nob.imperialBlood;
+    },
+    speaker: c => `Court Factions of ${capitalNameOf(c)}`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovTxt = sov?.isPlayer ? "your own Dragon Throne" : (sov?.person ? `Imperial Sovereign ${sov.person.name}'s Dragon Throne` : "the Dragon Throne");
+      return `Behind lacquered screens in ${capitalNameOf(c)}, quiet court politics stir beneath ${sovTxt}. Both the Grand Chancellor's civil wing and the Imperial Marshal's frontier garrison send sealed invitations seeking your favour — offering pills, imperial stipends, and political backing in exchange for your voice at court.`;
+    },
+    choices: [
+      { label: "Back the Grand Chancellor's civil registry (+Court Favour, +2 Qi Pills & Comprehension)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 22);
+        c.pills = (c.pills || 0) + 2;
+        cap(c, "comprehension", 2);
+        return ["The Chancellor's stewards send a lacquered chest of court-refined spirit pills and annotate your memorial in vermilion ink (+22 Court Favour, +2 Qi Pills, +2 Comprehension)."];
+      } },
+      { label: "Ride with the Imperial Marshal's border commission (+Breakthrough Pill, +Weapon Intent & Stones)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 14);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 6);
+        c.breakthroughPills = (c.breakthroughPills || 0) + 1;
+        A.stones(65);
+        gainWeaponIntentSafe(c, 12);
+        return ["After inspecting the frontier garrisons beside the Marshal's banners, you return with military merit and a Dragon-Marrow Breakthrough Pill (+14 Court Favour, +6 Mandate, +1 Breakthrough Pill, +65 stones, +12 Weapon Intent)."];
+      } },
+      { label: "Stand above factions and pledge directly to the Dynasty's Mandate (+Mandate, +Dragon Qi & Clan Standing)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 12);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 10);
+        const clan = ensureClanSafe(c);
+        clan.standing += 12; clan.contribution = (clan.contribution || 0) + 18;
+        A.qi(0.45); dh(c, 5);
+        const sov = sovereignRefOf(c);
+        if (sov && !sov.isPlayer && sov.person) bumpAff(sov.person, 8);
+        return [`Your refusal to play petty court cliques draws quiet approval across the ${dynastyNameOf(c)} (+12 Mandate, +10 Court Favour, +Qi, +12 Clan Standing, +5 Dao Heart).`];
+      } },
+    ],
+  },
+  {
+    id: "imperial_clan_dragon_pool_surge", weight: 6, minAge: 14, awakened: true, cooldown: 18,
+    cond: c => {
+      const nob = c.nobility || {};
+      const hallTier = c.clan?.hallTier || 0;
+      return nob.imperialBlood || (nob.rank || 0) >= 3 || hallTier >= 3;
+    },
+    speaker: () => "Tide of the Imperial Dragon Vein",
+    text: c => `Deep beneath the foundations of ${ensureClanSafe(c).name}'s ancestral grounds, the slumbering golden spirit-vein swells like a subterranean river! Liquid gold mist rises through the meditation flagstones — richer than any outer sect mountain peak.`,
+    choices: [
+      { label: "Immerse yourself in the Dragon Vein surge and refine pure cultivation Qi", result: (c, rng, A) => {
+        A.qi(0.85); bumpDaoInsight(c, 18); dh(c, 4);
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 6);
+        return ["Golden dragon-qi floods your meridians with effortless purity, condensing months of solitary meditation into a single dawn (+Qi surge, +18 Dao Insight, +4 Dao Heart, +6 Mandate)."];
+      } },
+      { label: "Channel the dragon-marrow mist into body & bloodline tempering", result: (c, rng, A) => {
+        cap(c, "constitution", 3);
+        if (typeof E.temperBody === "function") E.temperBody(c, rng, 0.8);
+        if (c.bloodline) c.bloodline.purity = Math.min(100, (c.bloodline.purity || 0) + 4);
+        A.heal(25);
+        return ["Your bones ring like struck jade bells as golden marrow-mist tempers flesh and lineage alike (+3 Constitution, Body Tempering, +Bloodline Purity, +Health)."];
+      } },
+      { label: "Open the Ancestral Array to your clan kinsmen and family", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 18; clan.contribution = (clan.contribution || 0) + 28;
+        c.breakthroughPills = (c.breakthroughPills || 0) + 1;
+        for (const n of (c.relationships || [])) {
+          if (n.alive && (n.role === "family" || n.married)) bumpAff(n, 6);
+        }
+        return [`Clan elders and younger kin cultivate together inside the glowing array; the stewards present you with an ancestral Breakthrough Pill in gratitude (+18 Clan Standing, +28 Clan Contribution, +1 Breakthrough Pill, +6 Family Affinity).`];
       } },
     ],
   },
