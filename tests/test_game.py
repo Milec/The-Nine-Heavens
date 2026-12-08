@@ -81,12 +81,13 @@ def test_talent_matters():
     def avg_realm_for(root_key, sample=60):
         reached, found, seed = [], 0, 0
         while found < sample and seed < 100000:
-            c = generate_character(random.Random(seed))
+            roll_seed = seed
+            c = generate_character(random.Random(roll_seed))
             seed += 1
             if c.root.key != root_key:
                 continue
             found += 1
-            reached.append(_auto_life(seed, adventure_rate=0.0).realm)
+            reached.append(_auto_life(roll_seed, adventure_rate=0.0).realm)
         return sum(reached) / len(reached)
 
     waste = avg_realm_for("waste")

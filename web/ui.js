@@ -1156,6 +1156,7 @@ function openCultivate(tab = "Cultivate") {
       w.appendChild(infoRows([
         ["Body Realm", `${br[0]} (${br[1]})`, "body"],
         ["Limit (physique)", D.bodyRealmName(cap)],
+        ...(D.physEffect(c).elements ? [["Innate affinities", "All elements"]] : []),
       ]));
       if (nb) progress(w, `Tempering → ${nb[0]}`, c.temper, nb[2], "body");
       else w.appendChild(el("p", "note", `Your body has reached the limit your ${c.physiqueName} can bear — the ${D.bodyRealmName(c.bodyRealm)}.`));
@@ -7415,7 +7416,7 @@ function realmHazard(c) {
       wound(rng.uniform(0.10, cursed ? 0.22 : 0.16)); return [`a tide of soul-rending miasma washes over you${cursed ? "; your sin-heavy karma draws it like a wound" : ""} — your meridians sear.`];
     }
     case "frost":
-      if (ph.element === "Fire" || dodged) return ["a killing cold floods the cavern — your qi burns warm against it, and you press on unbowed."];
+      if (D.physiqueElements(c).includes("Fire") || dodged) return ["a killing cold floods the cavern — your qi burns warm against it, and you press on unbowed."];
       wound(rng.uniform(0.10, 0.16)); return ["a glacial wind howls through the cave; frost gnaws into your bones before you warm your meridians."];
     case "flame":
       if (ph.burnImmune || dodged) return ["a gout of furnace-fire roars across the hall — it breaks harmlessly around you."];

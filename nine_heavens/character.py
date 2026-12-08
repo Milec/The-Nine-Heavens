@@ -188,6 +188,17 @@ class Character:
         return b.power if (b and getattr(b, "alive", True)) else 0.0
 
     @property
+    def jade_dragon_foundation(self) -> bool:
+        return (self.physique_key == "jade_dragon" and self.root is not None
+                and self.root.key == "heavenly_jade")
+
+    @property
+    def innate_elements(self) -> tuple[str, ...]:
+        if self.physique_key == "jade_dragon":
+            return tuple(dict.fromkeys(data.ELEMENTS + data.VARIANT_ELEMENTS))
+        return tuple(self.root.elements) if self.root else ()
+
+    @property
     def cultivation_speed(self) -> float:
         """How fast qi accumulates per year of seclusion.
 
@@ -199,9 +210,12 @@ class Character:
         comp = 0.55 + self.comprehension / 70.0
         realm_factor = data.REALMS[self.realm][4] ** 0.5
         time_dao = 0.25 if "time" in self.daos else 0.0
+        jade_bonus = (0.12 if self.physique_key == "jade_dragon" else 0.0)
+        if self.jade_dragon_foundation:
+            jade_bonus += 0.08
         return (root_mult * comp * (1 + self.technique_qi_bonus)
                 * realm_factor * 1.8
-                * (1 + self.sect_speed_bonus + self.artifact_qi_bonus + time_dao))
+                * (1 + self.sect_speed_bonus + self.artifact_qi_bonus + time_dao + jade_bonus))
 
     @property
     def base_power(self) -> float:
@@ -266,10 +280,20 @@ def _roll_root(rng: random.Random) -> SpiritualRoot:
         elements = rng.sample(data.ELEMENTS, 2)
     elif key == "heavenly":
         elements = [rng.choice(data.ELEMENTS)]
+    elif key == "swordroot":
+        elements = ["Metal"]
+    elif key == "thunderroot":
+        elements = ["Lightning"]
+    elif key == "iceroot":
+        elements = ["Ice"]
+    elif key == "voidroot":
+        elements = ["Void"]
     elif key == "variant":
         elements = [rng.choice(data.VARIANT_ELEMENTS)]
     elif key == "chaos":
         elements = ["Chaos"]
+    elif key == "heavenly_jade":
+        elements = ["Light"]
     # A little spread on the multiplier so two heavenly roots aren't identical.
     mult = round(mult * rng.uniform(0.9, 1.12), 3)
     return SpiritualRoot(key, display, mult, comp, elements, blurb)
@@ -285,6 +309,8 @@ def generate_character(rng: Optional[random.Random] = None,
 
     # 1) Spiritual root -- the great talent die.
     c.root = _roll_root(rng)
+    if c.root.key == "heavenly_jade":
+        c.karma += 40
 
     # 2) Special physique.
     pk, pdisp, pblurb, body_m, qi_m, soul_m, luck_b, _w = _weighted_choice(
@@ -360,7 +386,7 @@ def reincarnate(old: "Character", rng: Optional[random.Random] = None,
     c.comprehension = min(160, c.comprehension + min(45, legacy))
     c.soul = min(160, c.soul + min(35, old.realm * 2 + len(old.daos) * 2))
     c.luck = min(160, c.luck + min(20, old.realm))
-    c.karma = int(old.karma * 0.3)
+    c.karma += int(old.karma * 0.3)
 
     # Faint memories grant a sliver of early progress.
     c.qi += c.qi_to_next * 0.5

@@ -134,6 +134,7 @@ function rootElementSamples(key) {
     case "voidroot": return [["Void"]];
     case "variant": return D.VARIANT_ELEMENTS.map(e => [e]);
     case "chaos": return [["Chaos"]];
+    case "heavenly_jade": return [["Light"]];
     default: return [];
   }
 }
@@ -229,6 +230,7 @@ const ROOT_TOTAL = D.ROOT_TYPES.reduce((s, r) => s + r[4], 0);
 for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
   const [title, cn] = splitCn(display);
   const p = weight / ROOT_TOTAL;
+  const chance = `${(p * 100).toFixed(p < 0.0001 ? 4 : 2)}%`;
   const fx = D.ROOT_EFFECTS[key];
   const methods = bestMethodsForRoot(key);
   const syns = synergiesWith(`root:${key}`);
@@ -236,9 +238,9 @@ for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
   const elText = key === "true_five" ? "all five elements, in balance" :
     key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
     els.length === 1 ? `${els[0].join("")}` : `${els[0].length} of the five elements, rolled at birth`;
-  const availability = weight ? `${(p * 100).toFixed(2)}% roll` : "Earned at Indestructible God-Body";
+  const availability = weight ? `${chance} roll` : "Earned at Indestructible God-Body";
   const body = [blurb,
-    (weight ? `Rolled at the ${L("guide_awakening", "Age-6 Awakening")}: **${(p * 100).toFixed(2)}%** of standard random births (about 1 in ${Math.round(1 / p)}). ` : "") +
+    (weight ? `Revealed at the ${L("guide_awakening", "Age-6 Awakening")}: **${chance}** of standard random births (about 1 in ${Math.round(1 / p).toLocaleString("en-US")}). ` : "") +
     `It multiplies qi cultivation ×${mult}, ${comp >= 0 ? "adds" : "costs"} ${Math.abs(comp)} Comprehension and carries ${elText}.`];
   if (fx?.desc) body.push(`**Lifelong passive:** ${fx.desc}`);
   if (key === "none") body.push(`No ${L("guide_methods", "breathing method")} can draw qi through mortal veins — walk the ${L("guide_body", "Body Cultivation")} road instead, from ${L("bodyrealm:1", D.BODY_REALMS[1][0])} upward.`);
@@ -246,7 +248,7 @@ for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
   if (syns.length) body.push(`Part of the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `root:${key}`, title, cn, category: "birth", summary: `${availability} · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
     body, facts: [["Root tier", D.ROOT_TIER[key] ?? 0], ["Cultivation ×", mult], ["Comprehension", `${comp >= 0 ? "+" : ""}${comp}`],
-      ...(weight ? [["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ["Rarity", `~1 in ${Math.round(1 / p)}`]] : [["Availability", availability]]),
+      ...(weight ? [["Roll chance", chance], ["Rarity", `~1 in ${Math.round(1 / p).toLocaleString("en-US")}`]] : [["Availability", availability]]),
       ["Elements", cap(elText)],
       ...(fx ? [["Passive", effectsText(fx)]] : [])],
     related: ["guide_roots", "guide_awakening", "guide_methods_compat", ...methods.slice(0, 3).map(x => `method:${x.m.key}`), ...syns],
@@ -260,6 +262,7 @@ for (const [key, display, blurb, bodyM, qiM, soulM, luck, weight] of D.PHYSIQUES
   const fx = D.PHYSIQUE_EFFECTS[key] || {};
   const bcap = D.PHYSIQUE_BODY_CAP[key] ?? 4;
   const syns = synergiesWith(`physique:${key}`);
+  const elements = D.physiqueElements({ physiqueKey: key });
   const body = [blurb,
     `Rolled at birth in **${(p * 100).toFixed(2)}%** of lives (about 1 in ${Math.round(1 / p)}). Birth multipliers: Constitution ×${bodyM}, qi ×${qiM}, Soul Sense ×${soulM}${luck ? `, +${luck} Fortune` : ""}.`,
     `**Ongoing effect:** ${fx.desc || "none"}`,
@@ -267,8 +270,8 @@ for (const [key, display, blurb, bodyM, qiM, soulM, luck, weight] of D.PHYSIQUES
   if (syns.length) body.push(`Unlocks the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `physique:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · body cap ${D.BODY_REALMS[bcap][0]}.`,
     body, facts: [["Constitution ×", bodyM], ["Qi ×", qiM], ["Soul Sense ×", soulM], ["Fortune", `+${luck}`], ["Body cap", L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])],
-      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${ROOT_TOTAL})`], ...(fx.element ? [["Innate element", fx.element]] : [])],
-    related: ["guide_physiques", "guide_body", `bodyrealm:${bcap}`, ...syns], tags: ["physique", "birth", ...(fx.element ? [fx.element.toLowerCase()] : [])] });
+      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${PHYS_TOTAL})`], ...(elements.length ? [["Innate elements", elements.join(", ")]] : [])],
+    related: ["guide_physiques", "guide_body", `bodyrealm:${bcap}`, ...syns], tags: ["physique", "birth", ...elements.map(element => element.toLowerCase())] });
 }
 
 const BG_TOTAL = D.BACKGROUNDS.reduce((s, r) => s + r[6], 0);

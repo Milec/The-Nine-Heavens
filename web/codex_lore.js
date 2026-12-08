@@ -235,7 +235,7 @@ export const CODEX_ARTICLES = [
     category: "birth",
     summary: "The twelve root grades from Mortal Veins to Primordial Chaos — setting cultivation speed, elemental affinities, and root passives.",
     body: [
-      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots.",
+      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins. False Five and Quad roots account for most of the rest, and Chaos is a once-in-a-millennium talent.",
       "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; and [[root:chaos|Chaos Root]] harmonizes across every law.",
       "Your root's elements directly govern [[guide_methods_compat|Cultivation Method Compatibility]] — pairing a pure single-element or variant root with its matching Heaven or Immortal canon produces extraordinary velocity."
     ],
@@ -284,7 +284,7 @@ export const CODEX_ARTICLES = [
     summary: "How parents pass spiritual roots, physiques, bloodlines, Imperial Blood, destinies, and Genetic Potential to children.",
     body: [
       "Every character — player and [[guide_npc_world|NPC]] alike — carries a heritable genome recording root grade, physique, core aptitude genes, ancestral [[guide_daos|Bloodline]], [[guide_nobility|Imperial Blood]], and heritable [[guide_birth|Innate Destinies]].",
-      "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents measurably raise their child's root tier (with a chance for upward mutation!), physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds.",
+      "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents can improve a child's ordinary root up to Dual and influence physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds. Mortal Veins and prodigy roots keep their standard birth odds.",
       "At age six your children undergo [[guide_awakening|Awakening]]. Once grown, you can impart your active [[guide_methods|Cultivation Method]] directly to them, and when your life concludes, **Heir Succession** passes your clan headship, nobility peerage, bloodline, and methods down to the next generation."
     ],
     tips: [

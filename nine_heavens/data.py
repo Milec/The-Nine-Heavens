@@ -66,30 +66,36 @@ VARIANT_ELEMENTS = ["Ice", "Lightning", "Wind", "Thunder", "Dark", "Light", "Voi
 
 # (key, display, multiplier, comprehension_bonus, weight, blurb)
 ROOT_TYPES = [
-    ("none",     "Mortal Veins (无灵根)",        0.15, -5,  60,
+    ("none",     "Mortal Veins (无灵根)",        0.15, -5,  500000,
      "No spiritual root at all. The heavens have shut their door -- only the "
      "brutal path of body tempering remains open to you."),
-    ("waste",    "False Five Root (伪灵根)",      0.45, -2, 120,
+    ("waste",    "False Five Root (伪灵根)",      0.45, -2, 220000,
      "All five elements muddied together. Sneered at as a 'waste root', your "
      "cultivation will crawl where others fly."),
-    ("quad",     "Quad Root (四灵根)",            0.70,  0, 150,
-     "Four elements. Serviceable, common, unremarkable -- the lot of most "
-     "outer-sect disciples."),
-    ("triple",   "Triple Root (三灵根)",          1.00,  2, 110,
+    ("quad",     "Quad Root (四灵根)",            0.70,  0, 170000,
+     "Four diffuse elements. The root is common and slow to cultivate."),
+    ("triple",   "Triple Root (三灵根)",          1.00,  2, 75000,
      "Three elements in balance. A respectable foundation that a diligent "
      "disciple can ride to the Golden Core."),
-    ("dual",     "Dual Root (双灵根)",            1.55,  5,  70,
+    ("dual",     "Dual Root (双灵根)",            1.55,  5,  29000,
      "Two harmonised elements. The kind of talent that earns a seat among a "
      "sect's core disciples."),
-    ("heavenly", "Heavenly Root (天灵根)",        2.60, 10,  28,
-     "A single pure element. A genius once in a generation, courted by every "
-     "great sect under heaven."),
-    ("variant",  "Variant Root (异灵根)",         3.40, 14,   8,
-     "A mutated root channeling a power beyond the five elements. Prophecies "
-     "are written about children like you."),
+    ("heavenly", "Heavenly Root (天灵根)",        2.60, 10,  5366,
+     "A single pure element. The hallmark of a clan or sect prodigy."),
+    ("variant",  "Variant Root (异灵根)",         3.40, 14,   300,
+     "Only a handful appear in a generation, each channeling a power beyond the five elements."),
+    ("swordroot", "Sword-Bone Root (剑骨灵根)", 2.75, 11, 100,
+     "A Metal affinity seen once in a generation, prized by sword sects."),
+    ("thunderroot", "Heavenly Thunder Root (天雷灵根)", 3.35, 13, 100,
+     "A Lightning affinity seen once in a generation."),
+    ("iceroot", "Profound Ice Root (玄冰灵根)", 3.35, 13, 100,
+     "An Ice affinity seen once in a generation."),
+    ("voidroot", "Void Spirit Root (虚灵根)", 3.45, 16, 30,
+     "A Void affinity that appears once in a few generations."),
     ("chaos",    "Chaos Root (混沌灵根)",         5.00, 22,   2,
-     "The legendary primordial root that devours all elements. Such a soul is "
-     "born to shake the Nine Heavens themselves."),
+     "A once-in-a-millennium talent. This primordial root devours all elements."),
+    ("heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
+     "A primordial root of Light, as powerful as Chaos, with righteous birth karma."),
 ]
 
 
@@ -114,6 +120,8 @@ PHYSIQUES = [
     ("dao", "Innate Dao Embryo (先天道胎)",
      "A body the heavens themselves seem to have shaped for cultivation.",
      1.6, 1.7, 1.6, 4, 6),
+    ("jade_dragon", "Jade Dragon Body (玉龙神体)",
+     "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.5, 1.2, 3, 4),
     ("immortal", "Undying Golden Body (不灭金身)",
      "Legends say such flesh cannot truly die while a single drop of blood remains.",
      2.2, 1.3, 1.2, 5, 2),
@@ -303,7 +311,8 @@ SECT_BY_KEY = {s[0]: s for s in SECTS}
 # Spiritual-root talent tiers, used for sect-entry assessments.
 ROOT_TIER = {
     "none": 0, "waste": 0, "quad": 1, "triple": 2,
-    "dual": 3, "heavenly": 4, "variant": 5, "chaos": 6,
+    "dual": 3, "heavenly": 4, "swordroot": 4, "variant": 5,
+    "thunderroot": 5, "iceroot": 5, "voidroot": 5, "chaos": 6, "heavenly_jade": 6,
 }
 
 

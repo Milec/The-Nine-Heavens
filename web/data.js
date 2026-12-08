@@ -30,31 +30,35 @@ export const VARIANT_ELEMENTS =
   ["Ice", "Lightning", "Wind", "Thunder", "Dark", "Light", "Void", "Chaos"];
 
 // [key, display, multiplier, comprehensionBonus, weight, blurb]
+export const ALL_ELEMENTS = [...ELEMENTS, ...VARIANT_ELEMENTS];
+
 export const ROOT_TYPES = [
-  ["none", "Mortal Veins (无灵根)", 0.15, -5, 60,
+  ["none", "Mortal Veins (无灵根)", 0.15, -5, 500000,
     "No spiritual root at all. The heavens have shut their door — only the brutal path of body tempering remains open to you."],
-  ["waste", "False Five Root (伪灵根)", 0.45, -2, 120,
+  ["waste", "False Five Root (伪灵根)", 0.45, -2, 220000,
     "All five elements muddied together. Sneered at as a 'waste root', your cultivation will crawl where others fly."],
-  ["quad", "Quad Root (四灵根)", 0.70, 0, 150,
-    "Four elements. Serviceable, common, unremarkable — the lot of most outer-sect disciples."],
-  ["triple", "Triple Root (三灵根)", 1.00, 2, 110,
+  ["quad", "Quad Root (四灵根)", 0.70, 0, 170000,
+    "Four diffuse elements. The root is common and slow to cultivate, even with a decent manual."],
+  ["triple", "Triple Root (三灵根)", 1.00, 2, 75000,
     "Three elements in balance. A respectable foundation a diligent disciple can ride to the Golden Core."],
-  ["dual", "Dual Root (双灵根)", 1.55, 5, 70,
+  ["dual", "Dual Root (双灵根)", 1.55, 5, 29000,
     "Two harmonised elements. The kind of talent that earns a seat among a sect's core disciples."],
-  ["heavenly", "Heavenly Root (天灵根)", 2.60, 10, 28,
-    "A single pure element. A genius once in a generation, courted by every great sect under heaven."],
-  ["swordroot", "Sword-Bone Root (剑骨灵根)", 2.75, 11, 10,
-    "Born with sword-bones — a single killing edge of Metal affinity that takes to the blade as breath to the lungs. Sword sects would war over you."],
-  ["variant", "Variant Root (异灵根)", 3.40, 14, 8,
-    "A mutated root channeling a power beyond the five elements. Prophecies are written about children like you."],
-  ["thunderroot", "Heavenly Thunder Root (天雷灵根)", 3.35, 13, 4,
-    "A variant root crackling with the heavens' own lightning; tribulations recognise their own, and the sky's wrath answers your call."],
-  ["iceroot", "Profound Ice Root (玄冰灵根)", 3.35, 13, 4,
-    "A variant root of glacial cold and stillness — your qi runs clear and merciless as a winter river, and your dao heart with it."],
-  ["voidroot", "Void Spirit Root (虚灵根)", 3.45, 16, 3,
-    "A variant root attuned to the empty Void that underlies all things — rarer even than the prophecies that foretell it."],
+  ["heavenly", "Heavenly Root (天灵根)", 2.60, 10, 5366,
+    "A single pure element. The hallmark of a clan or sect prodigy."],
+  ["swordroot", "Sword-Bone Root (剑骨灵根)", 2.75, 11, 100,
+    "A talent seen once in a generation, with a cutting Metal affinity that draws the eye of sword sects."],
+  ["variant", "Variant Root (异灵根)", 3.40, 14, 300,
+    "Only a handful appear in a generation, each channeling a power beyond the five elements."],
+  ["thunderroot", "Heavenly Thunder Root (天雷灵根)", 3.35, 13, 100,
+    "A root seen once in a generation, crackling with the heavens' own lightning. Tribulations recognise their own."],
+  ["iceroot", "Profound Ice Root (玄冰灵根)", 3.35, 13, 100,
+    "A root seen once in a generation, attuned to glacial cold and stillness."],
+  ["voidroot", "Void Spirit Root (虚灵根)", 3.45, 16, 30,
+    "Once in a few generations, a root attunes to the empty Void that underlies all things."],
   ["chaos", "Chaos Root (混沌灵根)", 5.00, 22, 2,
-    "The legendary primordial root that devours all elements. Such a soul is born to shake the Nine Heavens themselves."],
+    "A once-in-a-millennium talent. This primordial root devours all elements."],
+  ["heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
+    "A primordial root of Light, as powerful as Chaos. Its bearer is born with righteous karma."],
 ];
 
 const heavenlyRoot = ROOT_TYPES.find(row => row[0] === "heavenly");
@@ -74,6 +78,7 @@ export const PHYSIQUES = [
   ["gale", "Gale-Spirit Body (罡风之体)", "Quicksilver flesh, light as wind and twice as hard to pin.", 1.1, 1.2, 1.2, 1, 12],
   ["swordheart", "Sword-Heart Body (剑心通明体)", "A body and mind honed for the blade; killing intent comes as easily as breath.", 1.2, 1.2, 1.4, 1, 11],
   ["titan", "Earth-Titan Body (后土巨灵体)", "Flesh like living mountain-rock — slow to gather qi, but all but unbreakable.", 1.9, 0.9, 1.0, 0, 9],
+  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.5, 1.2, 3, 4],
   ["dragon", "True Dragon Body (真龙之躯)", "The blood of dragons runs in you — overwhelming in body and qi alike.", 1.7, 1.5, 1.2, 3, 4],
   ["immortal", "Undying Golden Body (不灭金身)", "Legends say such flesh cannot truly die while a single drop of blood remains.", 2.2, 1.3, 1.2, 5, 2],
 ];
@@ -211,7 +216,7 @@ export const SECTS = [
 ];
 export const SECT_BY_KEY = Object.fromEntries(SECTS.map(s => [s[0], s]));
 
-export const ROOT_TIER = { none:0, waste:0, quad:1, triple:2, dual:3, heavenly:4, true_five:4, swordroot:4, variant:5, thunderroot:5, iceroot:5, voidroot:5, chaos:6 };
+export const ROOT_TIER = { none:0, waste:0, quad:1, triple:2, dual:3, heavenly:4, true_five:4, swordroot:4, variant:5, thunderroot:5, iceroot:5, voidroot:5, chaos:6, heavenly_jade:6 };
 // Representative root for a given tier (used by bloodline genetics).
 export const ROOT_BY_TIER = { 0:"waste", 1:"quad", 2:"triple", 3:"dual", 4:"heavenly", 5:"variant", 6:"chaos" };
 
@@ -938,10 +943,11 @@ export const bodyRealmAt = i => BODY_REALMS[Math.max(0, Math.min(BODY_REALMS.len
 export const bodyRealmName = i => bodyRealmAt(i)[0];
 // Your physique is your destiny on the body axis: it caps how far you may temper.
 // Only the Undying Golden, Earth-Titan and True Dragon physiques can reach God-Body.
-export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7 };
+export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7, jade_dragon: 7 };
 
 /* Ongoing physique (体质) effects, beyond the birth-stat multipliers. These bite
  * throughout life — cultivation speed, breakthroughs, Dao insight, and combat. */
+const dragonPhysique = { cultivate: 0.12, mitig: 0.12, hp: 0.30, vsDemon: 0.20 };
 export const PHYSIQUE_EFFECTS = {
   ordinary: { desc: "An ordinary frame — no special boons." },
   sturdy:   { mitig: 0.10, hp: 0.25, desc: "Iron bones: +10% combat damage-reduction and +25% battle stamina." },
@@ -953,10 +959,15 @@ export const PHYSIQUE_EFFECTS = {
   gale:     { dodge: 0.16, qiPool: 0.20, element: "Wind", desc: "Gale-Spirit body: +16% dodge, +20% combat qi, innate Wind." },
   swordheart: { dodge: 0.06, crit: 0.10, dao: 0.20, element: "Metal", desc: "Sword-Heart body: +10% crit, +6% dodge, faster Dao insight, innate Metal." },
   titan:    { mitig: 0.20, hp: 0.55, element: "Earth", desc: "Earth-Titan body: heavy damage-reduction, +55% battle stamina, innate Earth." },
-  dragon:   { cultivate: 0.12, mitig: 0.12, hp: 0.30, vsDemon: 0.2, element: "Water", desc: "True Dragon body: +12% cultivation, strong mitigation, +30% battle stamina, innate Water." },
+  jade_dragon: { ...dragonPhysique, elements: ALL_ELEMENTS, desc: "True Dragon vitality and mitigation, with innate attunement to every element." },
+  dragon:   { ...dragonPhysique, element: "Water", desc: "True Dragon body: +12% cultivation, strong mitigation, +30% battle stamina, innate Water." },
   immortal: { mitig: 0.18, hp: 0.50, deathSave: 0.25, desc: "Undying Golden Body: heavy damage-reduction, +50% battle stamina, and a chance to cheat death." },
 };
 export const physEffect = c => PHYSIQUE_EFFECTS[c.physiqueKey] || PHYSIQUE_EFFECTS.ordinary;
+export function physiqueElements(c) {
+  const effects = physEffect(c);
+  return effects.elements || (effects.element ? [effects.element] : []);
+}
 
 /* ------------------------- NPC temperament (性情) ------------------------- *
  * Every cultivator of the realm carries a temperament — the bent of their
@@ -1833,6 +1844,7 @@ export const omenImprintAt = idx => BIRTH_OMEN_IMPRINTS[idx] || BIRTH_OMEN_IMPRI
 
 // Root System Passives — wires special spiritual roots into combat, daos, tribulations & crafting
 const heavenlyRootEffects = { sectJoinBonus: 0.08, cultBonus: 0.04 };
+const primordialRootEffects = { daoInsightBonus: 0.12, breakBonus: 0.04, cultBonus: 0.05 };
 export const ROOT_EFFECTS = {
   none:        { bodyTemperBonus: 0.18, mitigBonus: 0.04, desc: "Mortal Veins grit: +18% body tempering speed & +4% battle mitigation." },
   waste:       { bodyTemperBonus: 0.06, desc: "Muddied root persistence: +6% body tempering speed." },
@@ -1846,14 +1858,21 @@ export const ROOT_EFFECTS = {
   thunderroot: { tribSoften: 0.12, critBonus: 0.05, daoBias: ["thunder"], desc: "Heavenly Thunder kinship: −12% tribulation fury, +5% crit, Thunder Dao affinity." },
   iceroot:     { hazeMult: 0.80, breakBonus: 0.03, daoBias: ["dream"], desc: "Profound Ice clarity: −20% Heart-Demon Haze & +3% calmer breakthroughs." },
   voidroot:    { daoInsightBonus: 0.10, dodgeBonus: 0.05, grottoDisc: 0.10, daoBias: ["void", "space"], desc: "Void resonance: +10% Dao insight, +5% dodge, −10% Grotto/Abode costs." },
-  chaos:       { daoInsightBonus: 0.12, breakBonus: 0.04, cultBonus: 0.05, desc: "Primordial Chaos harmony: +12% Dao insight across all laws & +4% breakthroughs." },
+  heavenly_jade: { ...primordialRootEffects, startKarma: 40, desc: "Primordial Light: +12% Dao insight, +4% breakthroughs, +5% cultivation, and at least 40 starting Karma." },
+  chaos:       { ...primordialRootEffects, desc: "Primordial Chaos harmony: +12% Dao insight across all laws & +4% breakthroughs." },
 };
 
 // Birth Resonances / Synergies (天生共鸣) — named combos when birth traits align!
 export const BIRTH_SYNERGIES = [
   {
+    key: "jade_dragon_foundation", name: "Jade Dragon Foundation", cn: "玉龙道基",
+    test: c => c.root?.key === "heavenly_jade" && c.physiqueKey === "jade_dragon",
+    effects: { cultBonus: 0.08, bodyTemperBonus: 0.12, breakBonus: 0.04 },
+    desc: "Jade root and dragon flesh strengthen each other: +8% cultivation, +12% body tempering, and +4 percentage points to breakthrough odds.",
+  },
+  {
     key: "body_sovereign", name: "Heaven-Defying Body Sovereign", cn: "逆天体尊",
-    test: c => c.root?.key === "none" && (["sturdy", "titan", "dragon", "immortal"].includes(c.physiqueKey) || hasDest(c, "iron_will", "grit_of_dust")),
+    test: c => c.root?.key === "none" && (["sturdy", "titan", "dragon", "jade_dragon", "immortal"].includes(c.physiqueKey) || hasDest(c, "iron_will", "grit_of_dust")),
     effects: { bodyTemperBonus: 0.22, mitigBonus: 0.06, lifespanBonus: 15 },
     desc: "Rootless yet blessed in flesh: +22% body tempering, +6% mitigation, +15 years lifespan.",
   },
@@ -1937,7 +1956,7 @@ export function computeBirthGrade(c) {
   const rt = ROOT_TIER[c.root?.key] || 0;
   let score = rt * 16;
   if (c.physiqueKey && c.physiqueKey !== "ordinary") {
-    score += ["dao", "dragon", "immortal"].includes(c.physiqueKey) ? 38 : 22;
+    score += ["dao", "dragon", "jade_dragon", "immortal"].includes(c.physiqueKey) ? 38 : 22;
   }
   for (const dk of c.destinies || []) {
     const d = DESTINY_BY_KEY[dk];
@@ -2046,7 +2065,7 @@ export function geneticPotentialLabel(p) {
   return `${row[1]} (${row[2]})`;
 }
 // Physiques that temper the flesh enough for a rootless child to climb by body alone.
-export const BODY_PHYSIQUES = ["sturdy", "titan", "dragon", "immortal", "yang", "phoenix"];
+export const BODY_PHYSIQUES = ["sturdy", "titan", "dragon", "jade_dragon", "immortal", "yang", "phoenix"];
 
 // 4. The mortal majority (凡人) — most people never touch qi.
 export const MORTAL_OCCUPATIONS = [

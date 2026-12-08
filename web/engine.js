@@ -465,6 +465,9 @@ function rootMethodCompatibility(c, methodKey) {
   const els = Array.isArray(root.elements) ? root.elements : [];
   const aff = m.affinities || [];
   const isChaos = root.key === "chaos" || els.includes("Chaos");
+  if (root.key === "heavenly_jade") return aff.includes("Chaos")
+    ? out("supreme", "Primordial Jade Light can circulate the raw force of Chaos.")
+    : out("harmonious", "Your Heavenly Jade Root harmonizes with every element.");
   if (aff.includes("Chaos")) {
     if (isChaos) return out("supreme", "Chaos answers Chaos — the primordial root drinks this art whole.");
     if (m.strict) return out("incompatible", "Only a Chaos root survives this art; any other root is torn apart on the first breath.");
@@ -813,8 +816,9 @@ function makeName(rng) {
   if (rng.random() < 0.6) given += rng.choice(D.GIVEN_SECOND);
   return `${rng.choice(D.SURNAMES)} ${given}`;
 }
+const rollBirthRoot = rng => weightedChoice(rng, D.ROOT_TYPES, 4);
 function rollRoot(rng, forcedKey) {
-  const row = forcedKey ? D.ROOT_CATALOG.find(r => r[0] === forcedKey) || weightedChoice(rng, D.ROOT_TYPES, 4) : weightedChoice(rng, D.ROOT_TYPES, 4);
+  const row = D.ROOT_CATALOG.find(r => r[0] === forcedKey) || rollBirthRoot(rng);
   const [key, display, mult0, comp, , blurb] = row;
   let elements = [];
   if (key === "waste" || key === D.TRUE_FIVE_ROOT[0]) elements = D.ELEMENTS.slice();
@@ -828,6 +832,7 @@ function rollRoot(rng, forcedKey) {
   else if (key === "voidroot") elements = ["Void"];
   else if (key === "variant") elements = [rng.choice(D.VARIANT_ELEMENTS)];
   else if (key === "chaos") elements = ["Chaos"];
+  else if (key === "heavenly_jade") elements = ["Light"];
   const mult = Math.round(mult0 * rng.uniform(0.9, 1.12) * 1000) / 1000;
   return { key, display, multiplier: mult, comprehensionBonus: comp, elements, blurb };
 }
@@ -989,7 +994,7 @@ export function rollBirthDestinies(c, rng, opts = {}) {
   const biasTags = new Set(prof?.destinyBias || []);
   for (const el of c.root?.elements || []) biasTags.add(el.toLowerCase());
   if (c.root?.key === "swordroot" || c.physiqueKey === "swordheart") biasTags.add("blade");
-  if (c.root?.key === "none" || ["sturdy", "titan", "dragon", "immortal"].includes(c.physiqueKey)) biasTags.add("body");
+  if (c.root?.key === "none" || ["sturdy", "titan", "dragon", "jade_dragon", "immortal"].includes(c.physiqueKey)) biasTags.add("body");
   if (past) {
     biasTags.add("reborn");
     if ((past.karma || 0) >= 60) biasTags.add("righteous");
@@ -1022,8 +1027,7 @@ export function rollBirthDestinies(c, rng, opts = {}) {
 function rollNatalConstellation(c, rng, forcedKey) {
   if (forcedKey && Object.hasOwn(D.CONSTELLATION_BY_KEY, forcedKey)) return forcedKey;
   const rootEls = new Set(c.root?.elements || []);
-  const physEl = D.physEffect(c)?.element;
-  if (physEl) rootEls.add(physEl);
+  for (const element of D.physiqueElements(c)) rootEls.add(element);
   const weights = D.CONSTELLATIONS.map(con => {
     let w = 10;
     if (rootEls.has(con.element)) w += 10;
@@ -1185,6 +1189,8 @@ export function generateCharacter(rng, name, opts = {}) {
   if (bk === "imperial_heir") c.bloodline = { key: "azure_dragon", rank: 1, purity: 20 };
   c.destinies = rollBirthDestinies(c, brng, opts);
   const clanStandingBonus = applyBirthGrants(c, brng);
+  const rootKarma = D.ROOT_EFFECTS[c.root.key]?.startKarma;
+  if (rootKarma) c.karma = Math.max(rootKarma, (c.karma || 0) + rootKarma);
   if (opts.eraKey && D.ERA_BY_KEY[opts.eraKey]) {
     c.era = opts.eraKey;
     c.eraYears = 25 + brng.randint(0, 30);
@@ -1227,18 +1233,16 @@ const apprIdx = key => { const i = D.APPEARANCES.findIndex(a => a[0] === key); r
 const genomeShape = (rootKey, physiqueKey, appearanceKey, comp, con, soul, luck, charm, destinyKey = null) =>
   ({ rootKey, physiqueKey, appearanceKey, comprehension: comp, constitution: con, soul, luck, charm, destinyKey });
 
+const heritablePhysique = key => key === "jade_dragon" || GENO_SPECIALS.includes(key);
+
 const GENOME_ATTRIBUTE_VALUES = Array.from({ length: 101 }, (_, raw) => birthTierValue(raw));
 const rollGenomeAttribute = rng => GENOME_ATTRIBUTE_VALUES[rollAttribute(rng)];
-const GENOME_ROOT_WEIGHTS = D.ROOT_TYPES.map(row => row[4]);
 const GENOME_PHYSIQUE_WEIGHTS = D.PHYSIQUES.map(row => row[7]);
 const GENOME_APPEARANCE_WEIGHTS = D.APPEARANCES.map(row => row[4]);
 
 // A latent, unrevealed genome for an NPC (a spouse's heritable talent).
 export function rollGenome(rng) {
-  // Talent tends to attract talent: take the better of two root draws.
-  const first = rng.choices(D.ROOT_TYPES, GENOME_ROOT_WEIGHTS)[0];
-  const second = rng.choices(D.ROOT_TYPES, GENOME_ROOT_WEIGHTS)[0];
-  const rootKey = (D.ROOT_TIER[first] || 0) >= (D.ROOT_TIER[second] || 0) ? first : second;
+  const [rootKey] = rollBirthRoot(rng);
   // The genome holds a soul's *birth* attributes — low on the ladder (tiers 1..3),
   // just like a freshly rolled player; a long cultivation life raises them (npcAttr).
   return genomeShape(rootKey, rng.choices(D.PHYSIQUES, GENOME_PHYSIQUE_WEIGHTS)[0], rng.choices(D.APPEARANCES, GENOME_APPEARANCE_WEIGHTS)[0],
@@ -1268,7 +1272,7 @@ export function genomeQuality(g) {
   const attrs = ["comprehension", "constitution", "soul", "luck", "charm"].reduce((a, k) => a + (Number(g[k]) || 0), 0) / 5;
   let q = 12 + Math.max(0, rootT) * 8 + clamp((attrs - 20) * 0.45, 0, 24);
   if (rootT < 0) q -= 8;
-  if (GENO_SPECIALS.includes(g.physiqueKey)) q += 10;
+  if (heritablePhysique(g.physiqueKey)) q += 10;
   if (g.bloodlineKey) q += 8 + Math.round((g.bloodlinePurity || 0) / 20);
   if (g.destinyKey) q += 6;
   if (g.imperialBlood) q += 4;
@@ -1276,24 +1280,21 @@ export function genomeQuality(g) {
 }
 
 export function inheritGenome(ga, gb, rng) {
-  // Fine parents breed fine children: their combined quality lifts the child's
-  // root tier, physique inheritance odds, attribute blend and Genetic Potential.
+  // Lineage can improve ordinary spiritual roots. Mortal Veins and prodigy
+  // roots keep their population-wide birth odds even in powerful families.
   const qa = genomeQuality(ga), qb = genomeQuality(gb);
   const parentQ = (qa + qb) / 2;
   const lift = clamp((parentQ - 35) / 100, -0.15, 0.45);           // -0.15 .. +0.45
   const ta = D.ROOT_TIER[ga.rootKey] || 0, tb = D.ROOT_TIER[gb.rootKey] || 0;
-  const hi = Math.max(ta, tb), lo = Math.min(ta, tb);
-  let t; const r = rng.random();
-  if (r < 0.35 + Math.max(0, lift) * 0.4) t = hi; else if (r < 0.60 + Math.max(0, lift) * 0.2) t = lo === hi ? hi : Math.round((hi + lo) / 2); else t = lo;
-  const m = rng.random();
-  if (m < 0.02 + Math.max(0, lift) * 0.06) t += 2; else if (m < 0.12 + lift * 0.2) t += 1; else if (m < 0.20 + Math.max(0, -lift) * 0.3) t -= 1;
-  t = clamp(t, 0, 6);
-  let rootKey = D.ROOT_BY_TIER[t] || "triple";
-  if (t === 0 && rng.random() < 0.25 - Math.max(0, lift) * 0.4) rootKey = "none";          // a tragic rootless child
+  let [rootKey] = rollBirthRoot(rng);
+  const inheritedTier = Math.min(D.ROOT_TIER.dual, Math.round((ta + tb) / 2));
+  if (rootKey !== "none" && D.ROOT_TIER[rootKey] < inheritedTier && rng.random() < Math.max(0, lift)) {
+    rootKey = D.ROOT_BY_TIER[inheritedTier];
+  }
   let physiqueKey = "ordinary";
   const physOdds = 0.45 + Math.max(0, lift) * 0.35;
-  if (GENO_SPECIALS.includes(ga.physiqueKey) && rng.random() < physOdds) physiqueKey = ga.physiqueKey;
-  else if (GENO_SPECIALS.includes(gb.physiqueKey) && rng.random() < physOdds) physiqueKey = gb.physiqueKey;
+  if (heritablePhysique(ga.physiqueKey) && rng.random() < physOdds) physiqueKey = ga.physiqueKey;
+  else if (heritablePhysique(gb.physiqueKey) && rng.random() < physOdds) physiqueKey = gb.physiqueKey;
   else if (rng.random() < 0.03 + Math.max(0, lift) * 0.08) physiqueKey = rng.choice(GENO_SPECIALS);
   let ai = Math.round((apprIdx(ga.appearanceKey) + apprIdx(gb.appearanceKey)) / 2) + rng.choice([-1, 0, 0, 1]);
   ai = clamp(ai, 0, D.APPEARANCES.length - 1);
@@ -1426,7 +1427,7 @@ export function ensureNpcProfile(npc, rng, opts = {}) {
 
 // How far an NPC can climb, by the talent of their spiritual root (their destiny,
 // as yours is yours). The rootless cannot gather qi at all.
-const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, true_five: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10 };
+const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, true_five: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10, heavenly_jade: 10 };
 export const isMortalNpc = npc => !!(npc && (npc.isMortal || npc.role === "mortal"));
 // The qi-realm ceiling reflects the NPC's root, bloodline, destiny and potential.
 export function npcRealmCap(npc) {
@@ -1516,6 +1517,7 @@ export function npcRootElements(npc, rng = null) {
 function npcMethodUser(npc, rng = null) {
   return {
     realm: npc?.realm || 0,
+    physiqueKey: npc?.physiqueKey || npc?.geno?.physiqueKey,
     root: { key: npc?.geno?.rootKey === "none" && npc.ceilingBonus ? "waste" : (npc?.geno?.rootKey || "waste"), elements: npcRootElements(npc, rng) },
     nobility: { imperialBlood: !!(npc?.imperialBlood || npc?.geno?.imperialBlood) },
   };
@@ -1608,12 +1610,14 @@ const GENIUS_TITLES = ["the Sword Prodigy", "the Jade Phoenix", "the Young Patri
   "the Scarlet Comet", "the Winter Orchid", "the Quiet Blade", "the Jade Tortoise", "the River Seer",
   "the Ash Monk", "the Silver Pilgrim", "the Hollow Mountain", "the Mirror Adept", "the Cloud Falcon",
   "the Verdant Alchemist", "the North Star"];
-const NPC_ROOT_POOL = ["quad", "triple", "triple", "dual", "dual", "heavenly", "variant"];
+const CULTIVATOR_ROOTS = D.ROOT_TYPES.filter(row => row[0] !== "none");
+const SETTLEMENT_ROOTS = CULTIVATOR_ROOTS.filter(([key]) => D.ROOT_TIER[key] <= D.ROOT_TIER.dual);
+const GENIUS_ROOTS = CULTIVATOR_ROOTS.filter(([key]) => D.ROOT_TIER[key] >= D.ROOT_TIER.triple);
 
 // One realm denizen: a full cultivator with a home (a location id) and, often, a
 // sect rank. opts may pin realm/power/age/sect/title/home/rootPool/role.
 function makeWorldNpc(rng, opts = {}) {
-  const rootKey = opts.rootKey || rng.choice(opts.rootPool || NPC_ROOT_POOL);
+  const rootKey = opts.rootKey || weightedChoice(rng, opts.rootPool || CULTIVATOR_ROOTS, 4)[0];
   const npc = {
     name: npcName(rng), role: opts.role || "world", alive: true, affinity: 0,
     sex: opts.sex || (rng.random() < 0.5 ? "female" : "male"),
@@ -1649,7 +1653,7 @@ function makeMortalNpc(rng, home) {
 }
 // A rising wanderer whose title is awarded by the Heaven Board.
 function makeGenius(rng, realm, home) {
-  const rootKey = rng.choice(["triple", "dual", "dual", "heavenly", "heavenly", "variant", "quad", "chaos"]);
+  const rootKey = weightedChoice(rng, GENIUS_ROOTS, 4)[0];
   const r = realm != null ? realm : rng.choices([2, 3, 4, 5, 6, 7], [24, 28, 22, 14, 8, 4]);
   return makeWorldNpc(rng, { rootKey, realm: r, role: "genius", home });
 }
@@ -1712,7 +1716,7 @@ export function generatePopulation(rng, world = {}, character = null) {
         : (loc.type === "sanctum" || !type.settle) && i % 2 === 0 ? "recluse" : "rogue";
       pop.push(makeWorldNpc(rng, { home: loc.id, role,
         realm: 1 + di + rng.randint(0, 2),
-        rootPool: ["waste", "quad", "quad", "triple", "triple", "dual"] }));
+        rootPool: SETTLEMENT_ROOTS }));
     }
     for (let i = 0; i < mortals; i++) pop.push(makeMortalNpc(rng, loc.id));
   }
