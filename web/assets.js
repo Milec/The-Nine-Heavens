@@ -1019,6 +1019,11 @@ export const EVENT_SPLASH_MAP = {
   birth_orig_imperial_heir_coronation_rehearsal: "ev_imperial_court",
   birth_orig_imperial_heir_succession_test: "ev_clan_council",
   dlg_birth_imperial_heir_tutor: "ev_imperial_court",
+
+  // Imperial Court Service, Patronage & Dragon-Vein Cultivation
+  imperial_prodigy_recruitment: "ev_imperial_court",
+  imperial_court_patronage_offer: "ev_imperial_court",
+  imperial_clan_dragon_pool_surge: "ev_clan_council",
 };
 
 const RELATION_DEED_MAP = {

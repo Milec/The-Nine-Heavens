@@ -1995,6 +1995,36 @@ export const IMPERIAL_DECREES = [
 ];
 export const IMPERIAL_DECREE_BY_KEY = Object.fromEntries(IMPERIAL_DECREES.map(d => [d.key, d]));
 
+// Imperial Court Service (朝廷供奉): the court's own cultivation path. Retainers,
+// peers and Imperial Blood run Commissions (1 Pursuit deed) for favour and
+// spend that favour at the Imperial Armory (御库) — a sect-surpassing ladder.
+// minAge/minRealm gate a commission; bloodOk lets Imperial Blood skip the realm gate.
+export const IMPERIAL_COMMISSIONS = [
+  { key: "patrol_wards",      name: "Patrol the Capital Wards",   cn: "巡查京畿", minAge: 14, minRealm: 0, favor: 8,  mandate: 2, stones: 25,  herbs: 2, pills: 0, qi: 0,    unrest: -3, reputation: 2,
+    blurb: "Walk the lantern-lit wards with the city watch, settling quarrels in the Sovereign's name." },
+  { key: "escort_tribute",    name: "Escort the Tribute Caravan", cn: "护送贡纲", minAge: 14, minRealm: 1, favor: 12, mandate: 3, stones: 45,  herbs: 3, pills: 1, qi: 0,    unrest: -2, reputation: 4,
+    blurb: "Guard the provinces' tribute of spirit jade across bandit-haunted passes to the palace treasury." },
+  { key: "suppress_rebels",   name: "Suppress the Rebel Bands",   cn: "平定叛乱", minAge: 16, minRealm: 2, favor: 18, mandate: 5, stones: 70,  herbs: 0, pills: 1, qi: 0.2,  unrest: -8, reputation: 8,
+    blurb: "Ride with the Marshal's banners against the rebels stirring unrest in the outer prefectures." },
+  { key: "guard_dragon_vein", name: "Guard the Dragon Vein",      cn: "镇守龙脉", minAge: 16, minRealm: 3, bloodOk: true, favor: 24, mandate: 8, stones: 90, herbs: 4, pills: 0, qi: 0.45, unrest: -5, reputation: 10,
+    blurb: "Keep the night watch over the dynasty's sleeping dragon vein, drinking the qi that seeps from its scales." },
+];
+export const IMPERIAL_COMMISSION_BY_KEY = Object.fromEntries(IMPERIAL_COMMISSIONS.map(m => [m.key, m]));
+// Imperial Armory (御库): court favour → supplies. kind drives the grant.
+export const IMPERIAL_SUPPLIES = [
+  { key: "qi_pills",       name: "Imperial Qi-Gathering Pills",  cn: "御制聚气丹", cost: 15, kind: "pills",     amount: 2, blurb: "+2 Qi-Gathering Pills from the palace alchemists." },
+  { key: "break_pill",     name: "Dragon-Marrow Breakthrough Pill", cn: "龙髓破境丹", cost: 30, kind: "break",  amount: 1, blurb: "+1 Breakthrough Pill — steadies your next realm assault." },
+  { key: "grant_kit",      name: "Retainer's Provision Grant",   cn: "供奉月俸",   cost: 20, kind: "kit",       stones: 80, herbs: 5, blurb: "+80 spirit stones and +5 spirit herbs from the Ministry of Revenue." },
+  { key: "court_manual",   name: "Court Martial Manual",         cn: "宫廷武典",   cost: 45, kind: "technique", tiers: [2, 3], blurb: "An unowned Tier 2–3 technique from the Hanlin martial archive." },
+  { key: "retainer_canon", name: "Retainer's Breathing Canon",   cn: "供奉吐纳经", cost: 25, kind: "method",    tier: 2, blurb: "A Profound (玄阶) breathing method compatible with your root." },
+];
+export const IMPERIAL_SUPPLY_BY_KEY = Object.fromEntries(IMPERIAL_SUPPLIES.map(s => [s.key, s]));
+export const IMPERIAL_SERVICE_JOIN = { minAge: 14, favor: 25, mandate: 10, reputation: 8 };
+export const IMPERIAL_ACADEMY_COST = 15;        // court favour (Imperial Blood attend free)
+// Clan Ancestral Spirit-Array (宗祠灵阵) by hall tier: cultivation speed & breakthrough.
+export const CLAN_HALL_SPEED = [0, 0.08, 0.18, 0.32, 0.55];
+export const CLAN_HALL_BREAK = [0, 0.005, 0.012, 0.024, 0.04];
+
 // 3. Child genetics — a 0..100 Genetic Potential (根骨潜质).
 export const GENETIC_POTENTIAL_TIERS = [
   [0,  "Mundane",          "凡骨"],
