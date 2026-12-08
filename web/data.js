@@ -1989,6 +1989,11 @@ export const clanRankName = (rank, sex) => {
   const r = CLAN_RANKS[Math.max(0, Math.min(CLAN_RANKS.length - 1, rank | 0))];
   return sex === "female" && r.nameF ? r.nameF : r.name;
 };
+// The Imperial Heir's place in the reigning house: named successor to the Sovereign
+// who heads it. It is a standing, not a rank — clan privileges still follow the
+// held rank and its age gates.
+export const CROWN_HEIR_STANDING = { key: "crown_heir", name: "Crown Heir", cn: "皇储",
+  blurb: "Named successor to the reigning Sovereign, who heads the imperial house as its Patriarch. Clan privileges follow your held rank once you are of age." };
 // Backgrounds born into a cultivating house start as Inner Clansmen (once of age).
 export const CLAN_BORN_INNER = ["martial", "fallen", "noble", "royal", "imperial_heir"];
 
