@@ -4664,7 +4664,8 @@ function testPhysicalPersistentEmpireAndPortraits() {
   }
   for (const subject of [{ nobility: { rank: 7 } }, { courtOffice: "sovereign" }, { title: "Empress" }]) {
     const desc = Assets.describePortrait({ ...subject, age: 10, demonic: true });
-    assert(desc.face === "sectmaster" && desc.imperial &&
+    // a youthful ruler wears the dragon crown (noble); a mature one the bearded regalia
+    assert(["sectmaster", "noble"].includes(desc.face) && desc.imperial &&
       Assets.renderDynamicPortrait(desc).includes("pt-imperial"), "the Sovereign always has regalia and a gold rim");
     assert(Assets.describePortrait({ ...subject, ascended: true }).face === "immortal", "ascended rulers wear immortal regalia");
   }
@@ -5537,6 +5538,143 @@ function testBirthDeepWiring(uiSrc) {
 }
 
 
+function testSaintPortraitOrientationAndFriendCourtship() {
+  const uiSrc = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  // 1) Young male Living Saints & young Sovereigns never wear the aged, bearded paintings.
+  const rng = new E.RNG(2468);
+  const saint = L.bornCharacter(rng, "Bai Chen", "male", { appearanceKey: "ordinary" });
+  Object.assign(saint, { age: 24, realm: 3, maxAge: 600, awakened: true, karma: 150, sectKey: null, ownSect: null, demonic: false });
+  let d = Assets.describePlayerPortrait(saint);
+  assert(d.alignment === "saintly" && d.face !== "saint" && d.face !== "sectmaster" && d.face !== "elder",
+    `24yo male Living Saint keeps a youthful face (${d.alignment}/${d.face})`);
+  const html = Assets.renderDynamicPortrait(d, saint.name);
+  assert(html.includes("pt-halo-snt") && html.includes("pt-mote"), "young Living Saint still radiates the golden halo & motes");
+  assert(!html.includes("saint_m"), "young Living Saint never loads saint_m.webp");
+  for (const age of [18, 30, 45]) {
+    const f = Assets.describePortrait({ sex: "male", age, maxAge: 800, realm: 4, karma: 140, nid: age });
+    assert(f.face !== "saint", `male saint aged ${age}/800 stays youthful (${f.face})`);
+  }
+  saint.age = 420; saint.maxAge = 600; saint.realm = 3;
+  d = Assets.describePlayerPortrait(saint);
+  assert(d.face === "saint", `venerable male saint keeps saint_m (${d.lifeStage}/${d.face})`);
+  const fSaint = Assets.describePortrait({ sex: "female", age: 24, maxAge: 600, realm: 3, karma: 150 });
+  assert(fSaint.face === "saint", `female Living Saint keeps saint_f (${fSaint.face})`);
+  const youngSov = Assets.describePortrait({ sex: "male", age: 26, maxAge: 800, realm: 4, nobilityRank: 7, courtOffice: "sovereign", nid: 7 });
+  assert(youngSov.face === "noble", `young male Sovereign wears the dragon crown (${youngSov.face})`);
+  const oldSov = Assets.describePortrait({ sex: "male", age: 520, maxAge: 800, realm: 4, nobilityRank: 7, courtOffice: "sovereign", nid: 7 });
+  assert(oldSov.face === "sectmaster", `mature Sovereign keeps sectmaster (${oldSov.face})`);
+  const youngMaster = Assets.describePortrait({ sex: "male", age: 30, maxAge: 1200, realm: 5, role: "sectmaster", karma: 10, nid: 3 });
+  assert(youngMaster.face === "noble", `young male Sect Master looks youthful (${youngMaster.face})`);
+  const oldMaster = Assets.describePortrait({ sex: "male", age: 900, maxAge: 1200, realm: 5, role: "sectmaster", karma: 10, nid: 3 });
+  assert(oldMaster.face === "sectmaster", `elderly Sect Master keeps sectmaster (${oldMaster.face})`);
+
+  // 2) Romance orientation: data, helpers, birth, migration, heirs, rebirth.
+  assert(D.ORIENTATIONS.map(o => o.key).join() === "opposite,same,any", "three orientations defined");
+  assert(D.ORIENTATIONS.every(o => o.name && o.cn), "orientations carry English & Chinese labels");
+  assert(E.normalizeOrientation("bogus") === "opposite" && E.normalizeOrientation("same") === "same", "normalizeOrientation defaults to opposite");
+  const born = L.bornCharacter(new E.RNG(5), "Su Ling", "female", { orientation: "same" });
+  assert(born.orientation === "same", "bornCharacter stores the chosen orientation");
+  assert(L.bornCharacter(new E.RNG(6), "Wu Ji", "male").orientation === "opposite", "orientation defaults to opposite");
+  const legacy = L.bornCharacter(new E.RNG(7), "Old Save", "male");
+  delete legacy.orientation;
+  E.migrateSave(legacy, new E.RNG(7));
+  assert(legacy.orientation === "opposite", "migrateSave backfills orientation");
+  const r = new E.RNG(99);
+  for (let i = 0; i < 40; i++) {
+    assert(E.preferredPartnerSex({ sex: "male", orientation: "opposite" }, r) === "female", "opposite for male -> female");
+    assert(E.preferredPartnerSex({ sex: "female", orientation: "opposite" }, r) === "male", "opposite for female -> male");
+    assert(E.preferredPartnerSex({ sex: "male", orientation: "same" }, r) === "male", "same for male -> male");
+    assert(E.preferredPartnerSex({ sex: "female", orientation: "same" }, r) === "female", "same for female -> female");
+  }
+  const anySexes = new Set(Array.from({ length: 60 }, () => E.preferredPartnerSex({ sex: "male", orientation: "any" }, r)));
+  assert(anySexes.size === 2, "any yields both sexes");
+  assert(E.matchesOrientation({ sex: "male", orientation: "opposite" }, { sex: "female" }), "opposite match");
+  assert(!E.matchesOrientation({ sex: "male", orientation: "opposite" }, { sex: "male" }), "opposite mismatch");
+  assert(E.matchesOrientation({ sex: "female", orientation: "same" }, { sex: "female" }), "same match");
+  assert(!E.matchesOrientation({ sex: "female", orientation: "same" }, { sex: "male" }), "same mismatch");
+  assert(E.matchesOrientation({ sex: "male", orientation: "any" }, { sex: "male" }) && E.matchesOrientation({ sex: "male" }, {}), "any / unknown sex match");
+  for (const [sex, orientation, want] of [["male", "same", "male"], ["female", "same", "female"], ["male", "opposite", "female"], ["female", "opposite", "male"]]) {
+    const lover = L.bornCharacter(new E.RNG(31), "Heart Seeker", sex, { orientation });
+    lover.age = 22;
+    lover.charm = 200;
+    for (let i = 0; i < 60; i++) { L.mingle(lover, new E.RNG(400 + i)); lover.relationships.forEach(n => { if (n.role === "companion") n.alive = false; }); }
+    const sweethearts = lover.relationships.filter(n => n.role === "companion");
+    assert(sweethearts.length >= 5, `mingling found romances (${sweethearts.length})`);
+    assert(sweethearts.every(n => n.sex === want), `${sex}/${orientation} suitors are all ${want}`);
+  }
+  const heirParent = L.bornCharacter(new E.RNG(41), "Lineage Head", "male", { orientation: "any" });
+  heirParent.age = 60;
+  const child = { name: "Lineage Heir", sex: "female", kin: "Daughter", born: 20, alive: true, role: "family" };
+  heirParent.relationships.push(child);
+  const heir = L.succeedAsHeir(heirParent, child, new E.RNG(42));
+  assert(heir.orientation === "any", "succeedAsHeir carries the player's romance preference");
+  const past = L.bornCharacter(new E.RNG(51), "Past Life", "male", { orientation: "same" });
+  past.relationships.push({ name: "Old Flame", role: "companion", sex: "female", affinity: 95, alive: false, power: 1 });
+  let carried = 0;
+  for (let i = 0; i < 12; i++) {
+    const next = L.reincarnateLife(past, new E.RNG(600 + i), "Reborn Soul");
+    assert(next.orientation === "same", "reincarnation keeps orientation");
+    if (next.rebornBond?.kind === "love") { carried++; assert(next.rebornBond.sex == null || E.matchesOrientation(next, { sex: next.rebornBond.sex }), "reborn love bond obeys orientation"); }
+  }
+
+  // 3) Courting a friend into a dao companion.
+  const wooer = L.bornCharacter(new E.RNG(77), "Qin Feng", "male", { orientation: "opposite" });
+  wooer.age = 24; wooer.charm = 80;
+  wooer.relationships = wooer.relationships.filter(n => n.role !== "companion");
+  const friend = { name: "Lan Xue", role: "friend", sex: "female", age: 23, affinity: 60, alive: true, power: 5,
+    courtOffice: "chancellor", nobilityRank: 4, title: "Grand Chancellor", sectKey: "frostpalace", clanKey: "x_clan",
+    beforeCourt: { role: "friend", title: "Lady" } };
+  friend.role = "court";
+  wooer.relationships.push(friend);
+  assert(L.relationActions(wooer, friend).some(a => a.id === "court"), "a warm friend can be courted");
+  const sameFriend = { name: "Zhou Bo", role: "friend", sex: "male", age: 25, affinity: 60, alive: true, power: 5 };
+  wooer.relationships.push(sameFriend);
+  assert(!L.relationActions(wooer, sameFriend).some(a => a.id === "court"), "friends outside your orientation cannot be courted");
+  assert(L.doRelationAction(wooer, sameFriend, "court", new E.RNG(1))[0].includes("Romance Preference"), "court on a mismatched friend is refused");
+  const kid = { name: "Little Mei", role: "friend", sex: "female", age: 12, affinity: 80, alive: true, power: 1 };
+  assert(!L.relationActions(wooer, kid).some(a => a.id === "court"), "under-age friends cannot be courted");
+  const sister = { name: "Qin Yu", role: "family", kin: "Sister", sex: "female", age: 22, affinity: 90, alive: true };
+  assert(!L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("Confess")), "family cannot be courted");
+  const coldRival = { name: "Han Shu", role: "rival", sex: "female", age: 24, affinity: 10, alive: true, power: 5 };
+  const warmRival = { ...coldRival, name: "Han Lu", affinity: 30 };
+  assert(!L.relationActions(wooer, coldRival).some(a => a.id === "court") && L.relationActions(wooer, warmRival).some(a => a.id === "court"), "only warmed-up rivals can be courted");
+  let won = false;
+  for (let i = 0; i < 30 && !won; i++) {
+    const before = friend.affinity;
+    const msg = L.doRelationAction(wooer, friend, "court", new E.RNG(1000 + i))[0];
+    if ((friend.beforeCourt?.role || friend.role) === "companion") {
+      won = true;
+      assert(friend.affinity >= Math.min(100, before + 12) - 0, "accepted confession warms affinity by 12");
+      assert(friend.courtOffice === "chancellor" && friend.nobilityRank === 4 && friend.title === "Grand Chancellor"
+        && friend.sectKey === "frostpalace" && friend.clanKey === "x_clan", "court office, rank, title, sect & clan preserved");
+      assert(/companion|together|warmer|courtship|yes/i.test(msg), "acceptance returns romantic prose");
+    }
+  }
+  assert(won, "a warm friend eventually accepts the confession");
+  assert(L.livingLovers(wooer).includes(friend), "the courted friend now counts as a dao companion");
+  assert(L.relationActions(wooer, friend).some(a => a.id === "propose" || a.label === "Woo them with sweet words"), "new companion offers the companion actions");
+  const shy = { name: "Ning Yao", role: "friend", sex: "female", age: 24, affinity: 0, alive: true, power: 5 };
+  wooer.relationships.push(shy);
+  let declined = false;
+  for (let i = 0; i < 40 && !declined; i++) {
+    const before = shy.affinity;
+    L.doRelationAction(wooer, shy, "court", new E.RNG(2000 + i));
+    if (shy.role === "friend") { declined = true; assert(shy.affinity === before - 2, "a cool friend's gentle refusal costs 2 affinity"); }
+    else break;
+  }
+  assert(declined, "a cool friend can decline");
+  const full = L.bornCharacter(new E.RNG(88), "Full Heart", "male");
+  full.age = 30;
+  for (let i = 0; i < D.HAREM_CAP; i++) full.relationships.push({ name: `Lover ${i}`, role: "companion", sex: "female", age: 30, affinity: 50, alive: true });
+  const extra = { name: "One More", role: "friend", sex: "female", age: 25, affinity: 90, alive: true, power: 3 };
+  assert(!L.relationActions(full, extra).some(a => a.label?.includes("Confess")), "harem cap blocks new confessions");
+
+  // UI: creator pills & sheet toggle are wired.
+  assert(/orientationPills\(E\.normalizeOrientation\(cr\.orientation\)/.test(uiSrc), "Character Creator offers Romance Preference pills");
+  assert(/orientationPills\(E\.normalizeOrientation\(c\.orientation\)/.test(uiSrc), "Character Sheet offers an editable Romance Preference");
+  assert(/o\.orientation = E\.normalizeOrientation\(cr\.orientation\)/.test(uiSrc), "creator passes orientation into birth");
+}
+
 function testNpcFullSystemsSimulation() {
   const rng = new E.RNG(9373);
   const c = L.bornCharacter(rng, "Court Witness", null, { backgroundKey: "royal" });
@@ -5725,6 +5863,7 @@ try {
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
   test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
+  test("young Living Saint portraits, romance orientation & courting friends", testSaintPortraitOrientationAndFriendCourtship);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

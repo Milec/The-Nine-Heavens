@@ -1429,9 +1429,9 @@ function openPeople(filter = "All") {
     // Backfill cultivator profiles (root, realm, age…) so every row can show them.
     all.forEach(n => { if (n.kin !== "Son" && n.kin !== "Daughter") E.ensureNpcProfile(n, state.rng); });
     const family = all.filter(n => (n.beforeCourt?.role || n.role) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
-    const loves = all.filter(n => n.role === "companion").sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
+    const loves = all.filter(n => (n.beforeCourt?.role || n.role) === "companion").sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
     const kids = all.filter(n => n.kin === "Son" || n.kin === "Daughter");
-    const bonds = all.filter(n => n.role !== "family" && n.role !== "companion");
+    const bonds = all.filter(n => !["family", "companion"].includes(n.beforeCourt?.role || n.role));
     deedMeter(body, ["social"]);
     // Blood-feud alert strip (only shown when avengers are actively hunting you)
     const openFeuds = (c.feuds || []).filter(f => !f.resolved && !f.settled);
@@ -5020,6 +5020,22 @@ function openCodex(id = null, backFn = null, opts = {}) {
     }
   });
 }
+// Romance Preference 情缘取向 pills: whom suitors & dao companions may be.
+function orientationPills(current, onPick) {
+  const wrap = el("div", "orientation-pref");
+  wrap.appendChild(el("div", "section-h", "Romance Preference 情缘取向"));
+  const seg = el("div", "seg");
+  for (const o of D.ORIENTATIONS) {
+    const on = current === o.key;
+    const b = el("button", on ? "on" : "", `${o.name} ${o.cn}`);
+    b.dataset.orientation = o.key;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.onclick = () => onPick(o.key);
+    seg.appendChild(b);
+  }
+  wrap.appendChild(seg);
+  return wrap;
+}
 function openSheet(backFn) {
   const c = state.c;
   openOverlay("Character Sheet", body => {
@@ -5050,6 +5066,9 @@ function openSheet(backFn) {
       ["Standing", `${c.reputation} (${D.standingLabel(c.reputation)})`, "fame"], ["Karma", `${c.karma >= 0 ? "+" : ""}${c.karma} (${E.karmaLabelFor(c)})`, "karma"],
       ...(c.era ? [["World Era", `${D.eraAt(c.era)[1]} (${D.eraAt(c.era)[2]})`, "era"]] : []),
     ]));
+    body.appendChild(orientationPills(E.normalizeOrientation(c.orientation), key => {
+      c.orientation = key; save(); openSheet(backFn);
+    }));
     foldControl(body, ["sheet.born", "sheet.attrs", "sheet.path", "sheet.res", "sheet.chron"], openSheet);
     collapsibleSection(body, "Born With", "sheet.born", w => {
       const grade = D.computeBirthGrade(c);
@@ -5583,6 +5602,7 @@ function creatorOpts() {
   if (cr.constellationKey) o.constellationKey = cr.constellationKey;
   if (cr.destinyKey) o.destinyKey = cr.destinyKey;
   if (cr.eraKey) o.eraKey = cr.eraKey;
+  o.orientation = E.normalizeOrientation(cr.orientation);
   return o;
 }
 function rebuildPreview() {
@@ -5620,6 +5640,7 @@ function renderCreator() {
       seg.appendChild(b);
     });
     body.appendChild(seg);
+    body.appendChild(orientationPills(E.normalizeOrientation(cr.orientation), key => { cr.orientation = key; if (cr.preview) cr.preview.orientation = key; renderCreator(); }));
 
     const rand = { v: "", t: "🎲 Random" };
     const change = (key) => (v) => { cr[key] = v; rebuildPreview(); renderCreator(); };

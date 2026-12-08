@@ -806,9 +806,28 @@ function rollRoot(rng, forcedKey) {
   return { key, display, multiplier: mult, comprehensionBonus: comp, elements, blurb };
 }
 
+/* --------------------------- romance orientation --------------------------- */
+export function normalizeOrientation(v) {
+  return D.ORIENTATIONS.some(o => o.key === v) ? v : "opposite";
+}
+// The sex of a new suitor or dao companion, honouring the character's preference.
+export function preferredPartnerSex(c, rng) {
+  const own = c?.sex === "female" ? "female" : "male";
+  const ori = normalizeOrientation(c?.orientation);
+  if (ori === "same") return own;
+  if (ori === "any") return (rng ? rng.random() : Math.random()) < 0.5 ? "female" : "male";
+  return own === "female" ? "male" : "female";
+}
+export function matchesOrientation(c, npc) {
+  const ori = normalizeOrientation(c?.orientation);
+  if (!npc?.sex || ori === "any") return true;
+  const own = c?.sex || "male";
+  return ori === "same" ? npc.sex === own : npc.sex !== own;
+}
+
 function newCharacter() {
   return {
-    saveVersion: 2, name: "Nameless", age: 0, root: null,
+    saveVersion: 2, name: "Nameless", age: 0, root: null, orientation: "opposite",
     physiqueKey: "ordinary", physiqueName: "", physiqueBlurb: "",
     backgroundKey: "peasant", backgroundName: "", backgroundBlurb: "",
     omen: "", omenIndex: 6, omenKey: "unnoticed",
@@ -851,6 +870,7 @@ function cosmosDefaults() {
 
 export function migrateSave(c, rng = new RNG()) {
   const legacy = (c.saveVersion || 0) < 2;
+  c.orientation = normalizeOrientation(c.orientation);
   if (legacy) {
     c.daoHeart ??= Math.round((c.soul || 30) * 0.25);
     const defaults = newCharacter();
@@ -1066,6 +1086,7 @@ export function generateCharacter(rng, name, opts = {}) {
   const pick = (table, wi, key, keyIdx = 0) => key ? (table.find(r => r[keyIdx] === key) || weightedChoice(rng, table, wi)) : weightedChoice(rng, table, wi);
   const c = newCharacter();
   c.name = name || makeName(rng);
+  c.orientation = normalizeOrientation(opts.orientation ?? opts.pastLife?.orientation);
   c.root = rollRoot(rng, opts.rootKey);
 
   const [pk, pdisp, pblurb, bodyM, qiM, soulM, luckB] = pick(D.PHYSIQUES, 7, opts.physiqueKey);
