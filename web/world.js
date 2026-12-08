@@ -350,6 +350,7 @@ export function getImperialCapital(c) {
   const locations = world?.locations;
   if (!locations?.length) return null;
   const capital = locations.find(l => l.id === world.capitalLocId)
+    || locations.find(l => l.id === world.empire?.capitalLocId)
     || locations.find(l => l.id === world.start && l.type === "city")
     || locations.find(l => l.type === "city")
     || locations.find(l => typeOf(l)?.settle);
