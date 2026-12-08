@@ -1841,7 +1841,22 @@ export function imperialDynastyName(c) {
   return c.world.dynastyName;
 }
 
-const sameNpc = (a, b) => a === b || (a?.nid != null && a.nid === b?.nid);
+// One real person may be held by several records (relationship, world denizen,
+// serialized copy). Stable identity is the object itself or its denizen ID — never
+// the name, so unrelated namesakes stay distinct.
+export const sameNpc = (a, b) => !!a && !!b && (a === b || (a.nid != null && a.nid === b.nid));
+// Collapse a list to one entry per real person, keeping the first record seen.
+export function uniquePeople(list) {
+  const seen = new Set(), out = [];
+  for (const n of list || []) {
+    if (!n) continue;
+    const id = n.nid ?? n;
+    if (seen.has(id) || seen.has(n)) continue;
+    seen.add(id); seen.add(n);
+    out.push(n);
+  }
+  return out;
+}
 const isImperialKin = npc => npc.role === "family" || npc.married ||
   ["Father", "Mother", "Brother", "Sister", "Son", "Daughter", "Grandson", "Granddaughter", "Spouse"].includes(npc.kin);
 
@@ -1983,6 +1998,7 @@ export function ensureEmpire(c, rng = new RNG(hashStr(`imperial-court|${c.name}`
       delete person.beforeCourt;
     }
   }
+  syncImperialClan(c, sovereign);
   return empire;
 }
 
@@ -5315,8 +5331,89 @@ export function buyIntel(c, key, target = null, rng = new RNG()) {
   return [message];
 }
 
+// Fold a stale copy of the same person (same nid) into the record we keep: fill
+// what the keeper lacks, union their bonds, and let a recorded death stand.
+function mergeNpcRecord(keep, dup) {
+  for (const [field, value] of Object.entries(dup)) {
+    if (keep[field] === undefined && value !== undefined) keep[field] = value;
+  }
+  if (Array.isArray(dup.bonds)) {
+    keep.bonds ||= [];
+    for (const bond of dup.bonds) {
+      if (!keep.bonds.some(b => b.nid === bond.nid && b.kind === bond.kind)) keep.bonds.push(bond);
+    }
+  }
+  if (dup.alive === false) keep.alive = false;
+}
+
+// Older saves can hold the same person twice in one list (same nid). Collapse
+// those by stable identity only, preferring the record that carries kinship.
+function dedupeByNid(list, prefer = () => false) {
+  if (!Array.isArray(list)) return list;
+  const byNid = new Map();
+  const out = [];
+  let changed = false;
+  for (const npc of list) {
+    if (npc?.nid == null) { out.push(npc); continue; }
+    const kept = byNid.get(npc.nid);
+    if (!kept) { byNid.set(npc.nid, npc); out.push(npc); continue; }
+    changed = true;
+    if (kept === npc) continue;
+    const [keep, dup] = prefer(npc) && !prefer(kept) ? [npc, kept] : [kept, npc];
+    mergeNpcRecord(keep, dup);
+    if (keep !== kept) { out[out.indexOf(kept)] = keep; byNid.set(npc.nid, keep); }
+  }
+  return changed ? out : list;
+}
+
+// A relative saved before the world was first read carries no nid, while the
+// world's copy of the same object does — both keep the family-tree ID only a
+// relative is ever given. Re-join them by that ID (never by name): adopt the
+// world's nid, or fold an already-split clone back into the relative and point
+// every reference to the clone at the relative.
+function rejoinFamilyDenizens(c, pop) {
+  const kin = new Map((c.relationships || []).filter(n => n?.familyId).map(n => [n.familyId, n]));
+  if (!kin.size) return pop;
+  const remap = new Map();
+  let out = pop;
+  for (const npc of pop) {
+    const relation = npc?.familyId != null ? kin.get(npc.familyId) : null;
+    if (!relation || relation === npc || npc.nid == null) continue;
+    if (relation.nid == null) {
+      relation.nid = npc.nid;                     // the slot merge below shares the record
+      continue;
+    }
+    if (relation.nid === npc.nid) continue;
+    for (const [field, value] of Object.entries(npc))
+      if (relation[field] === undefined && value !== undefined) relation[field] = value;
+    remap.set(npc.nid, relation.nid);
+    if (out === pop) out = pop.slice();
+    out.splice(out.indexOf(npc), 1);
+  }
+  if (!remap.size) return out;
+  for (const [from, to] of remap) {
+    for (const n of out) for (const b of n.bonds || []) if (b.nid === from) b.nid = to;
+    const empire = c.world.empire;
+    if (empire?.offices) for (const k of Object.keys(empire.offices)) if (empire.offices[k] === from) empire.offices[k] = to;
+    if (empire?.sitting?.id === from) empire.sitting.id = to;
+    for (const f of c.feuds || []) { if (f.nid === from) f.nid = to; if (f.against === from) f.against = to; }
+    if (c.intel?.trackedNid === from) c.intel.trackedNid = to;
+  }
+  return out;
+}
+
 export function syncUnifiedNpcs(c) {
   const world = c.world;
+  if (Array.isArray(c.relationships) && c.relationships.some(n => n?.nid != null)) {
+    const deduped = dedupeByNid(c.relationships, n => !!(n.familyId || n.kin));
+    if (deduped !== c.relationships) c.relationships = deduped;
+  }
+  const loaded = world && Object.getOwnPropertyDescriptor(world, "npcs")?.value;
+  if (Array.isArray(loaded)) {
+    let deduped = dedupeByNid(loaded, n => c.relationships?.includes(n));
+    deduped = rejoinFamilyDenizens(c, deduped);
+    if (deduped !== loaded) world.npcs = deduped;
+  }
   if (!world || !c.relationships?.some(n => n.nid != null || (n.role === "nemesis" && n.alive))) return;
   ensureNids(world);
   const pop = world.npcs;
@@ -5344,9 +5441,21 @@ export function syncUnifiedNpcs(c) {
     // and restore player-side relationship fields onto the shared record.
     for (const field of ["home", "bonds", "vendetta", "gatheringVisit", "favor"])
       if (denizen[field] !== undefined) relation[field] = denizen[field];
+    // Anything only the world copy recorded (an office, a clan seat…) survives too.
+    for (const [field, value] of Object.entries(denizen))
+      if (relation[field] === undefined && value !== undefined) relation[field] = value;
     relation.alive = relation.alive && denizen.alive;
     pop[slot] = relation;
   }
+}
+
+// Who lives where you stand, beyond the people you already know: a relative or
+// bond who is also a world denizen is listed once, under the relationship.
+export function peopleHere(c) {
+  const known = (c.relationships || []).filter(n => n?.alive);
+  const residents = (c.world?.npcs || []).filter(n => n?.alive && n.home === c.location && !known.some(r => sameNpc(r, n)));
+  const cultivators = uniquePeople(residents.filter(n => !isMortalNpc(n))).sort((a, b) => (b.power || 0) - (a.power || 0));
+  return { cultivators, mortals: uniquePeople(residents.filter(isMortalNpc)).length };
 }
 
 export function linkWorldNpc(c, npc) {
@@ -5495,7 +5604,7 @@ export function ensureClan(c) {
         { name: `${surname} Zhao`, title: "Defender of the Celestial Gates", realm: 5, generation: 2 },
       ];
       clan.kinsmen = [
-        ["elder", 6, 4], ["captain", 5, 3], ["steward", 4, 2],
+        ["elder", 6, 3], ["captain", 5, 3], ["steward", 4, 2],
         ["elder", 5, 3], ["captain", 4, 2], ["prodigy", 2, 1], ["prodigy", 1, 1],
       ].map(([role, realm, clanRank], i) => ({
         id: `k_dynasty_${i + 1}`, name: `${surname} ${CLAN_GIVEN_NAMES[i]}`, role, realm, clanRank,
@@ -5565,7 +5674,106 @@ export function clanRankOf(c) {
   const clan = ensureClan(c);
   let r = clan.memberRank || 0;
   while (r > 0 && (c.age || 0) < D.CLAN_RANKS[r].minAge) r--;
+  // While a reigning relative heads the imperial house, the headship is theirs.
+  if (clan.patriarchNid != null && clan.patriarchNid !== "player") r = Math.min(r, D.CLAN_RANKS.length - 2);
   return r;
+}
+
+/* ------------------- the imperial house: one head, one heir ------------------ */
+// Your clan IS the reigning dynasty: same surname as the throne and imperial blood.
+export function isImperialHouse(c) {
+  const surname = c.world?.imperialSurname;
+  return !!surname && !!c.clan && surnameOf(c) === surname &&
+    !!(c.nobility?.imperialBlood || ["imperial_heir", "royal"].includes(c.backgroundKey));
+}
+// The person who heads the reigning house while they hold the throne: the
+// player-Sovereign, or a blood relative (never a spouse) of the same surname.
+function reigningHouseHead(c, sovereign) {
+  if (!sovereign || !isImperialHouse(c)) return null;
+  if (sovereign.isPlayer) return { id: "player", person: c };
+  const person = sovereign.person;
+  const relation = (c.relationships || []).find(n => sameNpc(n, person));
+  if (!relation || relation.married || isCompanion(relation) || surnameOf(person) !== surnameOf(c)) return null;
+  if (relation.role !== "family" && !isImperialKin(relation)) return null;
+  if (person.nid == null) return null;
+  return { id: person.nid, person };
+}
+const findPerson = (c, nid) => nid == null ? null
+  : (c.relationships || []).find(n => n?.nid === nid) || (Array.isArray(c.world?.npcs) ? c.world.npcs.find(n => n?.nid === nid) : null);
+
+// Reconcile the imperial house with the throne: the reigning relative is its
+// Patriarch (shown on their own record, never as a second kinsman), seeded
+// kinsmen never hold a rival headship, and the seat moves with the crown.
+export function syncImperialClan(c, sovereign = getSittingSovereign(c)) {
+  const clan = c.clan;
+  if (!clan || !Array.isArray(clan.kinsmen)) return null;
+  const head = reigningHouseHead(c, sovereign);
+  const previous = clan.patriarchNid;
+  if (previous != null && previous !== "player" && previous !== head?.id) {
+    const former = findPerson(c, previous);
+    if (former && former.clanName === clan.name && former.clanRank === 4) former.clanRank = former.alive ? 3 : 4;
+  }
+  if (!head) {
+    // Checked: no reigning relative heads the house (the throne is vacant or
+    // held outside it), so the headship rests with whoever has earned it.
+    clan.patriarchNid = null;
+    return null;
+  }
+  clan.patriarchNid = head.id;
+  for (const k of clan.kinsmen) {
+    if (!k.alive || (k.clanRank || 0) < 4) continue;
+    k.clanRank = 3;                              // a Grand Elder, not a rival head
+  }
+  if (head.id === "player") {
+    if ((c.age || 0) >= D.CLAN_RANKS[4].minAge) clan.memberRank = Math.max(clan.memberRank || 0, 4);
+  } else {
+    head.person.clanName = clan.name;
+    head.person.clanRank = 4;
+  }
+  return head;
+}
+
+// Who heads your house right now: the reigning relative, you, or a kinsman.
+export function clanPatriarch(c) {
+  const clan = ensureClan(c);
+  // A fresh birth defers its world; settle the headship on first read.
+  if (clan.patriarchNid === undefined && c.world && isImperialHouse(c)) syncImperialClan(c);
+  if (clan.patriarchNid === "player" || (clan.patriarchNid == null && clanRankOf(c) >= 4))
+    return { isPlayer: true, person: c, name: c.name, kinsman: false };
+  if (clan.patriarchNid != null) {
+    const person = findPerson(c, clan.patriarchNid);
+    if (person?.alive) {
+      const relation = (c.relationships || []).find(n => sameNpc(n, person)) || person;
+      return { isPlayer: false, person: relation, name: relation.name, kin: relation.kin || null, kinsman: false, sovereign: relation.nobilityRank === 7 };
+    }
+  }
+  const kin = (clan.kinsmen || []).find(k => k.alive && k.clanRank >= 4);
+  return kin ? { isPlayer: false, person: kin, name: kin.name, kinsman: true } : null;
+}
+export function isClanPatriarch(c, npc) {
+  const head = c?.clan && clanPatriarch(c);
+  return !!head && !head.isPlayer && sameNpc(head.person, npc);
+}
+
+// You are the named successor of the reigning house.
+export function isCrownHeir(c) {
+  if (!c?.alive || !c.clan || !isImperialHouse(c) || (c.nobility?.rank || 0) >= 7 || c.statePreceptor) return false;
+  const offices = c.world?.empire?.offices;
+  if (offices && Object.hasOwn(offices, "heir")) return offices.heir === "player";
+  return hasSuccessionClaim(c);
+}
+
+// How your place in the house reads: a Crown Heir keeps that distinct standing
+// at every age, while privileges still follow the age-gated held rank.
+export function clanStanding(c) {
+  const rank = clanRankOf(c);
+  const rankName = D.clanRankName(rank, c.sex);
+  if (!isCrownHeir(c)) return { key: D.CLAN_RANKS[rank].key, name: rankName, cn: D.CLAN_RANKS[rank].cn, rank, crownHeir: false, label: rankName, note: "" };
+  const held = Math.min(c.clan.memberRank || 0, D.CLAN_RANKS.length - 2);
+  const pending = held > rank ? D.CLAN_RANKS[held] : null;
+  const note = `${rankName} privileges${pending ? ` · ${D.clanRankName(held, c.sex)} at ${pending.minAge}` : ""}`;
+  const S = D.CROWN_HEIR_STANDING;
+  return { key: S.key, name: S.name, cn: S.cn, rank, crownHeir: true, label: `${S.name} · ${rankName}`, note };
 }
 export function canClanAction(c, action) {
   const need = CLAN_ACTION_MIN_RANK[action] ?? 0;
@@ -5598,6 +5806,11 @@ export function clanPromotionStatus(c) {
     { key: "standing", label: `${next.minStanding} clan standing`, ok: (clan.standing || 0) >= next.minStanding },
     { key: "age", label: `age ${next.minAge}`, ok: (c.age || 0) >= next.minAge },
   ];
+  // The reigning Sovereign heads the imperial house; the headship passes with the throne.
+  if (next.rank === 4 && clan.patriarchNid != null && clan.patriarchNid !== "player") {
+    const head = clanPatriarch(c);
+    reqs.push({ key: "headship", label: `the headship (held by the reigning ${head?.name || "Sovereign"})`, ok: false });
+  }
   return { next, ready: reqs.every(r => r.ok), reqs };
 }
 export function promoteClanRank(c) {
