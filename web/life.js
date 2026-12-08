@@ -11,6 +11,68 @@ const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
 function note(c, t) { c.log.push([c.age, t]); }
 
+export const DEEDS_PER_CATEGORY = 3;
+const needsAge = key => c => c.age < D.ageMin(key) ? `requires age ${D.ageMin(key)}` : "";
+const needsAwakening = c => c.awakened ? "" : "requires the Awakening Ceremony";
+const needsQi = c => needsAwakening(c) || E.canCultivateQi(c).reason;
+
+// Each entry is an existing, non-interactive deed. The schedule checks its
+// prerequisites again at execution so a saved plan can span many life stages.
+export const YEARLY_TASKS = {
+  cult: {
+    train: { name: "Train the Body", run: trainBody, lock: needsAge("train") },
+    soul: { name: "Temper the Soul", run: temperSoul, lock: needsAge("study") },
+    cultivate: { name: "Focused Cultivation", run: (c, rng) => E.gainQi(c, rng, 0.15), lock: needsQi },
+    pill: { name: "Use a Qi Pill", run: (c, rng) => E.gainQi(c, rng, 0.15, true),
+      lock: c => needsQi(c) || (!(c.pills > 0) ? "no Qi pills left" : "") },
+    temper: { name: "Temper the Body", run: (c, rng) => E.temperBody(c, rng, 1.5), lock: needsAwakening },
+    heart: { name: "Still the Heart", run: E.stillHeart, lock: needsAwakening },
+    dao: { name: "Comprehend the Dao", run: (c, rng) => E.meditate(c, rng, 1),
+      lock: c => needsAwakening(c) || (E.canMeditate(c) ? "" : "no Dao available to comprehend") },
+  },
+  act: {
+    study: { name: "Study Scriptures", run: studyScriptures, lock: needsAge("study") },
+    rest: { name: "Rest & Recover", run: restAndRecover },
+    jobs: { name: "Take Odd Jobs", run: oddJobs, lock: needsAge("oddjobs") },
+    footwork: { name: "Practice Footwork", run: practiceMovement, lock: c => E.bestMovementArt(c) ? "" : "requires a movement art" },
+  },
+  social: {
+    presence: { name: "Refine your Presence", run: refinePresence, lock: needsAge("mingle") },
+    mingle: { name: "Go Out & Mingle", run: mingle, lock: needsAge("mingle") },
+  },
+};
+
+export function yearlySchedule(c) {
+  return Object.fromEntries(Object.entries(YEARLY_TASKS).map(([category, tasks]) => {
+    const saved = c.yearlySchedule?.[category];
+    const slots = Array.from({ length: DEEDS_PER_CATEGORY }, (_, i) => {
+      const id = Array.isArray(saved) ? saved[i] : "";
+      return typeof id === "string" && Object.hasOwn(tasks, id) ? id : "";
+    });
+    return [category, slots];
+  }));
+}
+
+export function runYearlySchedule(c, rng, deeds) {
+  const messages = [];
+  if (!c.alive || c.yearlySchedulePaused) return messages;
+  for (const [category, slots] of Object.entries(yearlySchedule(c))) {
+    for (const id of slots) {
+      if (!c.alive) return messages;
+      if (!id) continue;
+      const task = YEARLY_TASKS[category][id];
+      const reason = deeds[category] > 0 ? task.lock?.(c) : "no deeds left in this category";
+      if (reason) {
+        messages.push(`  Skipped ${task.name} · ${reason}`);
+        continue;
+      }
+      deeds[category] -= 1;
+      messages.push(task.name, ...task.run(c, rng));
+    }
+  }
+  return messages;
+}
+
 // Karma slowly becomes Fortune: deep merit draws the heavens' favour over
 // the years; a black tide of evil karma sours it. Returns a feed line or null.
 function karmaFortune(c, rng) {

@@ -367,6 +367,8 @@ function renderProfile() {
   add("Age", `${c.age}/${c.maxAge}`, "", "age");
   add("Deeds", ["cult", "act", "social"].map(cat =>
     `<span class="dg">${DEED_ICON[cat]}${deedsLeft(cat)}</span>`).join(""), "deeds-chip", "deeds");
+  const scheduled = Object.values(L.yearlySchedule(c)).flat().filter(Boolean).length;
+  add("Yearly Schedule", scheduled ? (c.yearlySchedulePaused ? "Paused" : scheduled) : "Set up", "", openYearlySchedule);
   if (c.awakened) add("Power", Math.floor(E.power(c)), "", "power");
   add(itemIconHtml("stone", null, "Spirit stones", "chip-art"), c.spiritStones, "", "stones");
   add(itemIconHtml("herb", null, "Spirit herbs", "chip-art"), c.herbs, "", "herbs");
@@ -437,7 +439,7 @@ window.addEventListener("popstate", () => {
  * to a few "deeds" per year so you can't do everything at once. Deeds are split
  * into three separate budgets — Cultivation, Pursuit and Social — so a year
  * of training doesn't crowd out adventuring or tending your relationships. */
-const DEEDS_PER_CAT = 3;
+const DEEDS_PER_CAT = L.DEEDS_PER_CATEGORY;
 const DEED_LABEL = { cult: "Cultivation", act: "Pursuit", social: "Social" };
 const DEED_ICON = {
   cult: icon("deedCult", { size: 13, cls: "chip-ic" }),
@@ -565,9 +567,50 @@ function runFree(fn, opts = {}) {
 function runQuiet(fn) { const msgs = preserveAge(fn); if (msgs && msgs.length) { logMessages(msgs); toast(msgs); } }
 
 /* ------------------------------- age up ---------------------------------- */
+function openYearlySchedule() {
+  const c = state.c;
+  openOverlay("Yearly Schedule", body => {
+    const schedule = L.yearlySchedule(c);
+    body.appendChild(el("p", "note", "Age Up runs your tasks from top to bottom using this year's remaining deeds, then advances the year. Tasks you can't perform are skipped."));
+    deedMeter(body, Object.keys(L.YEARLY_TASKS));
+    const pause = el("label", "schedule-pause");
+    const checkbox = el("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = !!c.yearlySchedulePaused;
+    checkbox.onchange = () => {
+      c.yearlySchedulePaused = checkbox.checked;
+      renderProfile();
+    };
+    pause.append(checkbox, "Pause schedule");
+    body.appendChild(pause);
+    for (const [category, tasks] of Object.entries(L.YEARLY_TASKS)) {
+      const group = el("fieldset", "schedule-group");
+      group.appendChild(el("legend", "section-h", DEED_LABEL[category]));
+      schedule[category].forEach((id, i) => {
+        const select = el("select", "cr-select");
+        select.setAttribute("aria-label", `${DEED_LABEL[category]} task ${i + 1}`);
+        select.append(new Option(`Task ${i + 1} · Unassigned`, ""));
+        for (const [key, task] of Object.entries(tasks)) select.append(new Option(task.name, key));
+        select.value = id;
+        select.onchange = () => {
+          schedule[category][i] = select.value;
+          c.yearlySchedule = schedule;
+          renderProfile();
+        };
+        group.appendChild(select);
+      });
+      body.appendChild(group);
+    }
+  });
+}
+
 function doAgeUp() {
   if (!state.c.alive) { startOrDeath(); return; }
   closeOverlay();
+  if (!state.deeds) state.deeds = defaultDeeds();
+  const tasks = L.runYearlySchedule(state.c, state.rng, state.deeds);
+  if (tasks.length) logMessages(["Yearly Schedule", ...tasks]);
+  if (!state.c.alive) { processQueue([]); return; }
   const { events } = L.ageUp(state.c, state.rng);
   state.deeds = defaultDeeds();   // a fresh year, fresh deeds
   logYear(state.c.age);

@@ -1620,6 +1620,33 @@ function testGridAIWeights() {
   for (const name of names) assert(counts[name] > 1, `AI uses ${name}`);
 }
 
+function testYearlySchedule() {
+  const rng = new E.RNG(702);
+  const c = L.bornCharacter(rng, "Planner", null);
+  c.age = 4;
+  c.health = 50;
+  const deeds = { cult: 2, act: 1, social: 2 };
+  const seed = rng.s;
+  assert(L.runYearlySchedule(c, rng, deeds).length === 0 && seed === rng.s, "old saves have an empty schedule");
+  c.yearlySchedule = {
+    cult: ["cultivate", "unknown", "pill", "heart"],
+    act: ["jobs", "rest", "rest"],
+    social: ["presence"],
+  };
+  assert(L.yearlySchedule(c).cult.join(",") === "cultivate,,pill", "unknown and excess slots are ignored");
+  const messages = L.runYearlySchedule(c, rng, deeds);
+  assert(messages.some(m => m.includes("requires age")), "age locks apply to scheduled deeds");
+  assert(messages.some(m => m.includes("no deeds left")), "manual spending leaves fewer deeds for scheduled tasks");
+  assert(c.age === 4 && c.health === 64, "the schedule runs exactly one recovery deed without aging");
+  assert(deeds.act === 0 && deeds.cult === 2 && deeds.social === 2, "ineligible tasks leave the deed untouched");
+
+  c.yearlySchedulePaused = true;
+  deeds.act = 1;
+  assert(L.runYearlySchedule(c, rng, deeds).length === 0 && deeds.act === 1, "pause keeps the plan without spending deeds");
+  c.yearlySchedulePaused = false;
+  assert(L.runYearlySchedule(c, rng, deeds).includes("Rest & Recover") && c.health === 78, "the plan repeats when resumed");
+}
+
 function testDeedsDoNotAge() {
   const rng = new E.RNG(19), c = L.bornCharacter(rng, "Deeds", null);
   c.age = c.maxAge; c.realm = 6; c.awakened = true; c.herbs = 100;
@@ -6138,6 +6165,7 @@ try {
   test("grid combat carries over boss, talisman, Dao and wound mechanics", testGridParity);
   test("grid AI uses weighted basic, attack and support moves", testGridAIWeights);
   test("deeds do not age the character", testDeedsDoNotAge);
+  test("yearly schedules repeat eligible deeds within the current year's budget", testYearlySchedule);
   test("legacy saves migrate without losing state", testSaveMigration);
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
   test("every event, saga, and available deed maps to an illustrated splash card cached in sw.js", testSplashCardCoverage);
