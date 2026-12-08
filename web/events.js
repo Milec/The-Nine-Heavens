@@ -1721,7 +1721,7 @@ export const EVENTS = [
     cond: c => c.reputation >= 40,
     text: () => "You are seated as a guest of honour at a grand cultivators' banquet, wine flowing and dao-debate sparkling.",
     choices: [
-      { label: "Mingle with the elite", result: (c, rng, A) => { c.reputation += 3; A.happy(6); if (!c.relationships.some(n => n.role === "companion" && n.alive) && rng.random() < 0.3) { const n = A.meet("companion", { affinity: 26 }); return `Amid the lanterns, ${n.name} seeks you out, and something kindles.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; } },
+      { label: "Mingle with the elite", result: (c, rng, A) => { c.reputation += 3; A.happy(6); if (c.age >= D.ageMin("romance") && rng.random() < 0.3) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `Amid the lanterns, ${f.name} seeks you out and trades warm conversation. A close bond sparks — you may court them in People if your heart moves you.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; } },
       { label: "Watch from the shadows", result: (c, rng, A) => { cap(c, "comprehension", 1); return "You observe the powerful and learn the shape of their ambitions."; } },
     ],
   },
@@ -1928,7 +1928,7 @@ export const EVENTS = [
     id: "lantern_festival", weight: 5, minAge: 14, maxAge: 9000,
     text: () => "A great lantern festival lights the river with a thousand floating flames.",
     choices: [
-      { label: "Float a lantern with a wish", result: (c, rng, A) => { A.happy(8); if (!c.relationships.some(n => n.role === "companion" && n.alive) && c.age >= D.ageMin("romance") && rng.random() < 0.25) { const n = A.meet("companion", { affinity: 24 }); return `As your lantern drifts off, your hand brushes another's at the rail — ${n.name}. Fate, perhaps.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; } },
+      { label: "Float a lantern with a wish", result: (c, rng, A) => { A.happy(8); if (c.age >= D.ageMin("romance") && rng.random() < 0.25) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `As your lantern drifts off, your hand brushes ${f.name}'s at the rail and you walk the riverbank talking until moonset. You may court them in People if fate lingers.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; } },
       { label: "Sell trinkets to the crowd", result: (c, rng, A) => { A.stones(rng.randint(4, 12)); return "You hawk paper charms to lovers and families, turning a tidy profit on the festival mood."; } },
     ],
   },
