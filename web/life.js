@@ -119,7 +119,7 @@ function augment(c, rng, sex) {
 export const getNemesis = c => c.relationships.find(n => n.role === "nemesis" && n.alive) || null;
 function makeNemesis(c, rng, grudge) {
   if (getNemesis(c)) return getNemesis(c);
-  const n = mkNpc("nemesis", E.npcName(rng), -45);
+  const n = mkNpc("nemesis", E.freshNpcName(c, rng), -45);
   n.kin = "Nemesis"; n.grudge = grudge || "an old slight you barely remember";
   n.element = rng.choice([...D.ELEMENTS, "Dark", "Lightning"]);
   n.encounters = 0;
@@ -282,7 +282,7 @@ function generateFamily(c, rng) {
   const surname = c.name.split(" ")[0];
   const prof = D.PARENT_PROFILE[c.backgroundKey] || ["a commoner", "a commoner", 0];
   const newKin = (kin, occ, realm, aff) => {
-    const n = mkNpc("family", `${surname} ${E.givenName(rng)}`, aff);
+    const n = mkNpc("family", E.freshKinName(c, rng, surname), aff);
     n.kin = kin; n.occupation = occ;
     if (kin === "Father" || kin === "Brother") n.sex = "male";
     if (kin === "Mother" || kin === "Sister") n.sex = "female";
@@ -298,12 +298,12 @@ function generateFamily(c, rng) {
     // An orphan of the gutter — no known parents, but a fellow stray.
     c.relationships.push(Object.assign(E.ensureNpcProfile(mkNpc("friend", `${E.givenName(rng)}`, 30), rng, { realm: 0 }), { kin: "Fellow Orphan" }));
   } else if (c.backgroundKey === "temple") {
-    const abbot = E.ensureNpcProfile(mkNpc("friend", E.npcName(rng), 65), rng, { realm: 1 });
+    const abbot = E.ensureNpcProfile(mkNpc("friend", E.freshNpcName(c, rng), 65), rng, { realm: 1 });
     c.relationships.push(Object.assign(abbot, { kin: "Abbot-Guardian", occupation: "a mountain temple monk" }));
   } else if (c.backgroundKey === "corsair") {
     const father = rng.random() < 0.5;
     c.relationships.push(newKin(father ? "Father" : "Mother", prof[father ? 0 : 1], prof[2], 70));
-    const deckmate = E.ensureNpcProfile(mkNpc("friend", E.npcName(rng), 35), rng, { realm: 0 });
+    const deckmate = E.ensureNpcProfile(mkNpc("friend", E.freshNpcName(c, rng), 35), rng, { realm: 0 });
     c.relationships.push(Object.assign(deckmate, { kin: "Deckmate" }));
   } else if (c.backgroundKey === "slave") {
     c.relationships.push(newKin("Mother", prof[1], 0, rng.randint(65, 85)));
@@ -336,7 +336,7 @@ function learnRandomTech(c, rng) {
 function meetPerson(c, rng, role, opts = {}) {
   const surname = c.name.split(" ")[0];
   const child = opts.kin && ["Son", "Daughter"].includes(opts.kin);
-  const name = child ? `${surname} ${E.givenName(rng)}` : E.npcName(rng);
+  const name = child ? E.freshKinName(c, rng, surname) : E.freshNpcName(c, rng);
   const n = mkNpc(role, name, opts.affinity != null ? opts.affinity : 20);
   if (opts.kin) n.kin = opts.kin;
   if (opts.born != null) n.born = opts.born;
@@ -651,7 +651,7 @@ function recordGrandchild(c, rng) {
   if (!parent) return;
   E.syncFamilyTree(c);
   const sex = rng.random() < 0.5 ? "female" : "male";
-  const n = mkNpc("family", `${parent.name.split(" ")[0]} ${E.givenName(rng)}`, 65);
+  const n = mkNpc("family", E.freshKinName(c, rng, parent.name.split(" ")[0]), 65);
   Object.assign(n, {
     kin: sex === "female" ? "Granddaughter" : "Grandson", sex, born: c.age,
     familyParentId: parent.familyId, parent: parent.name,
@@ -1725,7 +1725,7 @@ export function takeDisciple(c, rng, denizen = null) {
   if (getDisciples(c).length >= MAX_DISCIPLES) return ["You already shepherd three disciples — enough for any master."];
   if (denizen && (!atYourLocation(c, denizen) || denizen.realm >= c.realm || denizen.married))
     return ["Choose a local cultivator of a lower realm who can become your disciple."];
-  const n = denizen || mkNpc("disciple", E.npcName(rng), 55);
+  const n = denizen || mkNpc("disciple", E.freshNpcName(c, rng), 55);
   n.role = "disciple";
   n.affinity = Math.max(55, n.affinity || 0);
   n.kin = "Disciple"; n.learned ||= [];
@@ -2022,7 +2022,7 @@ export function holdRecruitment(c, rng) {
   s.members += drew; s.prestige += 3 + drew * 0.2;
   const msgs = [`You throw open the gates of the ${s.name}. ${drew} hopefuls flock to your banner. (${s.members}/${cap} members)`];
   if (c.realm >= 4 && getDisciples(c).length < MAX_DISCIPLES && rng.random() < 0.45) {
-    const n = mkNpc("disciple", E.npcName(rng), 55);
+    const n = mkNpc("disciple", E.freshNpcName(c, rng), 55);
     n.kin = "Disciple"; n.learned = []; n.resides = true;
     E.ensureNpcProfile(n, rng, { realm: Math.max(0, c.realm - rng.randint(2, 4)) });
     c.relationships.push(n);

@@ -7538,7 +7538,7 @@ function tourneyEnd(placement, won) {
     lines.push(`✦ You earn the title: ${title}!`);
     if (placement === 1) lines.push(...E.maybeAwardEpithet(c, rng, { base: 0.4 }));
     if (placement <= 2 && !c.relationships.some(n => E.isCompanion(n) && n.alive) && rng.random() < 0.3 + c.charm / 400) {
-      const npc = { name: E.npcName(rng), sex: E.preferredPartnerSex(c, rng), role: "companion", affinity: 35, power: E.power(c) * rng.uniform(0.7, 1.3), alive: true };
+      const npc = { name: E.freshNpcName(c, rng), sex: E.preferredPartnerSex(c, rng), role: "companion", affinity: 35, power: E.power(c) * rng.uniform(0.7, 1.3), alive: true };
       E.ensureNpcProfile(npc, rng);
       c.relationships.push(npc); lines.push(`Your brilliance in the arena catches the eye of ${npc.name}, who seeks you out afterward...`);
     }

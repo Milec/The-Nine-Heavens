@@ -5633,6 +5633,93 @@ function testImperialClanIdentity() {
   assert(!/n\.alive && n\.home === c\.location\);/.test(ui), "People no longer lists local residents without excluding known relatives");
 }
 
+// Every NPC — bond, relative, spouse, disciple, clansman or stranger — is one
+// record with one name: no copies after save/load or succession, and no living
+// namesakes to read as the same person listed twice.
+function testEveryNpcIsOnePerson() {
+  const living = c => {
+    const pop = Array.isArray(c.world?.npcs) ? c.world.npcs : [];
+    return [...new Set([...c.relationships, ...pop, ...(c.clan?.kinsmen || [])])].filter(n => n?.alive);
+  };
+  const audit = (c, where) => {
+    const byNid = new Map();
+    for (const n of [...c.relationships, ...(c.world?.npcs || [])]) {
+      if (n?.nid == null) continue;
+      assert(!byNid.has(n.nid) || byNid.get(n.nid) === n, `${where}: ${n.name} (nid ${n.nid}) is held by two records`);
+      byNid.set(n.nid, n);
+    }
+    const names = new Map();
+    for (const n of living(c)) {
+      assert(n.name !== c.name, `${where}: ${n.name} shares the player's name`);
+      assert(!names.has(n.name), `${where}: two living people are both named ${n.name} (${names.get(n.name)?.role}/${n.role})`);
+      names.set(n.name, n);
+    }
+    const here = E.peopleHere(c).cultivators;
+    assert(!here.some(h => c.relationships.some(r => E.sameNpc(r, h))), `${where}: People lists a known bond again among locals`);
+  };
+  const bgs = D.BACKGROUNDS.map(b => b.key);
+  for (let seed = 1; seed <= 8; seed++) {
+    const rng = new E.RNG(seed * 7919);
+    let c = L.bornCharacter(rng, `Unity ${seed}`, seed % 2 ? "male" : "female", { backgroundKey: bgs[(seed * 5) % bgs.length] });
+    audit(c, `seed ${seed} birth`);
+    for (let y = 0; y < 70 && c.alive; y++) {
+      L.ageUp(c, rng);
+      if (c.age >= 16) {
+        const r = rng.random();
+        if (r < 0.3) L.mingle(c, rng);
+        else if (r < 0.5) { const loc = c.world.npcs.filter(n => n.alive && n.home === c.location); if (loc.length) L.acquaintDenizen(c, rng.choice(loc), rng); }
+        else if (r < 0.6) { const f = c.relationships.find(n => n.alive && !L.courtshipBlock(c, n)); if (f) L.marry(c, f, rng); }
+        else if (r < 0.75) { const sp = L.livingSpouses(c)[0]; if (sp) L.tryForChild(c, sp, rng); }
+        else if (c.realm >= 4) L.takeDisciple(c, rng);
+        else E.meetNew(c, rng);
+      }
+      audit(c, `seed ${seed} age ${c.age}`);
+      if (y % 11 === 5) { c = JSON.parse(JSON.stringify(c)); E.migrateSave(c, rng); audit(c, `seed ${seed} reload at ${c.age}`); }
+    }
+    const heir = L.eligibleHeirs(c)[0];
+    if (heir) { c = L.succeedAsHeir(c, heir, rng); audit(c, `seed ${seed} heir`); }
+  }
+
+  // ---- older saves: copies of non-family bonds fold back into one person ----
+  const rng = new E.RNG(424242);
+  const c = L.bornCharacter(rng, "Unity Legacy", "female", { backgroundKey: "martial" });
+  c.age = 30; c.awakened = true; c.realm = 4;
+  const locals = c.world.npcs.filter(n => n.alive && n.home === c.location && !c.relationships.includes(n));
+  const friend = locals[0], pupil = locals.find(n => n !== friend && n.realm < c.realm) || locals[1];
+  Object.assign(friend, { role: "friend", affinity: 40, met: true }); c.relationships.push(friend); E.linkWorldNpc(c, friend);
+  L.takeDisciple(c, rng, pupil);
+  const saved = JSON.parse(JSON.stringify(c));
+  const fCopy = saved.world.npcs.find(n => n.nid === friend.nid);
+  saved.world.npcs.push({ ...fCopy, bonds: [{ kind: "friend", nid: 9001 }] });            // the friend twice in the world
+  saved.relationships.push({ nid: pupil.nid, name: pupil.name, alive: true, role: "disciple", affinity: 55, kin: "Disciple" });   // the pupil twice in bonds
+  // a pre-fix house roster: a kinsman sharing a relative's name, and twin prodigies
+  const relative = saved.relationships.find(n => n.role === "family" && n.alive);
+  saved.clan.kinsmen[0].name = relative.name;
+  saved.clan.kinsmen.push({ ...saved.clan.kinsmen[1], id: "k_prod_twin" });
+  E.migrateSave(saved, rng);
+  for (const who of [friend, pupil]) {
+    assert(saved.relationships.filter(n => n.nid === who.nid).length === 1 && saved.world.npcs.filter(n => n.nid === who.nid).length === 1,
+      `${who.role} ${who.name} is one record after loading`);
+    assert(saved.world.npcs.includes(saved.relationships.find(n => n.nid === who.nid)), `${who.name}'s bond and world record are the same person`);
+  }
+  assert(saved.world.npcs.find(n => n.nid === friend.nid).bonds.some(b => b.nid === 9001), "a merged friend keeps the copy's bonds");
+  audit(saved, "legacy load");
+  assert(saved.clan.kinsmen[0].name !== relative.name && saved.clan.kinsmen.find(k => k.id === "k_prod_twin").name !== saved.clan.kinsmen[1].name,
+    "namesake kinsmen are renamed so the roster lists distinct people");
+  const again = JSON.parse(JSON.stringify(saved));
+  E.migrateSave(again, rng);
+  assert(again.clan.kinsmen.map(k => k.name).join() === saved.clan.kinsmen.map(k => k.name).join(), "kinsman names are stable once distinct");
+
+  // ---- the name guard itself ----
+  const taken = new Set();
+  const g = new E.RNG(7);
+  const before = E.npcName(new E.RNG(7));
+  assert(E.npcName(g) === before, "without a guard, names roll exactly as before");
+  const crowd = { name: "Crowd", relationships: Array.from({ length: 3000 }, (_, i) => ({ alive: true, name: E.npcName(new E.RNG(i)) })) };
+  for (const n of crowd.relationships) taken.add(n.name);
+  for (let i = 0; i < 200; i++) assert(!taken.has(E.freshNpcName(crowd, new E.RNG(10000 + i))), "a fresh name avoids every living name");
+}
+
 function testBirthSystemOverhaul() {
   // 1. Catalog completeness: 24 destinies, 18 backgrounds, 20 omen imprints, 12 roots, 10 synergies
   assert(D.BIRTH_DESTINIES.length >= 24, `expected >= 24 Innate Destinies, got ${D.BIRTH_DESTINIES.length}`);
@@ -6441,6 +6528,7 @@ try {
   test("the physical Imperial Court persists and its officers wear regalia", testPhysicalPersistentEmpireAndPortraits);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
   test("imperial family, clan and court share one identity: sole People entries, Crown Heir standing, Sovereign Patriarch & succession", testImperialClanIdentity);
+  test("every NPC is one person: no duplicate records after save/load or succession, no living namesakes, distinct clan roster", testEveryNpcIsOnePerson);
   test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
