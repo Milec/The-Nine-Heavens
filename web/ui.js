@@ -6701,9 +6701,9 @@ function renderImperialPavilion(body, c, nob, deedAct, act) {
   body.appendChild(el("div", "section-h", "Imperial Commissions 朝廷差事"));
   for (const m of D.IMPERIAL_COMMISSIONS) {
     const st = E.imperialCommissionStatus(c, m.key);
-    const r = el(st.ok ? "button" : "div", "listrow" + (st.ok ? "" : " disabled"));
+    const r = el("div", "listrow" + (st.ok ? "" : " disabled"));
     r.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)})</div><div class="lr-sub">${st.ok ? `${deedTag("act")} · +${m.favor}+ favour, +${m.mandate} mandate, +${m.stones}+ 💎 — ${escapeHtml(m.blurb)}` : `🔒 ${escapeHtml(st.reason)}`}</div></div>`;
-    if (st.ok) { r.type = "button"; r.onclick = () => deedAct("act", () => E.doImperialCommission(c, m.key, state.rng), "Pavilion"); }
+    if (st.ok) { r.tabIndex = 0; r.setAttribute("role", "button"); r.onclick = () => deedAct("act", () => E.doImperialCommission(c, m.key, state.rng), "Pavilion"); }
     body.appendChild(r);
   }
   body.appendChild(el("div", "section-h", "Dragon-Vein Pool & Imperial Academy 龙池 · 国子监"));
