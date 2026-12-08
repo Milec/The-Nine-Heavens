@@ -5384,15 +5384,15 @@ function rejoinFamilyDenizens(c, pop) {
       continue;
     }
     if (relation.nid === npc.nid) continue;
-    for (const [field, value] of Object.entries(npc))
-      if (relation[field] === undefined && value !== undefined) relation[field] = value;
+    mergeNpcRecord(relation, npc);
     remap.set(npc.nid, relation.nid);
     if (out === pop) out = pop.slice();
     out.splice(out.indexOf(npc), 1);
   }
   if (!remap.size) return out;
+  const people = new Set([...out, ...c.relationships]);
   for (const [from, to] of remap) {
-    for (const n of out) for (const b of n.bonds || []) if (b.nid === from) b.nid = to;
+    for (const n of people) for (const b of n.bonds || []) if (b.nid === from) b.nid = to;
     const empire = c.world.empire;
     if (empire?.offices) for (const k of Object.keys(empire.offices)) if (empire.offices[k] === from) empire.offices[k] = to;
     if (empire?.sitting?.id === from) empire.sitting.id = to;
@@ -5439,12 +5439,9 @@ export function syncUnifiedNpcs(c) {
     if (denizen === relation) continue;
     // Serialized saves duplicate shared objects. Keep world movement and bonds,
     // and restore player-side relationship fields onto the shared record.
-    for (const field of ["home", "bonds", "vendetta", "gatheringVisit", "favor"])
+    for (const field of ["home", "vendetta", "gatheringVisit", "favor"])
       if (denizen[field] !== undefined) relation[field] = denizen[field];
-    // Anything only the world copy recorded (an office, a clan seat…) survives too.
-    for (const [field, value] of Object.entries(denizen))
-      if (relation[field] === undefined && value !== undefined) relation[field] = value;
-    relation.alive = relation.alive && denizen.alive;
+    mergeNpcRecord(relation, denizen);
     pop[slot] = relation;
   }
 }

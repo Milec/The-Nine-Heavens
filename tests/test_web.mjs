@@ -5553,7 +5553,8 @@ function testImperialClanIdentity() {
   worldCopy.courtFavor = 111;                                      // recorded only on the world copy
   legacy.world.npcs.push({ ...worldCopy, bonds: [{ kind: "friend", nid: 4242 }] });   // the same man twice in the world
   legacy.relationships.push({ nid: lf.nid, name: lf.name, alive: true, role: "court", affinity: 10, staleCopy: true });
-  const clone = { ...worldCopy, nid: legacy.world._nid++, nobilityRank: 6, title: "Prince-Regent", mandate: 0, bonds: [], cloneOnly: 7 };
+  const clone = { ...worldCopy, nid: legacy.world._nid++, nobilityRank: 6, title: "Prince-Regent", mandate: 0,
+    bonds: [{ kind: "friend", nid: 4243 }], cloneOnly: 7 };
   legacy.world.npcs.push(clone);                                   // the split a pre-fix load left behind
   const friend = legacy.world.npcs.find(n => n.alive && n.nid !== lf.nid && n.familyId == null && !n.courtOffice);
   (friend.bonds ||= []).push({ kind: "friend", nid: clone.nid });
@@ -5572,6 +5573,7 @@ function testImperialClanIdentity() {
   "the merged father keeps kinship, affinity, family-tree link, office, life and bonds");
   assert(legacy.familyTree.nodes.filter(n => n.id === lf2.familyId).length === 1, "the family tree keeps a single node for the father");
   assert(!legacy.world.npcs.some(n => n.nid === clone.nid) && lf2.cloneOnly === 7 && lf2.nobilityRank === 7 &&
+    lf2.bonds.some(b => b.kind === "friend" && b.nid === 4243) &&
     legacy.world.npcs.find(n => n.nid === friend.nid).bonds.some(b => b.kind === "friend" && b.nid === lf2.nid),
   "a split clone is folded back into the father and bonds to it follow him");
   const keptNamesake = legacy.world.npcs.find(n => n.nid === namesake.nid);
