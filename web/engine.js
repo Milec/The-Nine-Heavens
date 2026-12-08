@@ -910,8 +910,10 @@ export function migrateSave(c, rng = new RNG()) {
   World.ensureWorld(c, rng);
   ensureMarketDemand(c);
   ensureCosmos(c.world);
-  ensurePopulation(c, rng);
+  const legacyCapital = c.world.capitalLocId == null;
   syncUnifiedNpcs(c);
+  ensurePopulation(c, rng);
+  migrateImperialBirth(c, legacyCapital);
   ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
   ensureNobility(c);
@@ -1683,7 +1685,7 @@ export function ensureFamilyTree(c) {
 export function syncFamilyTree(c, additionalRelative = null) {
   const tree = ensureFamilyTree(c);
   tree.dynastyName = (c.nobility?.imperialBlood || ["imperial_heir", "royal"].includes(c.backgroundKey))
-    ? c.world?.dynastyName || `Imperial House of ${tree.surname}` : `House of ${tree.surname}`;
+    ? imperialDynastyName(c) || `Imperial House of ${tree.surname}` : `House of ${tree.surname}`;
   const nodes = new Map(tree.nodes.map(n => [n.id, n]));
   const upsert = (person, generation) => {
     person.familyId ??= `kin-${tree.nextId++}`;
@@ -1755,23 +1757,121 @@ export function setNpcSurname(npc, surname) {
   npc.name = `${surname} ${(parts.length > 1 ? parts.slice(1) : parts).join(" ")}`;
 }
 
+export const getImperialCapital = World.getImperialCapital;
+
 function ensureImperialDynasty(world, rng, c) {
   world.imperialSurname ||= ["imperial_heir", "royal"].includes(c?.backgroundKey)
     ? surnameOf(c) : rng.choice(D.SURNAMES);
-  world.dynastyName ||= `Imperial House of ${world.imperialSurname}`;
+  world.dynastyName = `Imperial House of ${world.imperialSurname}`;
+}
+
+export function imperialDynastyName(c) {
+  if (!c.world) return null;
+  ensureImperialDynasty(c.world, new RNG(hashStr(`imperial-dynasty|${c.name}`)), c);
+  return c.world.dynastyName;
+}
+
+const sameNpc = (a, b) => a === b || (a?.nid != null && a.nid === b?.nid);
+const isImperialKin = npc => npc.role === "family" || npc.married ||
+  ["Father", "Mother", "Brother", "Sister", "Son", "Daughter", "Grandson", "Granddaughter", "Spouse"].includes(npc.kin);
+
+export function imperialPeers(c) {
+  const relations = c.relationships || [];
+  const people = new Map();
+  for (const npc of [...relations, ...(c.world?.npcs || [])]) {
+    if (!npc) continue;
+    const id = npc.nid ?? npc;
+    if (!people.has(id)) people.set(id, npc);
+  }
+  return [...people.values()].filter(n => n.alive && (n.nobilityRank >= 4 || n.imperialBlood || n.geno?.imperialBlood))
+    .sort((a, b) => (b.nobilityRank || 0) - (a.nobilityRank || 0));
+}
+
+function normalizeSovereign(c, population, throneVacant = false) {
+  const relatives = (c.relationships || []).filter(n => n.alive && n.nobilityRank === 7);
+  const peers = (population || []).filter(n => n?.alive && n.nobilityRank === 7);
+  const sovereign = c.nobility?.rank === 7 || throneVacant ? null
+    : relatives.find(isImperialKin) || relatives[0] || peers[0];
+  for (const npc of new Set([...relatives, ...peers])) {
+    if (sameNpc(npc, sovereign)) continue;
+    npc.nobilityRank = 6;
+    npc.title = D.NOBILITY_RANKS[6].name;
+    npc.mandate = 0;
+  }
+  if (sovereign && population) {
+    for (let i = 0; i < population.length; i++) {
+      if (sameNpc(population[i], sovereign)) population[i] = sovereign;
+    }
+  }
+  return sovereign;
+}
+
+export function getSittingSovereign(c) {
+  ensureNobility(c);
+  if (c.nobility.rank === 7) return { isPlayer: true, person: c, kin: "Self" };
+  if (c.world?.throneVacant) return null;
+  if (c.world && !Array.isArray(c.world.npcs)) ensurePopulation(c, new RNG(hashStr(c.name)));
+  const person = normalizeSovereign(c, c.world?.npcs);
+  const relation = person && c.relationships?.find(n => sameNpc(n, person));
+  return person ? { isPlayer: false, person, kin: relation?.kin || null } : null;
+}
+
+export function applyImperialBirthKin(c, npc) {
+  if (!["imperial_heir", "royal"].includes(c.backgroundKey) ||
+      !["Father", "Mother", "Brother", "Sister"].includes(npc.kin)) return;
+  const heir = c.backgroundKey === "imperial_heir";
+  npc.imperialBlood = true;
+  if (npc.geno) npc.geno.imperialBlood = true;
+  setNpcSurname(npc, c.world.imperialSurname);
+  if (heir) npc.home = getImperialCapital(c)?.id ?? npc.home;
+  if (npc.kin === "Father" && heir) {
+    Object.assign(npc, { title: "Imperial Sovereign", nobilityRank: 7, courtFavor: 110, mandate: 70 });
+  } else {
+    if (heir && npc.kin === "Mother") npc.maidenSurname ||= D.SURNAMES.find(name => name !== c.world.imperialSurname);
+    npc.nobilityRank = heir && npc.kin === "Mother" ? 6 : 5;
+    npc.title = npc.kin === "Mother" ? (heir ? "Empress Consort" : "Imperial Consort") : "Imperial Duke";
+  }
+}
+
+function migrateImperialBirth(c, legacy) {
+  if (!legacy) return;
+  const capital = getImperialCapital(c);
+  const isBirthHouse = (c.generation || 1) === 1 && surnameOf(c) === c.world.imperialSurname;
+  if (!isBirthHouse || !["imperial_heir", "royal"].includes(c.backgroundKey)) return;
+  for (const npc of c.relationships || []) {
+    if (npc.kin === "Father" && c.backgroundKey === "imperial_heir" &&
+        (c.nobility?.rank === 7 || c.world.throneVacant || !npc.alive)) continue;
+    const rank = npc.nobilityRank || 0;
+    if (rank === 7) {
+      npc.home = capital?.id ?? npc.home;
+      continue;
+    }
+    if (rank > (npc.kin === "Mother" && c.backgroundKey === "imperial_heir" ? 6 : 5)) continue;
+    applyImperialBirthKin(c, npc);
+  }
+  if (c.backgroundKey !== "imperial_heir" || !capital) return;
+  const sovereign = getSittingSovereign(c);
+  if (sovereign?.kin === "Father") linkWorldNpc(c, sovereign.person);
+  if (c.age === 0) World.placeAtBirthplace(c);
+  c.birthLocId = capital.id;
+  c.birthplace = capital.name;
+  const clan = ensureClan(c);
+  clan.seatLoc = capital.id;
+  clan.name = c.world.dynastyName;
+  if (c.nobility && c.nobility.rank < 7) c.nobility.fiefLocId = capital.id;
 }
 
 function seedNpcHouses(pop, world, rng, c) {
   const locs = world.locations || [];
   ensureImperialDynasty(world, rng, c);
-  const father = c?.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Father");
-  const court = locs.find(l => l.id === world.start && l.type === "city") || locs.find(l => l.type === "city");
+  const sovereign = c && normalizeSovereign(c, pop, world.throneVacant);
+  const court = getImperialCapital(c || { world });
   for (const row of D.NOBILITY_RANKS.slice(1)) {
     const peer = makeWorldNpc(rng, { role: "court", realm: row.minRealm, home: court?.id, age: 30 + row.rank * 8 });
-    if (row.rank >= 6 && row.rank === (c?.nobility?.rank ?? (father ? 6 : 0))) continue;
-    if (row.rank === 7 && father) {
-      father.home = court?.id ?? c.location;
-      pop.push(father);
+    if (row.rank >= 6 && row.rank === c?.nobility?.rank) continue;
+    if (row.rank === 7 && world.throneVacant) continue;
+    if (row.rank === 7 && sovereign) {
+      if (!pop.includes(sovereign)) pop.push(sovereign);
       continue;
     }
     peer.nobilityRank = row.rank;
@@ -1800,6 +1900,7 @@ export function ensurePopulation(c, rng) {
   const world = c.world;
   if (!world) return;
   const legacyDynasty = !world.imperialSurname;
+  getImperialCapital(c);
   ensureImperialDynasty(world, new RNG(hashStr(`imperial-dynasty|${rng.s}`)), c);
   const population = Object.getOwnPropertyDescriptor(world, "npcs");
   if (population?.get) return;
@@ -1814,6 +1915,7 @@ export function ensurePopulation(c, rng) {
         const npcs = generatePopulation(new RNG(seed), world, c);
         setPopulation(npcs);
         ensureNids(world);
+        normalizeSovereign(c, npcs, world.throneVacant);
         return npcs;
       },
       set: setPopulation,
@@ -1822,34 +1924,17 @@ export function ensurePopulation(c, rng) {
   } else {
     ensureNids(world); // Backfill stable IDs when loading a legacy population.
     if (legacyDynasty) {
-      const father = c.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Father");
-      const mother = c.backgroundKey === "imperial_heir" && c.relationships?.find(n => n.kin === "Mother");
-      if (mother) {
-        mother.maidenSurname ||= D.SURNAMES.find(name => name !== world.imperialSurname);
-        mother.title = "Imperial Consort";
-        mother.imperialBlood = true;
-        setNpcSurname(mother, world.imperialSurname);
-      }
-      if (father) {
-        const index = world.npcs.findIndex(n => n.nobilityRank === 7);
-        const sovereign = world.npcs[index];
-        father.nid ??= sovereign?.nid ?? world._nid++;
-        father.home ??= sovereign?.home ?? c.location;
-        father.nobilityRank = 7;
-        father.title = "Imperial Sovereign";
-        father.imperialBlood = true;
-        if (index >= 0) world.npcs[index] = father;
-        else world.npcs.push(father);
-      }
       for (const npc of world.npcs) {
         if (npc.imperialBlood || npc.geno?.imperialBlood) setNpcSurname(npc, world.imperialSurname);
         else if (D.RIVAL_CLAN_BY_KEY[npc.clanKey]) setNpcSurname(npc, D.RIVAL_CLAN_BY_KEY[npc.clanKey].name.split(" ")[1]);
-        if (npc !== father && npc.nobilityRank >= 6 && npc.nobilityRank === c.nobility?.rank) {
+        if (npc.nobilityRank === 6 && c.nobility?.rank === 6) {
           npc.nobilityRank = 5;
           npc.title = D.NOBILITY_RANKS[5].name;
         }
       }
     }
+    const sovereign = normalizeSovereign(c, world.npcs, world.throneVacant);
+    if (sovereign && !world.npcs.includes(sovereign)) linkWorldNpc(c, sovereign);
   }
 }
 // Succeed a fallen denizen: a sect figure is replaced within their own ranks; a
@@ -1885,6 +1970,7 @@ export function agePopulation(c, rng) {
   if (!Array.isArray(pop)) return [];
   ensureNids(c.world);
   const tidings = [];
+  let departedSovereign;
   const linked = new Set((c.relationships || []).map(n => n.nid).filter(nid => nid != null));
   for (let i = 0; i < pop.length; i++) {
     const n = pop[i];
@@ -1906,9 +1992,12 @@ export function agePopulation(c, rng) {
         pop[i] = makeReplacement(rng, n);
         pop[i].nid = c.world._nid++;
         pop[i].favor = 0;
+        if (n.nobilityRank === 7) departedSovereign = n;
       }
     }
   }
+  const succession = resolveImperialSuccession(c, departedSovereign, rng);
+  if (succession) tidings.push(succession);
   crownGeniuses(pop);
   return tidings;
 }
@@ -2080,10 +2169,11 @@ function tickWorldSociety(c, rng, record) {
     seedNpcHouses(world.npcs, world, rng, c);
     ensureNids(world);
   }
+  const sovereign = normalizeSovereign(c, world.npcs, world.throneVacant);
   const living = world.npcs.filter(n => n?.alive);
   const byNid = new Map(living.map(n => [n.nid, n]));
   const heads = new Set(living.filter(n => n.clanKey && n.clanRank === 4).map(n => n.clanKey));
-  let throneOccupied = c.nobility?.rank === 7 || living.some(n => n.nobilityRank === 7);
+  let throneOccupied = !!world.throneVacant || !!sovereign || c.nobility?.rank === 7;
   let regentOccupied = c.nobility?.rank === 6 || living.some(n => n.nobilityRank === 6);
   ensureImperialDynasty(world, rng, c);
   // Leave room for births in established saves and bound the growth of fresh worlds.
@@ -2096,6 +2186,7 @@ function tickWorldSociety(c, rng, record) {
     }
     if (tickNpcCourt(npc, throneOccupied, regentOccupied, world.imperialSurname, record)) {
       if (npc.nobilityRank === 7) {
+        npc.home = getImperialCapital(c)?.id ?? npc.home;
         throneOccupied = true;
         regentOccupied = c.nobility?.rank === 6;
       }
@@ -2133,6 +2224,7 @@ export function simulateSociety(c, rng) {
   world.year = (world.year || 0) + 1;
   const pop = world.npcs;
   const fresh = [];
+  let departedSovereign;
   const record = (kind, text, glyph) => {
     const e = { y: c.age, kind, text, glyph: glyph || "scroll" };
     appendAnnal(c, e);
@@ -2215,6 +2307,7 @@ export function simulateSociety(c, rng) {
     slots.set(successor.nid, slot);
     byNid.set(successor.nid, successor);
     if (successor.home != null) (homes[successor.home] ||= []).push(successor);
+    if (dead.nobilityRank === 7) departedSovereign = dead;
   };
   // A duel between two cultivators. ferocity raises the odds it ends in blood.
   const duel = (a, b, year, ferocity, ctx) => {
@@ -2492,6 +2585,8 @@ export function simulateSociety(c, rng) {
     }
   }
   crownGeniuses(pop);
+  const succession = resolveImperialSuccession(c, departedSovereign, rng);
+  if (succession) fresh.push(world.chronicle.at(-1));
   return fresh;
 }
 // The demonic menace (if any) lairing where the player now stands — the
@@ -2519,6 +2614,7 @@ export function slayDemon(c, demon, rng) {
     replacement.favor = 0;
     pop[idx] = replacement;
   }
+  resolveImperialSuccession(c, demon, rng);
   if (where) where.unrest = Math.max(0, (where.unrest || 0) - 3);
   if (c.world) appendAnnal(c, { y: c.age, kind: "hero", glyph: "lotus",
     text: `${c.name} cut down the demon ${demon.title || demon.name}, and ${where ? where.name : "the realm"} breathes again.` });
@@ -2538,6 +2634,7 @@ export function ascendNpc(c, npc, rng) {
     }
     pop[idx] = successor;
   }
+  resolveImperialSuccession(c, npc, rng);
   if (c.world) appendAnnal(c, { y: c.age, kind: "ascension", glyph: "lotus",
     text: `${npc.name} shattered the mortal sky and ascended to the Nine Heavens.` });
 }
@@ -5151,11 +5248,11 @@ function defaultRivalClans(bgKey) {
 export function ensureClan(c) {
   const surname = (c.name || "Lin").split(/\s+/)[0];
   if (!c.clan) {
-    const seatId = c.backgroundKey === "imperial_heir" ? c.world?.start : c.birthLocId;
+    const seatId = c.backgroundKey === "imperial_heir" ? getImperialCapital(c)?.id : c.birthLocId;
     const seat = (seatId != null ? World.locById(c, seatId) : null) || c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
     const start = D.CLAN_BG_STARTS[c.backgroundKey] || { standing: 0, wealth: 0, hallTier: 0 };
     c.clan = {
-      name: `${surname} Clan`,
+      name: c.backgroundKey === "imperial_heir" ? `Imperial House of ${surname}` : `${surname} Clan`,
       seatLoc: seat?.id ?? c.location,
       standing: start.standing,
       wealth: start.wealth,
@@ -5305,7 +5402,7 @@ export function promoteClanRank(c) {
 /* ------------------------ nobility & the Imperial Court ------------------- */
 function defaultNobility() {
   return { rank: 0, imperialBlood: false, formerNoble: false, fiefLocId: null, courtFavor: 0, mandate: 0,
-    lastCourtAge: -99, lastTaxAge: -99, lastDecreeAge: -99, taxMode: "standard" };
+    lastCourtAge: -99, lastAudienceAge: -99, lastTaxAge: -99, lastDecreeAge: -99, taxMode: "standard" };
 }
 function pickFiefLoc(c, prefer = null) {
   const locs = c.world?.locations || [];
@@ -5320,7 +5417,7 @@ function birthNobility(c) {
   const n = defaultNobility();
   if (c.backgroundKey === "imperial_heir") {
     return { ...n, imperialBlood: true, rank: 6, courtFavor: 110, mandate: 55,
-      fiefLocId: pickFiefLoc(c, c.world?.start) };
+      fiefLocId: getImperialCapital(c)?.id ?? pickFiefLoc(c) };
   }
   if (c.backgroundKey === "royal") Object.assign(n, { imperialBlood: true, rank: 2, courtFavor: 35, mandate: 20 });
   else if (c.backgroundKey === "noble") Object.assign(n, { rank: 1, courtFavor: 15 });
@@ -5343,6 +5440,15 @@ export function ensureNobility(c) {
   n.formerNoble = !!n.formerNoble;
   if (!D.FIEF_TAX_MODES[n.taxMode]) n.taxMode = "standard";
   if (n.rank >= 1 && n.fiefLocId == null && c.world) n.fiefLocId = pickFiefLoc(c, c.birthLocId);
+  if (c.statePreceptor) {
+    if (n.rank === 7) c.statePreceptor = null;
+    else {
+      const capital = getImperialCapital(c);
+      if (capital) c.statePreceptor.locId = capital.id;
+    }
+  }
+  const world = Object.getOwnPropertyDescriptor(c, "world")?.value;
+  normalizeSovereign(c, world && Object.getOwnPropertyDescriptor(world, "npcs")?.value, world?.throneVacant);
   return n;
 }
 export const nobilityRankName = c => D.NOBILITY_RANKS[ensureNobility(c).rank]?.name || "Commoner";
@@ -5372,6 +5478,16 @@ export function attendImperialCourt(c, rng = new RNG()) {
   if (n.lastCourtAge === c.age) return celestialResult(false, "You have already attended the Imperial Court this year.");
   n.lastCourtAge = c.age;
   const mm = mandateMult(c);
+  if (n.rank === 7) {
+    const mandate = Math.round(6 * mm), stones = 40;
+    n.mandate = clamp(n.mandate + mandate, 0, 100);
+    c.spiritStones += stones;
+    creditClan(ensureClan(c), 5);
+    return celestialResult(true, `You hold Imperial Court (临朝听政), hearing petitions from the Dragon Throne (+${mandate} mandate, +${stones} spirit stones, +5 clan standing).`, { mandate, stones });
+  }
+  const sovereign = getSittingSovereign(c);
+  const kin = sovereign?.person && isImperialKin(sovereign.person);
+  if (kin) adjustImperialAffinity(sovereign.person, 3);
   let favor = rng.randint(4, 9) + Math.floor((c.charm || 0) / 40) + n.rank + (n.imperialBlood ? 3 : 0) + (c.statePreceptor ? 4 : 0) + Math.floor((c.realm || 0) / 2);
   favor = Math.round(favor * mm);
   const mandate = Math.round((1 + Math.floor(n.rank / 2)) * mm);
@@ -5379,7 +5495,49 @@ export function attendImperialCourt(c, rng = new RNG()) {
   n.mandate = clamp(n.mandate + mandate, 0, 100);
   const intrigue = rng.random() < 0.18;
   if (intrigue) n.courtFavor = clamp(n.courtFavor - 5, 0, 200);
-  return celestialResult(true, `You bow before the Dragon Throne among the ${D.NOBILITY_RANKS[n.rank].name === "Commoner" ? "assembled officials" : "peers of the realm"} (+${favor} court favour, +${mandate} mandate${intrigue ? "; a rival minister's whispers cost you 5 favour" : ""}).`, { favor, mandate });
+  const greeting = sovereign ? "You bow before the Dragon Throne" : "You attend the court of the vacant Dragon Throne";
+  return celestialResult(true, `${greeting} among the ${D.NOBILITY_RANKS[n.rank].name === "Commoner" ? "assembled officials" : "peers of the realm"} (+${favor} court favour, +${mandate} mandate${intrigue ? "; a rival minister's whispers cost you 5 favour" : ""}).${kin ? ` ${sovereign.person.name}, your ${sovereign.kin || "spouse"}, greets you warmly (+3 affinity).` : ""}`, { favor, mandate });
+}
+
+function adjustImperialAffinity(npc, amount) {
+  npc.affinity = clamp((npc.affinity || 0) + amount, -100, 100);
+}
+
+export function canSeekImperialAudience(c, npc) {
+  return !!(c.alive && npc?.alive && npc.nobilityRank === 7 && c.nobility?.rank !== 7 &&
+    c.age >= D.COURT_MIN_AGE && c.nobility?.lastAudienceAge !== c.age &&
+    sameNpc(getSittingSovereign(c)?.person, npc));
+}
+
+export function seekImperialAudience(c, npc) {
+  if (!canSeekImperialAudience(c, npc))
+    return celestialResult(false, "A private audience requires a living Sovereign, coming of court age, and an unused audience this year.");
+  const n = ensureNobility(c);
+  const sovereign = getSittingSovereign(c).person;
+  n.lastAudienceAge = c.age;
+  n.courtFavor = clamp(n.courtFavor + 8, 0, 200);
+  n.mandate = clamp(n.mandate + 3, 0, 100);
+  adjustImperialAffinity(sovereign, 5);
+  return celestialResult(true, `${sovereign.name} receives you in private (+8 court favour, +3 mandate, +5 affinity).`);
+}
+
+export function canBestowPeerage(c, npc) {
+  const age = npc?.born != null ? c.age - npc.born : npc?.age;
+  return !!(c.alive && c.nobility?.rank === 7 && npc?.alive && age >= 16 &&
+    (npc.nobilityRank || 0) < (isImperialKin(npc) ? 6 : 5));
+}
+
+export function bestowPeerage(c, npc) {
+  if (!canBestowPeerage(c, npc))
+    return celestialResult(false, "Only the Sovereign may enfeoff a living adult below their peerage limit.");
+  const n = ensureNobility(c);
+  const rank = (npc.nobilityRank || 0) + 1;
+  npc.nobilityRank = rank;
+  npc.title = D.NOBILITY_RANKS[rank].name;
+  adjustImperialAffinity(npc, 8);
+  n.mandate = clamp(n.mandate + 2, 0, 100);
+  syncFamilyTree(c);
+  return celestialResult(true, `You raise ${npc.name} to ${npc.title} (+8 affinity, +2 mandate).`, { rank });
 }
 export function petitionPeerage(c) {
   const n = ensureNobility(c);
@@ -5455,7 +5613,7 @@ export function issueImperialDecree(c, key) {
   const n = ensureNobility(c);
   const dec = D.IMPERIAL_DECREE_BY_KEY[key];
   if (!dec) return celestialResult(false, "Unknown decree.");
-  if (!c.alive || (c.age || 0) < D.COURT_MIN_AGE) return celestialResult(false, "too young to put your seal to a decree.");
+  if (!c.alive || (c.age || 0) < D.COURT_MIN_AGE) return celestialResult(false, "You must be alive and of court age to put your seal to a decree.");
   if (n.rank < dec.minRank) return celestialResult(false, `${dec.name} requires the rank of ${D.NOBILITY_RANKS[dec.minRank].name}.`);
   if (c.age - (n.lastDecreeAge ?? -99) < dec.cooldown) return celestialResult(false, `Your chancery may issue another decree in ${dec.cooldown - (c.age - n.lastDecreeAge)} year(s).`);
   if (dec.stones < 0 && c.spiritStones < -dec.stones) return celestialResult(false, `${dec.name} costs ${-dec.stones} spirit stones.`);
@@ -5469,40 +5627,105 @@ export function issueImperialDecree(c, key) {
   if (dec.insight) c.daoInsight = (c.daoInsight || 0) + dec.insight;
   if (dec.clanStanding && c.clan) creditClan(ensureClan(c), dec.clanStanding);
   const fief = World.locById(c, n.fiefLocId);
-  if (fief && dec.unrest) World.shiftUnrest(fief, dec.unrest);
-  return celestialResult(true, `✦ By your seal, ${dec.name} (${dec.cn}) is proclaimed across the realm.`, { decree: dec.key });
+  for (const loc of new Set([getImperialCapital(c), fief])) {
+    if (!loc) continue;
+    World.shiftUnrest(loc, dec.unrest);
+    World.shiftProsperity(loc, -Math.round(dec.unrest / 2));
+  }
+  const text = `✦ By your seal, ${dec.name} (${dec.cn}) is proclaimed across the realm.`;
+  if (c.world) appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  return celestialResult(true, text, { decree: dec.key });
 }
+function hasSuccessionClaim(c) {
+  return c.nobility?.rank === 6 || ["imperial_heir", "royal"].includes(c.backgroundKey);
+}
+
+export function resolveImperialSuccession(c, departed, rng = new RNG()) {
+  if (departed?.alive || departed?.nobilityRank !== 7 || c.nobility?.rank === 7) return null;
+  const world = c.world;
+  if (!world || world.throneVacant || normalizeSovereign(c, Object.getOwnPropertyDescriptor(world, "npcs")?.value)) return null;
+  // Reserve the seat before reading a lazily generated population.
+  world.throneVacant = true;
+  ensurePopulation(c, rng);
+  const capital = getImperialCapital(c);
+  let text;
+  if (c.alive && hasSuccessionClaim(c)) {
+    text = `${departed.name} has left the Dragon Throne vacant. The Imperial Court calls you to claim the succession.`;
+  } else {
+    let successor = imperialPeers(c).find(n => n.imperialBlood || n.geno?.imperialBlood);
+    if (!successor) {
+      successor = makeWorldNpc(rng, { role: "court", realm: 6, home: capital?.id, age: 30 });
+      ensureNids(world);
+      successor.nid = world._nid++;
+      world.npcs.push(successor);
+    }
+    Object.assign(successor, { nobilityRank: 7, title: "Imperial Sovereign", imperialBlood: true, home: capital?.id, mandate: 70 });
+    if (successor.geno) successor.geno.imperialBlood = true;
+    setNpcSurname(successor, world.imperialSurname);
+    world.throneVacant = false;
+    syncFamilyTree(c);
+    text = `${successor.name} succeeds ${departed.name} upon the Dragon Throne.`;
+  }
+  appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  return text;
+}
+
 export function dragonThroneStatus(c) {
   const n = ensureNobility(c);
+  const succession = c.world?.throneVacant && hasSuccessionClaim(c);
+  const realm = succession ? 2 : D.NOBILITY_RANKS[7].minRealm;
+  const age = succession ? 16 : D.NOBILITY_RANKS[7].minAge;
+  const favor = succession ? 40 : 80;
+  const mandate = succession ? 50 : n.imperialBlood ? 70 : 95;
   const reqs = [
-    { label: "Prince-Regent rank", ok: n.rank >= 6 },
-    { label: `${D.REALMS[D.NOBILITY_RANKS[7].minRealm][0]} cultivation`, ok: (c.realm || 0) >= D.NOBILITY_RANKS[7].minRealm },
-    { label: `age ${D.NOBILITY_RANKS[7].minAge}`, ok: (c.age || 0) >= D.NOBILITY_RANKS[7].minAge },
-    { label: "80 court favour", ok: n.courtFavor >= 80 },
-    { label: n.imperialBlood ? "70 mandate" : "95 mandate (no imperial blood)", ok: n.mandate >= (n.imperialBlood ? 70 : 95) },
+    { label: succession ? "right of succession" : "Prince-Regent rank", ok: succession || n.rank >= 6 },
+    { label: `${D.REALMS[realm][0]} cultivation`, ok: (c.realm || 0) >= realm },
+    { label: `age ${age}`, ok: (c.age || 0) >= age },
+    { label: `${favor} court favour`, ok: n.courtFavor >= favor },
+    { label: `${mandate} mandate`, ok: n.mandate >= mandate },
   ];
-  return { ready: n.rank < 7 && reqs.every(r => r.ok), reqs };
+  return { ready: !!c.alive && n.rank < 7 && reqs.every(r => r.ok), reqs };
 }
 export function claimDragonThrone(c) {
   const n = ensureNobility(c);
   if (n.rank >= 7) return celestialResult(false, "You already sit upon the Dragon Throne.");
   const st = dragonThroneStatus(c);
   if (!st.ready) return celestialResult(false, `The Dragon Throne is beyond your reach: needs ${st.reqs.filter(r => !r.ok).map(r => r.label).join(", ")}.`);
-  n.rank = 7;
-  for (const peer of c.world?.npcs || []) {
-    if (!peer.alive || peer.nobilityRank !== 7) continue;
-    peer.nobilityRank = 6;
-    peer.title = D.NOBILITY_RANKS[6].name;
-    peer.mandate = 0;
-    appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text: `${peer.name} yielded the Dragon Throne to ${c.name}.` });
+  const former = getSittingSovereign(c)?.person;
+  const surname = surnameOf(c);
+  if (former) {
+    former.nobilityRank = 6;
+    former.title = isImperialKin(former) && surnameOf(former) === surname
+      ? "Grand Retired Sovereign (太上皇)" : D.NOBILITY_RANKS[6].name;
+    former.mandate = 0;
+    appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text: `${former.name} yielded the Dragon Throne to ${c.name}.` });
   }
-  n.courtFavor -= 60;
+  n.rank = 7;
+  n.courtFavor = Math.max(0, n.courtFavor - 60);
   n.mandate = clamp(n.mandate + 10, 0, 100);
   c.reputation += 60;
-  if (!n.imperialBlood) c.karma -= 10;   // a usurper's crown sits uneasily
+  if (!n.imperialBlood) c.karma -= 10;
   n.imperialBlood = true;
+  c.statePreceptor = null;
+  if (c.world) {
+    c.world.throneVacant = false;
+    c.world.imperialSurname = surname;
+    imperialDynastyName(c);
+  }
+  const clan = ensureClan(c);
+  clan.name = `Imperial House of ${surname}`;
+  creditClan(clan, 100);
+  if (c.age >= 16) clan.memberRank = Math.max(clan.memberRank, 4);
+  for (const npc of c.relationships || []) {
+    if (!npc.married && !["Son", "Daughter"].includes(npc.kin)) continue;
+    npc.imperialBlood = true;
+    if (npc.geno) npc.geno.imperialBlood = true;
+  }
+  syncFamilyTree(c);
   if (!c.titles.includes("Imperial Sovereign")) c.titles.push("Imperial Sovereign");
-  return celestialResult(true, `✦ The Nine Dragon Seal is pressed into your palm — you ascend the Dragon Throne as Imperial Sovereign (天子)! The dynasty's Dragon Qi roars through your meridians.`, { rank: 7 });
+  const text = "✦ The Nine Dragon Seal is pressed into your palm — you ascend the Dragon Throne as Imperial Sovereign (天子)! The dynasty's Dragon Qi roars through your meridians.";
+  if (c.world) appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  return celestialResult(true, text, { rank: 7 });
 }
 // Yearly: the fief pays its levy automatically, favour fades a little without
 // attendance, and a high mandate steadies the realm.
@@ -5916,17 +6139,18 @@ export function tickClan(c, rng = new RNG()) {
   return msgs;
 }
 
-export function acceptStatePreceptor(c, preferredLocId = null) {
+export function acceptStatePreceptor(c) {
+  const nob = ensureNobility(c);
+  if (nob.rank === 7) return ["The Imperial Sovereign cannot serve as State Preceptor."];
   if (c.statePreceptor) return ["You already serve as a State Preceptor."];
   if (c.realm < 4) return ["A mortal court seeks a Golden Core+ cultivator as State Preceptor (国师)."];
-  const cur = preferredLocId != null ? World.locById(c, preferredLocId) : World.currentLoc(c);
-  const loc = (cur && World.typeOf(cur).settle) ? cur
-    : (c.world?.locations?.find(l => l.type === "city") || c.world?.locations?.find(l => World.typeOf(l).settle) || null);
+  const loc = getImperialCapital(c);
   if (!loc) return ["No mortal settlement stands ready to offer a State Preceptor's seal."];
   c.statePreceptor = { locId: loc.id, since: c.age };
   ensureClan(c);
-  const nob = ensureNobility(c);
   nob.courtFavor = clamp(nob.courtFavor + 20, 0, 200);
+  const sovereign = getSittingSovereign(c);
+  if (sovereign) adjustImperialAffinity(sovereign.person, 15);
   return [`✦ You accept the jade seal of State Preceptor (国师) in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
 }
 
