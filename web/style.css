@@ -436,6 +436,40 @@ body {
 .wm-node.has-demon { box-shadow: 0 0 0 2px #c84c5c, 0 0 12px rgba(200,76,92,.58); z-index: 4; animation: wm-omen 2.4s ease-in-out infinite; }
 .wm-node.at-war { box-shadow: 0 0 0 2px #e0914c, 0 0 10px rgba(224,145,76,.48); z-index: 4; }
 .wm-node.here.has-demon, .wm-node.here.at-war { box-shadow: 0 0 0 2.5px var(--accent), 0 0 13px rgba(224,116,108,.6); }
+.wm-node.wm-capital {
+  color: #ffe4a1;
+  border-color: #e8bf62;
+  box-shadow: 0 0 0 3px #e8bf6255, 0 0 14px #e8bf6277;
+  z-index: 6;
+}
+.wm-court-badge {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #231b10;
+  color: #ffe4a1;
+  font-size: .64rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.wm-fief:not(.wm-capital) .wm-court-badge { background: #12312c; color: #b4ebd6; }
+.imperial-journey {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--gold);
+  border-radius: var(--r);
+}
+.imperial-office {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.imperial-office .imperial-office-portrait { width: 52px; height: 52px; flex: none; }
 .wm-node.wm-dim {
   opacity: .22;
   filter: saturate(.35);
@@ -2082,6 +2116,10 @@ body::after {
 .dyn-portrait.pt-compact.pt-align-saintly { color: rgba(246,216,136,.85); }
 .dyn-portrait.pt-compact.pt-align-demonic { color: rgba(226,68,104,.88); }
 .dyn-portrait.pt-compact.pt-wounded       { color: rgba(224,72,78,.88); }
+
+.dyn-portrait.pt-imperial.pt-imperial::after {
+  box-shadow: inset 0 0 0 1.5px #e8bf62, inset 0 0 14px #e8bf6266;
+}
 
 /* Character Sheet Living Visage Hero Card */
 .sheet-visage {

@@ -174,6 +174,7 @@ function testCrossSystemIntegrationPolish() {
     const key = D.IMPERIAL_METHOD_KEY, m = D.CULTIVATION_METHOD_BY_KEY[key];
     assert(m && m.imperial && m.tier >= 4, "the dynasty's Imperial Dragon canon is a Heaven+ tier method");
     const royal = mk(520, { bg: "royal", realm: 3, age: 20 });
+    royal.location = E.getImperialCapital(royal).id;
     const nob = E.ensureNobility(royal);
     assert(nob.imperialBlood && nob.rank === 2, "royal birth: Viscount with Imperial Blood");
     assert(!E.marketMethods(royal).some(o => o.key === key), "the imperial canon is never sold on the open market");
@@ -183,7 +184,7 @@ function testCrossSystemIntegrationPolish() {
     const res = E.claimImperialMethod(royal);
     assert(res.ok && royal.cultivationMethods.includes(key) && nob.courtFavor === 100 - D.IMPERIAL_METHOD_COST, "Imperial-Blood Viscount claims the canon for court favour");
     assert(!E.claimImperialMethod(royal).ok, "the canon cannot be claimed twice");
-    const commoner = mk(521, { realm: 3, age: 20 }); const cn = E.ensureNobility(commoner); cn.rank = 2; cn.courtFavor = 100;
+    const commoner = mk(521, { realm: 3, age: 20 }); const cn = E.ensureNobility(commoner); commoner.location = E.getImperialCapital(commoner).id; cn.rank = 2; cn.courtFavor = 100;
     assert(!E.claimImperialMethod(commoner).ok, "a Viscount without Imperial Blood is refused");
     cn.rank = 3;
     assert(E.claimImperialMethod(commoner).ok, "an Earl may claim the canon");
@@ -2207,7 +2208,7 @@ function testDynamicPortraits() {
   c.sectKey = "heavensword";
   assert(Assets.describePlayerPortrait(c).face === "sword", "heavensword -> sword face");
   c.sectKey = null; c.backgroundKey = "royal";
-  assert(Assets.describePlayerPortrait(c).face === "noble", "royal -> noble face");
+  assert(["noble", "astral", "peerless", "companion"].includes(Assets.describePlayerPortrait(c).face), "royal background uses a formal court portrait");
   c.backgroundKey = "corsair";
   assert(Assets.describePlayerPortrait(c).face === "rogue", "corsair -> rogue face");
   c.backgroundKey = "peasant";
@@ -4274,6 +4275,8 @@ function testWorldSystemsOverhaul() {
   assert(commoner.nobility.rank === 0 && !commoner.nobility.imperialBlood, "peasant: a plain commoner");
   const mandateRoyal = L.bornCharacter(new E.RNG(200010), "Long Xuan", "male", { backgroundKey: "royal", destinyKey: "imperial_mandate" });
   assert(mandateRoyal.nobility.courtFavor > royal.nobility.courtFavor && mandateRoyal.nobility.mandate > royal.nobility.mandate, "imperial_mandate lifts favour & mandate by 25%");
+  royal.location = E.getImperialCapital(royal).id;
+  commoner.location = E.getImperialCapital(commoner).id;
   // Court is age-gated.
   royal.age = 10;
   assert(!E.attendImperialCourt(royal, new E.RNG(3)).ok && !E.courtAccess(royal).ok, "the Imperial Court refuses a child under 14");
@@ -4562,7 +4565,7 @@ function testUnifiedImperialSystem() {
     royal.world.chronicle.some(a => a.text.includes("calls you to claim the succession")), "a royal heir receives the succession call");
   E.simulateSociety(royal, rng);
   assert(!E.getSittingSovereign(royal), "world promotions respect a reserved vacancy");
-  Object.assign(royal, { age: 16, realm: 2 });
+  Object.assign(royal, { age: 16, realm: 2, location: E.getImperialCapital(royal).id });
   Object.assign(royal.nobility, { courtFavor: 40, mandate: 50 });
   assert(E.dragonThroneStatus(royal).ready && E.claimDragonThrone(royal).ok &&
     royal.nobility.courtFavor === 0 && !royal.world.throneVacant, "a royal heir may claim the vacant throne at the eased thresholds");
@@ -4585,10 +4588,86 @@ function testUnifiedImperialSystem() {
   const newSurname = commoner.world.imperialSurname === "Han" ? "Chen" : "Han";
   commoner.name = `${newSurname} Ming`;
   commoner.surname = newSurname;
-  Object.assign(commoner, { age: 25, realm: 6 });
+  Object.assign(commoner, { age: 25, realm: 6, location: E.getImperialCapital(commoner).id });
   Object.assign(commoner.nobility, { rank: 6, courtFavor: 100, mandate: 100 });
   assert(E.claimDragonThrone(commoner).ok && commoner.world.imperialSurname === newSurname &&
     E.imperialDynastyName(commoner) === `Imperial House of ${newSurname}`, "a new ruling surname founds a new dynasty");
+}
+
+function testPhysicalPersistentEmpireAndPortraits() {
+  const rng = new E.RNG(26631);
+  const c = L.bornCharacter(rng, "Zhao Liang", "male", { backgroundKey: "noble" });
+  const capital = E.getImperialCapital(c);
+  const empire = E.ensureEmpire(c, rng);
+  const firstRuler = E.getSittingSovereign(c).person;
+  const firstReign = empire.reignYears, initialTreasury = empire.treasury;
+  assert(empire.capitalLocId === capital.id && empire.sovereignCount === 1 &&
+    empire.offices.sovereign === firstRuler.nid, "the map capital and sitting emperor are bound to the empire");
+  for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
+    const holder = E.npcByNid(c, empire.offices[office]);
+    assert(holder?.courtOffice === office && holder.role === "court" && holder.title === title &&
+      holder.home === capital.id, `${title} lives at the capital`);
+  }
+
+  const formerCensor = E.npcByNid(c, empire.offices.censor);
+  formerCensor.alive = false;
+  L.ageUp(c, rng);
+  assert(empire.reignYears === firstReign + 1 && empire.treasury > initialTreasury &&
+    E.npcByNid(c, empire.offices.censor) && empire.offices.censor !== formerCensor.nid,
+    "the year advances the reign, collects taxes and fills a dead official's seat");
+
+  Object.assign(c, { age: 31, realm: 6, awakened: true, spiritStones: 2000 });
+  Object.assign(c.nobility, { rank: 6, mandate: 100, courtFavor: 200 });
+  c.location = capital.links[0];
+  for (const action of [E.attendImperialCourt, E.petitionPeerage, E.claimImperialMethod, E.claimDragonThrone,
+    ch => E.imperialTreasuryAction(ch, "stipend")]) {
+    const result = action(c);
+    assert(!result.ok && result.messages.join().includes(capital.name), "Palace actions direct travelers to the Capital");
+  }
+  assert(E.collectFiefTax(c).ok && E.issueImperialDecree(c, "grain_relief").ok &&
+    empire.edicts.at(-1).issuer === c.name, "stewards and couriers operate remotely and the edict enters the chronicle");
+
+  const reload = JSON.parse(JSON.stringify(c));
+  E.migrateSave(reload, rng);
+  assert(JSON.stringify(reload.world.empire) === JSON.stringify(empire), "save migration preserves the empire");
+  const heir = L.succeedAsHeir(c, { name: "Zhao He", sex: "male", born: 0 }, rng);
+  const inherited = heir.world.empire;
+  for (const key of ["dynastyName", "surname", "sovereignCount", "reignYears", "treasury", "stability"]) {
+    assert(inherited[key] === empire[key], `${key} survives heir succession`);
+  }
+  assert(inherited.capitalLocId === E.getImperialCapital(heir).id &&
+    E.getSittingSovereign(heir).person.name === firstRuler.name &&
+    inherited.edicts[0].key === empire.edicts[0].key && inherited.edicts !== empire.edicts, "heir succession rebinds the capital and preserves court history");
+
+  c.location = capital.id;
+  c.nobility.mandate = 100;
+  assert(E.claimDragonThrone(c).ok && empire.offices.sovereign === "player" &&
+    empire.pastSovereigns.at(-1).name === firstRuler.name && empire.pastSovereigns.at(-1).fate === "usurpation",
+    "enthronement archives the former ruler and opens a new reign");
+  const treasury = empire.treasury, stones = c.spiritStones;
+  assert(E.imperialTreasuryAction(c, "stipend").ok && !E.imperialTreasuryAction(c, "stipend").ok &&
+    c.spiritStones === stones + 120 && empire.treasury === treasury - 120, "the ruler receives one treasury stipend a year");
+  empire.stability = 60;
+  capital.unrest = 25;
+  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 220 &&
+    empire.stability === 72 && capital.unrest === 15, "treasury relief raises stability and cuts urban unrest");
+  const regent = E.npcByNid(heir, inherited.offices.sovereign);
+  E.ascendNpc(heir, regent, rng);
+  assert(inherited.pastSovereigns.at(-1)?.fate === "death", "a departed ruler is added to the chronicle");
+
+  const styles = ["noble", "sectmaster", "astral", "peerless", "companion"];
+  for (const subject of [...c.world.npcs.filter(n => n.role === "court"),
+    { nobilityRank: 1 }, { imperialBlood: true }, { backgroundKey: "royal" },
+    { backgroundKey: "noble" }, { courtOffice: "censor" }, { title: "Imperial Consort" }]) {
+    const desc = Assets.describePortrait({ ...subject, demonic: true, charm: 0, appearanceKey: "hideous" });
+    assert(styles.includes(desc.face), `court portraits remain formal even for harsh looks: ${desc.face}`);
+  }
+  for (const subject of [{ nobility: { rank: 7 } }, { courtOffice: "sovereign" }, { title: "Empress" }]) {
+    const desc = Assets.describePortrait({ ...subject, age: 10, demonic: true });
+    assert(desc.face === "sectmaster" && desc.imperial &&
+      Assets.renderDynamicPortrait(desc).includes("pt-imperial"), "the Sovereign always has regalia and a gold rim");
+    assert(Assets.describePortrait({ ...subject, ascended: true }).face === "immortal", "ascended rulers wear immortal regalia");
+  }
 }
 
 function testFamilyTreeAndCeilingGuidance() {
@@ -5527,6 +5606,7 @@ function testNpcFullSystemsSimulation() {
   c.age = 32;
   c.realm = 6;
   Object.assign(E.ensureNobility(c), { rank: 6, imperialBlood: true, mandate: 80, courtFavor: 100 });
+  c.location = E.getImperialCapital(c).id;
   assert(E.claimDragonThrone(c).ok && sovereign.nobilityRank === 6 && !pop.some(n => n.nobilityRank === 7), "claiming the throne deposes the NPC sovereign");
 
   const parents = [
@@ -5639,6 +5719,7 @@ try {
   test("Grand Codex indexes the catalogs and guides with searchable links and live hints", testGrandCodexWiki);
   test("polish pass: icon/glossary/sw asset integrity, live HUD chips, keyboard accessibility, overlay cleanup & mobile responsive CSS", testPolishInvariants);
   test("Imperial dynasty, capital, court, reign and succession share state", testUnifiedImperialSystem);
+  test("the physical Imperial Court persists and its officers wear regalia", testPhysicalPersistentEmpireAndPortraits);
   test("Imperial Heir inherits the Sovereign Dynasty kit with age and realm gates", testImperialHeirStanding);
   test("birth system overhaul: 24 destinies, 18 origin profiles, 20 omen imprints, natal star resonance, 10 synergies & full cross-system wiring", testBirthSystemOverhaul);
   test("world systems overhaul: clan rank gating, nobility & Imperial Court, child genetics, mortal-majority world, weapon-gated arts & social age gating", testWorldSystemsOverhaul);

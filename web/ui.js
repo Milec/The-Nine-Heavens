@@ -1428,7 +1428,7 @@ function openPeople(filter = "All") {
     const all = c.relationships.filter(n => n.alive);
     // Backfill cultivator profiles (root, realm, age…) so every row can show them.
     all.forEach(n => { if (n.kin !== "Son" && n.kin !== "Daughter") E.ensureNpcProfile(n, state.rng); });
-    const family = all.filter(n => n.role === "family" && n.kin !== "Son" && n.kin !== "Daughter");
+    const family = all.filter(n => (n.beforeCourt?.role || n.role) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
     const loves = all.filter(n => n.role === "companion").sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
     const kids = all.filter(n => n.kin === "Son" || n.kin === "Daughter");
     const bonds = all.filter(n => n.role !== "family" && n.role !== "companion");
@@ -3431,7 +3431,9 @@ const loc2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 function openWorldMap() {
   const c = state.c;
   if (!c.world) W.ensureWorld(c, state.rng);
-  E.ensurePopulation(c, state.rng);
+  const empire = E.ensureEmpire(c);
+  const capitalId = empire.capitalLocId;
+  const fiefId = E.ensureNobility(c).fiefLocId;
   openOverlay("The Realm 寰宇", body => {
     const locs = c.world.locations, here = W.currentLoc(c);
     const isDense = locs.length > 22;
@@ -3545,6 +3547,8 @@ function openWorldMap() {
       const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && isAbode);
       const cls = [
         "wm-node",
+        loc.id === capitalId ? "wm-capital" : "",
+        loc.id === fiefId ? "wm-fief" : "",
         `biome-${biomeIdx(loc.biome)}`,
         isHere ? "here" : "",
         isDest ? "dest" : "",
@@ -3571,8 +3575,16 @@ function openWorldMap() {
       else if (hasGathering) badges += `<span class="wm-badge wm-badge-gathering" aria-hidden="true">✦</span>`;
       else if (hasLandmark) badges += `<span class="wm-badge wm-badge-landmark" aria-hidden="true">◈</span>`;
       else if (hasEcho) badges += `<span class="wm-badge wm-badge-echo" aria-hidden="true">◈</span>`;
-      node.innerHTML = icon(W.typeOf(loc).icon, { size: nodeIconSize }) + badges;
+      const pin = loc.id === capitalId
+        ? '<svg class="wm-crown" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="m3 7 5 4 4-7 4 7 5-4-2 12H5Z" fill="currentColor"/></svg>'
+        : icon(W.typeOf(loc).icon, { size: nodeIconSize });
+      if (loc.id === capitalId || loc.id === fiefId) {
+        badges += `<span class="wm-court-badge">${[loc.id === capitalId ? "帝都" : "", loc.id === fiefId ? "封地" : ""].filter(Boolean).join(" · ")}</span>`;
+      }
+      node.innerHTML = pin + badges;
       const ariaExtra = [
+        loc.id === capitalId ? "Imperial Capital" : "",
+        loc.id === fiefId ? "your fief" : "",
         isHere ? "current location" : "",
         isDest ? "active destination" : "",
         isAbode ? "your abode" : "",
@@ -3715,6 +3727,8 @@ function openWorldMap() {
         const trait = loc.trait ? locTraitMeta(loc.trait) : null;
         const nHere = denizenCounts.get(loc.id) || 0;
         const tags = [W.typeOf(loc).label,
+          loc.id === capitalId ? "Imperial Capital 帝都" : null,
+          loc.id === fiefId ? "Your Fief 封地" : null,
           loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
           trait ? "✦ " + trait.label : null,
           c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
@@ -6637,9 +6651,59 @@ function openNobilityCourt(tab = "Court") {
   const fief = nob.fiefLocId != null ? W.locById(c, nob.fiefLocId) : null;
   const acc = E.courtAccess(c);
   const dq = E.nobilityDragonQiBonus(c);
+  const empire = E.ensureEmpire(c);
+  const capital = E.getImperialCapital(c);
+  const atCapital = E.atImperialCapital(c);
+  const inspectPeer = (peer, back = () => openNobilityCourt(tab)) => c.relationships.includes(peer)
+    ? openPerson(peer, back) : openDenizen(peer, back);
   const act = (fn, back = tab) => { const r = fn(); logMessages(r); toast(r); renderProfile(); save(); openNobilityCourt(back); };
   openOverlay("Imperial Court 朝堂", body => {
-    segments(body, "Imperial Court", ["Court", "Fief", "Decrees"], tab, openNobilityCourt);
+    segments(body, "Imperial Court", ["Court", "Offices", "Fief", "Decrees", "Chronicle"], tab, openNobilityCourt);
+    if (empire) body.appendChild(infoRows([
+      ["Reign Year", empire.offices.sovereign != null ? empire.reignYears + 1 : "Vacant"],
+      ["Stability", `${empire.stability}/100`],
+      ["Treasury", `${empire.treasury} 💎`],
+      ["Sovereign #", empire.sovereignCount],
+    ]));
+    if (!atCapital && capital) {
+      const hops = W.path(c, c.location, capital.id)?.length - 1;
+      const callout = el("div", "imperial-journey");
+      callout.appendChild(el("p", "note", `Palace audiences take place at <b>${escapeHtml(capital.name)}</b>${hops > 0 ? ` · ${hops} road hop${hops === 1 ? "" : "s"} away` : ""}.`));
+      const travel = leafGrid(callout);
+      travel.mk("Journey to Imperial Capital 前往帝都", c.age < AGE_MIN.travel ? `from age ${AGE_MIN.travel}` : `${E.travelDeeds(c, capital.id)} action deeds`,
+        () => travelTo(capital.id), { full: true, disabled: c.age < AGE_MIN.travel || !(hops > 0) });
+      body.appendChild(callout);
+    }
+    if (tab === "Offices") {
+      for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
+        const id = empire?.offices[office];
+        const person = id === "player" ? c : id != null ? E.npcByNid(c, id) : null;
+        const row = el(person ? "button" : "div", "listrow imperial-office");
+        if (person) {
+          const portrait = person === c ? describePlayerPortrait(c) : describePortrait(person);
+          row.innerHTML = renderDynamicPortrait(portrait, person.name, "imperial-office-portrait", { compact: true });
+          row.onclick = person === c ? () => openSheet(() => openNobilityCourt(tab)) : () => inspectPeer(person);
+        }
+        row.insertAdjacentHTML("beforeend", `<div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(person?.name || "Vacant")}</div></div>`);
+        body.appendChild(row);
+      }
+      sheetBack(() => openNobilityCourt());
+      return;
+    }
+    if (tab === "Chronicle") {
+      body.appendChild(el("div", "section-h", "Past Sovereigns 历代帝王"));
+      const reigns = (empire?.pastSovereigns || []).slice().reverse();
+      for (const reign of reigns) body.appendChild(el("p", "note",
+        `<b>${escapeHtml(reign.name)}</b> · ${escapeHtml(reign.title)} · ${reign.years} yr · ${escapeHtml(reign.fate)} (age ${reign.endAge})`));
+      if (!reigns.length) body.appendChild(el("p", "note", "No completed reigns recorded."));
+      body.appendChild(el("div", "section-h", "Edicts 诏书录"));
+      const edicts = (empire?.edicts || []).slice().reverse();
+      for (const edict of edicts) body.appendChild(el("p", "note",
+        `<b>${escapeHtml(edict.name)} (${escapeHtml(edict.cn)})</b> · ${escapeHtml(edict.issuer)}, age ${edict.age}<br>${escapeHtml(edict.note)}`));
+      if (!edicts.length) body.appendChild(el("p", "note", "No edicts recorded."));
+      sheetBack(() => openNobilityCourt());
+      return;
+    }
     if (tab === "Court") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_imperial_court", `${row.name} (${row.cn})`, "ev-splash"));
     body.appendChild(infoRows([
       ["Peerage", `${row.name} (${row.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`, "nobility"],
@@ -6681,14 +6745,11 @@ function openNobilityCourt(tab = "Court") {
       sheetBack(() => openNobilityCourt("Court"));
       return;
     }
-    const capital = E.getImperialCapital(c);
     const sovereign = E.getSittingSovereign(c);
     body.appendChild(infoRows([
       ["Dynasty", E.imperialDynastyName(c)],
-      ["State Preceptor", c.statePreceptor ? `${c.name} · ${capital?.name || "Imperial Court"}` : "Vacant"],
+      ["State Preceptor", empire?.offices.preceptor === "player" ? c.name : E.npcByNid(c, empire?.offices.preceptor)?.name || "Vacant"],
     ]));
-    const inspectPeer = peer => c.relationships.includes(peer)
-      ? openPerson(peer, openNobilityCourt) : openDenizen(peer, openNobilityCourt);
     const court = leafGrid(body);
     if (capital) court.mk("Imperial Capital 帝都", capital.name, () => openLocationCard(capital.id));
     const showKin = (button, kin) => {
@@ -6712,14 +6773,20 @@ function openNobilityCourt(tab = "Court") {
     }
     const g = leafGrid(body);
     const reigning = nob.rank === 7;
+    if (reigning && empire) {
+      g.mk("Draw Imperial Stipend", "120 spirit stones per year", () => act(() => E.imperialTreasuryAction(c, "stipend")),
+        { disabled: !atCapital || empire.treasury < 120 || nob.lastImperialStipendAge === c.age });
+      g.mk("Stabilize the Realm", "100 treasury · +12 stability · −10 capital unrest", () => act(() => E.imperialTreasuryAction(c, "stabilize")),
+        { disabled: !atCapital || empire.treasury < 100 });
+    }
     g.mk(reigning ? "Hold Imperial Court 临朝听政" : "Attend Court 上朝",
       nob.lastCourtAge === c.age ? "already held this year" : reigning ? "+mandate, stones & clan standing" : "+court favour & mandate",
       () => act(() => E.attendImperialCourt(c, state.rng)),
-      { primary: acc.ok && nob.lastCourtAge !== c.age, disabled: !acc.ok || nob.lastCourtAge === c.age, splash: "deed_nobility" });
+      { primary: atCapital && acc.ok && nob.lastCourtAge !== c.age, disabled: !atCapital || !acc.ok || nob.lastCourtAge === c.age, splash: "deed_nobility" });
     const next = D.NOBILITY_RANKS[nob.rank + 1];
     if (next && next.rank < 7) {
       const cost = Math.round(next.favorCost / (nob.imperialBlood ? 1.15 : 1));
-      const ready = acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
+      const ready = atCapital && acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
       g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready, splash: "deed_nobility" });
     }
     // Imperial Court → Cultivation Methods: the dynasty's dragon canon, for favour.
@@ -6727,11 +6794,11 @@ function openNobilityCourt(tab = "Court") {
     if (ims.method) {
       const syn = ims.compat.imperialSynergy ? " · 🐉 Imperial Blood resonance" : "";
       g.mk(`Claim the ${ims.method.name} ${ims.method.cn}`, ims.owned ? "✓ already in your meridians" : ims.ok ? `${ims.cost} favour · ${D.METHOD_TIERS[ims.method.tier].name} canon · ${ims.compat.label}${syn}` : `🔒 ${ims.reason}`,
-        () => act(() => E.claimImperialMethod(c)), { full: true, primary: ims.ok, disabled: !ims.ok, splash: "deed_breathing_art" });
+        () => act(() => E.claimImperialMethod(c)), { full: true, primary: atCapital && ims.ok, disabled: !atCapital || !ims.ok, splash: "deed_breathing_art" });
     }
     if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && ["imperial_heir", "royal"].includes(c.backgroundKey))) {
       const ts = E.dragonThroneStatus(c);
-      g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: ts.ready, disabled: !ts.ready });
+      g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: atCapital && ts.ready, disabled: !atCapital || !ts.ready });
     }
     body.appendChild(el("div", "section-h", "Ranks of the Peerage 爵位"));
     for (const r of D.NOBILITY_RANKS) {

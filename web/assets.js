@@ -194,8 +194,27 @@ export function describePortrait(subject = {}) {
     || s.role === "rogue" || /wander|rogue|vagabond|drifter|bandit|corsair/i.test(identity);
   const isHumbleMortal = !awakened && realm === 0 && (bgKey === "peasant" || bgKey === "beggar" || bgKey === "slave");
 
+  const nobRank = s.nobility?.rank ?? s.nobilityRank ?? 0;
+  const title = [s.title, ...(s.titles || [])].filter(Boolean).join(" ");
+  const sovereign = nobRank >= 7 || s.courtOffice === "sovereign" || /\b(sovereign|emperor|empress)\b/i.test(title);
+  const highKin = nobRank >= 6 || bgKey === "imperial_heir";
+  const courtier = nobRank >= 1 || s.nobility?.imperialBlood || s.imperialBlood || s.geno?.imperialBlood
+    || s.role === "court" || s.courtOffice || ["noble", "royal"].includes(bgKey)
+    || /\b(imperial|royal|prince|princess|marquis|noble)\b/i.test(title);
+  const imperial = !!(sovereign || nobRank >= 5 || s.courtOffice);
+  const portraitSeed = stableHash(String(s.nid ?? s.name ?? ""));
+
   let face = "cultivator";
-  if (lifeStage === "child") {
+  if (sovereign) {
+    face = ascended ? "immortal" : "sectmaster";
+  } else if (highKin) {
+    face = ["noble", "sectmaster"][portraitSeed % 2];
+  } else if (courtier) {
+    const pool = nobRank >= 4 || s.courtOffice
+      ? ["noble", "sectmaster", "astral", "peerless"]
+      : ["noble", "astral", "peerless", "companion"];
+    face = pool[portraitSeed % pool.length];
+  } else if (lifeStage === "child") {
     face = "child";
   } else if (lifeStage === "youth") {
     face = (alignment === "demonic" && age != null && age >= 12) ? "demon" : "youth";
@@ -294,6 +313,7 @@ export function describePortrait(subject = {}) {
     qiDeviation,
     deceased,
     ascended,
+    imperial,
     summary,
     traits,
   };
@@ -397,6 +417,10 @@ function portraitOverlaySvg(d, compact = false) {
   }
 
   if (!layers.length) return "";
+  if (d.imperial) {
+    defs.push(`<radialGradient id="pt-imperial-gold" cx="50%" cy="0%" r="80%"><stop offset="0%" stop-color="#ffe6a4" stop-opacity=".42"/><stop offset="100%" stop-color="#dba94b" stop-opacity="0"/></radialGradient>`);
+    layers.push(`<rect width="100" height="100" fill="url(#pt-imperial-gold)"/>`);
+  }
   return `<svg class="pt-fx" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${layers.join("")}</svg>`;
 }
 
@@ -413,6 +437,7 @@ export function renderDynamicPortrait(desc, alt = "", cls = "", opts = {}) {
     desc.qiDeviation ? "pt-qidev" : "",
     desc.deceased ? "pt-deceased" : "",
     desc.ascended ? "pt-ascended" : "",
+    desc.imperial ? "pt-imperial" : "",
     compact ? "pt-compact" : "",
     cls,
   ].filter(Boolean).join(" ");
