@@ -331,6 +331,50 @@ function testBirthRandomnessSpreads() {
   assert(finalRealms.size >= 3, `expected a spread of final realms, got ${finalRealms.size}`);
 }
 
+function testRootBirthRarities() {
+  const weight = Object.fromEntries(D.ROOT_TYPES.map(row => [row[0], row[4]]));
+  const total = Object.values(weight).reduce((a, b) => a + b, 0);
+  assert(weight.none * 2 === total, "Mortal Veins are half of standard births");
+  for (const [common, rare] of [["waste", "quad"], ["quad", "triple"], ["triple", "dual"], ["dual", "heavenly"],
+    ["heavenly", "variant"], ["variant", "swordroot"], ["swordroot", "voidroot"], ["voidroot", "chaos"]]) {
+    assert(weight[common] > weight[rare], `${common} is more common than ${rare}`);
+  }
+  assert(weight.swordroot === weight.thunderroot && weight.thunderroot === weight.iceroot, "generational roots have equal odds");
+  assert(weight.heavenly_jade === weight.chaos, "both primordial roots are equally rare");
+  const rng = new E.RNG(11068);
+  const parents = { ...E.rollGenome(rng), rootKey: "chaos", comprehension: 150, constitution: 150, soul: 150 };
+  let rootless = 0, inheritedRootless = 0;
+  for (let i = 0; i < 10000; i++) {
+    rootless += E.rollGenome(rng).rootKey === "none";
+    inheritedRootless += E.inheritGenome(parents, parents, rng).rootKey === "none";
+  }
+  assert(Math.abs(rootless / 10000 - 0.5) < 0.02, "NPC birth rolls use the table directly");
+  assert(Math.abs(inheritedRootless / 10000 - 0.5) < 0.02, "even prodigy lineages retain the Mortal Veins birth rate");
+}
+
+function testJadeDragonFoundation() {
+  const make = (rootKey, physiqueKey) => L.bornCharacter(new E.RNG(704), "Jade", null, {
+    rootKey, physiqueKey, backgroundKey: "peasant", omenIndex: 6,
+    destinyKeys: ["insect_sage", "beast_whisperer", "pill_tongue"],
+  });
+  const root = make("heavenly_jade", "ordinary");
+  const body = make("none", "jade_dragon");
+  const both = make("heavenly_jade", "jade_dragon");
+  const chaos = make("chaos", "ordinary");
+  assert(root.root.multiplier === chaos.root.multiplier && root.root.elements[0] === "Light",
+    "Heavenly Jade matches Chaos power with a Light affinity");
+  assert(root.karma >= 40 && root.karma - chaos.karma >= 40, "Heavenly Jade starts with righteous karma");
+  assert(E.methodCompatibility(root, "chaos_genesis").grade === E.methodCompatibility(chaos, "chaos_genesis").grade,
+    "both primordial roots can circulate equally demanding methods");
+  assert(D.ALL_ELEMENTS.every(element => C.playerCombatStats(body).rootElements.includes(element)),
+    "Jade Dragon Body alone has every battle affinity");
+  assert(E.bodyRealmCap(body) === E.bodyRealmCap(make("none", "dragon")), "both dragon physiques can reach God-Body");
+  assert(!root.birthSynergies.includes("jade_dragon_foundation") && !body.birthSynergies.includes("jade_dragon_foundation")
+    && both.birthSynergies.includes("jade_dragon_foundation"), "the resonance requires both traits");
+  assert(E.birthModifiers(both).bodyTemperBonus - E.birthModifiers(root).bodyTemperBonus >= 0.12,
+    "the Jade Dragon Foundation applies its body-tempering bonus");
+}
+
 // The heart of this change: gating must be enforced by the model, however the
 // action is reached — not just greyed out in the UI.
 function testAgeGatingHolds() {
@@ -573,6 +617,7 @@ function testCombatVerbsAndMovement() {
 
   // Movement dodge scales with tier and mastery, and stays capped.
   const c = L.bornCharacter(new E.RNG(1), "Runner", null);
+  c.movementArts = [];
   assert(E.movementDodge(c) === 0, "no movement art means no battle dodge");
   c.movementArts = ["void_rift"]; c.moveMastery = { void_rift: 0 };
   const untrained = E.movementDodge(c);
@@ -1647,6 +1692,40 @@ function testYearlySchedule() {
   assert(L.runYearlySchedule(c, rng, deeds).includes("Rest & Recover") && c.health === 78, "the plan repeats when resumed");
 }
 
+function testTrueFiveRoot() {
+  const rng = new E.RNG(703);
+  const c = L.bornCharacter(rng, "Tempered", null, { rootKey: "none", physiqueKey: "titan" });
+  c.awakened = true;
+  c.bodyRealm = D.BODY_REALMS.length - 2;
+  c.temper = D.BODY_REALMS.at(-1)[2] - 1;
+  const heavenly = D.ROOT_TYPES.find(r => r[0] === "heavenly");
+  const mind = c.comprehension;
+  const lines = E.temperBody(c, rng);
+  assert(lines.some(line => line.includes("True Five Root")), "the body breakthrough announces the new root");
+  assert(c.root.key === "true_five" && c.root.multiplier === heavenly[2], "Mortal Veins gain Heavenly Root cultivation power at the peak");
+  assert(D.ROOT_TIER[c.root.key] === D.ROOT_TIER.heavenly && c.root.elements.join() === D.ELEMENTS.join(), "the earned root is tier four with all five elements");
+  assert(c.comprehension === Math.min(160, mind + 15), "the root upgrades Comprehension once");
+  assert(!E.awakenTrueFiveRoot(c), "the reward is idempotent");
+  c.cultivationMethods = ["mortal_breathing"]; c.activeMethod = "mortal_breathing";
+  assert(E.canCultivateQi(c).ok, "the earned root can circulate a compatible breathing method");
+
+  const capped = L.bornCharacter(rng, "Ordinary", null, { rootKey: "none", physiqueKey: "ordinary" });
+  E.temperBody(capped, rng, 100000);
+  assert(capped.root.key === "none", "a lower physique cap does not meet the peak");
+  const alreadyRooted = L.bornCharacter(rng, "Heavenly", null, { rootKey: "heavenly", physiqueKey: "titan" });
+  E.temperBody(alreadyRooted, rng, 100000);
+  assert(alreadyRooted.root.key === "heavenly", "existing roots are preserved");
+  capped.bodyRealm = D.BODY_REALMS.length - 1;
+  assert(E.migrateSave(capped, rng).root.key === "true_five", "existing peak saves receive the reward");
+
+  const npc = E.ensureNpcProfile({ name: "Tempered Friend", role: "friend", alive: true,
+    geno: { ...E.playerGenome(c), rootKey: "none", physiqueKey: "titan" } }, rng, { realm: 0 });
+  npc.bodyRealm = D.BODY_REALMS.length - 2;
+  npc.bodyExp = D.BODY_REALMS.at(-1)[2] - 1;
+  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at the last body breakthrough");
+  assert(E.npcMethodSpeedMult(npc) > 0, "the NPC can cultivate with the acquired root");
+}
+
 function testDeedsDoNotAge() {
   const rng = new E.RNG(19), c = L.bornCharacter(rng, "Deeds", null);
   c.age = c.maxAge; c.realm = 6; c.awakened = true; c.herbs = 100;
@@ -2324,7 +2403,7 @@ function testDynamicPortraits() {
 /* --------------------------- Wave 3 living cosmos ------------------------- */
 function testWave3LivingCosmosSystems() {
   const rng = new E.RNG(20261205);
-  const c = L.bornCharacter(rng, "Lin Xuan", "male", { background: "noble" });
+  const c = L.bornCharacter(rng, "Lin Xuan", "male", { background: "noble", rootKey: "triple" });
   W.ensureWorld(c, rng, true);
   E.ensurePopulation(c, rng);
   c.awakened = true; c.age = 45; c.realm = 5; c.stage = 3;
@@ -2332,6 +2411,7 @@ function testWave3LivingCosmosSystems() {
   c.daos = ["sword", "flame"]; c.daoLevels = { sword: 2, flame: 2 };
 
   // 1. Living Geography: veins, prosperity, unrest, controlSect & cultivationSpeed wiring
+  withMethod(c, "mortal_breathing");
   const loc = W.currentLoc(c);
   assert(loc.vein >= 1 && loc.vein <= 5, "location has spirit vein grade 1..5");
   const spdBefore = E.cultivationSpeed(c);
@@ -4413,7 +4493,7 @@ function testWorldSystemsOverhaul() {
     assert(a.imperialBlood === true && b.imperialBlood === false, "imperial blood passes down");
   }
   assert(gp / N > pp / N + 25, `fine parents lift Genetic Potential (${(gp / N).toFixed(1)} vs ${(pp / N).toFixed(1)})`);
-  assert(gt / N > pt / N + 3, `fine parents lift root tier (${(gt / N).toFixed(2)} vs ${(pt / N).toFixed(2)})`);
+  assert(gt / N > pt / N + 0.3, `fine parents improve ordinary root tiers (${(gt / N).toFixed(2)} vs ${(pt / N).toFixed(2)})`);
   assert(gPhys > pPhys * 3, `fine parents pass special physiques (${gPhys} vs ${pPhys})`);
   assert(gComp > pComp, "fine parents lift inherited attributes");
   assert(gBlood > N * 0.6, `a bloodline carried by both parents usually runs true (${gBlood}/${N})`);
@@ -4472,11 +4552,10 @@ function testWorldSystemsOverhaul() {
   assert(E.advanceNpc(m0, new E.RNG(5)) === null && m0.realm === 0, "mortals never cultivate");
   for (let y = 0; y < 30; y++) E.simulateSociety(wc, new E.RNG(204100 + y));
   assert(wc.world.npcs.filter(n => E.isMortalNpc(n)).every(n => !(n.bonds || []).length && !n.deeds && !n.demonic), "mortals stay out of the cultivators' feuds, duels and demonic falls");
-  const mortalsBefore = wc.world.npcs.filter(n => n.alive && E.isMortalNpc(n)).length;
+  const mortalSlots = wc.world.npcs.flatMap((n, i) => n.alive && E.isMortalNpc(n) ? [[i, n.nid]] : []);
   for (let y = 0; y < 90; y++) E.agePopulation(wc, new E.RNG(204200 + y));
-  const mortalsAfter = wc.world.npcs.filter(n => n.alive && E.isMortalNpc(n)).length;
-  assert(mortalsAfter === mortalsBefore && wc.world.npcs.some(n => E.isMortalNpc(n) && n.nid >= pop.length),
-    `dead mortals are succeeded by mortals (${mortalsBefore} -> ${mortalsAfter} after 90 years)`);
+  assert(mortalSlots.every(([i]) => E.isMortalNpc(wc.world.npcs[i])) &&
+    mortalSlots.some(([i, nid]) => wc.world.npcs[i].nid !== nid), "dead mortals are succeeded by mortals");
   assert(uiSrc.includes("kindBadgeHtml") && uiSrc.includes('label: "Mortals"') && uiSrc.includes('label: "Cultivators"'), "ui.js badges Mortals vs Cultivators");
 
   /* ---------- 5. Weapon-gated techniques ---------- */
@@ -6014,7 +6093,7 @@ function testPolishCrossIntegrationAndWiki() {
   // 1) Effective-role helpers see through a Court Office to the personal bond.
   assert(typeof E.isCompanion === "function" && typeof E.effectiveRole === "function", "engine exports isCompanion & effectiveRole");
   assert(E.effectiveRole(null) === null && E.isCompanion(null) === false && E.isCompanion(undefined) === false, "helpers are null-safe");
-  const c = L.bornCharacter(new E.RNG(4343), "Wen Lan", "female", { orientation: "opposite" });
+  const c = L.bornCharacter(new E.RNG(4343), "Wen Lan", "female", { orientation: "opposite", rootKey: "triple" });
   c.age = 30; c.awakened = true; c.realm = Math.max(c.realm || 0, 2);
   c.relationships = c.relationships.filter(n => !E.isCompanion(n));
   const officer = { name: "Lu Chen", role: "court", sex: "male", age: 32, affinity: 80, alive: true, power: 9, realm: 3,
@@ -6024,6 +6103,7 @@ function testPolishCrossIntegrationAndWiki() {
   assert(L.livingLovers(c).includes(officer) && !L.livingSpouses(c).includes(officer), "courted officeholder counts as a lover, not yet a spouse");
 
   // Solitary destiny: an unmarried cultivator in a sect keeps the bonus; a wed one loses it.
+  withMethod(c, "mortal_breathing");
   c.destinies = ["solitary_star"]; c.sectKey = D.SECTS[0][0];
   L.marry(c, officer, new E.RNG(5));
   assert(officer.married && officer.courtOffice === "chancellor" && officer.role === "court" && officer.title === "Grand Chancellor"
@@ -6137,6 +6217,8 @@ try {
   test("birth is well-formed", testBirthWellFormed);
   test("no crashes over many lives", testNoCrashesOverManyLives);
   test("birth randomness spreads fates", testBirthRandomnessSpreads);
+  test("root births match the rarity ladder, including NPCs and heirs", testRootBirthRarities);
+  test("Jade Dragon Body and Heavenly Jade Root awaken their shared birth resonance", testJadeDragonFoundation);
   test("age-appropriate gating holds at the model layer", testAgeGatingHolds);
   test("large systems interlock without crashing", testSystemsInterlock);
   test("reincarnation carries a legacy", testReincarnationCarriesLegacy);
@@ -6165,6 +6247,7 @@ try {
   test("grid combat carries over boss, talisman, Dao and wound mechanics", testGridParity);
   test("grid AI uses weighted basic, attack and support moves", testGridAIWeights);
   test("deeds do not age the character", testDeedsDoNotAge);
+  test("peak body tempering awakens a Heavenly-tier True Five Root", testTrueFiveRoot);
   test("yearly schedules repeat eligible deeds within the current year's budget", testYearlySchedule);
   test("legacy saves migrate without losing state", testSaveMigration);
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);

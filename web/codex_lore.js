@@ -138,7 +138,7 @@ export const CODEX_ARTICLES = [
     body: [
       "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself across nine realms — from [[bodyrealm:1|Skin-Tempering]] up to [[bodyrealm:8|Immortal Sovereign Flesh]].",
       "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your maximum body realm), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
-      "Even [[guide_npc_world|NPCs]] born rootless with strong body physiques independently temper their flesh and climb body realms."
+      "Mortal Veins awaken into a [[root:true_five|True Five Root]] upon reaching Indestructible God-Body. Rootless [[guide_npc_world|NPCs]] who reach that realm can earn it too."
     ],
     tips: [
       "If you are born humble without a Cultivation Method yet, temper your body early so you stay strong while hunting for your first breathing scroll.",
@@ -235,7 +235,7 @@ export const CODEX_ARTICLES = [
     category: "birth",
     summary: "The twelve root grades from Mortal Veins to Primordial Chaos — setting cultivation speed, elemental affinities, and root passives.",
     body: [
-      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots.",
+      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins. False Five and Quad roots account for most of the rest, and Chaos is a once-in-a-millennium talent.",
       "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; and [[root:chaos|Chaos Root]] harmonizes across every law.",
       "Your root's elements directly govern [[guide_methods_compat|Cultivation Method Compatibility]] — pairing a pure single-element or variant root with its matching Heaven or Immortal canon produces extraordinary velocity."
     ],
@@ -284,7 +284,7 @@ export const CODEX_ARTICLES = [
     summary: "How parents pass spiritual roots, physiques, bloodlines, Imperial Blood, destinies, and Genetic Potential to children.",
     body: [
       "Every character — player and [[guide_npc_world|NPC]] alike — carries a heritable genome recording root grade, physique, core aptitude genes, ancestral [[guide_daos|Bloodline]], [[guide_nobility|Imperial Blood]], and heritable [[guide_birth|Innate Destinies]].",
-      "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents measurably raise their child's root tier (with a chance for upward mutation!), physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds.",
+      "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents can improve a child's ordinary root up to Dual and influence physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds. Mortal Veins and prodigy roots keep their standard birth odds.",
       "At age six your children undergo [[guide_awakening|Awakening]]. Once grown, you can impart your active [[guide_methods|Cultivation Method]] directly to them, and when your life concludes, **Heir Succession** passes your clan headship, nobility peerage, bloodline, and methods down to the next generation."
     ],
     tips: [

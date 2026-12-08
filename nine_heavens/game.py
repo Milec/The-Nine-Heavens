@@ -52,6 +52,10 @@ def render_sheet(c: Character) -> str:
         DIVIDER,
         f"  Sect    : {c.sect_name}" + (f"  —  {c.rank_name}" if c.sect_key else ""),
     ]
+    if c.jade_dragon_foundation:
+        lines.insert(9, "  Birth Resonance : Jade Dragon Foundation (玉龙道基)")
+    if c.physique_key == "jade_dragon":
+        lines.insert(8, f"  Innate Elements : {', '.join(c.innate_elements)}")
     if c.sect_key:
         lines.append(f"  Standing: {c.contribution} contribution")
     if c.relationships:

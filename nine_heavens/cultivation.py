@@ -86,6 +86,8 @@ def breakthrough_chance(c: Character) -> float:
     luck = c.luck / 300.0
     soul = c.soul / 400.0
     chance = base + comp + luck + soul + c.dao_breakthrough_bonus
+    if c.jade_dragon_foundation:
+        chance += 0.04
     # Surplus qi gives a cushion.
     if c.qi > c.qi_to_next * 1.5:
         chance += 0.08
