@@ -5045,9 +5045,13 @@ function siegeWardBonus(c, stat) {
   return abodeWardBonus(c, stat) + sect;
 }
 
-export function disarmRuinHazard(c, rng, difficulty = 30) {
+export function ruinDisarmChance(c, difficulty = 30) {
   const arrBonus = Math.round((birthModifiers(c).arrayBonus || 0) * 50);
-  return (c.arraySkill || 0) > 0 && rng.random() < clamp((c.arraySkill + arrBonus - difficulty + 35) / 100, 0.05, 0.95);
+  return (c.arraySkill || 0) > 0 ? clamp((c.arraySkill + arrBonus - difficulty + 35) / 100, 0.05, 0.95) : 0;
+}
+
+export function disarmRuinHazard(c, rng, difficulty = 30) {
+  return (c.arraySkill || 0) > 0 && rng.random() < ruinDisarmChance(c, difficulty);
 }
 
 export function addPillToxicity(c, quality = "normal") {
