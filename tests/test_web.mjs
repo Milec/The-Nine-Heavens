@@ -674,6 +674,53 @@ function testDialogueTrees() {
   }
 }
 
+function testEventChoicePreviews() {
+  const c = L.bornCharacter(new E.RNG(33), "Forecaster", null);
+  const A = { heal() {}, happy() {}, note() {} };
+  const pick = id => {
+    const rng = new E.RNG(44);
+    rng.choices = pool => pool.find(e => e.id === id) || { id: "other", auto: () => "" };
+    const event = Ev.rollYearEvents(c, rng, A).find(e => e.id === id);
+    assert(event, `${id} can be drawn`);
+    return { event, rng };
+  };
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+
+  c.age = 6; c.awakened = false; c.constitution = 30; c.comprehension = 160;
+  const { event: bully, rng } = pick("child_bully");
+  const before = c.constitution;
+  const rngState = rng.s;
+  const [fight, endure, outwit] = bully.choices;
+  assert(near(fight.odds[0].chance, 0.55) && fight.odds[0].stats === "Constitution", "fight odds name Constitution");
+  assert(endure.odds.length === 0, "deterministic choice has no stat odds");
+  assert(outwit.odds[0].chance === 1 && outwit.odds[0].stats === "Comprehension", "odds clamp to 100%");
+  assert(c.constitution === before && rng.s === rngState, "reading odds never resolves an event");
+  c.constitution = 60;
+  assert(near(bully.choices[0].odds[0].chance, 0.65), "queued choice odds use current stats");
+  rng.random = () => 0.6;
+  assert(/they scatter/.test(bully.choices[0].fn()[0]), "resolution uses the displayed threshold");
+  const fever = pick("child_fever").event;
+  assert(fever.choices[1].odds[0].chance === 0.5 && !fever.choices[1].odds[0].stats, "flat odds have no stat dependency");
+
+  c.age = 25; c.awakened = true; c.realm = 3;
+  const ruin = pick("ruin").event;
+  const ruinOdds = ruin.choices[0].odds.map(o => o.chance);
+  assert(ruinOdds.every((chance, i) => near(chance, [0.35, 0.25, 0.2, 0.2][i])), "multi-outcome odds show each interval");
+  const hermit = pick("dlg_hermit").event;
+  const followUp = hermit.choices[0].fn();
+  assert(followUp.choices[2].odds[0].stats === "Comprehension", "follow-up dialogue previews its own checks");
+
+  Ev.arcSet(c, "swordtomb", 2);
+  c.age += 2; c.daoHeart = 35;
+  const swordHeart = pick("swordtomb_master").event;
+  assert(swordHeart.sagaName === Ev.ARC_META.swordtomb.name, "choice card carries the registered saga name");
+  assert(swordHeart.choices[0].odds[0].chance === 1, "a guaranteed stat bypass displays 100%");
+  Ev.arcSet(c, "foundling", 1);
+  const passive = pick("foundling_lost").event;
+  assert(passive.auto && passive.sagaName === Ev.ARC_META.foundling.name, "passive saga events carry their saga name");
+  assert(EVENTS.filter(e => e.arc).every(e => Ev.ARC_META[e.saga]), "all saga beats declare a registered saga");
+}
+
 // Multi-year storyline arcs: a choice now sets an arc's stage; later beats gate
 // on that stage and the years elapsed and branch on what came before, threading
 // a coherent saga across a life — with genuinely divergent outcomes.
@@ -6074,6 +6121,7 @@ try {
   test("new combat verbs (sunder, execute) and movement-art evasion", testCombatVerbsAndMovement);
   test("the Nemesis Reckoning settles a rivalry with spoils", testNemesisReckoning);
   test("branching dialogue events resolve every path to a terminal", testDialogueTrees);
+  test("event cards preview live odds, stat checks, and saga names", testEventChoicePreviews);
   test("multi-year storyline arcs thread and branch across the years", testStoryArcs);
   test("action-triggered arcs arm sensibly and thread to their ends", testTriggeredArcs);
   test("new birth options are well-formed and fully integrated", testBirthOptions);

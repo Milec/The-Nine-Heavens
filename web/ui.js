@@ -204,7 +204,8 @@ function logScene(name, caption) { const t = el("div", "turn"); t.appendChild(sc
 function sceneCard(name) { const e = sceneEl(name); e.classList.add("scene-card"); return e; }
 function logEventSplash(ev) {
   const t = el("div", "turn splash-turn");
-  t.innerHTML = eventSplashHtml(ev, "", "event-log-splash");
+  if (ev.sagaName) t.appendChild(el("div", "ev-saga", escapeHtml(ev.sagaName)));
+  t.insertAdjacentHTML("beforeend", eventSplashHtml(ev, "", "event-log-splash"));
   appendTurn(t);
 }
 function applySplashBtn(btn, splashId) {
@@ -589,7 +590,7 @@ function processQueue(q) {
   const ev = q.shift();
   if (ev.choices) showEventModal(ev, q);
   else {
-    if (ev.milestone || (ev.id && EVENT_SPLASH_MAP[ev.id])) logEventSplash(ev);
+    if (ev.sagaName || ev.milestone || (ev.id && EVENT_SPLASH_MAP[ev.id])) logEventSplash(ev);
     logMessages(ev.text);
     processQueue(q);
   }
@@ -608,6 +609,7 @@ function showEventModal(ev, q) {
           sex: /mother|sister|madam|lady|maiden|bride|woman/i.test(ev.speaker) ? "female" : undefined,
         });
     const card = el("div", "event-card ev-has-splash" + (ev.speaker ? " ev-dialogue" : ""));
+    if (ev.sagaName) card.appendChild(el("div", "ev-saga", escapeHtml(ev.sagaName)));
     card.insertAdjacentHTML("beforeend", eventSplashHtml(ev, "", "ev-splash"));
     card.appendChild(el("div", "ev-emblem", portraitHtmlStr));
     if (ev.speaker) card.appendChild(el("div", "ev-speaker", escapeHtml(ev.speaker)));
@@ -616,6 +618,14 @@ function showEventModal(ev, q) {
     body.appendChild(card);
     for (const ch of ev.choices) {
       const b = el("button", "mbtn full"); b.innerHTML = escapeHtml(ch.label);
+      for (const { label, stats, chance } of ch.odds || []) {
+        const percent = chance > 0 && chance < 0.001 ? "<0.1%"
+          : chance < 1 && chance > 0.999 ? ">99.9%"
+          : new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(chance);
+        b.appendChild(el("small", "ev-odds", escapeHtml(`${percent} · ${label} · ${stats || "Fixed odds"}`)));
+      }
+      if (ch.oddsNote) b.appendChild(el("small", "ev-odds", escapeHtml(ch.oddsNote)));
+      else if (ch.odds && !ch.odds.length) b.appendChild(el("small", "ev-odds", "No stat roll"));
       b.onclick = () => {
         const res = ch.fn();
         if (state.c.statePreceptor) E.ensureNobility(state.c);

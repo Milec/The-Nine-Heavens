@@ -636,6 +636,14 @@ body {
 }
 .event-card .ev-emblem .ic { width: 30px; height: 30px; }
 .event-card .ev-text { margin-top: 13px; font-size: 1.04rem; line-height: 1.6; text-align: center; color: var(--ink); }
+.ev-saga {
+  padding: 12px 20px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: .86rem;
+  color: var(--gold);
+}
+.mbtn .ev-odds { color: var(--ink2); line-height: 1.35; }
 /* A speaker line turns an event card into a spoken-dialogue card. */
 .event-card.ev-dialogue { border-color: var(--gold2); }
 .event-card .ev-speaker { margin-top: 12px; text-align: center; font-family: var(--font-display); font-size: .82rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
