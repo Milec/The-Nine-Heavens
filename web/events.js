@@ -108,8 +108,11 @@ const dh = (c, n) => { c.daoHeart = clampN((c.daoHeart || 0) + n, 0, E.DAO_HEART
 const bumpAff = (n, d) => { if (n) n.affinity = clampN((n.affinity || 0) + d, -100, 100); };
 const nm = (n, fallback) => (n && n.name) || fallback;
 const rels = c => c.relationships || [];
-const livingCompanion = c => rels(c).find(n => n.alive && n.role === "companion" && n.married)
-  || rels(c).find(n => n.alive && n.role === "companion") || null;
+const isComp = n => typeof E.isCompanion === "function"
+  ? E.isCompanion(n)
+  : !!(n && ((n.beforeCourt?.role || n.role) === "companion" || n.married));
+const livingCompanion = c => rels(c).find(n => n.alive && isComp(n) && n.married)
+  || rels(c).find(n => n.alive && isComp(n)) || null;
 const livingNemesis = c => rels(c).find(n => n.alive && n.role === "nemesis") || null;
 const livingDisciples = c => rels(c).filter(n => n.alive && n.role === "disciple");
 const realmName = r => D.REALMS[clampN(r || 0, 0, D.REALMS.length - 1)][0];
@@ -1461,7 +1464,7 @@ export const EVENTS = [
   },
   {
     id: "romance", weight: 5, minAge: 16, maxAge: 9000,
-    cond: c => c.charm > 25 && c.relationships.filter(n => n.role === "companion" && n.alive).length < D.HAREM_CAP,
+    cond: c => c.charm > 25 && c.relationships.filter(n => isComp(n) && n.alive).length < D.HAREM_CAP,
     text: c => `Beneath the lantern-light at a gathering, a graceful young cultivator catches your eye — and holds it.`,
     choices: [
       { label: "Pursue them", result: (c, rng, A) => { if (rng.random() < 0.4 + c.charm / 200) { const n = A.meet("companion", { affinity: 28 }); A.happy(12); return `Words become walks, walks become promises. ${n.name} may yet become your dao companion — court them in the People tab.`; } A.happy(-5); return "Your heart races; their eyes slide past you to another. Rejection stings like cold rain."; } },
@@ -1470,19 +1473,19 @@ export const EVENTS = [
   },
   {
     id: "marriage", weight: 7, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive && !n.married && n.affinity >= 55),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); return `Beneath a silver full moon, ${n ? n.name : "your beloved"} takes your hands: "Walk the long road to immortality at my side — as my spouse, forever."`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive && !n.married && n.affinity >= 55),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); return `Beneath a silver full moon, ${n ? n.name : "your beloved"} takes your hands: "Walk the long road to immortality at my side — as my spouse, forever."`; },
     choices: [
-      { label: "Pledge yourselves — wed", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); return n ? A.marry(n) : "The moment slips away."; } },
-      { label: "You are not ready", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity >= 55); if (n) n.affinity = Math.max(-100, n.affinity - 12); A.happy(-8); return "You hesitate, and something in their eyes dims. Perhaps another night."; } },
+      { label: "Pledge yourselves — wed", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); return n ? A.marry(n) : "The moment slips away."; } },
+      { label: "You are not ready", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity >= 55); if (n) n.affinity = Math.max(-100, n.affinity - 12); A.happy(-8); return "You hesitate, and something in their eyes dims. Perhaps another night."; } },
     ],
   },
   {
     id: "have_child", weight: 5, minAge: 18, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.married && n.alive) && c.relationships.filter(n => n.kin === "Son" || n.kin === "Daughter").length < 10,
-    text: c => { const sp = c.relationships.find(n => n.role === "companion" && n.married && n.alive); return `Your ${sp ? sp.kin.toLowerCase() : "spouse"} ${sp ? sp.name : ""} shares joyful news: a child is coming.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.married && n.alive) && c.relationships.filter(n => n.kin === "Son" || n.kin === "Daughter").length < 10,
+    text: c => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); return `Your ${sp ? sp.kin.toLowerCase() : "spouse"} ${sp ? sp.name : ""} shares joyful news: a child is coming.`; },
     choices: [
-      { label: "Welcome the child", result: (c, rng, A) => { const sp = c.relationships.find(n => n.role === "companion" && n.married && n.alive); const child = A.meet("family", { kin: rng.random() < 0.5 ? "Son" : "Daughter", affinity: 70, born: c.age, parent: sp ? sp.name : null }); if (sp) { if (!sp.geno) sp.geno = E.rollGenome(rng); child.geno = E.inheritGenome(E.playerGenome(c), sp.geno, rng); } A.happy(15); return `A child is born to your line — ${child.name}${sp ? `, ${sp.name}'s ${child.kin.toLowerCase()}` : ""}. A spark of your blood to carry the dao onward.`; } },
+      { label: "Welcome the child", result: (c, rng, A) => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); const child = A.meet("family", { kin: rng.random() < 0.5 ? "Son" : "Daughter", affinity: 70, born: c.age, parent: sp ? sp.name : null }); if (sp) { if (!sp.geno) sp.geno = E.rollGenome(rng); child.geno = E.inheritGenome(E.playerGenome(c), sp.geno, rng); } A.happy(15); return `A child is born to your line — ${child.name}${sp ? `, ${sp.name}'s ${child.kin.toLowerCase()}` : ""}. A spark of your blood to carry the dao onward.`; } },
     ],
   },
   {
@@ -1492,25 +1495,25 @@ export const EVENTS = [
   },
   {
     id: "harem_jealousy", weight: 4, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.filter(n => n.role === "companion" && n.alive).length >= 2,
-    text: c => { const ls = c.relationships.filter(n => n.role === "companion" && n.alive); return `Two of your dao companions, ${ls[0]?.name || "one companion"} and ${ls[1]?.name || "another"}, fall to bitter quarrelling over your divided attentions.`; },
+    cond: c => c.relationships.filter(n => isComp(n) && n.alive).length >= 2,
+    text: c => { const ls = c.relationships.filter(n => isComp(n) && n.alive); return `Two of your dao companions, ${ls[0]?.name || "one companion"} and ${ls[1]?.name || "another"}, fall to bitter quarrelling over your divided attentions.`; },
     choices: [
-      { label: "Soothe them with wisdom and grace", result: (c, rng, A) => { if (rng.random() < 0.4 + (c.charm + c.soul) / 400) { A.happy(8); for (const n of c.relationships) if (n.role === "companion" && n.alive) n.affinity = Math.min(100, n.affinity + 4); return "You speak to each heart in turn, and turn rivalry into household accord. Your household finds harmony — for now."; } A.happy(-6); const ls = c.relationships.filter(n => n.role === "companion" && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 6)); return "Your clumsy words please no one; both feel slighted, and the chill in your home deepens."; } },
-      { label: "Let them sort it out themselves", result: (c, rng, A) => { A.happy(-4); const ls = c.relationships.filter(n => n.role === "companion" && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 4)); return "You stay out of it. The feud simmers; both grow a little cooler toward you."; } },
+      { label: "Soothe them with wisdom and grace", result: (c, rng, A) => { if (rng.random() < 0.4 + (c.charm + c.soul) / 400) { A.happy(8); for (const n of c.relationships) if (isComp(n) && n.alive) n.affinity = Math.min(100, n.affinity + 4); return "You speak to each heart in turn, and turn rivalry into household accord. Your household finds harmony — for now."; } A.happy(-6); const ls = c.relationships.filter(n => isComp(n) && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 6)); return "Your clumsy words please no one; both feel slighted, and the chill in your home deepens."; } },
+      { label: "Let them sort it out themselves", result: (c, rng, A) => { A.happy(-4); const ls = c.relationships.filter(n => isComp(n) && n.alive); ls.forEach(n => n.affinity = Math.max(-100, n.affinity - 4)); return "You stay out of it. The feud simmers; both grow a little cooler toward you."; } },
     ],
   },
   {
     id: "harem_harmony", weight: 3, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.filter(n => n.role === "companion" && n.married && n.alive).length >= 2 && (c.charm + c.soul) >= 120,
-    auto: (c, rng, A) => { A.happy(7); for (const n of c.relationships) if (n.role === "companion" && n.married && n.alive) n.affinity = Math.min(100, n.affinity + 3); return "Your dao companions move through your household like one mind in many bodies — a rare and harmonious union that is the envy of the cultivation world."; },
+    cond: c => c.relationships.filter(n => isComp(n) && n.married && n.alive).length >= 2 && (c.charm + c.soul) >= 120,
+    auto: (c, rng, A) => { A.happy(7); for (const n of c.relationships) if (isComp(n) && n.married && n.alive) n.affinity = Math.min(100, n.affinity + 3); return "Your dao companions move through your household like one mind in many bodies — a rare and harmonious union that is the envy of the cultivation world."; },
   },
   {
     id: "lover_neglected", weight: 3, minAge: 16, maxAge: 9000,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive && !n.married && n.affinity < 30),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); return `${n ? n.name : "A companion"}, long left wanting for your attention, asks quietly whether your heart is truly in this.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive && !n.married && n.affinity < 30),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); return `${n ? n.name : "A companion"}, long left wanting for your attention, asks quietly whether your heart is truly in this.`; },
     choices: [
-      { label: "Rekindle the romance", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); if (n) n.affinity = Math.min(100, n.affinity + 18); A.happy(4); return `You set everything aside for them, and the warmth returns to ${n ? n.name : "their"} eyes.`; } },
-      { label: "Let them go", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive && !x.married && x.affinity < 30); if (n) { n.role = "friend"; n.kin = null; } A.happy(-4); return `You part ways gently. ${n ? n.name : "They"} remains a friend, but the romance fades to memory.`; } },
+      { label: "Rekindle the romance", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); if (n) n.affinity = Math.min(100, n.affinity + 18); A.happy(4); return `You set everything aside for them, and the warmth returns to ${n ? n.name : "their"} eyes.`; } },
+      { label: "Let them go", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive && !x.married && x.affinity < 30); if (n) { if (n.beforeCourt) n.beforeCourt.role = "friend"; else n.role = "friend"; n.kin = null; } A.happy(-4); return `You part ways gently. ${n ? n.name : "They"} remains a friend, but the romance fades to memory.`; } },
     ],
   },
 
@@ -1845,7 +1848,7 @@ export const EVENTS = [
   },
   {
     id: "youth_firstcrush", weight: 5, minAge: 13, maxAge: 17,
-    cond: c => !c.relationships.some(n => n.role === "companion" && n.alive),
+    cond: c => !c.relationships.some(n => isComp(n) && n.alive),
     text: () => "Your heart does something strange and new whenever a certain someone you have grown used to seeing passes by.",
     choices: [
       { label: "Work up the courage to talk to them", result: (c, rng, A) => { if (rng.random() < 0.4 + c.charm / 200) { const n = A.meet("friend", { affinity: 22 }); A.happy(8); return `You stammer out a greeting and ${n.name} smiles back. A sweet, awkward friendship blooms.`; } A.happy(-5); return "You freeze, say something idiotic, and flee crimson-faced. Mortifying."; } },
@@ -2024,11 +2027,11 @@ export const EVENTS = [
   },
   {
     id: "companion_peril", weight: 4, awakened: true,
-    cond: c => c.relationships.some(n => n.role === "companion" && n.alive),
-    text: c => { const n = c.relationships.find(x => x.role === "companion" && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
+    cond: c => c.relationships.some(n => isComp(n) && n.alive),
+    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
     choices: [
-      { label: "Storm the enemy stronghold", result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
-      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => x.role === "companion" && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
+      { label: "Storm the enemy stronghold", result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
+      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
     ],
   },
   {
@@ -2202,7 +2205,7 @@ export const EVENTS = [
   },
   {
     id: "fated_meeting", weight: 4, minAge: 16, maxAge: 9000,
-    cond: c => !c.relationships.some(n => n.role === "companion" && n.alive) && c.charm > 25,
+    cond: c => !c.relationships.some(n => isComp(n) && n.alive) && c.charm > 25,
     text: () => "Sheltering from a sudden downpour beneath the same plum tree, you and a stranger share a long, easy silence — and then a longer conversation.",
     choices: [
       { label: "Let fate take its course", result: (c, rng, A) => { if (rng.random() < 0.45 + c.charm / 200) { const n = A.meet("companion", { affinity: 28 }); A.happy(10); return `By the time the rain clears, you have learned ${n.name}'s name, their dao, and the shape of their laugh. Something has begun.`; } const f = A.meet("friend", { affinity: 18 }); return `The rain ends too soon. You part as friends — ${f.name} — with a small, unspoken regret.`; } },

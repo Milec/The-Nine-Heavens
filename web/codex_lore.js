@@ -120,7 +120,7 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "How righteous merit and blood-soaked sin reshape Fortune, Tribulations, Monikers, and bounty hunters.",
     body: [
-      "**Karma (业力)** weighs your deeds across the mortal and immortal worlds. Righteous merit raises Fortune, calms Heavenly Tribulations, and wins warm regional sentiment; deep sin attracts demonic whispers, darkens your portrait aura, invites [[guide_dao_heart|Heart-Demon Haze]], and marks you **Wanted** by orthodox bounty hunters.",
+      "**Karma (业力)** weighs your deeds across the mortal and immortal worlds. Righteous merit raises Fortune, calms Heavenly Tribulations, wins warm regional sentiment, and crowns young Living Saints with a radiant golden halo while preserving their youthful appearance (only venerable elders wear the white-bearded sage portrait); deep sin attracts demonic whispers, darkens your portrait aura, invites [[guide_dao_heart|Heart-Demon Haze]], and marks you **Wanted** by orthodox bounty hunters.",
       "**Fame (声望)** measures how widely ten thousand li know your name — from Unknown up to Legendary. Fame amplifies invitations from [[guide_sects|Great Sects]], deepens [[guide_clans|Clan]] prestige, and unlocks **Monikers (名号)** reflecting your deeds, Daos, and alignment."
     ],
     tips: [
@@ -175,7 +175,24 @@ export const CODEX_ARTICLES = [
     tips: [
       "Spend ages 0–5 enjoying childhood events and bonding with parents; once you awaken at 6, immediately check whether you possess a Cultivation Method."
     ],
-    related: ["guide_awakening", "guide_deeds", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
+    related: ["guide_awakening", "guide_deeds", "guide_romance", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
+  },
+  {
+    id: "guide_romance",
+    title: "Romance, Orientation & Courting Friends",
+    cn: "情缘道侣",
+    category: "guides",
+    summary: "Choosing your romance preference, courting friends and peers into Dao Companions, wedding, dual cultivation, and raising heirs.",
+    body: [
+      "Matters of the heart open once you come of age (16+). You control your **Romance Preference (情缘取向)** — **Opposite Sex (异性)**, **Same Sex (同性)**, or **Any (不限)** — from birth and may update it anytime on your Character Sheet. Every random romance encounter, social mingle, and reborn bond honours your preference.",
+      "You never have to rely on random chance to find love: befriend any cultivator or court official, build rapport, and choose **Confess feelings & court (倾心相求)** to let friendship (or a warmed-up rivalry at affinity 25+) blossom into romance. Court officeholders who become your Dao Companion retain their political office, peerage, and imperial standing seamlessly.",
+      "Once affinity reaches 55+, propose marriage to share **Dual Cultivation**, invite your spouse to live at your [[guide_abode|Cave Abode]], trigger **Companion Resonance**, and bear children (age 18+) whose genomes inherit from both parents on your [[guide_family_tree|Family Tree]]."
+    ],
+    tips: [
+      "Neutral social events such as Grand Banquets and Lantern Festivals introduce warm friends rather than forcing a partner — court them in People only if you choose.",
+      "Higher Charm, striking appearance, and deeper friendship affinity sharply improve the odds that a friend accepts your confession."
+    ],
+    related: ["guide_age_gating", "guide_genetics", "guide_family_tree", "guide_abode", "guide_nobility", "guide_npc_world"]
   },
   {
     id: "guide_awakening",
@@ -441,7 +458,7 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Building your generational noble house, upgrading halls, storing heirlooms, mentoring kinsmen, and dealing with rival houses.",
     body: [
-      "Your **Ancestral Clan (世家)** is a generational pillar that endures across heirs. Inside the **Clan Hall**, upgrading your compound from Cottage up to an **Immortal Dynasty Citadel** boosts your cultivation speed directly (up to **+55%** at Tier 4, letting a Sovereign Dynasty Clan rival and surpass great sects without ever joining one), unlocks **Ancestral Spirit-Array Meditation**, stores heirlooms in the Clan Vault, enshrines [[guide_methods|Cultivation Methods]] and combat manuals for descendants, nurtures kinsmen, and seals alliances or marriage pacts with **Rival Noble Houses**.",
+      "Your **Ancestral Clan (世家)** is a generational pillar that endures across heirs. Inside the **Clan Hall**, upgrading your compound from Cottage up to an **Immortal Dynasty Citadel** boosts your cultivation speed directly (+8% / +18% / +32% / **+55%** at Tier 4) and steadies breakthroughs (up to +4%), letting a Sovereign Dynasty Clan rival and surpass [[guide_sects|great sects]] without ever joining one. You can also meditate inside your **Ancestral Spirit-Array (宗祠灵阵修行)**, store heirlooms in the Clan Vault, enshrine [[guide_methods|Cultivation Methods]] and combat manuals for descendants, nurture kinsmen, and seal alliances or marriage pacts with **Rival Noble Houses**.",
       "Authority inside your house is never handed out for free — it is governed strictly by your [[guide_clan_ranks|Clan Rank]]."
     ],
     tips: [
@@ -473,10 +490,10 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Climbing the dynasty's eight-tier peerage seated at the Imperial Capital, taxing fiefs, issuing decrees, serving as State Preceptor, and ruling from the Dragon Throne.",
     body: [
-      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** of the realm's ruling dynasty, anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]].",
+      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a physicalized, persistent world institution (`c.world.empire`) anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Crown Heir / Prince-Regent, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
       "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as Prince-Regent atop the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
       "**Imperial Blood (皇族血脉)** grants court access from age 14, speeds favour and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, resonates with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)** — a single-stacked bonus to both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]].",
-      "Titled peers govern a **Fief** marked directly on the World Map (choosing Light, Standard, or Heavy levies), issue **Imperial Decrees** that ripple across the realm's Annals and regional order, and may seek **Imperial Audience** with the Sovereign. Even **non-imperial prodigies** (age 14+) may be scouted by the court or apply at the Capital to enter **Imperial Court Service (朝廷供奉)** — unlocking **Imperial Commissions (皇命差事)**, **Dragon-Vein Pool Cultivation (龙脉灵池)**, **Imperial Academy Lectures**, and the **Imperial Armory (内库兑换)** for Qi Pills, Breakthrough Pills, spirit supplies, and manuals so court cultivators can thrive without joining any sect. Cultivators of Golden Core+ may also take the seal of **State Preceptor (国师)** at the Imperial Capital. Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)** in your own name, elevate your Clan into the ruling dynasty, and may **Bestow Peerages (封爵)** upon spouses, children, kinsmen, and loyal allies."
+      "Even **non-imperial prodigies** (age 14+) may be scouted by an Imperial Censor or apply at the Capital to enter **Imperial Court Service (朝廷供奉)** — unlocking the **Pavilion** for **Imperial Commissions (皇命差事)**, **Dragon-Vein Pool Cultivation (龙脉灵池)**, **Imperial Academy Lectures**, and the **Imperial Armory (内库兑换)** (Qi Pills, Breakthrough Pills, spirit supplies, techniques, and a Profound breathing canon). Titled peers also govern a **Fief** marked on the World Map, issue **Imperial Decrees**, and seek **Imperial Audience** with the Sovereign. In-person Palace actions require standing at the Imperial Capital (with a 1-click Journey button when afar). Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)**, manage the **Imperial Treasury**, elevate your Clan into the ruling dynasty, and **Bestow Peerages (封爵)** upon kin and allies."
     ],
     tips: [
       "Visit the Imperial Capital on the World Map (or People → Clan & Court) to enter the Imperial Court, inspect the sitting Sovereign, or manage your Fief.",
