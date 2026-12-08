@@ -13076,6 +13076,121 @@ export const EVENTS = [
       } },
     ],
   },
+
+  // ── Imperial Court Prodigy Recruitment, Political Patronage & Dragon Vein Cultivation (Gemini) ──
+  {
+    id: "imperial_prodigy_recruitment", weight: 7, minAge: 14, maxAge: 55, awakened: true, cooldown: 24,
+    cond: c => {
+      const nob = c.nobility || {};
+      if ((nob.rank || 0) >= 1 || nob.courtService || nob.imperialBlood) return false;
+      const tier = D.ROOT_TIER[c.root?.key] || 0;
+      return (c.realm || 0) >= 1 || tier >= 3 || (c.reputation || 0) >= 20 || (c.charm || 0) >= 55;
+    },
+    speaker: c => `Imperial Censor of the ${dynastyNameOf(c)}`,
+    text: c => `Before the lanterns of ${locName(c)}, a crimson-cloaked envoy bearing the gilded jade tally of the ${dynastyNameOf(c)} halts and bows with studied courtesy. "The court at ${capitalNameOf(c)} is always watching for rising young prodigies — sects are not the only road to heaven. Accept this Imperial Retainer's seal: the Dragon-Vein Pool, the Imperial Armory's breakthrough pills, and a direct ladder to peerage await your name."`,
+    choices: [
+      { label: "Accept the Imperial Retainer's seal and enter Court Service (入仕朝堂)", result: (c, rng, A) => {
+        if (typeof E.joinImperialCourt === "function") {
+          const res = E.joinImperialCourt(c, { invited: true });
+          const lines = Array.isArray(res) ? res : (res?.messages || [String(res)]);
+          c.pills = (c.pills || 0) + 1;
+          E.gainFame(c, 12);
+          return [`You clasp the warm dragon-carved tally; silk banners part along the road toward ${capitalNameOf(c)}!`, ...lines, "The envoy leaves a jade phial of Imperial Spirit-Gathering Pills (+1 Qi Pill, +Fame)."];
+        }
+        const nob = E.ensureNobility(c);
+        nob.courtService = true;
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 25);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 10);
+        c.pills = (c.pills || 0) + 1;
+        return [`You accept the Imperial Retainer's seal of the ${dynastyNameOf(c)} (+25 Court Favour, +10 Mandate, +1 Qi Pill). The palace gates of ${capitalNameOf(c)} now open to your name!`];
+      } },
+      { label: "Keep your independence, yet accept a discreet favour-token for future dealings", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 15);
+        A.stones(45); E.gainFame(c, 8);
+        return [`The envoy laughs softly and tucks a carved silver token into your sleeve. "Unbound heroes are still worth knowing." (+15 Court Favour, +45 spirit stones, +Fame)`];
+      } },
+      { label: "Decline politely — your Dao answers to no mortal throne", result: (c, rng, A) => {
+        dh(c, 6); cap(c, "soul", 2);
+        return ["\"Crowns come and go; only the mountain stands,\" you reply calmly. The censor salutes your resolve and rides back toward the capital (+6 Dao Heart, +2 Soul)."];
+      } },
+    ],
+  },
+  {
+    id: "imperial_court_patronage_offer", weight: 6, minAge: 15, awakened: true, cooldown: 20,
+    cond: c => {
+      const nob = c.nobility || {};
+      return (nob.rank || 0) >= 1 || nob.courtService || nob.imperialBlood;
+    },
+    speaker: c => `Court Factions of ${capitalNameOf(c)}`,
+    text: c => {
+      const sov = sovereignRefOf(c);
+      const sovTxt = sov?.isPlayer ? "your own Dragon Throne" : (sov?.person ? `Imperial Sovereign ${sov.person.name}'s Dragon Throne` : "the Dragon Throne");
+      return `Behind lacquered screens in ${capitalNameOf(c)}, quiet court politics stir beneath ${sovTxt}. Both the Grand Chancellor's civil wing and the Imperial Marshal's frontier garrison send sealed invitations seeking your favour — offering pills, imperial stipends, and political backing in exchange for your voice at court.`;
+    },
+    choices: [
+      { label: "Back the Grand Chancellor's civil registry (+Court Favour, +2 Qi Pills & Comprehension)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 22);
+        c.pills = (c.pills || 0) + 2;
+        cap(c, "comprehension", 2);
+        return ["The Chancellor's stewards send a lacquered chest of court-refined spirit pills and annotate your memorial in vermilion ink (+22 Court Favour, +2 Qi Pills, +2 Comprehension)."];
+      } },
+      { label: "Ride with the Imperial Marshal's border commission (+Breakthrough Pill, +Weapon Intent & Stones)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 14);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 6);
+        c.breakthroughPills = (c.breakthroughPills || 0) + 1;
+        A.stones(65);
+        gainWeaponIntentSafe(c, 12);
+        return ["After inspecting the frontier garrisons beside the Marshal's banners, you return with military merit and a Dragon-Marrow Breakthrough Pill (+14 Court Favour, +6 Mandate, +1 Breakthrough Pill, +65 stones, +12 Weapon Intent)."];
+      } },
+      { label: "Stand above factions and pledge directly to the Dynasty's Mandate (+Mandate, +Dragon Qi & Clan Standing)", result: (c, rng, A) => {
+        const nob = E.ensureNobility(c);
+        nob.mandate = Math.min(100, (nob.mandate || 0) + 12);
+        nob.courtFavor = Math.min(200, (nob.courtFavor || 0) + 10);
+        const clan = ensureClanSafe(c);
+        clan.standing += 12; clan.contribution = (clan.contribution || 0) + 18;
+        A.qi(0.45); dh(c, 5);
+        const sov = sovereignRefOf(c);
+        if (sov && !sov.isPlayer && sov.person) bumpAff(sov.person, 8);
+        return [`Your refusal to play petty court cliques draws quiet approval across the ${dynastyNameOf(c)} (+12 Mandate, +10 Court Favour, +Qi, +12 Clan Standing, +5 Dao Heart).`];
+      } },
+    ],
+  },
+  {
+    id: "imperial_clan_dragon_pool_surge", weight: 6, minAge: 14, awakened: true, cooldown: 18,
+    cond: c => {
+      const nob = c.nobility || {};
+      const hallTier = c.clan?.hallTier || 0;
+      return nob.imperialBlood || (nob.rank || 0) >= 3 || hallTier >= 3;
+    },
+    speaker: () => "Tide of the Imperial Dragon Vein",
+    text: c => `Deep beneath the foundations of ${ensureClanSafe(c).name}'s ancestral grounds, the slumbering golden spirit-vein swells like a subterranean river! Liquid gold mist rises through the meditation flagstones — richer than any outer sect mountain peak.`,
+    choices: [
+      { label: "Immerse yourself in the Dragon Vein surge and refine pure cultivation Qi", result: (c, rng, A) => {
+        A.qi(0.85); bumpDaoInsight(c, 18); dh(c, 4);
+        if (c.nobility) c.nobility.mandate = Math.min(100, (c.nobility.mandate || 0) + 6);
+        return ["Golden dragon-qi floods your meridians with effortless purity, condensing months of solitary meditation into a single dawn (+Qi surge, +18 Dao Insight, +4 Dao Heart, +6 Mandate)."];
+      } },
+      { label: "Channel the dragon-marrow mist into body & bloodline tempering", result: (c, rng, A) => {
+        cap(c, "constitution", 3);
+        if (typeof E.temperBody === "function") E.temperBody(c, rng, 0.8);
+        if (c.bloodline) c.bloodline.purity = Math.min(100, (c.bloodline.purity || 0) + 4);
+        A.heal(25);
+        return ["Your bones ring like struck jade bells as golden marrow-mist tempers flesh and lineage alike (+3 Constitution, Body Tempering, +Bloodline Purity, +Health)."];
+      } },
+      { label: "Open the Ancestral Array to your clan kinsmen and family", result: (c, rng, A) => {
+        const clan = ensureClanSafe(c);
+        clan.standing += 18; clan.contribution = (clan.contribution || 0) + 28;
+        c.breakthroughPills = (c.breakthroughPills || 0) + 1;
+        for (const n of (c.relationships || [])) {
+          if (n.alive && (n.role === "family" || n.married)) bumpAff(n, 6);
+        }
+        return [`Clan elders and younger kin cultivate together inside the glowing array; the stewards present you with an ancestral Breakthrough Pill in gratitude (+18 Clan Standing, +28 Clan Contribution, +1 Breakthrough Pill, +6 Family Affinity).`];
+      } },
+    ],
+  },
 ];
 
 /* ----------------------- eligibility & rolling --------------------------- */
