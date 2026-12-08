@@ -5133,6 +5133,152 @@ function testCultivationMethodsSystem() {
   assert(!swSrc.includes('"nineheavens-v88"'), "sw.js CACHE bumped for the cultivation-method UI");
 }
 
+// Imperial Clan & Court as a sect-surpassing cultivation & political path:
+// clan Spirit-Array, Court Service for non-imperial prodigies, Commissions,
+// Dragon-Vein Pool, Imperial Academy, Imperial Armory and the road to peerage.
+function testImperialCultivationAndProdigyService() {
+  const mk = (seed, bg = "peasant", rootKey = "dual") => {
+    const c = L.bornCharacter(new E.RNG(seed), "Court Tester", "male", { backgroundKey: bg, rootKey });
+    c.awakened = true; c.alive = true; c.age = 18; c.realm = 1; c.stage = 0; c.qi = 0;
+    return withMethod(c);
+  };
+  // ---- 1. Clan Spirit-Array: a Sovereign Dynasty Clan surpasses an ordinary sect ----
+  assert(D.CLAN_HALL_SPEED.join() === "0,0.08,0.18,0.32,0.55" && D.CLAN_HALL_BREAK.join() === "0,0.005,0.012,0.024,0.04", "clan hall tiers carry the Spirit-Array table");
+  const s = mk(9101);
+  E.ensureClan(s).hallTier = 0;
+  s.sectKey = "cloudmist"; s.sectRank = 0;
+  const sectSpeed = E.cultivationSpeed(s), sectBonus = E.sectSpeedBonus(s);
+  assert(sectBonus > 0 && E.lineageSpeedBonus(s) === sectBonus, "a sect alone stacks exactly once");
+  s.sectKey = null;
+  s.realm = 4; s.luck = s.comprehension = s.soul = 10; s.happiness = 50; s.breakthroughPills = 0;
+  const bareBreakAt = () => E.breakthroughChance(s);
+  const bareBreak = bareBreakAt();
+  s.realm = 1;
+  const bare = E.cultivationSpeed(s);
+  s.clan.hallTier = 4;
+  assert(E.clanSpeedBonus(s) === 0.55 && E.clanBreakBonus(s) === 0.04, "the Immortal Dynasty Citadel gives +55% speed, +4% breakthrough");
+  const clanSpeed = E.cultivationSpeed(s);
+  assert(clanSpeed > sectSpeed && clanSpeed > bare, `Sovereign Dynasty Clan (${clanSpeed.toFixed(3)}) out-cultivates an ordinary sect (${sectSpeed.toFixed(3)})`);
+  s.realm = 4;
+  assert(bareBreak > 0.02 && bareBreak < 0.9 && Math.abs(bareBreakAt() - bareBreak - 0.04) < 1e-9, `the Citadel adds its breakthrough bonus once (${bareBreak} → ${bareBreakAt()})`);
+  s.realm = 1;
+  s.sectKey = "heavensword"; s.sectRank = 4;
+  const hs = E.sectSpeedBonus(s);
+  assert(Math.abs(E.lineageSpeedBonus(s) - (Math.max(hs, 0.55) + 0.35 * Math.min(hs, 0.55))) < 1e-9 && E.lineageSpeedBonus(s) < hs + 0.55, "sect + clan single-stack: the weaker adds only 35%");
+  s.sectKey = null;
+  // Ancestral Array: 1 Cultivation deed, (1.25 + tier×0.22)× qi, +2 Dao Heart, +4 contribution.
+  const n0 = mk(9102, "noble");
+  const nc = E.ensureClan(n0);
+  assert(nc.hallTier === 1 && E.clanArrayStatus(n0).ok && E.clanArrayStatus(n0).mult === 1.47, "a noble's Timber Hall powers a 1.47× array");
+  const contrib = nc.contribution, heart = n0.daoHeart ?? 10;
+  const arr = E.clanArrayCultivate(n0, new E.RNG(4));
+  assert(arr.ok && n0.qi > 0 && nc.contribution === contrib + 4 && n0.daoHeart === heart + 2, "array cultivation grants qi, Dao Heart and contribution");
+  nc.hallTier = 0;
+  assert(!E.clanArrayCultivate(n0, new E.RNG(4)).ok, "a weathered shrine has no array");
+  const sealed = mk(9103, "noble"); sealed.cultivationMethods = []; sealed.activeMethod = null;
+  assert(!E.clanArrayStatus(sealed).ok, "the array still needs a breathing method");
+
+  // ---- 2. Imperial Court Service for a non-imperial prodigy ----
+  const p = mk(9104);
+  const capital = E.getImperialCapital(p);
+  const away = p.world.locations.find(l => l.id !== capital.id);
+  p.location = away.id;
+  const nob = E.ensureNobility(p);
+  assert(nob.courtService === false && nob.rank === 0 && !nob.imperialBlood && !E.courtAccess(p).ok, "a commoner starts outside the court");
+  assert(!E.joinImperialCourt(p).ok, "self-presentation requires the capital");
+  const young = mk(9105); young.age = 12; young.location = capital.id;
+  assert(!E.joinImperialCourt(young).ok, "the court recruits none under fourteen");
+  const dull = mk(9106, "peasant", "quad"); dull.realm = 0; dull.reputation = 0; dull.charm = 10; dull.location = capital.id;
+  assert(!E.imperialServiceStatus(dull).ok && E.imperialServiceStatus(dull, { invited: true }).ok, "unproven talents need an invitation");
+  p.location = capital.id;
+  const rep = p.reputation || 0;
+  const join = E.joinImperialCourt(p);
+  assert(join.ok && nob.courtService && nob.courtFavor === 25 && nob.mandate === 10 && p.reputation === rep + 8, "entering service grants the retainer's seal, favour, mandate and renown");
+  assert(E.courtAccess(p).ok && !E.joinImperialCourt(p).ok, "a retainer has court access and cannot enlist twice");
+
+  // Commissions (1 Pursuit deed each in UI).
+  {
+    const unrest0 = capital.unrest || 0, stones0 = p.spiritStones;
+    const com = E.doImperialCommission(p, "patrol_wards", new E.RNG(5));
+    assert(com.ok && nob.courtFavor > 25 && p.spiritStones > stones0 && (capital.unrest || 0) <= unrest0, "patrolling the wards earns favour and stones and calms the capital");
+    assert(!E.doImperialCommission(p, "patrol_wards", new E.RNG(5)).ok, "each commission runs once a year");
+    assert(E.doImperialCommission(p, "escort_tribute", new E.RNG(6)).ok, "a Realm-1 retainer can escort tribute");
+    assert(!E.imperialCommissionStatus(p, "suppress_rebels").ok && !E.imperialCommissionStatus(p, "guard_dragon_vein").ok, "realm gates guard harder commissions");
+    assert(D.IMPERIAL_COMMISSIONS.length === 4 && D.IMPERIAL_SUPPLIES.length === 5, "4 commissions and 5 armory supplies");
+  }
+
+  // Dragon-Vein Pool: (1.75 + rank×0.12 + stability×0.003)× normal qi + 3 Dao Heart.
+  const mult = E.dragonPoolMultiplier(p);
+  assert(Math.abs(mult - (1.75 + (p.world.empire?.stability ?? 70) * 0.003)) < 1e-3 && mult > E.clanArrayStatus(n0).mult, "a retainer's pool multiplier follows rank and stability");
+  const twin = mk(9104); twin.location = capital.id; twin.qi = 0; p.qi = 0; twin.stage = p.stage = 0;
+  E.gainQi(twin, new E.RNG(77), 0.15);
+  const dh = p.daoHeart ?? 10;
+  const pool = E.imperialCultivate(p, "dragon_pool", new E.RNG(77));
+  assert(pool.ok && p.daoHeart === dh + 3, "Dragon-Vein Pool meditation succeeds with +3 Dao Heart");
+  assert(twin.stage === 0 && p.stage === 0, "one deed stays within the stage"); assert(p.qi > twin.qi * 1.7, `the pool out-gathers ordinary meditation (${p.qi.toFixed(1)} vs ${twin.qi.toFixed(1)})`);
+  p.location = away.id;
+  assert(!E.imperialCultivate(p, "dragon_pool", new E.RNG(1)).ok, "the pool lies beneath the capital");
+  p.location = capital.id;
+
+  // Imperial Academy: once a year, 15 favour, +Comprehension, +15 Insight, a court art.
+  const fav = nob.courtFavor, comp = p.comprehension, ins = p.daoInsight || 0, techs = p.techniques.length;
+  const acad = E.imperialCultivate(p, "academy", new E.RNG(8));
+  assert(acad.ok && nob.courtFavor === fav - 15 && p.comprehension - comp >= 2 && p.comprehension - comp <= 3 && p.daoInsight === ins + 15 && p.techniques.length === techs + 1, "the Academy teaches comprehension, insight and a court art");
+  assert(!E.imperialCultivate(p, "academy", new E.RNG(8)).ok, "the Academy lectures once a year");
+
+  // Imperial Armory.
+  nob.courtFavor = 150;
+  const pills = p.pills, bp = p.breakthroughPills;
+  assert(E.claimImperialSupply(p, "qi_pills", new E.RNG(1)).ok && p.pills === pills + 2 && nob.courtFavor === 135, "qi pills cost 15 favour");
+  assert(E.claimImperialSupply(p, "break_pill", new E.RNG(1)).ok && p.breakthroughPills === bp + 1, "the Armory issues breakthrough pills");
+  const st0 = p.spiritStones, hb0 = p.herbs;
+  assert(E.claimImperialSupply(p, "grant_kit").ok && p.spiritStones === st0 + 80 && p.herbs === hb0 + 5, "the provision grant pays stones and herbs");
+  const tk = p.techniques.length;
+  assert(E.claimImperialSupply(p, "court_manual", new E.RNG(2)).ok && p.techniques.length === tk + 1 && [2, 3].includes(D.TECHNIQUES[p.techniques.at(-1)][1]), "the court manual teaches a Tier 2-3 technique");
+  const canon = E.claimImperialSupply(p, "retainer_canon");
+  const learned = p.cultivationMethods.at(-1);
+  assert(canon.ok && E.methodOf(learned).tier === 2 && E.methodCompatibility(p, learned).usable, "the retainer canon is a compatible Profound method");
+  p.location = away.id;
+  assert(!E.claimImperialSupply(p, "qi_pills").ok, "a mere retainer must collect supplies in person");
+  p.location = capital.id;
+
+  // Peerage: the favour earned buys a barony; the dynasty now knows the name.
+  nob.courtFavor = Math.max(nob.courtFavor, 40);
+  const peer = E.petitionPeerage(p);
+  assert(peer.ok && nob.rank === 1 && E.nobilityDragonQiBonus(p).cult > 0, "a retainer petitions their way into the peerage and Dragon Qi");
+  p.location = away.id;
+  assert(!E.imperialSupplyStatus(p, "qi_pills").ok, "a Baron still collects in person");
+  nob.rank = 2; nob.courtFavor = 40;
+  assert(E.imperialSupplyStatus(p, "qi_pills").ok && E.imperialSupplyStatus(p, "qi_pills").remote, "Viscounts receive supplies by courier");
+
+  // ---- 3. Imperial Heir: Dragon Pool at the Citadel, free Academy ----
+  const h = L.bornCharacter(new E.RNG(87531), "Lin Crown", null, { backgroundKey: "imperial_heir", rootKey: "swordroot" });
+  h.awakened = true; h.age = 16;
+  E.ensureClan(h);
+  assert(E.imperialCultivationSite(h) && E.imperialCultivate(h, "dragon_pool", new E.RNG(3)).ok, "the heir meditates in the Dragon-Vein Pool");
+  const hf = h.nobility.courtFavor;
+  assert(E.imperialCultivate(h, "academy", new E.RNG(3)).ok && h.nobility.courtFavor === hf, "Imperial Blood attends the Academy free");
+  assert(E.dragonPoolMultiplier(h) > mult, "a Prince-Regent's pool runs deeper than a retainer's");
+  assert(E.clanArrayStatus(h).mult === 2.13, "the Citadel's Ancestral Array runs at 2.13×");
+
+  // ---- 4. Prodigy recruitment event, legacy saves & splash coverage ----
+  const ev = Ev.EVENTS.find(e => e.id === "imperial_prodigy_recruitment");
+  const r = mk(9107); r.location = away.id; r.fame = r.fame || 0;
+  assert(ev.cond(r), "a rising prodigy draws the Imperial Censor");
+  ev.choices[0].result(r, new E.RNG(1), { stones: n => { r.spiritStones += n; } });
+  assert(r.nobility.courtService && E.courtAccess(r).ok && !ev.cond(r), "accepting the censor's seal enters Court Service from afar");
+  const legacy = mk(9108); delete legacy.nobility.courtService; delete legacy.nobility.commissions;
+  assert(E.ensureNobility(legacy).courtService === false && typeof legacy.nobility.commissions === "object", "legacy saves migrate the service fields");
+  for (const id of ["imperial_prodigy_recruitment", "imperial_court_patronage_offer", "imperial_clan_dragon_pool_surge"])
+    assert(Assets.EVENT_SPLASH_MAP[id], `${id} has a splash card`);
+  assert(Assets.EVENT_SPLASH_MAP.imperial_prodigy_recruitment === "ev_imperial_court" && Assets.EVENT_SPLASH_MAP.imperial_clan_dragon_pool_surge === "ev_clan_council", "imperial events map to court & council art");
+
+  // ---- 5. UI wiring ----
+  const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+  for (const needle of ["Enter Imperial Service 入仕朝堂", "\"Pavilion\"", "Dragon-Vein Pool Meditation", "Imperial Academy Lecture", "Imperial Armory 御库", "Cultivate in Ancestral Array 宗祠灵阵修行", "Imperial Retainer · ", "function affiliationLabel"])
+    assert(ui.includes(needle), `ui.js wires ${needle}`);
+}
+
 function testImperialHeirStanding() {
   const backgroundKey = "imperial_heir";
   const royalIndex = D.BACKGROUNDS.findIndex(([key]) => key === "royal");
@@ -5864,6 +6010,7 @@ try {
   test("cultivation methods: qi gate, root compatibility grades, tier scaling, sect/market/auction/ruin/clan/master/heir acquisition & legacy migration", testCultivationMethodsSystem);
   test("NPCs share cultivation, court, clan, weapon and birth systems", testNpcFullSystemsSimulation);
   test("young Living Saint portraits, romance orientation & courting friends", testSaintPortraitOrientationAndFriendCourtship);
+  test("Imperial Clan & Court: sect-surpassing Spirit-Array, Court Service prodigies, Commissions, Dragon Pool, Academy, Armory & peerage", testImperialCultivationAndProdigyService);
   console.log(`\nAll ${passed} web tests passed.`);
 } catch (err) {
   console.error("\n✗ " + err.message);

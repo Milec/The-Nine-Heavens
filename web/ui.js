@@ -272,6 +272,18 @@ function applyKarmaTheme(c) {
   for (const t of KARMA_THEMES) b.classList.toggle(t, t === cls);
 }
 
+// The standing shown beside your realm: a sect rank, or — for those outside any
+// sect — the dynasty, the Imperial Service or a great clan before "Rogue Cultivator".
+function affiliationLabel(c) {
+  if (c.sectKey) return E.rankName(c).split(" (")[0];
+  if (c.ownSect) return `Founder · ${c.ownSect.name}`;
+  const nob = c.nobility;
+  const dynasty = () => (c.world && E.imperialDynastyName(c)) || "the Dynasty";
+  if (nob && (nob.rank >= 1 || nob.imperialBlood)) return `${nob.rank >= 1 ? E.nobilityRankName(c) : "Imperial Scion"} · ${dynasty()}`;
+  if (nob?.courtService) return `Imperial Retainer · ${dynasty()}`;
+  if ((c.clan?.hallTier || 0) >= 2) return `${D.clanRankName(E.clanRankOf(c), c.sex)} · ${c.clan.name}`;
+  return "Rogue Cultivator";
+}
 // Compact cross-system status chips for the HUD (only when relevant): the active
 // Cultivation Method (or an amber "No Method" alert), Peerage / Imperial Blood and
 // Clan Rank. Each opens its own hub.
@@ -283,9 +295,9 @@ function profileSystemChips(c) {
     else out.push({ key: "method", label: "⚠ No Method", val: "功法", cls: "warn hud-chip hud-method", open: () => openCultivationMethods() });
   }
   const nob = c.nobility;
-  if (nob && (nob.rank >= 1 || nob.imperialBlood)) {
+  if (nob && (nob.rank >= 1 || nob.imperialBlood || nob.courtService)) {
     const row = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
-    out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : "爵", val: escapeHtml(nob.rank >= 1 ? row.name : "Imperial Blood"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt("Court") });
+    out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : nob.rank >= 1 ? "爵" : "供", val: escapeHtml(nob.rank >= 1 ? row.name : nob.imperialBlood ? "Imperial Blood" : "Retainer"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt(nob.rank >= 1 || nob.imperialBlood ? "Court" : "Pavilion") });
   }
   if (c.awakened && c.clan) {
     const r = E.clanRankOf(c);
@@ -308,7 +320,7 @@ function renderProfile() {
   } else {
     const sub = !c.awakened
       ? `Unawakened ${c.sex === "female" ? "girl" : "boy"} · ${c.backgroundName.split(" (")[0]}`
-      : `${E.realmLabel(c)} · ${c.sectKey ? E.rankName(c).split(" (")[0] : "Rogue Cultivator"}`;
+      : `${E.realmLabel(c)} · ${affiliationLabel(c)}`;
     $("pf-sub").textContent = sub;
   }
 
@@ -5042,7 +5054,7 @@ function openSheet(backFn) {
     const pDesc = describeBirthPortrait(c);
     const ep = E.activeEpithet(c);
     const standingLine = c.awakened
-      ? `${E.realmLabel(c)}${c.sectKey ? ` · ${E.rankName(c).split(" (")[0]}` : " · Rogue Cultivator"}`
+      ? `${E.realmLabel(c)} · ${affiliationLabel(c)}`
       : `Unawakened · ${c.backgroundName.split(" (")[0]}`;
     const visage = el("div", "sheet-visage");
     visage.innerHTML = `<div class="sheet-visage-art">${renderDynamicPortrait(pDesc, c.name, birthAuraClass(pDesc))}</div>
@@ -6664,6 +6676,54 @@ function sittingSovereignLabel(sovereign) {
   return sovereign.person.name + badge;
 }
 
+/* A deed-costing action that only spends the deed when the engine accepts it;
+ * the sheet stays open (re-rendered by `stay`) with the outcome as a toast. */
+function deedResult(cat, fn, stay) {
+  if (!state.c?.alive) return;
+  if (!state.deeds) state.deeds = defaultDeeds();
+  if (deedsLeft(cat) <= 0) { toast(`No ${DEED_LABEL[cat]} deeds left this year — Age Up refreshes them.`); return; }
+  const r = preserveAge(fn);
+  if (r?.ok) state.deeds[cat] = deedsLeft(cat) - 1;
+  logMessages(r); renderProfile(); save();
+  if (!state.c.alive) { closeOverlay(); checkDeath(); return; }
+  stay(); toast(r);
+}
+// Imperial Court → Pavilion (供奉殿): Commissions, Dragon-Vein Pool, Academy & Armory.
+function renderImperialPavilion(body, c, nob, deedAct, act) {
+  const capital = E.getImperialCapital(c);
+  const site = E.imperialCultivationSite(c);
+  body.appendChild(infoRows([
+    ["Standing", nob.rank >= 1 ? `${E.nobilityRankName(c)} · peer of the realm` : nob.imperialBlood ? "Imperial Blood · scion of the dynasty" : nob.courtService ? "Imperial Retainer 朝廷供奉" : "Outsider — enter Imperial Service to serve"],
+    ["Court Favour", `${nob.courtFavor} favour · ${nob.mandate}/100 mandate`],
+    ["Cultivation Site", site === "capital" ? `${capital?.name || "Imperial Capital"} · Dragon-Vein Pool` : site === "citadel" ? "Immortal Dynasty Citadel · ancestral dragon vein" : `away — travel to ${capital?.name || "the Imperial Capital"}`],
+  ]));
+  deedMeter(body, ["cult", "act"]);
+  body.appendChild(el("div", "section-h", "Imperial Commissions 朝廷差事"));
+  for (const m of D.IMPERIAL_COMMISSIONS) {
+    const st = E.imperialCommissionStatus(c, m.key);
+    const r = el("div", "listrow" + (st.ok ? "" : " disabled"));
+    r.innerHTML = `<div class="lr-ava tint-gold">${icon("scroll", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)})</div><div class="lr-sub">${st.ok ? `${deedTag("act")} · +${m.favor}+ favour, +${m.mandate} mandate, +${m.stones}+ 💎 — ${escapeHtml(m.blurb)}` : `🔒 ${escapeHtml(st.reason)}`}</div></div>`;
+    if (st.ok) { r.tabIndex = 0; r.setAttribute("role", "button"); r.onclick = () => deedAct("act", () => E.doImperialCommission(c, m.key, state.rng), "Pavilion"); }
+    body.appendChild(r);
+  }
+  body.appendChild(el("div", "section-h", "Dragon-Vein Pool & Imperial Academy 龙池 · 国子监"));
+  const g = leafGrid(body);
+  const pool = E.imperialCultivateStatus(c, "dragon_pool");
+  g.mk("Dragon-Vein Pool Meditation 龙池修炼", pool.ok ? `×${E.dragonPoolMultiplier(c).toFixed(2)} Qi · +3 Dao Heart` : `🔒 ${pool.reason}`,
+    () => deedAct("cult", () => E.imperialCultivate(c, "dragon_pool", state.rng), "Pavilion"), { primary: pool.ok, disabled: !pool.ok, deed: "cult", splash: "deed_cultivate" });
+  const acad = E.imperialCultivateStatus(c, "academy");
+  g.mk("Imperial Academy Lecture 国子监听讲", acad.ok ? `${nob.imperialBlood ? "free" : `${D.IMPERIAL_ACADEMY_COST} favour`} · +Comprehension, +15 Insight, court art` : `🔒 ${acad.reason}`,
+    () => deedAct("act", () => E.imperialCultivate(c, "academy", state.rng), "Pavilion"), { disabled: !acad.ok, deed: "act", splash: "deed_nobility" });
+  body.appendChild(el("div", "section-h", "Imperial Armory 御库"));
+  const ag = leafGrid(body);
+  for (const s of D.IMPERIAL_SUPPLIES) {
+    const st = E.imperialSupplyStatus(c, s.key);
+    ag.mk(`${s.name} ${s.cn}`, st.ok ? `${s.cost} favour · ${s.blurb}${st.remote ? " · by courier" : ""}` : `🔒 ${st.reason}`,
+      () => act(() => E.claimImperialSupply(c, s.key, state.rng), "Pavilion"), { disabled: !st.ok });
+  }
+  body.appendChild(el("p", "note", "Commissions and the Academy each cost a Pursuit deed; the Dragon-Vein Pool costs a Cultivation deed. Spend the favour you earn here, or petition the throne for a peerage from the Court tab."));
+}
+
 function openNobilityCourt(tab = "Court") {
   if (typeof tab !== "string") tab = "Court";
   const c = state.c;
@@ -6678,8 +6738,9 @@ function openNobilityCourt(tab = "Court") {
   const inspectPeer = (peer, back = () => openNobilityCourt(tab)) => c.relationships.includes(peer)
     ? openPerson(peer, back) : openDenizen(peer, back);
   const act = (fn, back = tab) => { const r = fn(); logMessages(r); toast(r); renderProfile(); save(); openNobilityCourt(back); };
+  const deedAct = (cat, fn, back = tab) => deedResult(cat, fn, () => openNobilityCourt(back));
   openOverlay("Imperial Court 朝堂", body => {
-    segments(body, "Imperial Court", ["Court", "Offices", "Fief", "Decrees", "Chronicle"], tab, openNobilityCourt);
+    segments(body, "Imperial Court", ["Court", "Pavilion", "Offices", "Fief", "Decrees", "Chronicle"], tab, openNobilityCourt);
     if (empire) body.appendChild(infoRows([
       ["Reign Year", empire.offices.sovereign != null ? empire.reignYears + 1 : "Vacant"],
       ["Stability", `${empire.stability}/100`],
@@ -6732,6 +6793,18 @@ function openNobilityCourt(tab = "Court") {
       ["Dragon Qi 龙气", dq.cult > 0 ? `+${Math.round(dq.cult * 100)}% cultivation · +${(dq.breakthrough * 100).toFixed(1)}% breakthrough` : "none — the dynasty does not know your name"],
     ]));
     if (!acc.ok) body.appendChild(el("p", "note", `🔒 The palace gates are shut to you: ${escapeHtml(acc.reason)}.`));
+    // Imperial Court Service (朝廷供奉): eligible non-imperial talents may enter.
+    const svc = E.imperialServiceStatus(c);
+    if (!svc.member && (tab === "Court" || tab === "Pavilion")) {
+      leafGrid(body).mk("Enter Imperial Service 入仕朝堂",
+        svc.ok ? `become an Imperial Retainer · +${D.IMPERIAL_SERVICE_JOIN.favor} favour, +${D.IMPERIAL_SERVICE_JOIN.mandate} mandate · Pavilion opens` : `🔒 ${svc.reason}`,
+        () => act(() => E.joinImperialCourt(c), "Pavilion"), { full: true, primary: svc.ok, disabled: !svc.ok, splash: "deed_nobility" });
+    }
+    if (tab === "Pavilion") {
+      renderImperialPavilion(body, c, nob, deedAct, act);
+      sheetBack(() => openNobilityCourt("Court"));
+      return;
+    }
     if (tab === "Fief") {
       if (nob.rank < 1) { body.appendChild(el("p", "note", "Only a titled peer holds a fief. Earn court favour and petition for a barony.")); sheetBack(() => openNobilityCourt("Court")); return; }
       body.appendChild(infoRows([
@@ -7053,7 +7126,14 @@ function openClanHall(tab = "Overview") {
       ["Clan Treasury & Power", `${clan.wealth} 💎 treasury · Martial Power ${E.clanMartialPower(c)}`],
       ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${pacts ? ` (+${pacts * 15} 💎 alliances)` : ""}${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
       ["Kinsmen / Vault / Manuals", `${clan.kinsmen.filter(k => k.alive).length} kin · ${clan.vault.length}/${hall.vaultCap} heirlooms · ${clan.manuals.length} scriptures`],
+      ["Ancestral Spirit-Array 宗祠灵阵", clan.hallTier >= 1 ? `+${Math.round(E.clanSpeedBonus(c) * 100)}% cultivation · +${(E.clanBreakBonus(c) * 100).toFixed(1)}% breakthrough` : "dormant — raise a Timber Lineage Hall"],
     ]));
+
+    const arr = E.clanArrayStatus(c);
+    const ag = leafGrid(body);
+    ag.mk("Cultivate in Ancestral Array 宗祠灵阵修行", arr.ok ? `×${arr.mult.toFixed(2)} Qi · +2 Dao Heart · +4 contribution` : `🔒 ${arr.reason}`,
+      () => deedResult("cult", () => E.clanArrayCultivate(c, state.rng), () => openClanHall("Overview")),
+      { full: true, primary: arr.ok, disabled: !arr.ok, deed: "cult", splash: "deed_clan" });
 
     const g = leafGrid(body);
     const promo = E.clanPromotionStatus(c);

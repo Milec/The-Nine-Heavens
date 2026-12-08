@@ -73,6 +73,17 @@ export const sectOf = c => c.sectKey ? D.SECT_BY_KEY[c.sectKey] : null;
 export const sectName = c => sectOf(c) ? sectOf(c)[1] : "Rogue Cultivator (散修)";
 export const rankName = c => sectOf(c) ? D.SECT_RANKS[c.sectRank][0] : "";
 export const sectSpeedBonus = c => sectOf(c) ? sectOf(c)[7] + D.SECT_RANKS[c.sectRank][3] : 0;
+// Clan Ancestral Spirit-Array (宗祠灵阵): the house's hall tier feeds cultivation.
+const clanHallTierOf = c => Math.max(0, Math.min(D.CLAN_HALL_SPEED.length - 1, Math.trunc(c?.clan?.hallTier) || 0));
+export const clanSpeedBonus = c => D.CLAN_HALL_SPEED[clanHallTierOf(c)] || 0;
+export const clanBreakBonus = c => D.CLAN_HALL_BREAK[clanHallTierOf(c)] || 0;
+// Sect and clan support are single-stacked: the stronger counts in full, the
+// weaker adds only 35% — a Sovereign Dynasty Clan surpasses an ordinary sect
+// without a runaway double stack for a clan child who also joins a sect.
+export function lineageSpeedBonus(c) {
+  const s = sectSpeedBonus(c), k = clanSpeedBonus(c);
+  return Math.max(s, k) + 0.35 * Math.min(s, k);
+}
 // Equipment: a cultivator binds one treasure per slot (c.equipment[slot]).
 // `c.artifacts` is the full inventory of owned treasures; equipment references
 // keys within it. equipmentEffects sums the bonuses of everything equipped.
@@ -414,7 +425,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const solitaryBonus = (bm.solitaryCultBonus && (unmarried || !c.sectKey)) ? bm.solitaryCultBonus : 0;
   const veinBonus = (bm.veinCultBonus && World.veinGradeOf(loc) >= 3) ? bm.veinCultBonus : 0;
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
-    (1 + sectSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
+    (1 + lineageSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
     eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
     (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus + nobilityDragonQiBonus(c).cult) *
     Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250) *
@@ -2954,6 +2965,7 @@ export function breakthroughChance(c) {
   chance += c.ancientBreakthroughBonus || 0;
   chance += birthModifiers(c).breakBonus || 0;
   chance += nobilityDragonQiBonus(c).breakthrough;
+  chance += clanBreakBonus(c);                    // the clan hall's ancestral spirit-array
   chance += methodBreakthroughBonus(c);           // the active breathing method, applied once
   if (checkEnlightenmentWall(c)) chance -= 0.20;
   return clamp(chance + celestialModifier(c, "breakBonus") - toxicityPenalty(c) - (c.heartDemonHaze || 0) / 500, 0.02, 0.97);
@@ -5556,8 +5568,8 @@ export function promoteClanRank(c) {
 
 /* ------------------------ nobility & the Imperial Court ------------------- */
 function defaultNobility() {
-  return { rank: 0, imperialBlood: false, formerNoble: false, fiefLocId: null, courtFavor: 0, mandate: 0,
-    lastCourtAge: -99, lastAudienceAge: -99, lastTaxAge: -99, lastDecreeAge: -99, taxMode: "standard" };
+  return { rank: 0, imperialBlood: false, formerNoble: false, courtService: false, fiefLocId: null, courtFavor: 0, mandate: 0,
+    lastCourtAge: -99, lastAudienceAge: -99, lastTaxAge: -99, lastDecreeAge: -99, lastAcademyAge: -99, taxMode: "standard" };
 }
 function pickFiefLoc(c, prefer = null) {
   const locs = c.world?.locations || [];
@@ -5593,6 +5605,8 @@ export function ensureNobility(c) {
   n.mandate = clamp(n.mandate, 0, 100);
   n.imperialBlood = !!n.imperialBlood;
   n.formerNoble = !!n.formerNoble;
+  n.courtService = n.courtService === true;
+  if (!n.commissions || typeof n.commissions !== "object") n.commissions = {};
   if (!D.FIEF_TAX_MODES[n.taxMode]) n.taxMode = "standard";
   if (n.rank >= 1 && n.fiefLocId == null && c.world) n.fiefLocId = pickFiefLoc(c, c.birthLocId);
   if (c.statePreceptor) {
@@ -5618,13 +5632,207 @@ export function nobilityDragonQiBonus(c) {
   qi = clamp(qi, 0, 0.3);
   return { cult: +qi.toFixed(4), breakthrough: +(qi / 4).toFixed(4) };
 }
-// Who may enter court: peers, imperial blood, a State Preceptor, or a cultivator of Golden Core+.
+// Who may enter court: peers, imperial blood, Imperial Retainers (朝廷供奉),
+// a State Preceptor, or a cultivator of Golden Core+.
 export function courtAccess(c) {
   const n = ensureNobility(c);
   if (!c.alive) return { ok: false, reason: "The dead do not attend court." };
   if ((c.age || 0) < D.COURT_MIN_AGE) return { ok: false, reason: `too young — the court receives none under ${D.COURT_MIN_AGE}` };
-  if (n.rank >= 1 || n.imperialBlood || c.statePreceptor || (c.realm || 0) >= 4 || n.formerNoble) return { ok: true, reason: "" };
-  return { ok: false, reason: "commoners need a title, a State Preceptor's seal, or Golden Core cultivation" };
+  if (n.rank >= 1 || n.imperialBlood || n.courtService === true || c.statePreceptor || (c.realm || 0) >= 4 || n.formerNoble) return { ok: true, reason: "" };
+  return { ok: false, reason: "commoners need a title, an Imperial Retainer's seal, a State Preceptor's seal, or Golden Core cultivation" };
+}
+
+/* ---------- Imperial Court Service (朝廷供奉) · the court's cultivation path ---------- *
+ * A prodigy need not be born to the dynasty: the court recruits rising talents as
+ * Imperial Retainers. Retainers, peers and Imperial Blood run Commissions for
+ * favour, meditate in the Dragon-Vein Pool, attend the Imperial Academy and draw
+ * on the Imperial Armory — then climb the peerage with the favour they earn. */
+// Why a non-imperial cannot enter service yet ("" when they may).
+export function imperialServiceStatus(c, opts = {}) {
+  const n = ensureNobility(c);
+  const J = D.IMPERIAL_SERVICE_JOIN;
+  const member = n.courtService || n.rank >= 1 || n.imperialBlood;
+  let reason = "";
+  if (!c.alive) reason = "The dead serve no throne.";
+  else if (member) reason = n.courtService ? "You already hold an Imperial Retainer's seal." : "You already stand among the dynasty's peers.";
+  else if ((c.age || 0) < J.minAge) reason = `too young — the court recruits none under ${J.minAge}`;
+  else if (!((c.realm || 0) >= 1 || (D.ROOT_TIER[c.root?.key] || 0) >= 3 || (c.reputation || 0) >= 20 || (c.charm || 0) >= 55 || opts.invited))
+    reason = "the court recruits only proven talent — reach Qi Condensation, carry a Dual root or better, earn 20 reputation or 55 charm";
+  else if (!opts.invited && !atImperialCapital(c)) reason = `present yourself at ${getImperialCapital(c)?.name || "the Imperial Capital"}`;
+  return { ok: !reason, reason, member };
+}
+export function joinImperialCourt(c, opts = {}) {
+  const st = imperialServiceStatus(c, opts);
+  if (!st.ok) return celestialResult(false, `You cannot enter Imperial Service: ${st.reason}.`);
+  const n = ensureNobility(c), J = D.IMPERIAL_SERVICE_JOIN;
+  n.courtService = true;
+  n.courtFavor = clamp(n.courtFavor + J.favor, 0, 200);
+  n.mandate = clamp(n.mandate + J.mandate, 0, 100);
+  c.reputation = (c.reputation || 0) + J.reputation;
+  if (!c.titles) c.titles = [];
+  if (!c.titles.includes("Imperial Retainer")) c.titles.push("Imperial Retainer");
+  note(c, `Entered Imperial Service as a Retainer of the ${imperialDynastyName(c) || "dynasty"}.`);
+  const text = `✦ You accept the Imperial Retainer's jade tally (入仕朝堂) of the ${imperialDynastyName(c) || "dynasty"} — the Dragon-Vein Pool, Imperial Academy and Armory open to you (+${J.favor} court favour, +${J.mandate} mandate, +${J.reputation} reputation).`;
+  if (c.world) appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text: `${c.name} entered Imperial Service as a Retainer.` });
+  return celestialResult(true, text, { favor: J.favor });
+}
+// Is the dynasty's cultivation open to c (service, peerage or blood) — and where?
+function imperialMember(c) {
+  const n = ensureNobility(c);
+  return n.courtService || n.rank >= 1 || n.imperialBlood;
+}
+export function imperialCultivationSite(c) {
+  if (atImperialCapital(c)) return "capital";
+  const clan = c.clan;
+  if ((clan?.hallTier || 0) >= 4 && clan.seatLoc != null && c.location === clan.seatLoc) return "citadel";
+  return null;
+}
+export function imperialCommissionStatus(c, key) {
+  const m = D.IMPERIAL_COMMISSION_BY_KEY[key];
+  if (!m) return { ok: false, reason: "Unknown commission." };
+  const n = ensureNobility(c);
+  const acc = courtAccess(c);
+  let reason = "";
+  if (!acc.ok) reason = acc.reason;
+  else if ((c.age || 0) < m.minAge) reason = `from age ${m.minAge}`;
+  else if ((c.realm || 0) < m.minRealm && !(m.bloodOk && n.imperialBlood)) reason = `needs ${D.REALMS[m.minRealm][0]}${m.bloodOk ? " or Imperial Blood" : ""}`;
+  else if (n.commissions[key] === c.age) reason = "already undertaken this year";
+  return { ok: !reason, reason, commission: m };
+}
+export function doImperialCommission(c, key, rng = new RNG()) {
+  const st = imperialCommissionStatus(c, key);
+  if (!st.ok) return celestialResult(false, `The Ministry withholds that commission: ${st.reason}.`);
+  const m = st.commission, n = ensureNobility(c), mm = mandateMult(c);
+  n.commissions[key] = c.age;
+  const favor = Math.round((m.favor + rng.randint(0, 4) + Math.floor((c.realm || 0) / 2)) * mm);
+  const mandate = Math.round(m.mandate * mm);
+  const stones = m.stones + (c.realm || 0) * 10;
+  n.courtFavor = clamp(n.courtFavor + favor, 0, 200);
+  n.mandate = clamp(n.mandate + mandate, 0, 100);
+  c.spiritStones += stones;
+  c.reputation = (c.reputation || 0) + (m.reputation || 0);
+  const gains = [`+${favor} court favour`, `+${mandate} mandate`, `+${stones} 💎`];
+  if (m.herbs) { c.herbs = (c.herbs || 0) + m.herbs; gains.push(`+${m.herbs} herbs`); }
+  if (m.pills) { c.pills = (c.pills || 0) + m.pills; gains.push(`+${m.pills} Qi Pill${m.pills > 1 ? "s" : ""}`); }
+  const lines = [];
+  if (m.qi && canCultivateQi(c).ok) {
+    const q = gainQi(c, rng, 0.15 * m.qi * 4);
+    gains.push("+Qi");
+    lines.push(...q.filter(x => /Advanced|epiphany/.test(x)));
+  }
+  const capital = getImperialCapital(c);
+  if (capital && m.unrest) World.shiftUnrest(capital, m.unrest);
+  if (c.world) { const emp = ensureEmpire(c); if (emp) emp.stability = clamp(emp.stability + 1, 0, 100); }
+  return { ok: true, messages: [`⚔ ${m.name} (${m.cn}) — ${m.blurb} (${gains.join(", ")}${m.unrest ? `; capital unrest ${m.unrest}` : ""}).`, ...lines], favor, stones };
+}
+// Dragon-Vein Pool meditation (1 Cultivation deed) & Imperial Academy (1 Pursuit deed, once/yr).
+export function imperialCultivateStatus(c, mode) {
+  const n = ensureNobility(c);
+  let reason = "";
+  if (!c.alive) reason = "The dead do not cultivate.";
+  else if (!imperialMember(c)) reason = "only Imperial Retainers, peers and those of Imperial Blood may enter";
+  else if ((c.age || 0) < D.COURT_MIN_AGE) reason = `too young — from age ${D.COURT_MIN_AGE}`;
+  else if (!imperialCultivationSite(c)) reason = `travel to ${getImperialCapital(c)?.name || "the Imperial Capital"}${(c.clan?.hallTier || 0) >= 4 ? " or your Dynasty Citadel" : ""}`;
+  else if (mode === "dragon_pool") { const g = canCultivateQi(c); if (!g.ok) reason = g.reason; }
+  else if (mode === "academy") {
+    if (n.lastAcademyAge === c.age) reason = "already attended the Academy this year";
+    else if (!n.imperialBlood && n.courtFavor < D.IMPERIAL_ACADEMY_COST) reason = `${D.IMPERIAL_ACADEMY_COST} court favour (you hold ${n.courtFavor})`;
+  } else reason = "Unknown imperial cultivation.";
+  return { ok: !reason, reason };
+}
+export const dragonPoolMultiplier = c => {
+  const n = ensureNobility(c);
+  const stab = c.world?.empire?.stability ?? 70;
+  return +(1.75 + n.rank * 0.12 + stab * 0.003).toFixed(3);
+};
+const courtTechniquePool = c => {
+  const signature = new Set(Object.values(D.SECT_ARTS).map(a => a[a.length - 1][0]));
+  return Object.keys(D.TECHNIQUES).filter(k => [2, 3].includes(D.TECHNIQUES[k][1]) && !signature.has(k) && !(c.techniques || []).includes(k));
+};
+export function imperialCultivate(c, mode, rng = new RNG()) {
+  const st = imperialCultivateStatus(c, mode);
+  if (!st.ok) return celestialResult(false, `${mode === "academy" ? "The Imperial Academy" : "The Dragon-Vein Pool"} is closed to you: ${st.reason}.`);
+  const n = ensureNobility(c);
+  if (mode === "dragon_pool") {
+    const mult = dragonPoolMultiplier(c);
+    const q = gainQi(c, rng, 0.15 * mult);
+    c.daoHeart = clamp((c.daoHeart ?? 10) + 3, 0, DAO_HEART_MAX);
+    return { ok: true, messages: [`🐉 You sink into the Dragon-Vein Pool (龙脉灵池) beneath the palace; golden dragon-qi coils through your meridians (×${mult.toFixed(2)} Qi, +3 Dao Heart).`, ...q], mult };
+  }
+  n.lastAcademyAge = c.age;
+  const cost = n.imperialBlood ? 0 : D.IMPERIAL_ACADEMY_COST;
+  n.courtFavor -= cost;
+  const comp = rng.randint(2, 3);
+  c.comprehension = Math.min(160, (c.comprehension || 0) + comp);
+  c.daoInsight = (c.daoInsight || 0) + 15;
+  const lines = [`📚 The Hanlin scholars of the Imperial Academy (国子监) lecture on the Great Dao${cost ? ` (−${cost} court favour)` : " — your Imperial Blood seats you in the front row free"}: +${comp} Comprehension, +15 Dao Insight.`];
+  const pool = courtTechniquePool(c);
+  if (pool.length) {
+    const t = rng.choice(pool);
+    c.techniques.push(t);
+    lines.push(`  A Hanlin academician entrusts you with a court art: ${D.TECHNIQUES[t][0]}!`);
+  }
+  return { ok: true, messages: lines, comprehension: comp };
+}
+// Imperial Armory (御库): spend court favour on supplies — in person at the
+// capital, or by imperial courier for Viscounts+ and those of Imperial Blood.
+export function imperialSupplyStatus(c, key) {
+  const s = D.IMPERIAL_SUPPLY_BY_KEY[key];
+  if (!s) return { ok: false, reason: "Unknown supply." };
+  const n = ensureNobility(c);
+  const acc = courtAccess(c);
+  let reason = "";
+  const remote = n.rank >= 2 || n.imperialBlood;
+  if (!acc.ok) reason = acc.reason;
+  else if (!imperialMember(c)) reason = "the Armory issues only to Retainers, peers and Imperial Blood";
+  else if (!atImperialCapital(c) && !remote) reason = `collect it in person at ${getImperialCapital(c)?.name || "the Imperial Capital"}`;
+  else if (n.courtFavor < s.cost) reason = `${s.cost} court favour (you hold ${n.courtFavor})`;
+  else if (s.kind === "technique" && !Object.keys(D.TECHNIQUES).some(k => s.tiers.includes(D.TECHNIQUES[k][1]) && !(c.techniques || []).includes(k))) reason = "you already know every court manual";
+  else if (s.kind === "method" && !retainerCanonFor(c)) reason = "no Profound canon in the Armory suits your root";
+  return { ok: !reason, reason, supply: s, remote: !atImperialCapital(c) };
+}
+function retainerCanonFor(c) {
+  ensureCultivationMethods(c);
+  const keys = D.CULTIVATION_METHODS.filter(m => m.tier === 2 && !m.imperial && !c.cultivationMethods.includes(m.key)
+    && methodCompatibility(c, m.key).usable && methodCompatibility(c, m.key).mult >= 1).map(m => m.key);
+  return bestMethodFor(c, keys, false);
+}
+export function claimImperialSupply(c, key, rng = new RNG()) {
+  const st = imperialSupplyStatus(c, key);
+  if (!st.ok) return celestialResult(false, `The Imperial Armory refuses: ${st.reason}.`);
+  const s = st.supply, n = ensureNobility(c);
+  n.courtFavor -= s.cost;
+  const lines = [`🏯 The Imperial Armory (御库) issues ${s.name} (${s.cn})${st.remote ? " by imperial courier" : ""} (−${s.cost} court favour).`];
+  if (s.kind === "pills") lines.push(...grantPill(c, "qi", rng, 1, "buy"), ...grantPill(c, "qi", rng, 1, "buy"));
+  else if (s.kind === "break") lines.push(...grantPill(c, "breakthrough", rng, 1, "buy"));
+  else if (s.kind === "kit") { c.spiritStones += s.stones; c.herbs = (c.herbs || 0) + s.herbs; lines.push(`  +${s.stones} spirit stones, +${s.herbs} spirit herbs.`); }
+  else if (s.kind === "technique") {
+    const pool = Object.keys(D.TECHNIQUES).filter(k => s.tiers.includes(D.TECHNIQUES[k][1]) && !c.techniques.includes(k));
+    const t = rng.choice(pool);
+    c.techniques.push(t);
+    lines.push(`  You study the court manual: ${D.TECHNIQUES[t][0]}! (${D.TECHNIQUES[t][4]})`);
+  } else if (s.kind === "method") lines.push(...learnCultivationMethod(c, retainerCanonFor(c), "Imperial Armory"));
+  return { ok: true, messages: lines, supply: key };
+}
+
+/* ---------- Clan Ancestral Spirit-Array (宗祠灵阵) cultivation ---------- */
+export function clanArrayStatus(c) {
+  const tier = c.clan?.hallTier || 0;
+  let reason = "";
+  if (!c.alive) reason = "The dead do not cultivate.";
+  else if (!c.awakened) reason = "your root has not awakened";
+  else if (tier < 1) reason = "the weathered shrine holds no spirit-array — raise a Timber Lineage Hall";
+  else { const g = canCultivateQi(c); if (!g.ok) reason = g.reason; }
+  return { ok: !reason, reason, mult: +(1.25 + tier * 0.22).toFixed(2) };
+}
+export function clanArrayCultivate(c, rng = new RNG()) {
+  const st = clanArrayStatus(c);
+  if (!st.ok) return celestialResult(false, `The Ancestral Spirit-Array lies dark: ${st.reason}.`);
+  const clan = ensureClan(c);
+  const q = gainQi(c, rng, 0.15 * st.mult);
+  c.daoHeart = clamp((c.daoHeart ?? 10) + 2, 0, DAO_HEART_MAX);
+  clan.contribution = (clan.contribution || 0) + 4;
+  return { ok: true, messages: [`🏮 You sit at the heart of the ${clan.name}'s Ancestral Spirit-Array (宗祠灵阵); the tablets' resonance gathers qi around you (×${st.mult.toFixed(2)} Qi, +2 Dao Heart, +4 clan contribution).`, ...q], mult: st.mult };
 }
 export function attendImperialCourt(c, rng = new RNG()) {
   if (!atImperialCapital(c)) return palaceRefusal(c);
