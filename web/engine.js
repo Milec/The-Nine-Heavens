@@ -931,6 +931,8 @@ export function migrateSave(c, rng = new RNG()) {
     if (c.ownSect) c.ownSect.library ??= [];
     c.region ??= "azuredomain";
   }
+  // Family support ledger (life.js askFamilySupport): requests granted this year.
+  if (!c.familyAid || typeof c.familyAid !== "object" || !Number.isFinite(c.familyAid.count)) c.familyAid = { age: -99, count: 0 };
   const defaults = cosmosDefaults();
   for (const [key, value] of Object.entries(defaults)) c[key] ??= value;
   migrateCelestialState(c);

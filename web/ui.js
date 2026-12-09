@@ -1838,6 +1838,9 @@ function openPerson(n, backFn = openPeople, archived = false) {
           });
           return;
         }
+        // A request on cooldown (or one the relative cannot grant) is explained without spending a deed.
+        const blocked = L.relationActionBlock(c, n, act.id);
+        if (blocked) { logMessages([blocked]); toast([blocked]); renderProfile(); openPerson(n, backFn); return; }
         if (!useAction("social")) return;
         const res = L.doRelationAction(c, n, act.id, state.rng);
         logMessages(res); renderProfile();
