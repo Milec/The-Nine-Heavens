@@ -4596,6 +4596,31 @@ function openTreasureCard(key) {
   });
 }
 
+// A deliberate second step before an action that is hard to undo: what will happen,
+// then a confirm button and a way back. Used where one stray tap would cost a life's work.
+function confirmStep(title, lines, label, sub, onConfirm, back, opts = {}) {
+  openOverlay(title, body => {
+    for (const line of lines) body.appendChild(el("p", "note", line));
+    const g = leafGrid(body);
+    const yes = g.mk(label, sub, onConfirm, { full: true, primary: !opts.danger });
+    if (opts.danger) yes.classList.add("danger");
+    g.mk("Go back", "change nothing", back, { full: true });
+  });
+}
+function confirmJoinSect(c, s) {
+  const entry = E.sectEntryRank(c, s), senior = entry.rank >= E.SECT_SENIOR_ENTRY;
+  const grade = D.SECT_RANKS[entry.rank][0];
+  const lines = [
+    `You are about to seek entry to the ${s[1]} (${s[2]}).`,
+    senior ? `Its elders will receive you without a test and seat you as ${D.withIndef(grade)}.`
+      : `Admission is by assessment: ${Math.floor(E.joinChance(c, s) * 100)}% chance. If accepted you enter as ${D.withIndef(grade)}.`,
+    entry.standing ? `Your cultivation alone earns ${D.withIndef(D.SECT_RANKS[entry.byRealm][0])}; ${entry.standing} lifts you one rank higher.` : "",
+    "Sect Master is never granted at the gate: it is won through promotion from within.",
+    s[2] === "demonic" ? "⚠ Joining a demonic sect will make the righteous world eye you with suspicion." : "",
+  ].filter(Boolean);
+  confirmStep(`Join the ${s[1].split(" (")[0]}?`, lines, senior ? "Accept the seat 入宗" : "Present yourself 求入山门", senior ? grade : "seek admission",
+    () => runFree(() => E.attemptJoin(c, state.rng, s[0])), openSect);
+}
 function openSect() {
   const c = state.c;
   openOverlay("Sect Affairs", body => {
@@ -4608,13 +4633,13 @@ function openSect() {
         const seat = W.sectSeat(c, s[0]);
         const atSeat = !!(seat && seat.id === c.location);
         const gate = !ok ? `needs ${D.REALMS[s[5]][0]}`
-          : atSeat ? `${Math.floor(E.joinChance(c, s) * 100)}% accepted · you are at the gate`
+          : atSeat ? (E.sectEntryRank(c, s).rank >= E.SECT_SENIOR_ENTRY ? `received as ${D.SECT_RANKS[E.sectEntryRank(c, s).rank][0]} · you are at the gate` : `${Math.floor(E.joinChance(c, s) * 100)}% accepted · enter as ${D.SECT_RANKS[E.sectEntryRank(c, s).rank][0]} · you are at the gate`)
           : seat ? `journey to ${seat.name} to seek entry` : "seat unknown";
         const recommended = c._scouted && (!c._scoutedSect || c._scoutedSect === s[0]);
         const token = recommended ? " · recommendation token (+25% admission odds)" : "";
         const row = el("div", "listrow" + (!ok ? " disabled" : atSeat ? " bound" : ""));
         row.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}${atSeat ? " ★" : ""}</div><div class="lr-sub">${s[2]} · ${gate}${token}<br>${s[9]}</div></div>`;
-        if (ok && atSeat) row.onclick = () => runFree(() => E.attemptJoin(c, state.rng, s[0]));
+        if (ok && atSeat) row.onclick = () => confirmJoinSect(c, s);
         else if (ok && seat) row.onclick = () => openLocationCard(seat.id);
         body.appendChild(row);
       }
@@ -4673,7 +4698,10 @@ function openSect() {
     mk("Sect Library 传功", "learn the sect's signature arts", openSectLibrary);
     mk("Grand Tournament", "interactive duels", doTournament, false, "act", "deed_tournament");
     mk("Sect Store", "25 contrib → pills & manuals", () => runFree(() => E.exchangeContribution(c, state.rng)));
-    const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => runFree(() => E.leaveSect(c)); grid.appendChild(leave);
+    const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => confirmStep("Leave the Sect?", [
+      `You will renounce your place as ${D.withIndef(E.rankName(c))} of the ${E.sectName(c)}.`,
+      `Your ${c.contribution || 0} contribution and every rank earned are forfeit; rejoining starts from what your cultivation and standing alone can claim.`],
+      "Renounce the sect 退出宗门", "go rogue", () => runFree(() => E.leaveSect(c)), openSect, { danger: true }); grid.appendChild(leave);
     body.appendChild(grid);
   });
 }

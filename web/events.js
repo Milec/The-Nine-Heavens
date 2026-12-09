@@ -128,6 +128,8 @@ function enroll(c, key, rank, { contribution = 0, missions = 0 } = {}) {
   const sect = D.SECT_BY_KEY[key];
   if (!sect || c.sectKey || c.ownSect || c.realm < sect[5]) return false;
   const recommended = c._scouted && (!c._scoutedSect || c._scoutedSect === key);
+  // An event never seats you below what your cultivation and standing already command.
+  if (E.sectEntryRank) rank = Math.max(rank, E.sectEntryRank(c, sect).rank);
   if (E.enrollInSect) {
     if (!E.enrollInSect(c, key, rank, { contribution, missions })) return false;
   } else {

@@ -4852,6 +4852,31 @@ export function joinChance(c, sect) {
 }
 const hasRecommendation = (c, key) => c._scouted && (!c._scoutedSect || c._scoutedSect === key);
 
+/* A sect seats an entrant by what they already are. Cultivation sets the rank on
+ * the ordinary ladder (Outer → Inner → Core → Elder → Grand Elder); great worldly
+ * standing — the Dragon Throne, a high peerage, legendary renown — may lift it one
+ * step further. No one walks in as Sect Master: that seat is won from within. */
+export const SECT_ENTRY_MAX_RANK = D.SECT_RANKS.length - 2;   // Grand Elder
+export const SECT_SENIOR_ENTRY = 3;                            // Elder and above are received, not tested
+const SECT_STATUS_FAME = 200;
+export function sectEntryStanding(c) {
+  const rank = c.nobility?.rank || 0;
+  if (rank === 7) return "the Dragon Throne";
+  if (rank >= 5) return `your rank as ${D.NOBILITY_RANKS[rank].name}`;
+  if ((c.reputation || 0) >= SECT_STATUS_FAME) return "your renown across the realm";
+  return null;
+}
+export function sectEntryRank(c, sect) {
+  if (!sect || (c.realm || 0) < sect[5]) return { rank: 0, byRealm: 0, standing: null };
+  let byRealm = 0;
+  for (let r = 0; r <= SECT_ENTRY_MAX_RANK; r++) if ((c.realm || 0) >= D.SECT_RANKS[r][1]) byRealm = r;
+  const standing = sectEntryStanding(c);
+  // Standing lifts one step, and only for a cultivator within a realm of that rank's bar.
+  const next = byRealm + 1;
+  const lifted = standing && next <= SECT_ENTRY_MAX_RANK && (c.realm || 0) >= D.SECT_RANKS[next][1] - 1;
+  return { rank: lifted ? next : byRealm, byRealm, standing: lifted ? standing : null };
+}
+
 export function enrollInSect(c, sectKey, rank = 0, opts = {}) {
   const sect = D.SECT_BY_KEY[sectKey], grade = D.SECT_RANKS[rank];
   if (!sect || !grade || c.sectKey || c.ownSect || c.realm < sect[5]) return false;
@@ -4881,22 +4906,32 @@ export function attemptJoin(c, rng, sectKey) {
   if (c.sectKey) return [`You are already a disciple of ${sectName(c)}. Leave first.`];
   if (c.realm < sect[5]) return [`The ${sect[1]} will not even test a ${realmName(c)} cultivator. (requires ${D.REALMS[sect[5]][0]})`];
   if (c.ownSect) return ["You already lead a sect of your own."];
-  const chance = joinChance(c, sect);
-  const msgs = [`You present yourself to the ${sect[1]} for assessment... [${Math.floor(chance * 100)}% chance]`];
-  if (rng.random() <= chance) {
+  const entry = sectEntryRank(c, sect), senior = entry.rank >= SECT_SENIOR_ENTRY;
+  const grade = D.SECT_RANKS[entry.rank][0];
+  // A senior cultivator is received as a guest of honour, not tested at the gate.
+  const chance = senior ? 1 : joinChance(c, sect);
+  const msgs = [senior
+    ? `The ${sect[1]} opens its main gate and its elders come down the steps to receive you${entry.standing ? `, mindful of ${entry.standing}` : ""}.`
+    : `You present yourself to the ${sect[1]} for assessment... [${Math.floor(chance * 100)}% chance]`];
+  if (senior || rng.random() <= chance) {
     const recommended = hasRecommendation(c, sectKey);
     ensureCultivationMethods(c);
     const starter = D.SECT_METHODS[sectKey]?.starter, hadStarter = c.cultivationMethods.includes(starter);
-    enrollInSect(c, sectKey);
-    msgs.push(`☯ Accepted! You don the robes of the ${sect[1]}.`);
+    enrollInSect(c, sectKey, entry.rank);
+    msgs.push(entry.rank > 0
+      ? `☯ Accepted! The ${sect[1]} seats you as ${D.withIndef(grade)}${entry.standing ? ` — your cultivation and ${entry.standing} admit no lesser place` : " in recognition of your cultivation"}.`
+      : `☯ Accepted! You don the robes of the ${sect[1]}.`);
     if (starter && !hadStarter && c.cultivationMethods.includes(starter)) {
       const sm = methodOf(starter), comp = methodCompatibility(c, starter);
-      msgs.push(`📜 The outer-court elder hands you the sect's entry breathing style: ${sm.name} (${sm.cn}) — ${comp.label}.${c.activeMethod === starter ? " You begin circulating it at once." : ""}`);
+      msgs.push(`📜 ${senior ? "The scripture hall is opened to you; among its scrolls is" : "The outer-court elder hands you"} the sect's entry breathing style: ${sm.name} (${sm.cn}) — ${comp.label}.${c.activeMethod === starter ? " You begin circulating it at once." : ""}`);
     }
     if (recommended) msgs.push("The gate elder honours your jade recommendation token and grants you 25 contribution.");
     if (sect[2] === "demonic") msgs.push("  The righteous world now eyes you with suspicion.");
-    pushAll(msgs, maybeTakeMaster(c, rng));
-    if (rng.random() < 0.6) pushAll(msgs, introduceRival(c, rng));
+    // Elders are not taken as anyone's disciple, nor sneered at by outer disciples.
+    if (!senior) {
+      pushAll(msgs, maybeTakeMaster(c, rng));
+      if (rng.random() < 0.6) pushAll(msgs, introduceRival(c, rng));
+    }
   } else { c.reputation = Math.max(-50, c.reputation - 2); msgs.push("✗ The elders find you wanting and turn you away."); }
   return msgs;
 }
