@@ -1957,7 +1957,7 @@ function generatePopulationUnguarded(rng, world = {}, character = null) {
   const dangerIdx = loc => Math.max(0, D.REGIONS.findIndex(r => r[0] === (loc && loc.biome)));
   const seats = new Map(locs.filter(l => l.sectKey).map(l => [l.sectKey, l]));
   // Fill each seated sect from the top down.
-  for (const sect of D.SECTS) {
+  for (const sect of activeSects(character)) {
     const key = sect[0];
     const seat = seats.get(key);
     if (!seat) continue;
@@ -2904,6 +2904,7 @@ function tickNpcCourtAdministration(c, empire, rng) {
     const best = courtOfficeCandidates(c, office).find(x => x.eligible && !x.holds && x.person !== c);
     if (best) appointCourtOffice(c, office, best.person, { actor: ruler });
   }
+  npcImperialSuppression(c, empire, rng);
   const heir = imperialPersonByKey(c, empire.offices.heir);
   if (heir && heir !== c && (heir.age || 0) >= 20 && ruler.maxAge && ruler.age >= ruler.maxAge * 0.85 && rng.random() < 0.12)
     npcSovereignAbdicates(c);
@@ -3076,7 +3077,7 @@ export function ensurePopulation(c, rng) {
 }
 // Succeed a fallen denizen: a sect figure is replaced within their own ranks; a
 // free cultivator gives way to a rising young star.
-function makeReplacement(rng, dead) {
+function makeReplacement(rng, dead, c = null) {
   if (isMortalNpc(dead) || (dead.role === "heir" && dead.geno?.rootKey === "none")) return makeMortalNpc(rng, dead.home);
   if (dead.clanKey) {
     const successor = makeWorldNpc(rng, { role: "clan", home: dead.home, realm: Math.max(1, dead.realm - 1) });
@@ -3086,6 +3087,9 @@ function makeReplacement(rng, dead) {
     successor.clanContrib = 0;
     return successor;
   }
+  // A sect that has been eradicated takes in no successors: the slot passes to a free cultivator.
+  if (dead.sectKey && c && sectDestroyed(c, dead.sectKey))
+    return makeWorldNpc(rng, { home: dead.home, role: "rogue", realm: Math.max(1, (dead.realm || 2) - 2) });
   if (dead.sectKey) {
     const tier = (D.SECT_BY_KEY[dead.sectKey] || [])[4] || 1;
     const realm = dead.sectRank >= 5 ? Math.min(D.REALMS.length - 1, 6 + tier)
@@ -3129,7 +3133,7 @@ function agePopulationUnguarded(c, rng) {
           tidings.push(`${n.title ? `${n.name}, ${n.title},` : n.name} has passed from the world, a lifespan spent at ${D.REALMS[n.realm][0]}.`);
         n.alive = false;
         if (n.demonic) liftDemonUnrest(c.world.locations?.[n.home]);
-        pop[i] = makeReplacement(rng, n);
+        pop[i] = makeReplacement(rng, n, c);
         pop[i].nid = c.world._nid++;
         pop[i].favor = 0;
         if (n.nobilityRank === 7) departedSovereign = n;
@@ -3256,7 +3260,8 @@ function tickNpcMethods(c, npc, byNid, rng) {
   const known = current && npcMethodCompatibility(npc, current.key).usable;
   if (rng.random() >= (known ? 0.022 : 0.24)) return;
   const loc = c.world.locations?.[npc.home];
-  const seat = loc?.sectKey || loc?.controlSect;
+  const seatKey = loc?.sectKey || loc?.controlSect;
+  const seat = sectActive(c, seatKey) ? seatKey : null;   // an eradicated sect recruits no one
   const roll = rng.random();
   let keys, teachers = [];
   // An honourable cultivator will not enlist with a devil-path cult just because it holds the town.
@@ -3450,7 +3455,7 @@ function simulateSocietyUnguarded(c, rng) {
     const roster = homes[dead.home];
     if (roster) roster.splice(roster.indexOf(dead), 1);
     if (dead.demonic) liftDemonUnrest(world.locations?.[dead.home]);
-    const successor = makeReplacement(rng, dead);
+    const successor = makeReplacement(rng, dead, c);
     successor.nid = world._nid++;
     successor.favor = 0;
     pop[popIndices[slot]] = pool[slot] = successor;
@@ -3762,7 +3767,7 @@ function slayDemonUnguarded(c, demon, rng) {
   alertNpcFeud(c, demon);
   demon.alive = false;
   if (idx >= 0) {
-    const replacement = makeReplacement(rng, demon);
+    const replacement = makeReplacement(rng, demon, c);
     replacement.nid = c.world._nid++;
     replacement.favor = 0;
     pop[idx] = replacement;
@@ -3783,7 +3788,7 @@ function ascendNpcUnguarded(c, npc, rng) {
   const idx = pop.indexOf(npc);
   npc.alive = false;
   if (idx >= 0) {
-    const successor = makeReplacement(rng, npc);
+    const successor = makeReplacement(rng, npc, c);
     if (c.world) {
       ensureNids(c.world);
       successor.nid = c.world._nid++;
@@ -4925,6 +4930,7 @@ export function enrollInSect(c, sectKey, rank = 0, opts = {}) {
 }
 export function attemptJoin(c, rng, sectKey) {
   const sect = D.SECT_BY_KEY[sectKey]; if (!sect) return ["No such sect."];
+  if (!sectActive(c, sectKey)) return [`The ${sect[1]} has been destroyed; its gates are ash.`];
   if (c.sectKey) return [`You are already a disciple of ${sectName(c)}. Leave first.`];
   if (c.realm < sect[5]) return [`The ${sect[1]} will not even test a ${realmName(c)} cultivator. (requires ${D.REALMS[sect[5]][0]})`];
   if (c.ownSect) return ["You already lead a sect of your own."];
@@ -5048,11 +5054,18 @@ export function exchangeContribution(c, rng) {
 }
 
 /* ----------------------- sect hierarchy & wars -------------------------- */
+// A sect razed by a campaign of eradication (灭门) is gone from the living world:
+// it recruits no one, wages no war and appears in no join list until refounded.
+// Every system that walks the great sects for ACTIVE ones goes through these.
+export const sectDestroyed = (c, key) => !!(c && c.sectWorld && c.sectWorld[key] && c.sectWorld[key].destroyed);
+export const sectActive = (c, key) => !!key && Object.hasOwn(D.SECT_BY_KEY, key) && !sectDestroyed(c, key);
+export const activeSects = c => D.SECTS.filter(s => !sectDestroyed(c, s[0]));
+export const activeSectKeys = c => activeSects(c).map(s => s[0]);
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 // The stable notable figures of a named world sect — its Sect Master and Elders —
 // so a sect's leadership reads the same each time you look upon its hierarchy.
 export function sectFigures(sectKey, c) {
-  const sect = D.SECT_BY_KEY[sectKey]; if (!sect) return null;
+  const sect = D.SECT_BY_KEY[sectKey]; if (!sect || sectDestroyed(c, sectKey)) return null;
   // Prefer the living members of the actual world population.
   const pop = c && c.world && Array.isArray(c.world.npcs) ? c.world.npcs : null;
   if (pop) {
@@ -5120,7 +5133,7 @@ export const sectRelOf = (c, a, b) => { const w = c.sectWorld; return (w && w[a]
 // The sect wars currently raging in the realm, as unique {a, b} pairs.
 export function sectWarsActive(c) {
   const w = c.sectWorld; if (!w) return [];
-  const keys = SECT_KEYS, out = [];
+  const keys = activeSectKeys(c), out = [];
   for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++)
     if (sectRelOf(c, keys[i], keys[j]) === "war") out.push({ a: keys[i], b: keys[j] });
   return out;
@@ -5129,6 +5142,7 @@ export function sectWarsActive(c) {
 export function sectStanding(c, key) {
   const w = ensureSectWorld(c), st = w[key], s = D.SECT_BY_KEY[key];
   if (!st || !s) return { label: "—", ratio: 1 };
+  if (st.destroyed) return { label: "Eradicated", cn: "覆灭", ratio: -1, destroyed: st.destroyed };
   if (st.broken > 0) return { label: "In Ruins", cn: "残破", ratio: 0, broken: st.broken };
   const ratio = st.strength / sectBaseMight(s);
   const L = ratio >= 1.8 ? ["Ascendant", "鼎盛"] : ratio >= 1.3 ? ["Flourishing", "兴盛"] : ratio >= 0.85 ? ["Steady", "平稳"] : ratio >= 0.5 ? ["Waning", "衰微"] : ["Faltering", "凋零"];
@@ -5142,6 +5156,7 @@ export function tickSectWorld(c, rng) {
 function driftSectStrength(w, rng) {
   for (const s of D.SECTS) {
     const st = w[s[0]], base = sectBaseMight(s);
+    if (st.destroyed) continue;                                                       // razed: nothing left to drift
     if (st.broken > 0) { st.broken -= 1; if (st.broken <= 0) st.strength = base * 0.7; }   // risen from the ashes
     // Floor sits below the shatter threshold so a losing war can grind a sect to ruin.
     else st.strength = clamp(st.strength * rng.uniform(0.95, 1.06), base * 0.22, base * 2.6);
@@ -5154,7 +5169,7 @@ function driftSectStrength(w, rng) {
 export function tickSectPolitics(c, rng, record) {
   const w = ensureSectWorld(c);
   driftSectStrength(w, rng);
-  const keys = SECT_KEYS;
+  const keys = activeSectKeys(c);
   const short = k => sectShort(k) || k;
   const align = k => (D.SECT_BY_KEY[k] || [])[2];
   const relSet = (a, b, kind) => { w[a].rel[b] = kind; w[b].rel[a] = kind; };
@@ -5185,7 +5200,12 @@ export function tickSectPolitics(c, rng, record) {
     const strong = sa.strength >= sb.strength ? a : b, weak = strong === a ? b : a;
     w[weak].strength *= rng.uniform(0.86, 0.95);
     w[strong].strength = Math.min(sectBaseMight(D.SECT_BY_KEY[strong]) * 2.6, w[strong].strength * rng.uniform(1.0, 1.04));
-    if (w[weak].strength < sectBaseMight(D.SECT_BY_KEY[weak]) * 0.32) {        // routed and shattered
+    if (w[weak].strength < sectBaseMight(D.SECT_BY_KEY[weak]) * 0.32
+      && weak !== c.sectKey && w[strong].strength >= sectBaseMight(D.SECT_BY_KEY[weak]) * 3 && rng.random() < 0.08) {
+      // An overwhelming victor razes the vanquished to the ground (灭门).
+      eradicateSect(c, weak, { by: `the ${short(strong)}`, victor: strong, rng, record });
+      w[strong].strength *= 1.12;
+    } else if (w[weak].strength < sectBaseMight(D.SECT_BY_KEY[weak]) * 0.32) {        // routed and shattered
       w[weak].broken = rng.randint(8, 15); w[weak].strength = sectBaseMight(D.SECT_BY_KEY[weak]) * 0.25;
       w[strong].strength *= 1.12;
       conquerTerritory(c, strong, weak, rng);
@@ -5195,6 +5215,11 @@ export function tickSectPolitics(c, rng, record) {
       relSet(a, b, "rival");
       record("sect", `A weary truce ends the long war between the ${short(a)} and the ${short(b)}.`, "scroll");
     }
+  }
+  // 3) Decades after a sect is razed, its scattered survivors may rekindle it.
+  for (const s of D.SECTS) {
+    const d = w[s[0]].destroyed;
+    if (d && (c.world?.year || 0) - (d.year || 0) >= SECT_REFOUND_YEARS && rng.random() < 0.05) refoundSect(c, s[0], rng, record);
   }
 }
 
@@ -5278,7 +5303,7 @@ export function lapseOwnSectThreat(c, rng) {
 export function sectWarRivals(c) {
   const own = c.ownSect; if (!own) return [];
   const w = ensureSectWorld(c), eraD = (D.eraAt(c.era)[5]) || 1;
-  return D.SECTS.map(s => {
+  return activeSects(c).map(s => {
     const st = w[s[0]], theirs = st.strength * eraD;
     const mine = ((own.prestige || 0) + (own.members || 0) * 3 + power(c) / 40) * (1 + treatyAid(c) * 4);
     const chance = clamp(mine / (mine + theirs) + (c.intel?.exposedSect === s[0] ? 0.12 : 0), 0.06, 0.94);
@@ -5289,7 +5314,7 @@ export function sectWarRivals(c) {
 // for years, absorbing disciples, prestige, fame and spoils; lose and you bleed.
 export function wageSectWar(c, rng, key) {
   const own = c.ownSect; if (!own) return ["You lead no sect to send to war."];
-  const target = D.SECT_BY_KEY[key]; if (!target) return ["No such sect."];
+  const target = D.SECT_BY_KEY[key]; if (!target || !sectActive(c, key)) return ["No such sect stands to be warred upon."];
   if (c.sectTreaties?.[key]) return ["A sworn treaty stays your banner from marching on this sect."];
   const w = ensureSectWorld(c), st = w[key];
   const r = sectWarRivals(c).find(x => x.key === key);
@@ -5319,6 +5344,507 @@ export function wageSectWar(c, rng, key) {
     note(c, `Lost a war against the ${target[1]}.`);
   }
   return msgs;
+}
+
+/* ============ sect campaigns, imperial suppression & eradication ============ *
+ * 征伐·剿灭·灭门. Any cultivator strong enough may march on a great sect — a
+ * rogue alone at its gates, a sect member whose banner is at war, a founder
+ * with their disciples, or the Dragon Throne with its Imperial Banners. Allies
+ * add their might; the odds are shown before anyone commits. You personally
+ * face the sect's guardians in battle; then the hosts clash at the shown odds.
+ * A sect already broken, or one overwhelmed three to one, may be ERADICATED.  */
+const sectPw = n => (n && (n.power || npcPower(n))) || 0;
+const SECT_ALIGN_OF = key => (D.SECT_BY_KEY[key] || [])[2];
+export const SECT_CAMPAIGN_MIN_REALM = 3;             // Foundation Establishment
+export const SECT_SUPPRESSION_YEARS = 10;             // an edict of suppression stands this long
+export const SECT_REFOUND_YEARS = 60;                 // survivors may rekindle a razed sect after this
+// The living cultivators of a sect, its highest station first.
+export function sectMembers(c, key) {
+  return ((c.world && c.world.npcs) || []).filter(n => n && n.alive && n.sectKey === key && !isMortalNpc(n))
+    .sort((a, b) => (b.sectRank || 0) - (a.sectRank || 0) || sectPw(b) - sectPw(a));
+}
+const memberWeight = n => (n.sectRank || 0) >= 5 ? 1 : (n.sectRank || 0) >= 3 ? 0.5 : 0.15;
+function sectStrengthFactor(c, key) {
+  const st = ensureSectWorld(c)[key], base = sectBaseMight(D.SECT_BY_KEY[key]);
+  return st.broken > 0 ? 0.35 : clamp(st.strength / base, 0.3, 1.8);
+}
+function rawGarrison(c, key, exclude = []) {
+  const ms = sectMembers(c, key);
+  if (!ms.length) return exclude.length ? 0 : sectBaseMight(D.SECT_BY_KEY[key]) * 200;   // a thin, legacy world
+  return ms.filter(n => !exclude.includes(n)).reduce((a, n) => a + sectPw(n) * memberWeight(n), 0);
+}
+// The might a sect can field in defence of its mountain gate, in the same units
+// as a cultivator's power: its master in full, elders half, disciples a little,
+// scaled by its standing (a broken sect fields barely a third).
+export function sectGarrisonMight(c, key, exclude = []) {
+  if (!sectActive(c, key)) return 0;
+  return Math.round(rawGarrison(c, key, exclude) * sectStrengthFactor(c, key));
+}
+// Abstract sect strength (prestige, the sect-world `strength`) → field might.
+function mightPerStrength(c) {
+  const keys = activeSectKeys(c);
+  if (!keys.length) return 400;
+  return keys.reduce((a, k) => a + rawGarrison(c, k) / sectBaseMight(D.SECT_BY_KEY[k]), 0) / keys.length;
+}
+export function activeSuppression(c, key = null) {
+  const sup = c.world?.empire?.suppression;
+  if (!sup || !sectActive(c, sup.key)) return null;
+  if ((c.world.year || 0) - (sup.year || 0) >= SECT_SUPPRESSION_YEARS) return null;
+  return key && sup.key !== key ? null : sup;
+}
+const isSovereign = c => c.nobility?.rank === 7 && c.alive !== false;
+const isMarshal = c => c.world?.empire?.offices?.marshal === "player";
+export function imperialBannerCost(key) {
+  const tier = (D.SECT_BY_KEY[key] || [])[4] || 1;
+  return { treasury: 150 + tier * 50, stability: SECT_ALIGN_OF(key) === "demonic" ? 3 : 6 };
+}
+// The Imperial Banners' field might: a standing host scaled by the realm's
+// stability and treasury, commanded by the Imperial Marshal.
+export function imperialBannerMight(c) {
+  const empire = c.world?.empire; if (!empire) return { might: 0, marshal: null };
+  const marshal = imperialPersonByKey(c, empire.offices?.marshal);
+  const host = 50000 * (0.4 + (empire.stability ?? 70) / 100) * (1 + Math.min(5000, Math.max(0, empire.treasury || 0)) / 10000);
+  const lead = marshal ? (marshal === c ? power(c) : sectPw(marshal)) * 2 : 0;
+  return { might: Math.round(host + lead), marshal };
+}
+// Can this campaign raise the Imperial Banners? Sovereign or Marshal, against a
+// devil-path sect or one named in an edict of suppression, with the treasury to pay.
+export function imperialBannerStatus(c, key) {
+  const empire = c.world?.empire, cost = imperialBannerCost(key);
+  let reason = "";
+  if (!empire) reason = "There is no Imperial Court.";
+  else if (!isSovereign(c) && !isMarshal(c)) reason = "Only the Sovereign or the Imperial Marshal may raise the Imperial Banners.";
+  else if (SECT_ALIGN_OF(key) !== "demonic" && !activeSuppression(c, key)) reason = "The Banners march only on devil-path sects — or on a sect named in an Edict of Suppression.";
+  else if ((empire.treasury || 0) < cost.treasury) reason = `The Imperial Treasury needs ${cost.treasury} 💎 to provision the host.`;
+  const bm = imperialBannerMight(c);
+  return { ok: !reason, reason, cost, might: bm.might, marshal: bm.marshal };
+}
+const seatNear = (c, seat) => !!seat && (c.location === seat.id || (seat.links || []).includes(c.location));
+// Everyone who would march with you against `key`, with their field might.
+export function sectCampaignAllies(c, key, opts = {}) {
+  const out = [], target = D.SECT_BY_KEY[key]; if (!target) return out;
+  const w = ensureSectWorld(c), align = target[2], counted = new Set([key]);
+  const k = mightPerStrength(c);
+  if (c.ownSect) out.push({ kind: "own", label: `${c.ownSect.name} (your sect)`, might: Math.round(((c.ownSect.prestige || 0) + (c.ownSect.members || 0) * 3) * k * 0.6) });
+  if (c.sectKey && sectActive(c, c.sectKey) && sectRelOf(c, c.sectKey, key) === "war") {
+    counted.add(c.sectKey);
+    out.push({ kind: "sect", key: c.sectKey, label: `${sectShort(c.sectKey)} (your sect, at war)`, might: Math.round(sectGarrisonMight(c, c.sectKey) * 0.35) });
+  }
+  for (const [ak, kind] of Object.entries(c.sectTreaties || {})) {
+    if (kind !== "ally" || counted.has(ak) || !sectActive(c, ak) || w[ak]?.broken > 0) continue;
+    if (sectRelOf(c, ak, key) === "ally") continue;          // they will not march on their own sworn ally
+    counted.add(ak);
+    out.push({ kind: "treaty", key: ak, label: `${sectShort(ak)} (sworn alliance)`, might: Math.round(sectGarrisonMight(c, ak) * 0.25) });
+  }
+  if (align === "demonic" && activeSuppression(c, key)) {
+    for (const s of activeSects(c)) {
+      const sk = s[0];
+      if (s[2] !== "righteous" || counted.has(sk) || w[sk]?.broken > 0) continue;
+      counted.add(sk);
+      out.push({ kind: "edict", key: sk, label: `${sectShort(sk)} (answers the imperial edict)`, might: Math.round(sectGarrisonMight(c, sk) * 0.15) });
+    }
+  }
+  const friends = (c.relationships || []).filter(n => n && n.alive && !isMortalNpc(n) && n.sectKey !== key && (n.realm || 0) >= 2
+    && (n.affinity || 0) >= 40 && (isCompanion(n) || effectiveRole(n) === "disciple" || n.sworn || (effectiveRole(n) === "friend" && (n.affinity || 0) >= 60)))
+    .map(n => ({ n, p: sectPw(n) })).sort((a, b) => b.p - a.p).slice(0, 4);
+  for (const { n, p } of friends)
+    out.push({ kind: "companion", label: `${n.name} (${n.sworn ? "sworn kin" : n.married ? "spouse" : effectiveRole(n)})`, might: Math.round(p * 0.5), nid: n.nid });
+  if (opts.banners) {
+    const bs = imperialBannerStatus(c, key);
+    if (bs.ok) out.push({ kind: "banners", label: `Imperial Banners${bs.marshal ? `, led by Marshal ${bs.marshal === c ? "you" : bs.marshal.name}` : ""}`, might: bs.might });
+  }
+  return out.filter(a => a.might > 0);
+}
+// The full picture of a campaign before anyone commits: gate, guardians you must
+// personally defeat, allies, odds, costs and consequences. opts: { banners,
+// dispatch (Sovereign sends the Banners without riding), eradicate }.
+export function sectCampaignPlan(c, key, opts = {}) {
+  const sect = D.SECT_BY_KEY[key];
+  const plan = { key, sect, ok: false, reason: "", allies: [], guardians: [], consequences: [] };
+  if (!sect) { plan.reason = "No such sect."; return plan; }
+  if (c.world && !Array.isArray(c.world.npcs)) ensurePopulation(c, new RNG(hashStr(`campaign|${c.name}`)));
+  const w = ensureSectWorld(c), st = w[key], seat = World.sectSeat(c, key), align = sect[2], tier = sect[4] || 1;
+  const dispatch = !!opts.dispatch;
+  const legitWar = !!(c.sectKey && sectRelOf(c, c.sectKey, key) === "war") || c.ownSect?.threat?.key === key;
+  const sanctioned = !!activeSuppression(c, key) && (isSovereign(c) || isMarshal(c));
+  Object.assign(plan, { seat, align, tier, dispatch, personal: !dispatch, broken: st.broken > 0, destroyed: !!st.destroyed,
+    atSeat: !!seat && c.location === seat.id, nearSeat: seatNear(c, seat), legit: legitWar || sanctioned });
+  const banners = imperialBannerStatus(c, key);
+  plan.banners = { ...banners, used: !!(opts.banners || dispatch) && banners.ok };
+  // ---- the gate ----
+  let reason = "";
+  if (st.destroyed) reason = `The ${sectShort(key)} is no more — its seat lies in ruins.`;
+  else if (!c.alive) reason = "The dead lead no campaigns.";
+  else if (!c.awakened) reason = "Only an awakened cultivator can assault a sect.";
+  else if (key === c.sectKey) reason = "You cannot march on your own sect.";
+  else if (c.sectTreaties?.[key]) reason = "A sworn treaty stays your hand from this sect.";
+  else if (dispatch) {
+    if (!isSovereign(c)) reason = "Only the Sovereign may dispatch the Imperial Banners from afar.";
+    else if (!banners.ok) reason = banners.reason;
+    else if (!banners.marshal || banners.marshal === c) reason = "No Imperial Marshal stands to lead the host — appoint one, or ride at its head yourself.";
+  } else {
+    if ((c.realm || 0) < SECT_CAMPAIGN_MIN_REALM) reason = `Only a ${D.REALMS[SECT_CAMPAIGN_MIN_REALM][0]} cultivator or stronger dares assault a sect.`;
+    else if ((c.age || 0) < 16) reason = "You are too young to make war on a sect.";
+    else if (!seat) reason = "The sect's mountain seat is unknown.";
+    else if (!plan.nearSeat) reason = `Travel to ${seat.name} (or a place on its roads) to lay siege.`;
+    else if (opts.banners && !banners.ok) reason = banners.reason;
+  }
+  // ---- the field ----
+  plan.allies = sectCampaignAllies(c, key, { banners: plan.banners.used });
+  plan.alliedMight = plan.allies.reduce((a, x) => a + x.might, 0);
+  plan.myMight = dispatch ? 0 : Math.round(power(c));
+  plan.garrison = sectGarrisonMight(c, key);
+  // Who you face in person: alone, the Sect Master and their foremost elder; with
+  // a real host behind you, your allies tie down the master and you take an elder.
+  const ms = sectMembers(c, key), share = plan.garrison ? plan.alliedMight / plan.garrison : 0;
+  const master = ms[0] || null, elders = ms.slice(1).filter(n => (n.sectRank || 0) >= 3);
+  let guardians;
+  if (dispatch) guardians = master ? [master] : [];                         // the Marshal duels the master
+  else if (share >= 0.6) guardians = elders.length ? [elders[0]] : master ? [master] : [];
+  else if (share >= 0.25) guardians = master ? [master] : [];
+  else guardians = [master, elders[0]].filter(Boolean);
+  plan.guardians = guardians;
+  plan.guardianMight = guardians.reduce((a, n) => a + sectPw(n), 0);
+  plan.duelist = dispatch ? banners.marshal : c;
+  plan.mine = plan.myMight + plan.alliedMight;
+  plan.theirs = Math.max(1, sectGarrisonMight(c, key, guardians));
+  const r = plan.mine / plan.theirs, rp = Math.pow(r, 1.5);
+  plan.ratio = r;
+  const intel = c.intel?.exposedSect === key ? 0.1 : 0;
+  plan.odds = clamp(rp / (1 + rp) + intel, 0.04, 0.96);
+  // Should the duel be lost, the host still fights — but against the full garrison.
+  const rf = Math.pow(plan.mine / Math.max(1, plan.garrison), 1.5);
+  plan.oddsFull = clamp(rf / (1 + rf) + intel, 0.04, 0.96);
+  plan.overwhelming = plan.mine >= plan.garrison * 3;
+  plan.canEradicate = !st.destroyed && (plan.broken || plan.overwhelming);
+  plan.eradicate = !!opts.eradicate && plan.canEradicate;
+  if (dispatch && plan.duelist) {
+    const pm = sectPw(plan.duelist) ** 2, pg = plan.guardianMight ** 2;
+    plan.duelOdds = pg ? clamp(pm / (pm + pg), 0.05, 0.95) : 0.95;
+  }
+  // ---- consequences ----
+  const C = plan.consequences;
+  if (plan.banners.used) C.push(`Imperial Banners: −${banners.cost.treasury} 💎 treasury, −${banners.cost.stability} stability`);
+  if (!dispatch) C.push("1 Pursuit deed · you fight the guardians yourself — defeat in battle can kill you");
+  if (align === "demonic") C.push("Purging a devil-path sect is a righteous deed (+Karma, +fame)");
+  else if (plan.legit) C.push(`A sanctioned war — ${align === "righteous" ? "the orthodox world still mutters (−Karma)" : "little stain on your name"}`);
+  else C.push(align === "righteous" ? "Attacking an orthodox sect unprovoked is villainy (−Karma, −reputation; the righteous renounce their pacts with you)" : "An unprovoked assault on a neutral sect (−Karma, −reputation)");
+  if ((plan.banners.used || isSovereign(c)) && align !== "demonic") C.push(`The court frets: −stability, the Scholar-Officials are ${align === "righteous" ? "outraged" : "uneasy"}`);
+  if (plan.eradicate) C.push(`ERADICATION — irreversible: its leaders die, its disciples scatter, ${seat ? seat.name : "its seat"} becomes ruins${align === "righteous" ? " (a grave atrocity)" : ""}`);
+  plan.reason = reason;
+  plan.ok = !reason;
+  return plan;
+}
+// Kill a world NPC and seat their successor (a free cultivator, if their sect is razed).
+function slayWorldNpc(c, npc, rng) {
+  if (!npc || !npc.alive) return;
+  npc.alive = false;
+  const pop = (c.world && c.world.npcs) || [], idx = pop.indexOf(npc);
+  if (idx >= 0) {
+    ensureNids(c.world);
+    const successor = makeReplacement(rng, npc, c);
+    successor.nid = c.world._nid++;
+    successor.favor = 0;
+    pop[idx] = successor;
+  }
+  if (npc.demonic) liftDemonUnrest(c.world?.locations?.[npc.home]);
+  if (npc.nobilityRank === 7) resolveImperialSuccession(c, npc, rng);
+}
+// Ease a place's disorder (a purge lifts the dread; prosperity starts to return).
+function calmLand(loc, unrest, prosperity = 0) {
+  if (!loc) return;
+  World.shiftUnrest(loc, -unrest);
+  if (prosperity) World.shiftProsperity(loc, prosperity);
+}
+function purgeDemonicLands(c, key, seatAmt, nearAmt) {
+  const seat = World.sectSeat(c, key); if (!seat) return;
+  calmLand(seat, seatAmt, Math.round(seatAmt / 4));
+  const near = new Set([...(seat.links || []), ...World.sectTerritory(c, key).map(l => l.id)]);
+  for (const id of near) if (id !== seat.id) calmLand(World.locById(c, id), nearAmt, Math.round(nearAmt / 4));
+}
+// Wipe a sect from the living world. opts: { by (name of the destroyer), victor
+// (a sect key or "own" that takes the land), rng, record(kind, text, glyph) }.
+export function eradicateSect(c, key, opts = {}) {
+  return withNameGuard(c, () => eradicateSectUnguarded(c, key, opts));
+}
+function eradicateSectUnguarded(c, key, opts) {
+  const sect = D.SECT_BY_KEY[key]; if (!sect) return null;
+  const w = ensureSectWorld(c), st = w[key];
+  if (st.destroyed) return null;
+  const rng = opts.rng || new RNG(hashStr(`raze|${key}|${c.age}`));
+  const by = opts.by || c.name, victor = opts.victor && opts.victor !== key ? opts.victor : null;
+  const seat = World.sectSeat(c, key);
+  // Mark it razed first, so the fallen are succeeded by free cultivators, not new disciples.
+  st.destroyed = { year: c.world?.year || 0, age: c.age, by, victor: victor || null, seat: seat ? seat.id : null };
+  // Members: the leadership is put to the sword; disciples die or scatter as rogues.
+  const linked = new Set((c.relationships || []).map(n => n.nid).filter(nid => nid != null));
+  const scatterTo = seat && (seat.links || []).length ? seat.links : null;
+  let slain = 0, scattered = 0;
+  const scatter = n => {
+    n.sectKey = null; n.sectRank = 0;
+    if (["disciple", "elder", "sectmaster"].includes(n.role)) n.role = "rogue";
+    if (["Sect Master", "Grand Elder", "Elder"].includes(n.title)) n.title = null;
+    if (scatterTo && n.home === seat.id) n.home = rng.choice(scatterTo);
+    scattered++;
+  };
+  for (const n of ((c.world && c.world.npcs) || []).filter(x => x && x.alive && x.sectKey === key)) {
+    if (linked.has(n.nid) || n === c || isMortalNpc(n)) scatter(n);
+    else if ((n.sectRank || 0) >= 3 || rng.random() < 0.55) { slayWorldNpc(c, n, rng); slain++; }
+    else scatter(n);
+  }
+  for (const n of c.relationships || []) if (n && n.alive && n.sectKey === key) scatter(n);
+  // The sect itself.
+  st.broken = 0; st.strength = 0; st.rel = {}; st.warYears = {};
+  for (const k of Object.keys(w)) { if (w[k] && w[k].rel) delete w[k].rel[key]; if (w[k] && w[k].warYears) delete w[k].warYears[key]; }
+  // Its seat becomes ruins; its land passes to the victor or falls free.
+  if (seat) {
+    seat.ruinOf = key; seat.formerType ||= seat.type; seat.type = "ruin";
+    World.shiftVein(seat, -1);
+  }
+  for (const l of World.sectTerritory(c, key)) World.setControlSect(l, victor === "own" ? (c.ownSect ? "own" : null) : victor);
+  if (sect[2] === "demonic") {
+    purgeDemonicLands(c, key, 40, 15);
+    for (const l of (c.world?.locations || [])) if (seat && l.biome === seat.biome && l.id !== seat.id) calmLand(l, 6);
+  } else if (seat) {
+    World.shiftUnrest(seat, 15); World.shiftProsperity(seat, -15);
+  }
+  // The player's own threads to it are cut.
+  if (c.sectTreaties) delete c.sectTreaties[key];
+  if (c.intel?.exposedSect === key) c.intel.exposedSect = null;
+  if (c.ownSect?.threat?.key === key) c.ownSect.threat = null;
+  if (c._scoutedSect === key) c._scoutedSect = null;
+  const sup = c.world?.empire?.suppression;
+  if (sup && sup.key === key) { sup.fulfilled = c.world.year || 0; c.world.empire.suppression = null; }
+  const text = `☠ The ${sect[1].split(" (")[0]} is no more. ${by} razed ${seat ? seat.name : "its mountain seat"}; ${slain} of its cultivators were slain and ${scattered} scattered to the winds.`;
+  if (opts.record) opts.record("sectwar", text, "blade");
+  else if (c.world) appendAnnal(c, { y: c.age, kind: "sectwar", glyph: "blade", text });
+  return { slain, scattered, seat, text };
+}
+// Survivors rekindle a razed sect at its old seat, decades later.
+export function refoundSect(c, key, rng, record = null) {
+  return withNameGuard(c, () => {
+    const w = ensureSectWorld(c), st = w[key], sect = D.SECT_BY_KEY[key];
+    if (!st || !st.destroyed || !sect) return false;
+    const seat = World.sectSeat(c, key);
+    delete st.destroyed;
+    st.broken = 10; st.strength = sectBaseMight(sect) * 0.3; st.rel = {}; st.warYears = {};
+    if (seat) {
+      seat.type = seat.formerType || "sect"; delete seat.formerType; delete seat.ruinOf;
+      World.setControlSect(seat, key);
+    }
+    if (seat && c.world && Array.isArray(c.world.npcs)) {
+      ensureNids(c.world);
+      const tier = sect[4] || 1, masterRealm = Math.min(D.REALMS.length - 1, 4 + tier);
+      const add = npc => { npc.nid = c.world._nid++; c.world.npcs.push(npc); };
+      add(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: 5, role: "sectmaster", title: "Sect Master", realm: masterRealm, age: rng.randint(90, 200) }));
+      for (let i = 0; i < 2; i++) add(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: i === 0 ? 4 : 3, role: "elder", title: i === 0 ? "Grand Elder" : "Elder", realm: Math.max(3, masterRealm - rng.randint(1, 2)) }));
+      for (let i = 0; i < 8; i++) add(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: i < 2 ? 1 : 0, role: "disciple", realm: rng.randint(1, 3), age: rng.randint(16, 40) }));
+    }
+    const text = `From the ashes of ${seat ? seat.name : "its old seat"}, scattered survivors have rekindled the ${sect[1].split(" (")[0]}.`;
+    if (record) record("sect", text, "lotus");
+    else if (c.world) appendAnnal(c, { y: c.age, kind: "sect", glyph: "lotus", text });
+    return true;
+  });
+}
+// Launch a campaign: validate, pay the Banners' costs, remember the plan for the
+// battle's resolution. Returns { ok, plan, messages }.
+export function beginSectCampaign(c, key, opts = {}) {
+  const plan = sectCampaignPlan(c, key, opts);
+  if (!plan.ok) return { ok: false, plan, messages: [plan.reason] };
+  const msgs = [];
+  if (plan.banners.used) {
+    const empire = c.world.empire, cost = plan.banners.cost;
+    empire.treasury -= cost.treasury;
+    empire.stability = clamp((empire.stability ?? 70) - cost.stability, 0, 100);
+    msgs.push(`🐉 The Imperial Banners are raised against the ${sectShort(key)} (−${cost.treasury} 💎 treasury, −${cost.stability} stability).`);
+  }
+  c._campaign = { key, opts: { banners: !!opts.banners, dispatch: !!opts.dispatch, eradicate: !!opts.eradicate }, age: c.age,
+    odds: plan.odds, oddsFull: plan.oddsFull, eradicate: plan.eradicate, guardians: plan.guardians.map(n => n.nid).filter(x => x != null), banners: plan.banners.used,
+    legit: plan.legit, allies: plan.allies.map(a => a.kind) };
+  const others = plan.allies.filter(a => !(plan.dispatch && a.kind === "banners")).length;
+  msgs.unshift(`⚔ ${plan.dispatch ? "The Imperial Banners march" : "You march"} on the ${sect1(key)}${others ? ` with ${others} allied host${others > 1 ? "s" : ""}` : plan.dispatch ? "" : " alone"}. [field ${Math.round(plan.odds * 100)}%]`);
+  return { ok: true, plan, messages: msgs };
+}
+const sect1 = key => D.SECT_BY_KEY[key][1].split(" (")[0];
+// Apply the aftermath for the player. outcome: "win" (the guardians fell),
+// "lose" / "flee" (the assault was thrown back). Returns messages.
+export function concludeSectCampaign(c, rng, outcome) {
+  const cam = c._campaign; delete c._campaign;
+  if (!cam) return [];
+  const key = cam.key, sect = D.SECT_BY_KEY[key], w = ensureSectWorld(c), st = w[key];
+  if (!sect || st.destroyed) return [];
+  const align = sect[2], tier = sect[4] || 1, empire = c.world?.empire, msgs = [];
+  const guardians = cam.guardians.map(nid => npcByNid(c, nid)).filter(n => n && n.alive);
+  const imperial = cam.banners || isSovereign(c);
+  // "win": the guardians fell; "duel_lost": the host's champion fell but the host
+  // still fights the full garrison; "lose"/"flee": the assault was thrown back.
+  const won = outcome === "win" ? rng.random() < cam.odds
+    : outcome === "duel_lost" ? rng.random() < (cam.oddsFull ?? 0) : false;
+  if (outcome === "win") for (const g of guardians) slayWorldNpc(c, g, rng);
+  const villain = align !== "demonic" && !cam.legit;
+  if (!won) {
+    const names = guardians.length ? guardians.map(g => g.name).join(" and ") : "their guardians";
+    if (outcome === "win") msgs.push(`Your blade fells ${names}, but the ${sect1(key)}'s host holds the mountain gate and drives your banners back.`);
+    else if (outcome === "duel_lost") msgs.push(`With ${names} still standing, the ${sect1(key)} holds the mountain gate and drives your banners back.`);
+    else msgs.push(`✗ The ${sect1(key)} throws back your assault.`);
+    if (c.alive && !cam.opts.dispatch) c.hp = Math.max(1, (c.hp || 1) - (c.maxHp || 1) * 0.25);
+    c.reputation = Math.max(-200, (c.reputation || 0) - 4);
+    if (villain) c.karma -= 3;
+    st.strength = clamp(st.strength * rng.uniform(1.04, 1.12), 0, sectBaseMight(sect) * 2.6);
+    if (c.ownSect && cam.allies.includes("own")) { c.ownSect.prestige = Math.max(0, c.ownSect.prestige - rng.randint(10, 25)); c.ownSect.members = Math.max(0, c.ownSect.members - rng.randint(1, 5)); }
+    if (cam.banners && empire) empire.stability = clamp(empire.stability - 4, 0, 100);
+    note(c, `Failed to take the ${sect[1]}.`);
+    return msgs;
+  }
+  const wasBroken = st.broken > 0;
+  const stones = Math.round((60 + tier * 45) * (wasBroken ? 0.4 : 1) * rng.uniform(0.8, 1.25));
+  c.spiritStones = (c.spiritStones || 0) + stones;
+  let fame = 0;
+  if (cam.eradicate) {
+    const res = eradicateSect(c, key, { by: c.name, victor: c.ownSect ? "own" : (c.sectKey && sectRelOf(c, c.sectKey, key) === "war" ? c.sectKey : null), rng });
+    msgs.push(`☠ The ${sect1(key)} is ERADICATED. ${res ? `${res.slain} of its cultivators fall; ${res.scattered} flee as masterless rogues.` : ""} (+${stones} 💎 plundered)`);
+    if (align === "demonic") { c.karma += 12; fame = gainFame(c, 20 + tier * 5); }
+    else if (align === "righteous") { c.karma -= cam.legit ? 10 : 22; c.reputation -= cam.legit ? 8 : 25; }
+    else { c.karma -= cam.legit ? 4 : 10; c.reputation -= cam.legit ? 3 : 10; }
+    const art = randomArtifact(c, rng, null, { element: align === "demonic" ? "Dark" : regionElement(c) });
+    if (art) pushAll(msgs, acquireArtifact(c, art));
+    const scripture = (D.SECT_METHODS[key]?.scriptures || []).map(x => x[0]).filter(k => methodOf(k) && !(c.cultivationMethods || []).includes(k)).pop();
+    if (scripture) { ensureCultivationMethods(c); pushAll(msgs, [`📜 From the burning Scripture Pavilion you carry off the ${methodOf(scripture).name}.`, ...(learnCultivationMethod(c, scripture, "plundered scripture pavilion") || [])]); }
+    const art2 = (D.SECT_ARTS[key] || []).map(a => a[0]).find(t => D.TECHNIQUES[t] && !c.techniques.includes(t));
+    if (art2) { c.techniques.push(art2); msgs.push(`☯ Among the spoils: the sect art ${D.TECHNIQUES[art2][0]}.`); }
+    if (imperial && empire) {
+      if (align === "demonic") { shiftFaction(empire, "martial", 6); empire.stability = clamp(empire.stability + 4, 0, 100); }
+      else { empire.stability = clamp(empire.stability - (align === "righteous" ? 12 : 6), 0, 100); for (const f of Object.keys(COURT_FACTIONS)) shiftFaction(empire, f, -5); }
+    }
+    note(c, `Eradicated the ${sect[1]}.`);
+  } else {
+    if (wasBroken) st.broken += rng.randint(3, 6);
+    else { st.broken = rng.randint(8, 15); st.strength = Math.max(sectBaseMight(sect) * 0.25, st.strength * 0.3); }
+    if (c.ownSect) { conquerTerritory(c, "own", key, rng); (c.ownSect.conquered ||= []).includes(key) || c.ownSect.conquered.push(key); c.ownSect.prestige += Math.round((20 + tier * 10) * (wasBroken ? 0.3 : 1)); }
+    else if (c.sectKey && sectRelOf(c, c.sectKey, key) === "war") { conquerTerritory(c, c.sectKey, key, rng); w[c.sectKey].rel[key] = w[key].rel[c.sectKey] = "rival"; c.contribution = (c.contribution || 0) + 20 + tier * 8; }
+    if (align === "demonic") { c.karma += 5; fame = gainFame(c, 8 + tier * 3); purgeDemonicLands(c, key, 20, 6); }
+    else if (cam.legit) { c.karma -= align === "righteous" ? 2 : 0; fame = gainFame(c, 4 + tier); }
+    else if (align === "righteous") { c.karma -= 8; c.reputation -= 10; }
+    else { c.karma -= 4; c.reputation -= 5; }
+    if (imperial && empire) {
+      if (align === "demonic") { shiftFaction(empire, "martial", 4); empire.stability = clamp(empire.stability + 2, 0, 100); }
+      else { empire.stability = clamp(empire.stability - (align === "righteous" ? 6 : 3), 0, 100); shiftFaction(empire, "scholars", align === "righteous" ? -6 : -3); }
+    }
+    if (rng.random() < 0.3) { const art = randomArtifact(c, rng, null, { element: align === "demonic" ? "Dark" : regionElement(c) }); if (art) pushAll(msgs, acquireArtifact(c, art)); }
+    msgs.unshift(`✦ Victory! The ${sect1(key)} is ${wasBroken ? "scattered anew" : "broken"}; its gates fall to your banners. (+${stones} 💎${fame ? `, +${fame} fame` : ""})`);
+    if (c.world) appendAnnal(c, { y: c.age, kind: "sectwar", glyph: "blade", text: `${c.name} stormed the ${sect1(key)} and ${wasBroken ? "scattered its remnants" : "broke it"}${cam.banners ? " beneath the Imperial Banners" : ""}.` });
+    note(c, `Stormed the ${sect[1]}.`);
+  }
+  // The orthodox world closes ranks against one who wars on its own.
+  if (align === "righteous" && !cam.legit && c.sectTreaties) {
+    const renounced = Object.keys(c.sectTreaties).filter(k => SECT_ALIGN_OF(k) === "righteous");
+    for (const k of renounced) delete c.sectTreaties[k];
+    if (renounced.length) msgs.push(`The orthodox sects renounce their pacts with you (${renounced.map(sectShort).join(", ")}).`);
+  }
+  return msgs;
+}
+// A campaign resolved without a battle screen: the Sovereign dispatching the
+// Banners (the Marshal duels the Sect Master), or an NPC Sovereign's host.
+export function dispatchImperialBanners(c, rng, key, opts = {}) {
+  const begun = beginSectCampaign(c, key, { ...opts, dispatch: true, banners: true });
+  if (!begun.ok) return begun.messages;
+  const plan = begun.plan, marshal = plan.duelist;
+  const duelWon = rng.random() < (plan.duelOdds ?? 0.5);
+  const msgs = [...begun.messages];
+  if (duelWon) msgs.push(`Marshal ${marshal.name} cuts down ${plan.guardians[0] ? plan.guardians[0].name : "the sect's champion"} before the mountain gate!`);
+  else {
+    msgs.push(`Marshal ${marshal.name} is bested by ${plan.guardians[0] ? plan.guardians[0].name : "the sect's champion"}.`);
+    if (marshal !== c && rng.random() < 0.3) { slayWorldNpc(c, marshal, rng); msgs.push(`☠ Marshal ${marshal.name} falls on the field.`); }
+  }
+  return [...msgs, ...concludeSectCampaign(c, rng, duelWon ? "win" : "duel_lost")];
+}
+// The Sovereign names a sect for suppression (剿灭令). Against a devil-path sect it
+// rallies the court and the orthodox sects; against an orthodox or neutral sect it
+// bruises stability and the factions. NPC Sovereigns pass { actor }.
+export function issueSuppressionEdict(c, key, opts = {}) {
+  const actor = opts.actor || c;
+  const sect = D.SECT_BY_KEY[key];
+  if (!sect || !sectActive(c, key)) return celestialResult(false, "No such standing sect.");
+  if (actor === c && !isSovereign(c)) return celestialResult(false, "Only the Sovereign may issue an Edict of Suppression.");
+  if (actor === c && key === c.sectKey) return celestialResult(false, "You cannot proscribe your own sect.");
+  const empire = ensureEmpire(c); if (!empire) return celestialResult(false, "There is no Imperial Court.");
+  const cur = activeSuppression(c);
+  if (cur) return celestialResult(false, `An Edict of Suppression against the ${sectShort(cur.key)} already stands.`);
+  const align = sect[2], seat = World.sectSeat(c, key);
+  empire.suppression = { key, year: c.world.year || 0, age: c.age, issuer: actor.name };
+  if (align === "demonic") {
+    shiftFaction(empire, "martial", 6); shiftFaction(empire, "scholars", 3);
+    empire.stability = clamp(empire.stability + 3, 0, 100);
+    if (actor === c) { c.karma += 3; c.nobility.mandate = clamp((c.nobility.mandate || 0) + 4, 0, 100); }
+    if (seat) calmLand(seat, 8);
+  } else {
+    const hit = align === "righteous" ? 10 : 5;
+    empire.stability = clamp(empire.stability - hit, 0, 100);
+    shiftFaction(empire, "scholars", -hit); shiftFaction(empire, "nobility", -Math.round(hit / 2));
+    if (actor === c) { c.karma -= align === "righteous" ? 6 : 2; c.nobility.mandate = clamp((c.nobility.mandate || 0) - Math.round(hit * 0.8), 0, 100); }
+  }
+  const text = `🐉 By imperial edict, the ${sect[1].split(" (")[0]} is proscribed — the realm's banners are summoned to suppress it (剿灭令).`;
+  empire.edicts.push({ age: c.age, key: "suppression", name: `Edict of Suppression: ${sectShort(key)}`, cn: "剿灭令", issuer: actor.name, note: align === "demonic" ? "The devil-path sect is declared an enemy of the throne; the orthodox sects are summoned to the Banners." : "An orthodox heart recoils — the court murmurs against warring on a lawful sect." });
+  appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  return celestialResult(true, text);
+}
+// NPC parity: a reigning NPC Sovereign may proscribe a devil-path sect and send the
+// Banners against it — the very functions the player uses. Called from the court tick.
+function npcImperialSuppression(c, empire, rng) {
+  const sup = activeSuppression(c);
+  if (sup) {
+    if (sup.key === c.sectKey || rng.random() >= 0.15) return;
+    const cost = imperialBannerCost(sup.key);
+    if ((empire.treasury || 0) < cost.treasury * 2) return;
+    const sect = D.SECT_BY_KEY[sup.key], w = ensureSectWorld(c), st = w[sup.key];
+    const marshal = imperialPersonByKey(c, empire.offices?.marshal);
+    const bm = imperialBannerMight(c).might, theirs = sectGarrisonMight(c, sup.key);
+    const r = bm / Math.max(1, theirs), rp = Math.pow(r, 1.5), odds = clamp(rp / (1 + rp), 0.04, 0.9);
+    empire.treasury -= cost.treasury;
+    empire.stability = clamp(empire.stability - cost.stability, 0, 100);
+    if (rng.random() < odds) {
+      if (st.broken > 0 && odds >= 0.75 && rng.random() < 0.5) eradicateSect(c, sup.key, { by: `the Imperial Banners${marshal && marshal !== c ? ` under Marshal ${marshal.name}` : ""}`, rng });
+      else {
+        st.broken = Math.max(st.broken, rng.randint(8, 12)); st.strength = sectBaseMight(sect) * 0.25;
+        if (sect[2] === "demonic") purgeDemonicLands(c, sup.key, 20, 6);
+        appendAnnal(c, { y: c.age, kind: "sectwar", glyph: "blade", text: `The Imperial Banners storm the ${sectShort(sup.key)} and break it at its mountain gate.` });
+      }
+    } else appendAnnal(c, { y: c.age, kind: "sectwar", glyph: "blade", text: `The Imperial Banners are thrown back from the gates of the ${sectShort(sup.key)}.` });
+    return;
+  }
+  if (rng.random() >= 0.01) return;
+  const targets = activeSects(c).filter(s => s[2] === "demonic" && s[0] !== c.sectKey);
+  if (!targets.length) return;
+  issueSuppressionEdict(c, rng.choice(targets)[0], { actor: getSittingSovereign(c)?.person || { name: "The Sovereign" } });
+}
+// Where the land's unrest settles once nothing new presses on it — and what
+// presses on it now: a devil-path sect's shadow, demons in residence, an edict.
+export function regionalOrder(c, loc) {
+  if (!loc) return { unrest: 0, prosperity: 50, factors: [] };
+  const base = World.orderBaseline(loc), factors = [];
+  let unrest = base.unrest;
+  const ctl = loc.controlSect;
+  if (ctl && ctl !== "own" && sectActive(c, ctl) && SECT_ALIGN_OF(ctl) === "demonic") {
+    const broken = (c.sectWorld?.[ctl]?.broken || 0) > 0, suppressed = !!activeSuppression(c, ctl);
+    const add = broken ? 6 : suppressed ? 12 : 22;
+    unrest += add;
+    factors.push(`${sectShort(ctl)} ${broken ? "(broken)" : suppressed ? "(under imperial suppression)" : "(devil-path sect)"} +${add}`);
+  }
+  const demons = ((c.world && c.world.npcs) || []).filter(n => n && n.alive && n.demonic && n.home === loc.id).length;
+  if (demons) { unrest += demons * 8; factors.push(`${demons} demon${demons > 1 ? "s" : ""} in residence +${demons * 8}`); }
+  unrest = clamp(unrest, 0, 95);
+  const prosperity = clamp(base.prosperity - Math.max(0, unrest - 35) * 0.6, 5, 95);
+  return { unrest: Math.round(unrest), prosperity: Math.round(prosperity), factors };
+}
+// The land heals: each year unrest eases toward its settled level and prosperity
+// recovers toward what the order allows (never worsening a place on its own).
+// Wars, demons and calamities still push it the other way.
+function settleRegionalOrder(c) {
+  for (const loc of (c.world?.locations || [])) {
+    const o = regionalOrder(c, loc), u = loc.unrest || 0, p = loc.prosperity ?? 50;
+    if (u > o.unrest) loc.unrest = Math.max(o.unrest, Math.round(u - Math.max(1, (u - o.unrest) * 0.08)));
+    if (p < o.prosperity) loc.prosperity = Math.min(o.prosperity, Math.round(p + Math.max(1, (o.prosperity - p) * 0.08)));
+  }
 }
 
 /* ----------------------- sect arts (传功) ------------------------------- */
@@ -6164,6 +6690,7 @@ export function tickGeography(c, rng) {
         World.locById(c, id)?.controlSect === (l.controlSect === a ? b : a)));
     ruptureVein(rng.choice(front) || World.sectSeat(c, rng.choice([a, b])));
   }
+  settleRegionalOrder(c);
   World.syncLocation(c);
 }
 
@@ -8449,7 +8976,7 @@ function treatyAid(c) {
 }
 
 export function grantSectTreaty(c, sectKey, kind = "truce") {
-  if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind)) return false;
+  if (!sectActive(c, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind)) return false;
   const standing = sectStanding(c, sectKey);
   if (standing.broken) return false;
   (c.sectTreaties ||= {})[sectKey] = kind;
@@ -8458,7 +8985,7 @@ export function grantSectTreaty(c, sectKey, kind = "truce") {
 }
 
 export function proposeSectTreaty(c, sectKey, kind, rng) {
-  if (!Object.hasOwn(D.SECT_BY_KEY, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind))
+  if (!sectActive(c, sectKey) || sectKey === c.sectKey || !["ally", "truce"].includes(kind))
     return ["Choose an outside sect and propose either a sworn alliance or a truce."];
   if (!c.sectKey && !c.ownSect) return ["Only a sect's envoy or founder may negotiate formal treaties."];
   const treaties = c.sectTreaties ||= {};
@@ -8999,7 +9526,7 @@ export function mediateSectWar(c, sectA, sectB, rng = new RNG()) {
 }
 
 export function inciteSectWar(c, sectA, sectB, rng = new RNG()) {
-  if (!c.alive || sectA === sectB || !SECT_KEYS.includes(sectA) || !SECT_KEYS.includes(sectB))
+  if (!c.alive || sectA === sectB || !sectActive(c, sectA) || !sectActive(c, sectB))
     return ["Choose two distinct sects."];
   const w = ensureSectWorld(c);
   if (w[sectA].broken || w[sectB].broken || ["ally", "war"].includes(sectRelOf(c, sectA, sectB)))
@@ -9018,7 +9545,7 @@ export function inciteSectWar(c, sectA, sectB, rng = new RNG()) {
 }
 
 export function restoreFallenSect(c, sectKey) {
-  if (!c.alive || !SECT_KEYS.includes(sectKey) || sectKey === c.sectKey)
+  if (!c.alive || !sectActive(c, sectKey) || sectKey === c.sectKey)
     return ["Choose an outside fallen sect to rebuild."];
   const sect = ensureSectWorld(c)[sectKey], seat = World.sectSeat(c, sectKey);
   const cost = 420, prestige = 60;

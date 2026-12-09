@@ -444,13 +444,14 @@ export const CODEX_ARTICLES = [
     body: [
       "Nine **Great Sects** dominate the cultivation landscape — spanning righteous, neutral, and demonic alignments from the humble [[sect:cloudmist|Cloud Mist Sect]] to elite bastions like [[sect:heavensword|Heavenly Sword Sect]] and [[sect:starforge|Starfall Observatory]].",
       "Joining any sect immediately imparts its entry [[guide_methods|Cultivation Method]], grants a cultivation speed bonus and yearly stipend, and opens the **Scripture Pavilion** where contribution buys higher-tier breathing canons and sect-exclusive combat [[guide_techniques|Techniques]].",
-      "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect."
+      "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect.",
+      "No sect is beyond reach: any strong cultivator may lay siege to one, alone or with allies and the Imperial Banners, and a broken sect can be eradicated outright — see [[guide_sect_campaigns|Sect Campaigns & Eradication]]."
     ],
     tips: [
       "Every sect requires at least Realm 1 (Qi Condensation) and a minimum root tier to join — humble mortals must first find a starter breathing method and reach Qi Condensation.",
       "From Core Disciple onward, sect promotions require passing a trial-by-combat against a rank guardian."
     ],
-    related: ["guide_methods", "guide_techniques", "guide_clans", "sect:cloudmist", "sect:azure", "sect:heavensword"]
+    related: ["guide_methods", "guide_techniques", "guide_clans", "guide_sect_campaigns", "sect:cloudmist", "sect:azure", "sect:heavensword"]
   },
   {
     id: "guide_clans",

@@ -547,8 +547,32 @@ for (const [key, display, align, element, prestige, minRealm, joinTier, speed, r
   add({ id: `sect:${key}`, title, cn, category: "sects", summary: `${cap(align)} · prestige ${prestige} · ${pct(speed)} cultivation.`,
     body, facts: [["Alignment", cap(align)], ["Element", element || "—"], ["Prestige", prestige], ["Min realm", L(`realm:${minRealm}`, D.REALMS[minRealm][0])], ["Min root tier", joinTier],
       ["Cultivation speed", pct(speed)], ["Fame on joining", `${rep >= 0 ? "+" : ""}${rep}`]],
-    related: ["guide_sects", ...(sm ? [`method:${sm.starter}`] : []), ...arts.slice(-2).map(([k]) => `tech:${k}`)],
+    related: ["guide_sects", "guide_sect_campaigns", ...(sm ? [`method:${sm.starter}`] : []), ...arts.slice(-2).map(([k]) => `tech:${k}`)],
     tags: ["sect", align, element ? element.toLowerCase() : null].filter(Boolean), order: prestige });
+}
+
+/* Sect campaigns, imperial suppression & eradication — numbers drawn from the engine. */
+{
+  const demonic = D.SECTS.filter(s => s[2] === "demonic"), orthodox = D.SECTS.filter(s => s[2] === "righteous");
+  const minR = E.SECT_CAMPAIGN_MIN_REALM;
+  const costs = D.SECTS.map(s => [s, E.imperialBannerCost(s[0])]);
+  add({ id: "guide_sect_campaigns", title: "Sect Campaigns & Eradication", cn: "征伐·剿灭·灭门", category: "sects",
+    summary: "Assault a great sect alone or with allies, raise the Imperial Banners, proscribe a sect by edict, and raze a broken sect for good.",
+    body: [
+      `Any cultivator of ${L(`realm:${minR}`, D.REALMS[minR][0])} or above may march on a [[guide_sects|great sect]] — a rogue alone, a disciple whose sect is at war, a founder with their own disciples, or the Dragon Throne. Stand at the sect's mountain seat or any place on its roads and open its location card (or the **Sect Campaigns** list in Sect Affairs, or a sect's dossier in Sects of the Realm).`,
+      "**Garrison might** is the sect's living roster in combat power: its Sect Master in full, each Elder at half, each disciple at 15%, scaled by its standing (a broken sect fields barely a third). Your side adds your own power and every ally. You personally face its guardians in a [[guide_grid_combat|grid battle]] — alone, the Sect Master and its foremost Elder; with allies worth a quarter of the garrison, the Master alone; with allies worth 60%, only an Elder while your host ties down the Master. Defeat can kill you as in any battle.",
+      "If the guardians fall, the hosts clash at the **field odds** shown beforehand: with your might M against what remains of the garrison G, the odds are (M/G)^1.5 ÷ (1 + (M/G)^1.5), bounded between 4% and 96% (+10% with Pavilion intelligence on that sect). Victory breaks the sect for 8–15 years and wins spirit stones, fame and sometimes a treasure; failure wounds you, emboldens the sect and costs your allies.",
+      `**Allies**: your founded sect (by prestige and disciples), your own sect if it is at war with the target (35% of its garrison), each sect sworn to you in alliance (25%), up to four companions, sworn kin, disciples or a spouse (half their power), and — under an Edict of Suppression against a devil-path sect — every standing orthodox sect (${orthodox.map(s => L(`sect:${s[0]}`, splitCn(s[1])[0])).join(", ")}) answering the summons (15% each).`,
+      `**The Imperial Banners (御林军)**: the Sovereign or the Imperial Marshal may raise a standing host whose might grows with Realm Stability and the Imperial Treasury, led by the Marshal of the [[guide_nobility|Imperial Court]]. The Banners march on devil-path sects (${demonic.map(s => L(`sect:${s[0]}`, splitCn(s[1])[0])).join(", ")}) or on any sect named in an edict. Each campaign costs ${costs.map(([s, c]) => `${splitCn(s[1])[0]} ${c.treasury}💎/−${c.stability}`).join(", ")} (treasury / stability). The Sovereign may also **dispatch** the Banners from afar — the Marshal duels the Sect Master in your stead.`,
+      `**Edicts of Suppression (剿灭令)**: from the Decrees tab the Sovereign proscribes one sect at a time for ${E.SECT_SUPPRESSION_YEARS} years. Against a devil-path sect the court rallies (+stability, Martial faction pleased, +mandate, +Karma), imperial patrols ease the dread in its lands, and the orthodox sects join the Banners. Against an orthodox sect the realm recoils: −10 stability, −mandate, −Karma, and the Scholar-Officials and Old Nobility are outraged (a neutral sect costs half as much).`,
+      "**Karma & reputation**: purging a devil-path sect is a righteous deed (+Karma, +fame). Attacking an orthodox sect unprovoked is villainy (−Karma, −reputation) and the orthodox sects renounce their pacts with you; a neutral sect costs less. A sanctioned war — your own sect at war with it, or an edict the throne enforces — softens the stain.",
+      `**Eradication (灭门)**: a sect already broken, or one your host outnumbers three to one, may be wiped out (you are asked twice). Its leaders die, most disciples are slain and the rest scatter as rogues, its seat becomes **ruins**, its land falls to the victor or lies unclaimed, and it vanishes from join lists, wars, recruitment and the realm's random tidings. You plunder its Scripture Pavilion (a sect canon), a signature art and a treasure. Razing a devil-path sect earns great Karma and fame and lifts the dread across its region; razing an orthodox one is an atrocity. After ${E.SECT_REFOUND_YEARS} years or more, scattered survivors may rekindle it at its old seat, written into the Annals.`,
+      "**Regional order**: unrest is no longer permanent. Each year a place's unrest eases toward its settled level, and prosperity recovers toward what that order allows. A standing devil-path sect presses +22 unrest on the lands it holds (+12 under an edict, +6 while broken), demons in residence +8 each; wars and calamities still push the other way. A location card shows where its order is settling and why.",
+      "The world's own powers use the same rules: an overwhelming sect may raze a routed rival, and an NPC Sovereign may proscribe a devil-path sect and send the Banners against it.",
+    ],
+    facts: [["Minimum realm", D.REALMS[minR][0]], ["Edict lasts", `${E.SECT_SUPPRESSION_YEARS} years`], ["Refounding after", `${E.SECT_REFOUND_YEARS}+ years`]],
+    related: ["guide_sects", "guide_nobility", "guide_grid_combat", "guide_karma", ...demonic.map(s => `sect:${s[0]}`)],
+    tags: ["sect", "war", "campaign", "eradication", "edict", "empire"], order: 1 });
 }
 
 /* ======================= 8. daos & arcana ================================= */

@@ -151,6 +151,13 @@ export function generateWorld(rng) {
   return ensureLivingWorld({ locations: locs, start: 0 });
 }
 
+// The settled order a place drifts back toward once nothing presses on it
+// (its founding unrest and prosperity, without the dice). A razed sect seat
+// settles as the ruin it has become.
+export function orderBaseline(loc) {
+  const band = biomeIndex(loc && loc.biome);
+  return { unrest: initialUnrest(loc?.type || "town", band, null), prosperity: initialProsperity(loc?.formerType || loc?.type || "town", band, null) };
+}
 function initialVeinGrade(type, trait, band, rng) {
   let g = 2;
   if (trait === "spirit_vein" || type === "sanctum" || type === "sect") g = 4;
@@ -249,7 +256,7 @@ export function typeOf(loc) {
   const secondary = LOC_TYPES[loc?.secondaryType];
   const trait = LOC_TRAITS[loc?.trait];
   if (!secondary && !trait) return type;
-  const label = [type.label, secondary?.label, loc.sectKey && loc.type !== "sect" ? LOC_TYPES.sect.label : null].filter(Boolean).join(" · ");
+  const label = [type.label, secondary?.label, loc.sectKey && !loc.ruinOf && loc.type !== "sect" ? LOC_TYPES.sect.label : null].filter(Boolean).join(" · ");
   const blurb = trait ? `${type.blurb} ${trait.blurb}` : type.blurb;
   return { ...type, label, blurb, hunt: Math.max(type.hunt, secondary?.hunt || 0) };
 }
