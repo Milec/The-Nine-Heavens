@@ -2318,7 +2318,8 @@ export function endImperialReign(c, empire, fate) {
   // The reigning consort becomes a dowager; an abdicating Sovereign retires.
   const hh = ensureHousehold(empire);
   const consort = imperialPersonByKey(c, hh.consort);
-  if (consort && livingPerson(c, consort) && !hh.dowagers.some(k => keyIs(c, k, consort))) hh.dowagers.push(hh.consort);
+  // (a usurper's victims keep no household standing)
+  if (fate !== "usurpation" && consort && livingPerson(c, consort) && !hh.dowagers.some(k => keyIs(c, k, consort))) hh.dowagers.push(hh.consort);
   hh.consort = null;
   const former = imperialPersonByKey(c, sitting.id);
   if (fate === "abdication" && former && livingPerson(c, former) && !hh.retired.includes(sitting.id)) hh.retired.push(sitting.id);
