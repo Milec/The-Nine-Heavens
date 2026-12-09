@@ -1352,6 +1352,9 @@ export const familyKinClass = npc => (npc && E.effectiveRole(npc) === "family" &
 const isSovereignNpc = n => !!n && n.alive && (n.nobilityRank === 7 || n.courtOffice === "sovereign");
 // The sitting Sovereign, or the parent wed to them: their gifts come from the Imperial Treasury.
 function isImperialHousehold(c, npc) {
+  const seat = E.officeOf(c, npc);   // the court's own record of the throne and consort seats
+  if (seat === "sovereign" || seat === "consort") return true;
+  if (c.world?.empire?.household) return false;
   if (isSovereignNpc(npc)) return true;
   if (familyKinClass(npc) !== "parent") return false;
   return c.relationships.some(p => p !== npc && familyKinClass(p) === "parent" && isSovereignNpc(p));
@@ -1361,9 +1364,10 @@ const sheOf = npc => npc.sex === "female" ? "she" : npc.sex === "male" ? "he" : 
 const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
 // "the Empress Consort", "a weaver", or "" — who this relative is in the world.
 function familyRoleLabel(c, npc) {
-  if (npc.title) return `the ${npc.title}`;
+  const title = E.resolveTitle(c, npc);   // one authoritative title, never a stale cached string
+  if (title) return `the ${title}`;
   if (isImperialHousehold(c, npc)) return "the Imperial Consort";
-  return npc.occupation || "";
+  return E.displayOccupation(c, npc) || "";
 }
 // "your mother Wei Lan (the Empress Consort)" — names the relative and their station.
 export function familyWho(c, npc) {

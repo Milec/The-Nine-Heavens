@@ -591,6 +591,18 @@ web/              # mobile-first PWA port (iOS & Android)
 ```bash
 python tests/test_game.py      # the terminal/Python build  (or: python -m pytest)
 node   tests/test_web.mjs       # the mobile web (PWA) build  (Node 18+)
+
+# focused regression suites (playtest remediation)
+node   tests/test_ws_a.mjs        # birth attributes, physiques vs roots, NPC realm ceilings & lifespans
+node   tests/test_ws_b.mjs        # method alignment, age-gated event choices, discipleship consent
+node   tests/test_ws_c.mjs        # family support, allowances, training with relatives
+node   tests/test_ws_d.mjs        # succession, royal household, title resolver, court appointments
+node   tests/test_ws_e.mjs        # Codex coverage & data-derived mechanics, rarity-scaled awakenings
+node   tests/test_integration.mjs # cross-system seams, end to end
+
+# seeded balance simulations
+node   tools/sim_physiques.mjs    # attribute distributions per physique
+node   tools/sim_npc_realms.mjs   # population-level realm-ceiling audit over centuries
 ```
 
 Both suites play hundreds of randomised lives headlessly to guarantee the game

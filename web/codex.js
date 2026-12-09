@@ -686,7 +686,7 @@ const OFFICE_LORE = {
   sovereign:  { cn: "天子", text: "Seated upon the Dragon Throne, the Sovereign commands the dynasty's Dragon Qi, holds court, keeps the Imperial Treasury and bestows peerages.",
     path: () => `Held by whoever sits the throne — ${L(`noble:7`, D.NOBILITY_RANKS[7].name)} is the peak of the peerage. A player may ascend through succession or a claim pressed by an ${L("noble:6", D.NOBILITY_RANKS[6].name)}.`, related: ["noble:7", "office:heir"] },
   heir:       { cn: "储君", text: "The acknowledged successor, schooled in statecraft and shadowed by every faction at court.",
-    path: () => `Filled by a living claimant: the ${L("bg:imperial_heir", "Imperial Heir")} or a ${L("bg:royal", "Imperial Blood")} cultivator, or a ${L("noble:6", D.NOBILITY_RANKS[6].name)} of the court. When the throne falls empty, the Heir is first in line.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
+    path: () => `Drawn only from the reigning house — never an unrelated courtier. The line runs children → grandchildren → siblings → nephews & nieces → other dynasts of the imperial blood (consorts, retired sovereigns and demonic cultivators are excluded), and is recalculated after every birth, death, marriage and abdication. The Sovereign may designate any eligible dynast; if no one is eligible the seat stays vacant, and an empty throne without an heir opens a succession crisis. Born the ${L("bg:imperial_heir", "Imperial Heir")}, you hold it from the cradle.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
   chancellor: { cn: "丞相", text: "Head of the ministries, the Grand Chancellor balances revenue, tribute and the endless petitions of the provinces.",
     path: () => `Appointed from the court's own officials or great peers (${L("noble:4", D.NOBILITY_RANKS[4].name)}+ outside the imperial kin).`, related: ["noble:4", "office:censor"] },
   marshal:    { cn: "大将军", text: "Commander of the Imperial Banners; the Marshal rides against rebels and keeps the prefectures quiet.",
@@ -698,13 +698,26 @@ const OFFICE_LORE = {
 };
 Object.entries(E.COURT_OFFICES || {}).forEach(([key, title], i) => {
   const o = OFFICE_LORE[key] || { cn: "", text: `${title} of the Imperial Court.`, path: () => "", related: [] };
+  const info = (E.COURT_OFFICE_INFO || {})[key] || {};
+  const KIND = { throne: "Throne — passes only by succession", dynastic: "Dynastic — designated from the reigning house", appointed: "Appointed — the Sovereign may appoint, replace or dismiss" };
   add({ id: `office:${key}`, title, cn: o.cn, category: "clans", summary: o.text,
     body: [o.text,
-      `One of the six physical **Court Offices (朝廷官职)** of the ${L("guide_nobility", "Imperial Court")}. Its holder is stationed at the Imperial Capital and appears there on the World Map; a holder you befriend, court or wed keeps the office — your bond waits beneath the court robes (${L("guide_romance", "Romance")}).`,
+      `One of the ${Object.keys(E.COURT_OFFICES).length} physical **Court Offices (朝廷官职)** of the ${L("guide_nobility", "Imperial Court")}. Its holder is stationed at the Imperial Capital and appears there on the World Map; a holder you befriend, court or wed keeps the office — your bond waits beneath the court robes (${L("guide_romance", "Romance")}).`,
       o.path(),
+      ...(info.kind === "appointed" ? [`As Sovereign you manage this seat from **Imperial Court → Offices**: each candidate shows loyalty, ${info.stat || "competence"}, faction and cultivation, and every appointment or dismissal previews its cost to Realm Stability, your Mandate and the court factions before you commit. A seat may be changed once a year; a vacancy costs stability each year it stays open. NPC sovereigns obey the same rules.`] : []),
       `Offices: ${Object.entries(E.COURT_OFFICES).map(([k, t]) => (k === key ? `**${t}**` : L(`office:${k}`, t))).join(" · ")}.`],
-    facts: [["Office", title], ["Stationed", "Imperial Capital"], ["Order", `${i + 1} of ${Object.keys(E.COURT_OFFICES).length}`]],
+    facts: [["Office", title], ["Kind", KIND[info.kind] || "—"], ...(info.minRealm ? [["Minimum realm", D.REALMS[info.minRealm][0]]] : []), ...(info.stat ? [["Judged on", info.stat]] : []), ["Stationed", "Imperial Capital"], ["Order", `${i + 1} of ${Object.keys(E.COURT_OFFICES).length}`]],
     related: ["guide_nobility", ...o.related, "guide_romance"], tags: ["office", "court", "imperial", "official"], order: i });
+});
+// The royal household: seats held by marriage, birth or retirement, not appointment.
+Object.entries(E.ROYAL_HOUSEHOLD || {}).forEach(([key, h], i) => {
+  const title = h.female === h.male ? h.female : `${h.female} / ${h.male}`;
+  add({ id: `household:${key}`, title, cn: h.cn, category: "clans", summary: h.blurb,
+    body: [h.blurb,
+      `A seat of the **Royal Household (皇室)**, shown beside the Court Offices. It is held by marriage, birth or retirement — never by appointment — and is re-derived from the throne itself, so every screen (People, Imperial Court, Clan Hall, profiles) reads the same title. When a reign ends by death or abdication the consort becomes Empress Dowager if mother of the new Sovereign or Heir, otherwise Dowager Consort; an abdicating Sovereign becomes ${E.RETIRED_SOVEREIGN_TITLE}. There is only ever one sitting Sovereign.`,
+      `Household: ${Object.entries(E.ROYAL_HOUSEHOLD).map(([k, x]) => (k === key ? `**${x.female}**` : L(`household:${k}`, x.female))).join(" · ")}.`],
+    facts: [["Seat", title], ["Held by", "Marriage, birth or retirement"]],
+    related: ["guide_nobility", "office:sovereign", "office:heir"], tags: ["household", "court", "imperial", "consort", "dowager"], order: 10 + i });
 });
 // Cross-links: the peerage ladder points at offices, commissions & supplies; the
 // Imperial Heir origin points at the Citadel and the throne's offices.
