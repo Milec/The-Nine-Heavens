@@ -158,7 +158,7 @@ test("raised realms: exceptions are recorded, unrecorded raises settle back", ()
   assert(E.npcRealmCap(pupil) === 4 && pupil.ceilingReasons?.length === 1, "guidance is a recorded exception");
 });
 
-test("save-load clamps impossible NPCs; lifespan follows the realm", () => {
+test("save-load reconciles impossible NPCs once (root re-fitted, realm kept); lifespan follows the realm", () => {
   const c = L.bornCharacter(new E.RNG(4242), "Loader", null);
   const pop = c.world.npcs;
   const bad = pop.find(n => n.alive && !E.isMortalNpc(n) && n.role !== "sectmaster");
@@ -172,8 +172,10 @@ test("save-load clamps impossible NPCs; lifespan follows the realm", () => {
   if (fam) { fam.realm = 3; fam.geno.rootKey = "none"; fam.methodKey = null; fam.isMortal = false; }
   E.migrateSave(save, new E.RNG(1));
   const loaded = save.world.npcs.find(n => n.nid === bad.nid);
-  assert(loaded.realm === 3 && loaded.maxAge === D.REALMS[3][3] + D.bodyRealmAt(loaded.bodyRealm)[5], `clamped to Foundation with its lifespan (realm ${loaded.realm}, ${loaded.maxAge})`);
-  assert(loaded.power < 45810, "power falls with the realm");
+  // A person the player has lived alongside keeps the realm; their impossible root is re-drawn to hold it.
+  assert(loaded.realm === 10 && E.npcRealmCap(loaded) >= 10 && loaded.geno.rootKey !== "waste", `root re-fitted to hold the realm (realm ${loaded.realm}, root ${loaded.geno.rootKey})`);
+  assert(loaded.maxAge === E.npcLifespan(loaded), `lifespan derives from the realm held (${loaded.maxAge})`);
+  assert(save.npcRootsRefit === 1, "the reconciliation is recorded so it runs once");
   if (fam) assert(fam.realm === 3 && fam.geno.rootKey !== "none" && E.npcRealmCap(fam) >= 3, "a legacy rootless relative receives a root that admits their realm");
   for (const n of [...save.world.npcs, ...save.relationships]) assert(!auditNpc(n).length, `${n.name} normalised: ${auditNpc(n).join("; ")}`);
   // A nemesis past their ceiling keeps the realm with the nemesis reason recorded.

@@ -600,6 +600,7 @@ node   tests/test_ws_d.mjs        # succession, royal household, title resolver,
 node   tests/test_ws_e.mjs        # Codex coverage & data-derived mechanics, rarity-scaled awakenings
 node   tests/test_integration.mjs # cross-system seams, end to end
 node   tests/test_sect_entry.mjs  # sect entry rank by realm & standing, join/leave confirmation, courting preference
+node   tests/test_bonds_teach.mjs # learning from a dao companion or sworn kin; legacy NPC root refit; leader headroom
 
 # seeded balance simulations
 node   tools/sim_physiques.mjs    # attribute distributions per physique

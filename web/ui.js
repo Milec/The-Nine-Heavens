@@ -1457,7 +1457,7 @@ function challengeGenius(g) {
 // glance. Any action not listed here falls into a trailing "Other" section.
 const REL_ACTION_CATS = [
   { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile", "swear"] },
-  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
+  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "seekmethod", "teachmethod", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway", "enfeoff"] },
   { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel"] },

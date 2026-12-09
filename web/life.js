@@ -611,6 +611,10 @@ export function succeedAsHeir(old, child, rng) {
       ruler.home = E.getImperialCapital(c)?.id;
       E.linkWorldNpc(c, ruler);
       c.world.empire.sitting.id = ruler.nid;
+      // The new map was drawn without knowing the ruler: a stranger who happens to
+      // share the Sovereign's name takes another, so no one reads as two people.
+      for (const npc of c.world.npcs)
+        if (npc !== ruler && npc.alive && npc.name === ruler.name) npc.name = E.freshNpcName(c, rng);
     } else if (c.world.empire.sitting?.id === "player") {
       E.endImperialReign(old, c.world.empire, old.alive ? "abdication" : "death");
     }
@@ -1306,6 +1310,16 @@ export function masterMethodFor(c, npc) {
   if (!pool.length) return null;
   return pool.sort((a, b) => E.methodEffectiveMult(c, b.key) - E.methodEffectiveMult(c, a.key))[0].key;
 }
+// What a teacher can hand you: their own breathing method first (if your root
+// can use it, your alignment allows it, and it is theirs to share — a sect's guarded
+// art only within that sect), otherwise the best public method within their reach.
+export function bondMethodFor(c, npc) {
+  const own = E.methodOf(npc?.methodKey);
+  if (own && !(c.cultivationMethods || []).includes(own.key) && (c.realm || 0) >= own.minRealm
+    && (!own.sectKey || own.sectKey === npc.sectKey) && E.methodAlignmentOk(c, own.key, [npc]) && E.methodCompatibility(c, own.key).usable)
+    return own.key;
+  return masterMethodFor(c, npc);
+}
 // Imparting your active Cultivation Method (功法) to a rooted, awakened child
 // (age 6+) or a disciple: they circulate it from then on (npc.methodKey), which
 // quickens their own climb (E.npcMethodSpeedMult) and deepens the bond.
@@ -1349,6 +1363,12 @@ const PILL_VALUE = 30;   // what a Qi pill costs the house that hands it over
 
 // "parent" | "elder" | "sibling" | "relative" for your living birth family; null otherwise.
 export const familyKinClass = npc => (npc && E.effectiveRole(npc) === "family" && KIN_CLASS[npc.kin]) || null;
+// Who may instruct you directly: your birth family, and the bonds as close as
+// blood — a dao companion or spouse, and a sworn sibling. (A formal master has
+// their own lessons; a mentor their own guidance.)
+export const tutorBond = npc => !npc?.alive ? null : familyKinClass(npc) ? "family"
+  : E.isCompanion(npc) && (npc.affinity || 0) >= 20 ? "companion" : npc.sworn && (npc.affinity || 0) >= 20 ? "sworn" : null;
+const TUTOR_LABEL = { family: "Train under their instruction 家传指点", companion: "Cultivate under their guidance 道侣指点", sworn: "Train with your sworn kin 义亲指点" };
 const isSovereignNpc = n => !!n && n.alive && (n.nobilityRank === 7 || n.courtOffice === "sovereign");
 // The sitting Sovereign, or the parent wed to them: their gifts come from the Imperial Treasury.
 function isImperialHousehold(c, npc) {
@@ -1370,8 +1390,12 @@ function familyRoleLabel(c, npc) {
   return E.displayOccupation(c, npc) || "";
 }
 // "your mother Wei Lan (the Empress Consort)" — names the relative and their station.
+const BOND_WORD = npc => E.isCompanion(npc)
+  ? (npc.married ? (npc.sex === "female" ? "wife" : npc.sex === "male" ? "husband" : "spouse") : "dao companion")
+  : npc.sworn ? (npc.sex === "female" ? "sworn sister" : npc.sex === "male" ? "sworn brother" : "sworn sibling") : null;
 export function familyWho(c, npc) {
-  const kin = /Ancestor/.test(npc.kin || "") ? "ancestor" : String(npc.kin || "relative").toLowerCase();
+  const kin = familyKinClass(npc) ? (/Ancestor/.test(npc.kin || "") ? "ancestor" : String(npc.kin || "relative").toLowerCase())
+    : BOND_WORD(npc) || String(npc.kin || "relative").toLowerCase();
   const role = familyRoleLabel(c, npc);
   return `your ${kin} ${npc.name}${role ? ` (${role})` : ""}`;
 }
@@ -1565,7 +1589,7 @@ export function familyTutorQuality(c, npc) {
   return { mortal, gap, temper, affinity, teaching, compat, compatNote, house, mult: affinity * teaching * compat * house };
 }
 export function familyTutelageBlock(c, npc) {
-  if (!npc?.alive || !familyKinClass(npc)) return "Only your living family can instruct you this way.";
+  if (!npc?.alive || !tutorBond(npc)) return "Only your family, a dao companion or sworn kin can instruct you this way.";
   const ageBlock = socialAgeBlock(c, "guidance");
   if (ageBlock) return ageBlock;
   if (npc.lastTrainAge === c.age) return `${WhoOf(c, npc)} has already drilled you this year. "Digest what you learned first."`;
@@ -1629,7 +1653,7 @@ export function familyTutelage(c, npc, rng, adj = () => {}) {
 // impossible right now, so the interface can explain it without spending a deed.
 export function relationActionBlock(c, npc, action) {
   if (action === "askhelp") return familySupportBlock(c, npc);
-  if (action === "guidance" && familyKinClass(npc)) return familyTutelageBlock(c, npc);
+  if (action === "guidance" && tutorBond(npc)) return familyTutelageBlock(c, npc);
   return "";
 }
 export const MAX_DISCIPLES = 3;
@@ -1681,14 +1705,20 @@ function rawRelationActions(c, npc) {
   if (role !== "enemy") acts.push({ id: "gift", label: "Give a gift (5 stones)" });
   if (role === "master") {
     if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
-    if (c.awakened && c.root && c.root.key !== "none" && masterMethodFor(c, npc)) acts.push({ id: "seekmethod", label: "Ask for a breathing method (功法)" });
+    if (c.awakened && c.root && c.root.key !== "none" && bondMethodFor(c, npc)) acts.push({ id: "seekmethod", label: "Ask for a breathing method (功法)" });
     acts.push({ id: "mguidance", label: "Seek their guidance" });
     acts.push({ id: "spar", label: "Spar (a lesson in arms)" });
     acts.push({ id: "askmaster", label: "Ask for cultivation supplies" });
   }
   // Parents, elders and older siblings teach and support you, each by their own means.
-  if (familyKinClass(npc) && !/nothing left to (teach|learn)/.test(familyTutelageBlock(c, npc)))
-    acts.push({ id: "guidance", label: "Train under their instruction 家传指点" });
+  if (tutorBond(npc) && !/nothing left to (teach|learn)/.test(familyTutelageBlock(c, npc)))
+    acts.push({ id: "guidance", label: TUTOR_LABEL[tutorBond(npc)] });
+  // A dao companion or sworn kin who has walked further shares their arts and
+  // breathing method as freely as a master would — the bond itself is the lineage.
+  if (["companion", "sworn"].includes(tutorBond(npc)) && (npc.realm || 0) > (c.realm || 0)) {
+    if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
+    if (c.awakened && c.root && c.root.key !== "none" && bondMethodFor(c, npc)) acts.push({ id: "seekmethod", label: "Ask for their breathing method (功法)" });
+  }
   if (familyKinClass(npc)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (role === "rival" || role === "friend") acts.push({ id: "spar", label: "Spar" });
   // Friend, mentor, sworn sibling and formal master are distinct bonds.
@@ -1932,7 +1962,7 @@ export function doRelationAction(c, npc, action, rng) {
         `You press five spirit stones into ${npc.name}'s palm. Their surprised smile stays with you.`,
       ])];
     case "guidance": {
-      if (familyKinClass(npc)) return familyTutelage(c, npc, rng, adj);
+      if (tutorBond(npc)) return familyTutelage(c, npc, rng, adj);
       adj(2);
       if (rng.random() < 0.5) { cap(c, "comprehension", 1); return [`${npc.name} shares hard-won cultivation wisdom.`]; }
       return [`${npc.name} tells old stories of the family's cultivators.`];
@@ -1958,7 +1988,7 @@ export function doRelationAction(c, npc, action, rng) {
       adj(1); return [`"Not yet," ${npc.name} says. "Temper your foundation, and ask again." (Raise your bond and comprehension.)`];
     }
     case "seekmethod": {
-      const key = masterMethodFor(c, npc);
+      const key = bondMethodFor(c, npc);
       if (!key) { adj(1); return [`${npc.name} has no breathing method left to give that would suit you.`]; }
       // A methodless disciple is taught out of duty; a better method must be earned.
       if (E.canCultivateQi(c).ok && rng.random() >= 0.35 + (npc.affinity || 0) / 250 + c.comprehension / 500) {

@@ -1629,11 +1629,20 @@ export function raiseNpcRealm(npc, realm, reason) {
 // none tall enough). Realms past Mahayana are never invented: only a root whose
 // own ceiling reaches higher keeps such a target. Returns the realm they can hold.
 const NPC_GEN_TOP = 9;
-function fitNpcRootToRealm(npc, target, rng, pool = null) {
-  if (!npc?.geno || isMortalNpc(npc) || target <= npcRealmCap(npc)) return target;
-  const need = Math.min(target, NPC_GEN_TOP);
-  const tall = rows => rows.filter(([key]) => (NPC_REALM_CAP[key] ?? 0) >= need);
-  const eligible = pool && tall(pool).length ? tall(pool) : tall(CULTIVATOR_ROOTS);
+// `headroom` asks for a root that reaches that many realms past `target`: the
+// realm's leaders and prodigies are those whose talent still has room to climb.
+// `top` bounds what generation may ask for (Mahayana: no one is invented already
+// ascending); the one-time legacy refit passes the full ladder.
+function fitNpcRootToRealm(npc, target, rng, pool = null, headroom = 0, top = NPC_GEN_TOP) {
+  if (!npc?.geno || isMortalNpc(npc)) return target;
+  const floor = Math.min(target, top);
+  const want = Math.max(floor, Math.min(target + headroom, top));   // leadership never asks for a mythic root
+  if (want <= npcRealmCap(npc)) return Math.min(target, npcRealmCap(npc));
+  const tallFor = need => rows => rows.filter(([key]) => (NPC_REALM_CAP[key] ?? 0) >= need);
+  const pick = need => { const tall = tallFor(need); return pool && tall(pool).length ? tall(pool) : tall(CULTIVATOR_ROOTS); };
+  let eligible = pick(want);
+  if (!eligible.length) eligible = pick(floor);
+  if (!eligible.length && npcRealmCap(npc) >= target) return target;
   if (eligible.length) {
     npc.geno.rootKey = weightedChoice(rng, eligible, 4)[0];
     delete npc.rootElements;
@@ -1684,8 +1693,15 @@ export function normalizePopulationCeilings(c) {
         npc.methodKey = selectNpcMethod(npc, npcSectMethods(npc)) ||
           selectNpcMethod(npc, npcPublicMethods(npc, Math.min(4, 1 + Math.floor(npc.realm / 2))));
     }
+    // Older builds also seated invented people at realms their rolled root could
+    // never reach (a False Five Root at Immortal Ascension). The realm is what the
+    // player has lived alongside — a wife, a sect master — so, once, the root is
+    // re-drawn to one that holds it, rather than the person being cut down.
+    if (!c.npcRootsRefit && npc.realm > npcRealmCap(npc) && !(npc.ceilingReasons || []).length && !isMortalNpc(npc))
+      fitNpcRootToRealm(npc, npc.realm, new RNG(hashStr(`legacy-refit|${npc.name}|${npc.nid ?? ""}`)), null, 0, D.REALMS.length - 1);
     if (enforceNpcCeiling(npc, true)) clamped++;
   }
+  if (c) c.npcRootsRefit = 1;   // people generated later are fitted at generation
   return clamped;
 }
 
@@ -1884,9 +1900,13 @@ function makeWorldNpc(rng, opts = {}) {
   // The realm a role calls for must be one their talent can hold: a forced root
   // keeps its own ceiling (the realm is clamped), a rolled one is drawn to fit.
   const realm = opts.realm == null ? undefined
-    : opts.rootKey ? Math.min(opts.realm, npcRealmCap(npc)) : fitNpcRootToRealm(npc, opts.realm, rng, opts.rootPool || CULTIVATOR_ROOTS);
+    : opts.rootKey ? Math.min(opts.realm, npcRealmCap(npc)) : fitNpcRootToRealm(npc, opts.realm, rng, opts.rootPool || CULTIVATOR_ROOTS, NPC_ROLE_HEADROOM[opts.role] || 0);
   return ensureNpcProfile(npc, rng, { realm, power: opts.power, age: opts.age });
 }
+// Those who lead are those whose talent still had room to climb: a sect's master
+// and elders, and the realm's famed prodigies, are drawn with roots that reach
+// past the realm they hold today (a Sect Master's root clears their realm by two).
+const NPC_ROLE_HEADROOM = { sectmaster: 2, elder: 1, genius: 2 };
 // A mortal (凡人): no qi, no realm, an ordinary trade and an ordinary lifespan.
 // Most of the realm's people are mortals; cultivators are the rare few.
 const MORTAL_OCC_WEIGHTS = D.MORTAL_OCCUPATIONS.map(o => o.weight);
