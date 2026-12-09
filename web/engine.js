@@ -1451,6 +1451,8 @@ export function inheritedTraits(geno) {
   if (geno.bloodlineKey && D.BLOODLINE_BY_KEY[geno.bloodlineKey]) out.push(D.BLOODLINE_BY_KEY[geno.bloodlineKey].name);
   if (geno.destinyKey && D.DESTINY_BY_KEY[geno.destinyKey]) out.push(D.DESTINY_BY_KEY[geno.destinyKey].name);
   if (geno.imperialBlood) out.push("Imperial Blood");
+  if (geno.inbred) out.push("Inbred (近亲之殇)");
+  else if (geno.consanguine) out.push("Pure-Blooded (血统纯正)");
   return out;
 }
 

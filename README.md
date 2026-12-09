@@ -602,6 +602,7 @@ node   tests/test_integration.mjs # cross-system seams, end to end
 node   tests/test_sect_entry.mjs  # sect entry rank by realm & standing, join/leave confirmation, courting preference
 node   tests/test_bonds_teach.mjs # learning from a dao companion or sworn kin; legacy NPC root refit; leader headroom
 node   tests/test_sever_ties.mjs  # leaving a master, severing friendships and sworn oaths, dissolving a marriage
+node   tests/test_kin_union.mjs   # unions within noble & imperial houses: eligibility, ages, genetics
 
 # seeded balance simulations
 node   tools/sim_physiques.mjs    # attribute distributions per physique

@@ -332,6 +332,15 @@ export function relationshipLabel(a) {
   return "Inseparable";
 }
 
+/* Kin unions (近亲联姻). Noble and imperial houses may keep the blood within the
+ * family, as great dynasties have: siblings and collateral kin, never a parent,
+ * child or any lineal ancestor or descendant. Commoners may not. A child of such a
+ * union concentrates the house's bloodline — and risks the cost of it. */
+export const KIN_UNION_KIN = /^(Brother|Sister|Half-(Brother|Sister)|Cousin|Uncle|Aunt|Niece|Nephew|Relative)$/;
+export const KIN_UNION_BACKGROUNDS = ["noble", "royal", "imperial_heir"];
+export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // siblings · collateral · per inbred parent
+export const KIN_UNION_DEFECT_MULT = 0.8;   // constitution & soul of a child who bears the cost
+export const KIN_UNION_PURITY_KEEP = 0.9;   // share of bloodline purity an heir keeps (an outside match keeps 0.6)
 export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Friend", companion:"Dao Companion", enemy:"Enemy", mentor:"Mentor", sworn:"Sworn Sibling" };
 // A married companion's kin label, by their sex.
 export const spouseLabel = n => n.sex === "female" ? "Wife" : n.sex === "male" ? "Husband" : "Dao Partner";
