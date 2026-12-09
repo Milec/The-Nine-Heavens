@@ -705,6 +705,53 @@ const AWAKEN_SETTING = {
   physician: "In the herb-scented courtyard, a travelling Daoist checks your meridians with a clear jade testing-stone.",
 };
 
+// Awakening narration and the world's reaction scale with the root's *actual*
+// birth rarity (D.rootRarity, from the generator's weights) — a one-in-half-a-
+// million root must not be greeted like a one-in-ten-thousand one.
+//   happy / fame / kin (parents' affinity) / family (all living kin) / clan
+//   standing; `recruit` sends a sect envoy with a Jade Recommendation Token
+//   (the existing scout pipeline); `court` adds Imperial Court favour to a
+//   character already in the peerage.
+export const AWAKEN_BY_BAND = {
+  prodigy: {
+    glow: d => `The stone flares with a single, flawless colour: ${d}! A pure root — perhaps one child in a few hundred is born with one. The elders lean forward; here is a clan's pride.`,
+    happy: 14, fame: 8, kin: 8, family: 0, clan: 4, recruit: false, court: 0,
+    after: "Your family will speak of this day for years.",
+  },
+  generation: {
+    glow: d => `The stone BLAZES like a captured sun: ${d}!! Gasps ripple through the crowd. A child of destiny, born once in a generation.`,
+    happy: 20, fame: 15, kin: 10, family: 4, clan: 8, recruit: true, court: 0,
+    after: "Word of this day will travel far — sect recruiters will not wait for you to come to them.",
+  },
+  era: {
+    glow: d => `The testing-jade goes utterly silent — then the air around it folds inward like a held breath: ${d}!!! The examining elder's hands shake. Such a root is seen perhaps once in a century; there are sects that have never recorded one.`,
+    happy: 24, fame: 25, kin: 14, family: 8, clan: 14, recruit: true, court: 5,
+    after: "Before the month is out, envoys from several great sects are climbing the road to your door.",
+  },
+  myth: {
+    glow: d => `The testing-jade CRACKS from end to end, and the heavens answer: ${d}!!! This is no talent of a generation or a century — it is a root of myth, recorded perhaps once in ten thousand years. The elder who held the stone kneels without knowing why.`,
+    happy: 28, fame: 40, kin: 18, family: 12, clan: 24, recruit: true, court: 12,
+    after: "The tale outruns every horse: great sects dispatch their elders in person, rival clans recount the annals, and the Imperial Court's star-readers enter your name in the dynastic records.",
+  },
+};
+// A line of root-specific portent on top of the band's narration.
+const AWAKEN_ROOT_SIGN = {
+  heavenly_jade: "Every colour of the elements wheels through the cracked jade, crowned by a pure white radiance — the Light that answers only a Heavenly Jade Root.",
+  chaos: "The colours of the five elements bleed into one another and vanish into a grey, devouring swirl — Chaos, which swallows all things.",
+  voidroot: "For a heartbeat the stone seems to weigh nothing at all, as if it rests on the emptiness beneath the world.",
+  thunderroot: "Thunder rolls out of a cloudless sky, and the stone crackles with violet arcs.",
+  iceroot: "Frost blooms across the jade and the onlookers' breath turns to mist.",
+  swordroot: "A thin, keening ring rises from the stone, like a blade drawn slowly from its sheath.",
+  variant: "The glow takes a colour that belongs to none of the five elements.",
+};
+// The great sect most eager for this root: matching element first, then prestige.
+// Only sects whose gates open at Body Tempering, so the envoy's follow-up can enrol you.
+function recruitingSect(c) {
+  const els = c.root?.elements || [];
+  const pool = D.SECTS.filter(s => s[2] !== "demonic" && s[5] <= 1);
+  return pool.slice().sort((a, b) => (els.includes(b[3]) - els.includes(a[3])) || (b[6] - a[6]) || (b[4] - a[4]))[0];
+}
+
 function awakeningInstance(c, A) {
   c.awakened = true;
   if (!c.firedEvents.includes("awakening")) c.firedEvents.push("awakening");
@@ -729,9 +776,37 @@ function awakeningInstance(c, A) {
     lines.push(`The stone shines clean and bright: ${c.root.display}! A genuine talent. Murmurs ripple through the onlookers.`);
     A.happy(10); c.reputation += 4; A.kinAdjust("father", 6); A.kinAdjust("mother", 6);
   } else {
-    lines.push(`The stone BLAZES like a captured sun: ${c.root.display}!! Gasps ripple through the crowd. A child of destiny, born once in a generation.`);
-    A.happy(20); c.reputation += 15; A.kinAdjust("father", 10); A.kinAdjust("mother", 10);
-    lines.push("Word of this day will travel far.");
+    const rarity = D.rootRarity(c.root.key);
+    const band = AWAKEN_BY_BAND[rarity.band?.key] || AWAKEN_BY_BAND.generation;
+    lines.push(band.glow(c.root.display));
+    if (AWAKEN_ROOT_SIGN[c.root.key]) lines.push(AWAKEN_ROOT_SIGN[c.root.key]);
+    A.happy(band.happy); c.reputation += band.fame; A.kinAdjust("father", band.kin); A.kinAdjust("mother", band.kin);
+    if (band.family) {
+      for (const n of c.relationships || []) {
+        if (n.alive && n.role === "family" && n.kin !== "Father" && n.kin !== "Mother") n.affinity = clampN((n.affinity || 0) + band.family, -100, 100);
+      }
+    }
+    if (band.clan) {
+      const clan = E.ensureClan(c);
+      if (clan) {
+        clan.standing = (clan.standing || 0) + band.clan;
+        lines.push(`The ${clan.name} elders enter your name in the clan register with honour (+${band.clan} clan standing).`);
+      }
+    }
+    lines.push(band.after);
+    const sect = band.recruit && !c.sectKey && !c.ownSect ? recruitingSect(c) : null;
+    if (sect) {
+      c._scouted = true;
+      c._scoutedSect = sect[0];
+      c.inventory = c.inventory || [];
+      if (!c.inventory.includes("Jade Recommendation Token")) c.inventory.push("Jade Recommendation Token");
+      if (!c.firedEvents.includes("scout_visit")) c.firedEvents.push("scout_visit");   // the recruiter has already come
+      lines.push(`An envoy of the ${sect[1].split(" (")[0]} arrives before the incense burns down and presses a Jade Recommendation Token into your hand: "When you reach ${D.REALMS[Math.max(1, sect[5])][0]}, our gates are open to you."`);
+    }
+    if (band.court && c.nobility && (c.nobility.rank || 0) >= 1) {
+      c.nobility.courtFavor = clampN((c.nobility.courtFavor || 0) + band.court, 0, 200);
+      lines.push(`The Imperial Court marks the omen: +${band.court} court favour.`);
+    }
   }
   // A root draws no qi without a breathing method (功法).
   if (c.root.key !== "none") {
@@ -787,9 +862,11 @@ export function awakenChild(c, k, rng) {
       : `The stone stays dull and grey: ${k.name} has no spiritual root. You resolve to love them no less.`);
     c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) - 3));
   } else {
-    lines.push(`${tier >= 4 ? "The stone BLAZES" : tier >= 2 ? "The stone shines clean and bright" : "A faint glow answers"}: ${root ? root[1] : "a spiritual root"}.`);
+    const band = D.rootRarity(g.rootKey).band;
+    const rare = band && band.key !== "common" && band.key !== "prodigy";
+    lines.push(`${tier >= 4 ? "The stone BLAZES" : tier >= 2 ? "The stone shines clean and bright" : "A faint glow answers"}: ${root ? root[1] : "a spiritual root"}${rare ? ` — ${band.phrase}!` : "."}`);
     c.happiness = Math.max(0, Math.min(100, (c.happiness || 50) + (tier >= 4 ? 15 : tier >= 2 ? 8 : 2)));
-    if (tier >= 4) c.reputation += 4;
+    if (tier >= 4) c.reputation += ({ myth: 20, era: 12, generation: 8 })[band?.key] || 4;
   }
   if (phys && g.physiqueKey !== "ordinary" && g.rootKey !== "none") lines.push(`Physique: ${phys[1]}.`);
   lines.push(`Genetic Potential: ${g.potential}/100 — ${D.geneticPotentialLabel(g.potential)}.`);

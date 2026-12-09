@@ -55,17 +55,42 @@ export const ROOT_TYPES = [
   ["iceroot", "Profound Ice Root (玄冰灵根)", 3.35, 13, 100,
     "A root seen once in a generation, attuned to glacial cold and stillness."],
   ["voidroot", "Void Spirit Root (虚灵根)", 3.45, 16, 30,
-    "Once in a few generations, a root attunes to the empty Void that underlies all things."],
+    "Seen perhaps once in a century, a root attuned to the empty Void that underlies all things."],
   ["chaos", "Chaos Root (混沌灵根)", 5.00, 22, 2,
-    "A once-in-a-millennium talent. This primordial root devours all elements."],
+    "A root of myth, recorded perhaps once in ten thousand years. This primordial root devours all elements."],
   ["heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
-    "A righteous primordial root as powerful as Chaos, with every affinity and a special mastery of Light."],
+    "A root of myth, recorded perhaps once in ten thousand years: a righteous primordial root as powerful as Chaos, with every elemental affinity and a special mastery of Light."],
 ];
 
 const heavenlyRoot = ROOT_TYPES.find(row => row[0] === "heavenly");
 export const TRUE_FIVE_ROOT = ["true_five", "True Five Root (真五行灵根)", heavenlyRoot[2], heavenlyRoot[3], 0,
   "Forged from Mortal Veins at the Indestructible God-Body realm. All five elements circulate in balance with the power of a Heavenly Root."];
 export const ROOT_CATALOG = [...ROOT_TYPES, TRUE_FIVE_ROOT];
+
+// Actual birth rarity of each root, computed from the ROOT_TYPES weights the
+// generator rolls (engine.js rollBirthRoot). Bands name how often such a child
+// appears; awakening narration and the Codex both read them, so prose can't drift.
+export const ROOT_WEIGHT_TOTAL = ROOT_TYPES.reduce((sum, row) => sum + row[4], 0);
+export const ROOT_RARITY_BANDS = [   // ordered rarest first; minOneIn = rarity threshold
+  { key: "myth",       minOneIn: 200000, label: "Once in Ten Thousand Years", cn: "万古一遇", phrase: "a root of myth, seen perhaps once in ten thousand years" },
+  { key: "era",        minOneIn: 20000,  label: "Once in a Century",          cn: "百年一遇", phrase: "a root seen perhaps once in a century" },
+  { key: "generation", minOneIn: 1000,   label: "Once in a Generation",       cn: "一代一遇", phrase: "a talent born once in a generation" },
+  { key: "prodigy",    minOneIn: 100,    label: "Prodigy",                    cn: "天骄",     phrase: "a prodigy's root, perhaps one child in a few hundred" },
+  { key: "common",     minOneIn: 0,      label: "Common",                     cn: "寻常",     phrase: "a common root" },
+];
+export const ROOT_RARITY_BAND_BY_KEY = Object.fromEntries(ROOT_RARITY_BANDS.map(b => [b.key, b]));
+// Probability a random birth rolls this root (0 for roots that are earned, not born).
+export function rootRollChance(key) {
+  const row = ROOT_TYPES.find(r => r[0] === key);
+  return row && ROOT_WEIGHT_TOTAL ? row[4] / ROOT_WEIGHT_TOTAL : 0;
+}
+// { band, chance, oneIn } — `band` is null for roots never rolled at birth (True Five).
+export function rootRarity(key) {
+  const chance = rootRollChance(key);
+  if (!chance) return { band: null, chance: 0, oneIn: Infinity };
+  const oneIn = 1 / chance;
+  return { band: ROOT_RARITY_BANDS.find(b => oneIn >= b.minOneIn), chance, oneIn };
+}
 
 // [key, display, blurb, bodyMult, qiMult, soulMult, luckBonus, weight]
 export const PHYSIQUES = [

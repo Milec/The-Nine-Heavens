@@ -2843,7 +2843,7 @@ body::after {
   border-radius: var(--r-sm);
 }
 .codex-facts dt { color: var(--ink2); }
-.codex-facts dd { margin: 0; }
+.codex-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }   /* long element lists (Heavenly Jade: 13) wrap inside the value column */
 .codex-badge { padding: 2px 8px; border: 1px solid currentColor; border-radius: 1em; color: var(--accent); }
 .codex-badge-good, .codex-badge-done { color: var(--jade); }
 .codex-badge-warn { color: var(--gold); }

@@ -817,6 +817,8 @@ function makeName(rng) {
   return `${rng.choice(D.SURNAMES)} ${given}`;
 }
 const rollBirthRoot = rng => weightedChoice(rng, D.ROOT_TYPES, 4);
+// Each birth root's cultivation multiplier is its base value × a roll in this range.
+export const ROOT_MULT_ROLL = [0.9, 1.12];
 function rollRoot(rng, forcedKey) {
   const row = D.ROOT_CATALOG.find(r => r[0] === forcedKey) || rollBirthRoot(rng);
   const [key, display, mult0, comp, , blurb] = row;
@@ -833,7 +835,7 @@ function rollRoot(rng, forcedKey) {
   else if (key === "variant") elements = [rng.choice(D.VARIANT_ELEMENTS)];
   else if (key === "chaos") elements = ["Chaos"];
   else if (key === "heavenly_jade") elements = D.HEAVENLY_JADE_ELEMENTS.slice();
-  const mult = Math.round(mult0 * rng.uniform(0.9, 1.12) * 1000) / 1000;
+  const mult = Math.round(mult0 * rng.uniform(ROOT_MULT_ROLL[0], ROOT_MULT_ROLL[1]) * 1000) / 1000;
   return { key, display, multiplier: mult, comprehensionBonus: comp, elements, blurb };
 }
 

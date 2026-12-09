@@ -63,16 +63,21 @@ const GLOSSARY = {
   birthGrade: ["Fate Grade 命品", "An overall reading of your soul's birth gifts — Mortal, Earth-Blessed, Heaven-Chosen, Immortal Sovereign, or Chaos-Defying — shaped by root, physique, destinies, omen, and Birth Resonances."],
   birthSynergy: ["Birth Resonance 天生共鸣", "Rare cross-trait harmonies unlocked when your Spiritual Root, Physique, Background, Omen, Natal Star, and Destinies align into an extraordinary archetype."],
 };
-function showTip(key) {
+// `codexId` points the tip's Codex link at a specific entry (your own root,
+// physique, star…) instead of the general guide for the glossary term.
+function showTip(key, codexId = null) {
   const g = GLOSSARY[key]; if (!g) return;
   let t = $("tip");
-  if (!t) { t = el("div"); t.id = "tip"; ($("app") || document.body).appendChild(t); }
+  // On <body>, not inside #app: #app is its own stacking context (z-index 1), which
+  // buried the tip — and its Codex link — beneath any open overlay such as the sheet.
+  if (!t) { t = el("div"); t.id = "tip"; document.body.appendChild(t); }
   const dismiss = () => { t.classList.remove("show"); t.inert = true; };
   t.onclick = dismiss;
   t.innerHTML = `<b>${escapeHtml(g[0])}</b><br>${escapeHtml(g[1])}<div class="tip-x">tap to dismiss</div>`;
-  const id = codexIdForGlossary(key);
+  const specific = codexId ? getCodexEntry(codexId) : null;
+  const id = specific ? specific.id : codexIdForGlossary(key);
   if (id) {
-    const link = el("button", "codex-link", "Open in Codex →");
+    const link = el("button", "codex-link", specific ? `Open ${escapeHtml(specific.title)} in Codex →` : "Open in Codex →");
     link.type = "button";
     link.onclick = e => {
       e.stopPropagation();
@@ -1735,8 +1740,8 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
     const cult = [];
     if (n.geno && !hidden) {
-      cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root"]);
-      const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique"]);
+      cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root", `root:${n.geno.rootKey}`]);
+      const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique", `physique:${n.physiqueKey || n.geno.physiqueKey}`]);
       {
         const pot = Number.isFinite(n.geno.potential) ? n.geno.potential : E.genomeQuality(n.geno);
         cult.push(["Genetic Potential", `${pot}/100 · ${D.geneticPotentialLabel(pot)}`]);
@@ -1938,7 +1943,7 @@ function openDenizen(n, backFn = closeOverlay) {
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
       ["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"],
       ...(n.age != null ? [["Age", `${n.age} · lifespan ~${n.maxAge}`]] : []),
-      ["Spiritual Root", n.geno ? rootName(n.geno.rootKey) : "—", "root"],
+      ["Spiritual Root", n.geno ? rootName(n.geno.rootKey) : "—", "root", n.geno ? `root:${n.geno.rootKey}` : null],
       ["Temperament", `${tmp.name} (${tmp.cn})`, "charm"],
       ...(arts.length ? [["Arts", arts.join(", ")]] : []),
       ["Power", Math.floor(n.power || E.npcPower(n)), "power"],
@@ -4952,6 +4957,7 @@ function openCodex(id = null, backFn = null, opts = {}) {
     body.append(codex);
     if (backFn) sheetBack(backFn);
     render();
+    body.scrollTop = 0;   // the overlay body is reused: start a Codex page at its top, not at the sheet's scroll offset
 
     function button(label, action, cls = "codex-button") {
       const node = el("button", cls);
@@ -5151,15 +5157,15 @@ function openSheet(backFn) {
       const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
       const rootEff = D.ROOT_EFFECTS?.[c.root?.key];
       const rows = [
-        ["Fate Grade 命品", `${grade.name} (${grade.cn})`, "birthGrade"],
+        ["Fate Grade 命品", `${grade.name} (${grade.cn})`, "birthGrade", `grade:${grade.key}`],
         ["Birthplace 降生地", c.birthplace || (W.currentLoc(c)?.name ?? "Unknown"), "region"],
-        ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar"],
-        ["Spiritual Root", c.awakened ? `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root"],
+        ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar", natal ? `star:${natal.key}` : null],
+        ["Spiritual Root", c.awakened ? `${c.root.display} · ×${c.root.multiplier} cultivation${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root", c.awakened ? `root:${c.root.key}` : null],
         ["Cultivation Method 功法", (() => { const am = E.methodOf(c.activeMethod); if (!am) return (c.cultivationMethods || []).length ? "None circulating" : "None — seek a breathing method"; const cp = E.methodCompatibility(c, am.key); return `${am.name} (${am.cn}) · ${D.METHOD_TIERS[am.tier].name} · ${c.awakened ? cp.label : "untested"}`; })(), "cultivationMethod"],
-        ["Physique", c.physiqueName, "physique"],
+        ["Physique", c.physiqueName, "physique", `physique:${c.physiqueKey}`],
         ["Appearance", c.appearanceName],
         ["Standing", c.backgroundName],
-        ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen"],
+        ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen", `omen:${c.omenIndex ?? 6}`],
       ];
       w.appendChild(infoRows(rows));
       w.appendChild(birthModsSummary(c, { open: true }));
@@ -5201,7 +5207,7 @@ function openSheet(backFn) {
       rows.push(["Dao Heart 道心", `${E.daoHeartLabel(c.daoHeart || 0)} (${Math.round(c.daoHeart || 0)}/${E.DAO_HEART_MAX})`]);
       if (c.bloodline?.key && D.BLOODLINE_BY_KEY[c.bloodline.key]) {
         const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
-        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`, "bloodline"]);
+        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`, "bloodline", `bloodline:${bl.key}`]);
       }
       if ((c.grotto?.tier || 0) > 0 && D.GROTTO_BY_TIER[c.grotto.tier]) {
         const gt = D.GROTTO_BY_TIER[c.grotto.tier];
@@ -5282,15 +5288,15 @@ function openSheet(backFn) {
 function infoRows(rows) {
   const wrap = el("div");
   for (const row of rows) {
-    const [k, v, tip] = row;
+    const [k, v, tip, codexId] = row;
     const r = el("div", "kv" + (tip ? " tappable" : ""));
     r.appendChild(el("span", "k", escapeHtml(String(k)) + (tip ? ' <span class="info-i">ⓘ</span>' : "")));
     r.appendChild(el("span", "v", escapeHtml(String(v))));
     if (tip) {
       r.tabIndex = 0;
       r.setAttribute("role", "button");
-      r.onclick = () => showTip(tip);
-      r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTip(tip); } };
+      r.onclick = () => showTip(tip, codexId);
+      r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTip(tip, codexId); } };
     }
     wrap.appendChild(r);
   }

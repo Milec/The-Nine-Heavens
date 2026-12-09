@@ -233,17 +233,17 @@ export const CODEX_ARTICLES = [
     title: "Spiritual Roots (灵根)",
     cn: "先天灵根",
     category: "birth",
-    summary: "The twelve root grades from Mortal Veins to Primordial Chaos — setting cultivation speed, elemental affinities, and root passives.",
+    summary: "Every root grade from Mortal Veins to the primordial Chaos and Heavenly Jade roots — setting cultivation speed, elemental affinities, rarity and root passives.",
     body: [
-      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins. False Five and Quad roots account for most of the rest, and Chaos is a once-in-a-millennium talent.",
-      "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; and [[root:chaos|Chaos Root]] harmonizes across every law.",
+      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins and False Five and Quad roots account for most of the rest; the primordial [[root:chaos|Chaos]] and [[root:heavenly_jade|Heavenly Jade]] roots are roots of myth. The exact odds of every root are tabulated below.",
+      "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; [[root:chaos|Chaos Root]] harmonizes across every law; and [[root:heavenly_jade|Heavenly Jade Root]] carries every elemental affinity with a special mastery of Light.",
       "Your root's elements directly govern [[guide_methods_compat|Cultivation Method Compatibility]] — pairing a pure single-element or variant root with its matching Heaven or Immortal canon produces extraordinary velocity."
     ],
     tips: [
-      "Chaos Root (0.35% fresh roll) is the pinnacle root overall, able to wield Primordial Chaos Genesis Art at Supreme Resonance.",
+      "Chaos and Heavenly Jade are the pinnacle roots, both able to wield Primordial Chaos Genesis Art at Supreme Resonance; tap any root for its exact multiplier, odds and realm potential.",
       "Mixed roots (Triple/Quad/False Five) thrive with Five-Element Balanced breathing methods that cycle all phases without waste."
     ],
-    related: ["guide_methods_compat", "guide_physiques", "guide_genetics", "root:chaos", "root:voidroot", "root:swordroot", "root:none"]
+    related: ["guide_methods_compat", "guide_physiques", "guide_genetics", "root:heavenly_jade", "root:chaos", "root:voidroot", "root:swordroot", "root:none"]
   },
   {
     id: "guide_physiques",
