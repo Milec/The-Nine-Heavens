@@ -533,7 +533,7 @@ export function succeedAsHeir(old, child, rng) {
   // is simulated, so the heir has truly been circulating them since childhood.
   {
     const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : []), child?.methodKey].filter(Boolean);
-    E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod);   // the method you imparted to them is the one they breathe
+    E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod, [old, child].filter(Boolean));   // the method you imparted to them is the one they breathe
   }
   // The heir has cultivated since their own childhood — simulate that youth so
   // they begin at a realm befitting their age and talent (no tribulation risk).
@@ -1196,7 +1196,7 @@ export function masterMethodFor(c, npc) {
   const owned = new Set(c.cultivationMethods || []);
   const maxTier = Math.max(1, Math.min(4, 1 + Math.floor((npc.realm || 0) / 2)));
   const pool = D.CULTIVATION_METHODS.filter(m => !owned.has(m.key) && m.tier <= maxTier && (c.realm || 0) >= m.minRealm
-    && (!m.sectKey || m.sectKey === npc.sectKey) && E.methodCompatibility(c, m.key).usable);
+    && (!m.sectKey || m.sectKey === npc.sectKey) && E.methodAlignmentOk(c, m.key, [npc]) && E.methodCompatibility(c, m.key).usable);
   if (!pool.length) return null;
   return pool.sort((a, b) => E.methodEffectiveMult(c, b.key) - E.methodEffectiveMult(c, a.key))[0].key;
 }

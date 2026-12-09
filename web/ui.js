@@ -792,7 +792,8 @@ function openCultivationMethods() {
       const can = !o.active && o.compat.usable && o.realmOk;
       const r = el("div", "listrow" + (o.active ? " bound" : can ? "" : " disabled"));
       const why = o.active ? "✦ Circulating" : !o.compat.usable ? o.compat.reason : !o.realmOk ? `Needs ${D.REALMS[m.minRealm][0]}` : "Tap to circulate";
-      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
+      const origin = o.origin ? (o.origin.kind === "inherited" ? "Inherited canon · " : "Learned art · ") : "";
+      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(origin)}${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
       if (can) r.onclick = () => { const res = E.setActiveMethod(c, m.key); logMessages(res); toast(res); renderProfile(); save(); openCultivationMethods(); };
       body.appendChild(r);
     }

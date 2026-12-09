@@ -688,6 +688,8 @@ export const AGE_MIN = {
   arena: 12, duel: 12, quest: 12, mingle: 12, travel: 14, tournament: 14,
   romance: COMING_OF_AGE, boss: 16, secret: 16, abode: COMING_OF_AGE, disciple: 18, child: PARENTHOOD_AGE,
   showdown: COMING_OF_AGE,   // a duel to the death with a sworn nemesis — no child's affair
+  carouse: COMING_OF_AGE,    // wine, drinking contests and gambling dens
+  apprentice: AWAKENING_AGE, // formal discipleship (拜师) — once the root has been tested
 };
 // The minimum age for an endeavour (0 if ungated).
 export const ageMin = key => AGE_MIN[key] || 0;
@@ -2139,10 +2141,10 @@ export const techWeaponReq = techKey => (techKey && TECH_WEAPON_REQ[techKey]) ||
 export const SOCIAL_ACTION_AGE_MIN = {
   talk: 0,
   guidance: 5, mguidance: 5,
-  spar: 6, seekteaching: 6,
+  spar: 6, seekteaching: 6, askdisciple: 6,
   gift: 8, askmaster: 8,
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
-  duel: 12, challenge: 12,
+  duel: 12, challenge: 12, swear: 12,
   teach: 16, guide: 16, breakceiling: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
   court: 16, propose: 16, dual: 16, breakup: 16, teachmethod: 16,
   trychild: 18,
@@ -2176,6 +2178,8 @@ const CM = (key, name, cn, tier, speedMult, affinities, opts = {}) => ({
   sectKey: opts.sectKey || null, buyPrice: opts.buyPrice ?? [0, 14, 90, 520, 2100, 7200][tier],
   minRealm: opts.minRealm ?? [0, 0, 0, 2, 3, 4][tier], maxRealmHint: opts.maxRealmHint ?? [0, 3, 5, 7, 9, 10][tier],
   perk: opts.perk || "", blurb: opts.blurb || "", imperial: !!opts.imperial,
+  // Devil-path (魔道) canon: guarded by a demonic sect, or flagged outright.
+  devil: !!opts.devil || SECT_BY_KEY[opts.sectKey]?.[2] === "demonic",
 });
 export const CULTIVATION_METHODS = [
   // ---- Tier 1 · Mortal (凡阶) ----
@@ -2278,6 +2282,13 @@ export const CULTIVATION_METHODS = [
     perk: "Universal; resonates with Imperial Blood.", blurb: "Kept in the Forbidden Archive and granted only to peers of the Dragon Throne. Those of Imperial Blood feel the dynasty's Dragon Qi coil in answer to every breath." }),
 ];
 export const CULTIVATION_METHOD_BY_KEY = Object.fromEntries(CULTIVATION_METHODS.map(m => [m.key, m]));
+// Method alignment: devil-path canons are taught only within devil-path houses,
+// cults and those whose karma has already sunk into the demonic. Orthodox and
+// imperial families never pass them to a child (E.methodAlignmentOk applies this
+// rule to the player and the NPC simulation alike).
+export const DEVIL_PATH_BACKGROUNDS = ["demon"];
+export const DEVIL_PATH_KARMA = -40;
+export const methodIsDevilPath = key => !!CULTIVATION_METHOD_BY_KEY[key]?.devil;
 
 // Each sect grants a starter breathing style on joining, and keeps higher-rank
 // scriptures in its pavilion for contribution. [methodKey, minRank, contribution]

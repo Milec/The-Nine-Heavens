@@ -517,19 +517,51 @@ function bestMethodFor(c, keys, needRealm = true) {
   return best;
 }
 const openMethodPool = tier => D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.sectKey && !m.imperial).map(m => m.key);
+/* --- method alignment ---
+ * A devil-path canon (D.methodIsDevilPath) is only ever handed down inside a
+ * devil-path house: a demon-born line, a demonic sect, a cultivator already
+ * circulating such an art, an NPC fallen to the demon path, or one whose karma
+ * has sunk past D.DEVIL_PATH_KARMA. Shared by the player's childhood/clan/heir
+ * inheritance and by the NPC world simulation, so both obey one rule. */
+export function isDevilAligned(s) {
+  if (!s) return false;
+  if (s.demonic || s.devilLineage) return true;
+  if (D.DEVIL_PATH_BACKGROUNDS.includes(s.backgroundKey)) return true;
+  if (s.sectKey && D.SECT_BY_KEY[s.sectKey]?.[2] === "demonic") return true;
+  if (D.methodIsDevilPath(s.activeMethod) || D.methodIsDevilPath(s.methodKey)) return true;
+  return Number.isFinite(s.karma) && s.karma <= D.DEVIL_PATH_KARMA;
+}
+// May `subject` be taught `key` by its family/lineage? `kin` are the teachers
+// (parents, master, forebear): a devil-path teacher passing down their own art
+// keeps a demonic family's tradition consistent.
+export function methodAlignmentOk(subject, key, kin = []) {
+  if (!D.methodIsDevilPath(key)) return true;
+  return isDevilAligned(subject) || kin.some(isDevilAligned);
+}
+const alignedMethods = (subject, keys, kin = []) => keys.filter(k => methodAlignmentOk(subject, k, kin));
 // The method a background starts with (lineage houses tailor it to the child's root).
 export function backgroundStarterMethod(c) {
   const key = D.BACKGROUND_STARTER_METHOD[c.backgroundKey];
   if (!methodOf(key)) return null;
   if (!D.BACKGROUND_STARTER_ADAPTS.includes(c.backgroundKey) || !c.root || c.root.key === "none") return key;
   const tier = methodOf(key).tier;
-  // The dynasty's tutors can teach the sect scriptures that suit their heir.
+  // The dynasty's tutors can teach the sect scriptures that suit their heir —
+  // but an orthodox house never teaches its child a devil-path canon.
   const pool = c.backgroundKey === "imperial_heir"
     ? D.CULTIVATION_METHODS.filter(m => m.tier === tier && !m.imperial && m.minRealm === 0).map(m => m.key)
     : openMethodPool(tier);
-  const best = bestMethodFor(c, [key, ...pool], false);
+  const best = bestMethodFor(c, [key, ...alignedMethods(c, pool)], false);
   return best && methodEffectiveMult(c, best) > methodEffectiveMult(c, key) ? best : key;
 }
+// Where each known method came from: "inherited" (family / clan canon handed
+// down) or "learned" (sect, market, master, ruin…), with the specific source.
+// The active method is separate (c.activeMethod). Legacy saves read as unknown.
+function setMethodOrigin(c, key, kind, source = kind) {
+  if (!c.methodOrigins || typeof c.methodOrigins !== "object") c.methodOrigins = {};
+  if (!c.methodOrigins[key]) c.methodOrigins[key] = { kind, source };
+}
+const INHERITED_SOURCES = /clan|family|inherit|forebear|ancest/i;
+export const methodOrigin = (c, key) => c?.methodOrigins?.[key] || null;
 // Initialise on birth, and migrate legacy saves that were already cultivating.
 export function ensureCultivationMethods(c) {
   if (!c) return c;
@@ -539,9 +571,10 @@ export function ensureCultivationMethods(c) {
   if (c.activeMethod === undefined || (c.activeMethod != null && !c.cultivationMethods.includes(c.activeMethod))) c.activeMethod = null;
   if (fresh) {
     const starter = backgroundStarterMethod(c);
-    if (starter) c.cultivationMethods.push(starter);
+    if (starter) { c.cultivationMethods.push(starter); setMethodOrigin(c, starter, "inherited"); }
     if (c.backgroundKey === "imperial_heir") {
       c.cultivationMethods.push(D.IMPERIAL_METHOD_KEY);
+      setMethodOrigin(c, D.IMPERIAL_METHOD_KEY, "inherited");
       c.activeMethod = starter;
     }
     // Legacy save already cultivating qi: grant a compatible starter so it isn't stranded.
@@ -582,6 +615,7 @@ export function learnCultivationMethod(c, key, source = "study") {
   ensureCultivationMethods(c);
   if (c.cultivationMethods.includes(key)) return mres(false, `You already know the ${m.name} (${m.cn}).`);
   c.cultivationMethods.push(key);
+  setMethodOrigin(c, key, INHERITED_SOURCES.test(source) ? "inherited" : "learned", source);
   const comp = methodCompatibility(c, key);
   note(c, `Obtained the cultivation method ${m.name} (${m.cn}) — ${source}.`);
   const lines = [`📜 You obtain the ${D.methodTierName(m.tier)} breathing method ${m.name} (${m.cn})! Root compatibility: ${comp.label} (${comp.cn}, ×${comp.mult.toFixed(2)}).`];
@@ -611,7 +645,7 @@ export function setActiveMethod(c, key) {
 // Every method c owns, with live compatibility (for the switcher UI).
 export function ownedMethods(c) {
   ensureCultivationMethods(c);
-  return c.cultivationMethods.map(k => ({ key: k, method: methodOf(k), compat: methodCompatibility(c, k), mult: methodEffectiveMult(c, k), active: c.activeMethod === k, realmOk: (c.realm || 0) >= methodOf(k).minRealm }));
+  return c.cultivationMethods.map(k => ({ key: k, method: methodOf(k), compat: methodCompatibility(c, k), mult: methodEffectiveMult(c, k), active: c.activeMethod === k, realmOk: (c.realm || 0) >= methodOf(k).minRealm, origin: methodOrigin(c, k) }));
 }
 const isRichMarket = loc => !!loc && (loc.type === "city" || (loc.prosperity ?? 50) >= 65);
 export const priceMethod = (c, key) => { const m = methodOf(key); return m ? Math.max(1, Math.round(m.buyPrice * marketMult(c))) : 0; };
@@ -692,9 +726,15 @@ export function enshrineClanMethod(c, key) {
   return mres(true, `✦ You copy the ${m.name} (${m.cn}) onto jade and enshrine it in the Clan Hall — inner clansmen may now study it. (+${3 * m.tier} clan standing)`);
 }
 // A grown heir / reborn soul carries methods forward (owned list + active).
-export function inheritCultivationMethods(c, keys, preferActive = null) {
+// `kin` (the forebears handing them down) applies the family alignment rule; a
+// reborn soul carrying its own arts passes none.
+export function inheritCultivationMethods(c, keys, preferActive = null, kin = null) {
   ensureCultivationMethods(c);
-  for (const k of keys || []) if (methodOf(k) && !c.cultivationMethods.includes(k)) c.cultivationMethods.push(k);
+  if (kin) {
+    keys = alignedMethods(c, keys || [], kin);
+    if (preferActive && !keys.includes(preferActive)) preferActive = null;
+  }
+  for (const k of keys || []) if (methodOf(k) && !c.cultivationMethods.includes(k)) { c.cultivationMethods.push(k); if (kin) setMethodOrigin(c, k, "inherited"); }
   const curOk = methodOf(c.activeMethod) && methodCompatibility(c, c.activeMethod).usable;
   if (preferActive && c.cultivationMethods.includes(preferActive) && methodCompatibility(c, preferActive).usable && (c.realm || 0) >= methodOf(preferActive).minRealm
       && (!curOk || methodEffectiveMult(c, preferActive) >= methodEffectiveMult(c, c.activeMethod))) c.activeMethod = preferActive;
@@ -1345,8 +1385,10 @@ function npcSectMethods(npc) {
   return library ? [library.starter, ...library.scriptures.filter(([, rank]) => rank <= (npc.sectRank || 0)).map(([key]) => key)] : [];
 }
 
-function selectNpcMethod(npc, keys) {
-  return bestMethodFor(npcMethodUser(npc), keys);
+// `kin`: whoever hands the methods down (parents, master, clan head) — a devil-path
+// canon passes only within a devil-path line (methodAlignmentOk).
+function selectNpcMethod(npc, keys, kin = []) {
+  return bestMethodFor(npcMethodUser(npc), alignedMethods(npc, keys.filter(Boolean), kin));
 }
 
 function npcPublicMethods(npc, maxTier) {
@@ -2318,7 +2360,7 @@ function awakenWorldNpc(c, child, rng) {
   child._awakened = true;
   ensureNpcProfile(child, rng);
   const parents = (child.parentNids || []).map(id => npcByNid(c, id)).filter(Boolean);
-  child.methodKey = selectNpcMethod(child, [...(child.inheritedMethods || []), ...parents.map(n => n.methodKey)]);
+  child.methodKey = selectNpcMethod(child, [...(child.inheritedMethods || []), ...parents.map(n => n.methodKey)], parents);
   if (child.geno.rootKey === "none") {
     child.isMortal = !D.BODY_PHYSIQUES.includes(child.physiqueKey);
     return;
@@ -2354,8 +2396,9 @@ function tickNpcMethods(c, npc, byNid, rng) {
   const loc = c.world.locations?.[npc.home];
   const seat = loc?.sectKey || loc?.controlSect;
   const roll = rng.random();
-  let keys;
-  if (!known && !npc.sectKey && D.SECT_METHODS[seat] && roll < 0.28) {
+  let keys, teachers = [];
+  // An honourable cultivator will not enlist with a devil-path cult just because it holds the town.
+  if (!known && !npc.sectKey && D.SECT_METHODS[seat] && roll < 0.28 && !(D.SECT_BY_KEY[seat]?.[2] === "demonic" && !isDevilAligned(npc) && tmpr(npc).honor >= 0.6)) {
     npc.sectKey = seat;
     npc.sectRank = 0;
     keys = npcSectMethods(npc);
@@ -2366,13 +2409,14 @@ function tickNpcMethods(c, npc, byNid, rng) {
     keys = npcSectMethods(npc);
   } else {
     const mentors = [...(npc.parentNids || []), ...anyBondKind(npc, "master").map(b => b.nid)];
-    const inherited = [...(npc.inheritedMethods || []), ...mentors.map(id => byNid.get(id)?.methodKey)];
+    teachers = mentors.map(id => byNid.get(id)).filter(Boolean);
+    const inherited = [...(npc.inheritedMethods || []), ...teachers.map(t => t.methodKey)];
     const market = World.LOC_TYPES[loc?.type]?.market;
     // Markets sell primers and auction higher canons. Elsewhere, cultivators uncover ruin slips.
     const tier = market && !known && roll < 0.55 ? 1 : Math.min(4, 2 + Math.floor(npc.realm / 3));
     keys = [...inherited, ...npcPublicMethods(npc, tier)];
   }
-  const picked = selectNpcMethod(npc, known ? keys.filter(k => methodOf(k)?.tier > current.tier) : keys);
+  const picked = selectNpcMethod(npc, known ? keys.filter(k => methodOf(k)?.tier > current.tier) : keys, teachers);
   if (picked) npc.methodKey = picked;
 }
 
@@ -2444,6 +2488,7 @@ function tickWorldSociety(c, rng, record) {
       courtFavor: Math.min(30, Math.max(npc.nobilityRank || 0, spouse.nobilityRank || 0) * 5),
       parentNids: [npc.nid, spouse.nid], inheritedMethods: [npc.methodKey, spouse.methodKey].filter(Boolean),
     };
+    if (isDevilAligned(npc) || isDevilAligned(spouse)) child.devilLineage = true;   // born into a devil-path house
     setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(npc.clanKey || !spouse.clanKey ? npc : spouse));
     rollNpcBirthTraits(child, rng);
     ensureNpcProfile(child, rng);
@@ -2720,7 +2765,7 @@ function simulateSocietyUnguarded(c, rng) {
       if (m === d || hasBond(m, d)) return false;
       const year = c.age;
       bond(m, d, "disciple", year); bond(d, m, "master", year);
-      if (!npcMethodSpeedMult(d)) d.methodKey = selectNpcMethod(d, [m.methodKey]) || d.methodKey;
+      if (!npcMethodSpeedMult(d)) d.methodKey = selectNpcMethod(d, [m.methodKey], [m]) || d.methodKey;
       if (npcMethodSpeedMult(d)) d.cultProgress = (d.cultProgress || 0) + 0.6;
       record("bond", `${m.name} has taken ${d.name} as a personal disciple, and the realm watches a star rise.`, "lotus");
       return true;
@@ -4659,7 +4704,7 @@ function withMaster(c, npc, rng) {
   else if (canCultivateQi(c).ok) { c.qi += qiToNext(c) * rng.uniform(0.2, 0.5); msgs.push("  Guided meditation under their eye refines your qi."); }
   else if (c.awakened && c.root && c.root.key !== "none") {
     // A master will not leave a rooted disciple without a breathing method.
-    const pick = D.CULTIVATION_METHODS.filter(m => m.tier <= 2 && (!m.sectKey || m.sectKey === npc.sectKey) && !(c.cultivationMethods || []).includes(m.key) && methodCompatibility(c, m.key).usable)
+    const pick = D.CULTIVATION_METHODS.filter(m => m.tier <= 2 && (!m.sectKey || m.sectKey === npc.sectKey) && methodAlignmentOk(c, m.key, [npc]) && !(c.cultivationMethods || []).includes(m.key) && methodCompatibility(c, m.key).usable)
       .sort((a, b) => methodEffectiveMult(c, b.key) - methodEffectiveMult(c, a.key))[0];
     if (pick) { msgs.push("  Seeing you breathe like a mortal, your master imparts a breathing method:"); pushAll(msgs, learnCultivationMethod(c, pick.key, `taught by ${npc.name}`)); }
     else { c.comprehension = Math.min(160, c.comprehension + 1); msgs.push("  Your master drills your posture and breathing."); }
@@ -6603,7 +6648,7 @@ function prepareKinsman(c, clan, kin, rng) {
   kin.geno ??= { ...rollGenome(rng), rootKey: rootKey !== "none" && Object.hasOwn(D.ROOT_TIER, rootKey) ? rootKey : "waste" };
   kin.methodKey ??= null;
   ensureNpcProfile(kin, rng, { age: kin.role === "prodigy" ? 12 : 25 });
-  const method = selectNpcMethod(kin, [clan.ancestralMethod, ...clan.methods]);
+  const method = selectNpcMethod(kin, [clan.ancestralMethod, ...clan.methods], [c]);
   if (method) kin.methodKey = method;
   kin.clanName = clan.name;
   kin.clanRank ??= 0;
