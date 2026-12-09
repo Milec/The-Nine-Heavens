@@ -1388,7 +1388,10 @@ function npcSectMethods(npc) {
 // `kin`: whoever hands the methods down (parents, master, clan head) — a devil-path
 // canon passes only within a devil-path line (methodAlignmentOk).
 function selectNpcMethod(npc, keys, kin = []) {
-  return bestMethodFor(npcMethodUser(npc), alignedMethods(npc, keys.filter(Boolean), kin));
+  const pick = bestMethodFor(npcMethodUser(npc), alignedMethods(npc, keys.filter(Boolean), kin));
+  // Taking up a devil art from one's devil-path elders binds one to that line.
+  if (D.methodIsDevilPath(pick) && !isDevilAligned(npc)) npc.devilLineage = true;
+  return pick;
 }
 
 function npcPublicMethods(npc, maxTier) {
@@ -4635,16 +4638,136 @@ export const npcStatus = n => D.relationshipLabel(n.affinity);
 // public role reads "court" — these helpers see through the office to the bond.
 export const effectiveRole = n => n?.beforeCourt?.role || n?.role || null;
 export const isCompanion = n => !!(n && (effectiveRole(n) === "companion" || n.married));
-export const npcRoleLabel = n => D.ROLE_LABEL[n.role] || n.role;
 function adjust(n, d) { n.affinity = clamp(n.affinity + d, -100, 100); }
 
+// The People-tab label of a bond: friend / mentor (informal guidance) / sworn
+// sibling / formal master are distinct relationships.
+export function npcRoleLabel(n) {
+  const role = effectiveRole(n);
+  if (role === "friend" && n?.sworn) return D.ROLE_LABEL.sworn;
+  if (role === "friend" && n?.mentor) return D.ROLE_LABEL.mentor;
+  return D.ROLE_LABEL[n?.role] || n?.role;
+}
+
+/* ----------------------- formal discipleship (拜师) ------------------------
+ * A master is never acquired by accident. Friendship, a kind word or a high
+ * bond can at most move a senior cultivator to OFFER to take you as a personal
+ * disciple; the offer then waits on c.discipleOffer for you to accept or decline
+ * through the life-event choice card ("discipleship_offer"). You may also ask a
+ * senior to accept you (requestDiscipleship). Who would offer weighs your talent,
+ * the bond, an existing master, sect loyalty, family authority over a minor,
+ * alignment, the realm gap, temperament and whether their method suits you. */
+export const DISCIPLE_OFFER_COOLDOWN = 5;   // years before someone you refused asks again
+export const hasFormalMaster = c => (c.relationships || []).some(n => n && n.alive && effectiveRole(n) === "master");
+const BOND_BLOCKS_DISCIPLESHIP = new Set(["master", "disciple", "companion", "enemy", "nemesis", "family", "court"]);
+// Is `npc` someone who could take c as a formal disciple? { ok, reason, score }.
+export function discipleshipFit(c, npc) {
+  const no = reason => ({ ok: false, reason, score: 0 });
+  if (!c || !npc || !npc.alive) return no("They are beyond such bonds now.");
+  if ((c.age || 0) < D.ageMin("apprentice")) return no(`No master takes a disciple before their Awakening (age ${D.ageMin("apprentice")}).`);
+  if (hasFormalMaster(c)) return no("You already have a master; to seek another would betray them.");
+  const role = effectiveRole(npc);
+  if (BOND_BLOCKS_DISCIPLESHIP.has(role) || isCompanion(npc) || /^(Mother|Father|Son|Daughter|Brother|Sister)/.test(npc.kin || ""))
+    return no(`${npc.name} is not someone who could be your master.`);
+  if (isMortalNpc(npc) || npc.geno?.rootKey === "none" && !(npc.bodyRealm > 0)) return no(`${npc.name} walks no cultivation path to teach.`);
+  const gap = (npc.realm || 0) - (c.realm || 0);
+  if (gap < 2) return no(`${npc.name} stands too near your own realm to be your master.`);
+  if ((npc.age ?? 30) < D.COMING_OF_AGE) return no(`${npc.name} is too young to take disciples.`);
+  if (c.sectKey && npc.sectKey && npc.sectKey !== c.sectKey && npc.sectKey !== "own")
+    return no(`${npc.name} is bound to another sect; your own would call it betrayal.`);
+  if (isDevilAligned(npc) !== isDevilAligned(c))
+    return no(isDevilAligned(npc) ? `${npc.name} walks the devil path — no orthodox disciple may kneel to them.` : `${npc.name} will not teach one steeped in the devil path.`);
+  if (npc.discipleDeclinedAge != null && (c.age || 0) - npc.discipleDeclinedAge < DISCIPLE_OFFER_COOLDOWN)
+    return no(`You refused ${npc.name} only recently.`);
+  // A minor's family must not object (family authority).
+  if ((c.age || 0) < D.COMING_OF_AGE) {
+    const parents = (c.relationships || []).filter(n => n.alive && (n.kin === "Father" || n.kin === "Mother"));
+    if (parents.length && parents.every(p => (p.affinity || 0) < -20)) return no("Your parents forbid you to kneel to a stranger.");
+  }
+  const t = tmpr(npc);
+  const aff = npc.affinity || 0;
+  const talent = talentTier(c);
+  const methodFit = npc.methodKey && methodOf(npc.methodKey) ? methodCompatibility(c, npc.methodKey).mult : 1;
+  const score = aff / 100 + talent * 0.08 + (c.comprehension || 0) / 600 + Math.min(4, gap) * 0.03
+    + (methodFit >= 1 ? 0.06 : methodFit > 0 ? 0 : -0.15) + (t.honor - 0.5) * 0.2 - Math.max(0, t.ambition - 0.7) * 0.3
+    + (npc.sectKey && npc.sectKey === c.sectKey ? 0.1 : 0);
+  // Recognition: exceptional talent, or a bond already deep.
+  if (aff < 25 && talent < 4) return { ok: false, reason: `${npc.name} does not yet know you well enough to take you in hand.`, score };
+  return { ok: true, reason: "", score };
+}
+// Chance (0-1) that a fitting senior offers this year, unprompted.
+export const discipleOfferChance = (c, npc) => { const f = discipleshipFit(c, npc); return f.ok ? clamp(0.02 + (f.score - 0.35) * 0.25, 0, 0.3) : 0; };
+// The live offer, re-validated (a stale offer — master taken, NPC dead — lapses).
+export function pendingDiscipleOffer(c) {
+  const off = c?.discipleOffer;
+  if (!off) return null;
+  const npc = off.npc || (c.relationships || []).find(n => n && n.alive && (off.nid != null ? n.nid === off.nid : n.name === off.name));
+  const ok = npc && (off.npc ? !hasFormalMaster(c) && (c.age || 0) >= D.ageMin("apprentice") : discipleshipFit(c, npc).ok);
+  if (!ok || (c.age || 0) - (off.age ?? c.age) > 2) { delete c.discipleOffer; return null; }
+  return { ...off, npc };
+}
+export function makeDiscipleOffer(c, npc, source = "bond") {
+  if (!npc || hasFormalMaster(c)) return false;
+  c.discipleOffer = npc.nid != null || c.relationships.includes(npc)
+    ? { nid: npc.nid ?? null, name: npc.name, source, age: c.age || 0 }
+    : { npc, name: npc.name, source, age: c.age || 0 };   // a newcomer (e.g. a sect elder) not yet among your bonds
+  return true;
+}
+// Yearly: a senior who knows you well (or marks your talent) may make an offer.
+export function tickDiscipleOffers(c, rng) {
+  if (!c?.alive || c.discipleOffer || hasFormalMaster(c)) return null;
+  for (const npc of c.relationships || []) {
+    if (rng.random() < discipleOfferChance(c, npc)) { makeDiscipleOffer(c, npc, "bond"); return npc; }
+  }
+  return null;
+}
+function becomeMaster(c, npc) {
+  if (npc.beforeCourt) npc.beforeCourt.role = "master";
+  if (!npc.courtOffice || npc.role !== "court") npc.role = "master";
+  npc.formalMaster = true; npc.mentor = false;
+  npc.affinity = clamp((npc.affinity || 0) + 8, -100, 100);
+  if (!c.relationships.includes(npc)) c.relationships.push(npc);
+  note(c, `Kowtowed to ${npc.name} and became their personal disciple.`);
+}
+export function acceptDiscipleship(c) {
+  const off = pendingDiscipleOffer(c);
+  if (!off) return ["The offer has lapsed."];
+  delete c.discipleOffer;
+  becomeMaster(c, off.npc);
+  return [`✦ You kneel, offer tea with both hands and kowtow three times. ${off.npc.name} accepts it — you are now their personal disciple, and they your Master.`];
+}
+export function declineDiscipleship(c) {
+  const off = pendingDiscipleOffer(c);
+  if (!off) return ["The offer has lapsed."];
+  delete c.discipleOffer;
+  const npc = off.npc;
+  if (!c.relationships.includes(npc)) return [`You bow deeply and decline. ${npc.name} nods, unoffended, and returns to the elders' hall.`];
+  npc.discipleDeclinedAge = c.age || 0;
+  const proud = tmpr(npc).aggression >= 0.6 || tmpr(npc).ambition >= 0.8;
+  npc.affinity = clamp((npc.affinity || 0) - (proud ? 8 : 2), -100, 100);
+  if (!proud && (npc.affinity || 0) >= 30) npc.mentor = true;   // still glad to offer informal guidance
+  return [proud
+    ? `You decline. ${npc.name}'s face cools a shade; few refuse such an honour.`
+    : `You decline with gratitude. ${npc.name} smiles: "Then I'll remain a friend — and point out your flaws for free."`];
+}
+// The player asks a senior to accept them (拜师) — explicit consent on your side.
+export function requestDiscipleship(c, npc, rng) {
+  const fit = discipleshipFit(c, npc);
+  if (!fit.ok) return [fit.reason];
+  const chance = clamp(0.15 + fit.score * 0.6, 0.05, 0.9);
+  if (rng.random() < chance) { becomeMaster(c, npc); return [`✦ ${npc.name} studies you a long moment, then accepts your kowtow and tea. You are now their personal disciple.`]; }
+  npc.discipleDeclinedAge = c.age || 0;
+  return [`${npc.name} shakes their head. "Not yet. Show me more of what you are." (Deepen the bond and your talent, and ask again in a few years.)`];
+}
+// Joining a sect may draw an elder's eye — as an offer, never an automatic bond.
 function maybeTakeMaster(c, rng) {
-  if (findNpc(c, "master") || !c.sectKey) return [];
+  if (hasFormalMaster(c) || !c.sectKey || c.discipleOffer) return [];
   const chance = 0.15 + talentTier(c) * 0.10 + c.comprehension / 400.0;
   if (rng.random() < chance) {
-    const npc = { name: freshNpcName(c, rng), role: "master", affinity: 30, power: power(c) * rng.uniform(20, 60), alive: true };
-    c.relationships.push(npc); note(c, `Accepted as a personal disciple by Elder ${npc.name}.`);
-    return [`✦ Elder ${npc.name} sees your potential and takes you as a personal disciple! You now have a Master.`];
+    const npc = { name: freshNpcName(c, rng), role: "master", affinity: 30, power: power(c) * rng.uniform(20, 60), alive: true, sectKey: c.sectKey, sectRank: 4 };
+    ensureNpcProfile(npc, rng, { realm: Math.min(D.REALMS.length - 1, (c.realm || 0) + rng.randint(3, 5)) });
+    makeDiscipleOffer(c, npc, "sect");
+    return [`✦ Elder ${npc.name} marks your potential and lets it be known they would take you as a personal disciple, if you are willing.`];
   }
   return [];
 }
@@ -4671,7 +4794,7 @@ export function interactWith(c, npc, rng) {
 function meetSomeone(c, rng) {
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 20 : 0);
   const roll = rng.random();
-  if (roll < 0.22 + pull / 500.0 && !findNpc(c, "companion")) {
+  if (roll < 0.22 + pull / 500.0 && !findNpc(c, "companion") && D.oldEnoughFor(c, "romance")) {
     const npc = { name: freshNpcName(c, rng), role: "companion", affinity: 20 + Math.floor(pull / 6), power: power(c) * rng.uniform(0.6, 1.4), alive: true };
     c.relationships.push(npc); note(c, `Met ${npc.name}, a kindred spirit on the dao.`);
     return [`✦ You cross paths with ${npc.name}, and something kindles. A potential Dao Companion enters your life.`];
@@ -4679,7 +4802,7 @@ function meetSomeone(c, rng) {
   if (roll < 0.62) {
     const npc = { name: freshNpcName(c, rng), role: "friend", affinity: 15 + Math.floor(c.charm / 8), power: power(c) * rng.uniform(0.5, 1.5), alive: true };
     c.relationships.push(npc); note(c, `Befriended ${npc.name}.`);
-    return [`You share wine and talk of the dao with ${npc.name}; a friendship forms.`];
+    return [`You share ${D.oldEnoughFor(c, "carouse") ? "wine" : "tea"} and talk of the dao with ${npc.name}; a friendship forms.`];
   }
   const npc = { name: freshNpcName(c, rng), role: "enemy", affinity: -30, power: power(c) * rng.uniform(0.7, 1.6), alive: true };
   c.relationships.push(npc); note(c, `Made an enemy of ${npc.name}.`);

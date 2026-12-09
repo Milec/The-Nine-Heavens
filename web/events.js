@@ -108,6 +108,8 @@ const feverCaregiver = c => c.relationships.find(n => n.alive && n.kin === "Moth
 const carerLabel = car => car.kin === "Mother" ? "your mother" : car.kin === "Father" ? "your father" : car.name;
 const carerSubject = car => car.kin === "Mother" ? "Your mother" : car.kin === "Father" ? "Your father" : car.name;
 
+// Houses whose children are presented at great banquets and court gatherings.
+const HIGH_HOUSES = ["noble", "royal", "imperial_heir"];
 const livingParent = c => c.relationships.find(n => n.alive && (n.kin === "Father" || n.kin === "Mother"));
 const invitationRank = c => c.realm >= 3 ? 2 : c.realm >= 2 ? 1 : 0;
 const rankName = rank => D.SECT_RANKS[rank][0].split(" (")[0];
@@ -1616,7 +1618,19 @@ export const EVENTS = [
     cond: c => !c.relationships.some(n => n.role === "master" && n.alive),
     text: () => "A ragged old drunk slumped outside a wine-shop fixes you with a gaze far too clear for a beggar.",
     choices: [
-      { label: "Show respect, offer wine", result: withEventRolls([ eventRoll("Success", "Charm", c => 0.3 + c.charm / 250) ], (c, rng, A, roll) => { if (roll()) { const n = A.meet("master", { affinity: 25 }); cap(c, "comprehension", 4); return `The "beggar" is a hidden expert. Impressed by your humility, ${n.name} takes you as a disciple!`; } cap(c, "comprehension", 1); return "He drains your wine, belches a riddle about \"the uncarved block\", and staggers off."; }) },
+      { label: c => c.age < D.ageMin("carouse") ? "Show respect, share your rice-cake" : "Show respect, offer wine", result: withEventRolls([ eventRoll("Win his regard", "Charm", c => 0.3 + c.charm / 250) ], (c, rng, A, roll) => {
+        if (!roll()) { cap(c, "comprehension", 1); return c.age < D.ageMin("carouse") ? "He wolfs down your rice-cake, mumbles a riddle about \"the uncarved block\", and shuffles off." : "He drains your wine, belches a riddle about \"the uncarved block\", and staggers off."; }
+        cap(c, "comprehension", 2);
+        // He offers; you choose. A master is never taken by accident.
+        return {
+          speaker: "The Ragged Old Expert",
+          text: c => `The "beggar" straightens, and for an instant the street goes silent under a pressure like a mountain. "Humble, and not stupid," he says. "Kneel and pour me tea, ${c.age < D.COMING_OF_AGE ? "child" : "youngster"}, and I'll make you my disciple. Or walk on, and we never met."`,
+          choices: [
+            { label: "Kneel and become his disciple (拜师)", cond: c => !E.hasFormalMaster(c), result: (c, rng, A) => { const n = A.meet("master", { affinity: 30 }); n.formalMaster = true; cap(c, "comprehension", 2); A.note(`Became the disciple of the hidden expert ${n.name}.`); return `You kneel in the dust and pour the tea with both hands. The "beggar" is a hidden expert — ${n.name} — and from today, your Master.`; } },
+            { label: "Bow, but decline", result: (c, rng, A) => { cap(c, "soul", 1); return "You bow and decline. He cackles, unoffended. \"Good. A disciple who can say no is worth two who can't.\" He is gone before you straighten."; } },
+          ],
+        };
+      }) },
       { label: "Walk past", result: () => "Just another drunk. You have cultivation to attend to." },
     ],
   },
@@ -1774,11 +1788,23 @@ export const EVENTS = [
   },
   {
     id: "grand_banquet", weight: 5, awakened: true,
-    cond: c => c.reputation >= 40,
-    text: () => "You are seated as a guest of honour at a grand cultivators' banquet, wine flowing and dao-debate sparkling.",
+    // A child attends on the strength of the family's standing; an adult on their own renown.
+    cond: c => c.reputation >= 40 || (c.age < D.COMING_OF_AGE && HIGH_HOUSES.includes(c.backgroundKey)),
+    text: c => c.age < D.ageMin("mingle")
+      ? "Your family brings you to a grand cultivators' banquet. Among jade tables and sparkling dao-debate, you are presented to the great sects' elders as the household's young hope."
+      : c.age < D.ageMin("carouse")
+        ? "You are seated among the junior guests at a grand cultivators' banquet — spirit-tea, honeyed fruit and sparkling dao-debate all around."
+        : "You are seated as a guest of honour at a grand cultivators' banquet, wine flowing and dao-debate sparkling.",
     choices: [
-      { label: "Mingle with the elite", result: withEventRolls([ eventRoll("Meet a potential partner if old enough", "", c => c.age >= D.ageMin("romance") ? 0.3 : 0) ], (c, rng, A, roll) => { c.reputation += 3; A.happy(6); if (c.age >= D.ageMin("romance") && roll()) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `Amid the lanterns, ${f.name} seeks you out and trades warm conversation. A close bond sparks — you may court them in People if your heart moves you.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; }) },
-      { label: "Watch from the shadows", result: (c, rng, A) => { cap(c, "comprehension", 1); return "You observe the powerful and learn the shape of their ambitions."; } },
+      // Grown guests: the elite, and perhaps a heart that answers yours.
+      { label: "Mingle with the elite", minAge: "romance", result: withEventRolls([ eventRoll("Meet a potential partner", "Charm", c => 0.3 + c.charm / 1000) ], (c, rng, A, roll) => { c.reputation += 3; A.happy(6); if (roll()) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `Amid the lanterns, ${f.name} seeks you out and trades warm conversation. A close bond sparks — you may court them in People if your heart moves you.`; } const f = A.meet("friend", { affinity: 18 }); return `You trade dao insights with ${f.name}; a useful friendship forms.`; }) },
+      // Youths: the rising generation, no courtship.
+      { label: "Mingle with the young talents", minAge: "mingle", maxAge: D.ageMin("romance") - 1, result: (c, rng, A) => { c.reputation += 2; A.happy(5); const f = A.meet("friend", { affinity: 20 }); return `You fall in with the sect prodigies at the junior tables and trade boasts about your training. ${f.name} becomes a fast friend.`; } },
+      // Children: the banquet as a child lives it.
+      { label: "Slip off to play with the other children", maxAge: D.ageMin("mingle") - 1, result: (c, rng, A) => { A.happy(8); const f = A.meet("friend", { affinity: 24 }); return `Beneath the banquet tables you and ${f.name} race paper cranes and share stolen sweet-cakes. A childhood friendship is born.`; } },
+      { label: "Bow to the elders and recite the classics", maxAge: D.ageMin("mingle") - 1, result: withEventRolls([ eventRoll("Impress the elders", "Charm & Comprehension", c => 0.35 + c.charm / 300 + c.comprehension / 400) ], (c, rng, A, roll) => { if (roll()) { c.reputation += 3; c.pills += 1; A.happy(6); return "You recite the Dao De Jing without a single stumble. A white-bearded elder laughs, pats your head and presses a Qi-Gathering Pill into your small hand. (+1 pill)"; } A.happy(-1); cap(c, "comprehension", 1); return "You lose your place halfway through and flush crimson. The elders smile kindly, and you resolve to study harder."; }) },
+      { label: "Watch the sword demonstrations", maxAge: D.ageMin("mingle") - 1, result: (c, rng, A) => { cap(c, "comprehension", 1); A.happy(5); A.qi(0.05); return "Sect disciples fill the courtyard with blazing sword-light. You watch wide-eyed, copying their stances with a chopstick long after the feast is over."; } },
+      { label: "Watch from the shadows", minAge: "mingle", result: (c, rng, A) => { cap(c, "comprehension", 1); return "You observe the powerful and learn the shape of their ambitions."; } },
     ],
   },
   {
@@ -1795,6 +1821,28 @@ export const EVENTS = [
     auto: (c, rng, A) => { A.happy(-4); return "Doors slam as you pass; merchants refuse your custom and mothers usher their children indoors. Infamy has its price."; },
   },
   /* ------------------------- disciples & lineage ------------------------ */
+  // A senior (a friend, a sect elder, a cultivator you met) offers to take you as
+  // a personal disciple. Pending offers live on c.discipleOffer (E.makeDiscipleOffer).
+  {
+    id: "discipleship_offer", weight: 20, priority: true, cooldown: 0, minAge: "apprentice",
+    cond: c => !!E.pendingDiscipleOffer(c),
+    speaker: c => E.pendingDiscipleOffer(c)?.name,
+    text: c => {
+      const off = E.pendingDiscipleOffer(c);
+      if (!off) return "The offer has lapsed.";
+      const n = off.npc, realm = E.npcRealmName ? E.npcRealmName(n) : "";
+      const opener = off.source === "sect"
+        ? `Elder ${n.name}${realm ? ` (${realm})` : ""} summons you to a quiet pavilion of the sect. "I have watched you at the outer court. I would take you as my personal disciple."`
+        : `${n.name}${realm ? ` (${realm})` : ""} sets down their cup and regards you gravely. "I have watched you grow. I would take you as my personal disciple — to teach you all I know, and answer for you before heaven."`;
+      const family = c.age < D.COMING_OF_AGE && c.relationships.some(p => p.alive && (p.kin === "Father" || p.kin === "Mother"))
+        ? " Your family has heard the offer and leaves the choice to you, with their blessing." : "";
+      return `${opener}${family} A master-disciple bond is for life: their teaching, and your duty.`;
+    },
+    choices: [
+      { label: "Accept — kneel and offer the disciple's tea (拜师)", result: c => E.acceptDiscipleship(c) },
+      { label: "Decline respectfully", result: c => E.declineDiscipleship(c) },
+    ],
+  },
   {
     id: "grateful_disciple", weight: 4, awakened: true,
     cond: c => c.relationships.some(n => n.role === "disciple" && n.alive),
@@ -1984,7 +2032,8 @@ export const EVENTS = [
     id: "lantern_festival", weight: 5, minAge: 14, maxAge: 9000,
     text: () => "A great lantern festival lights the river with a thousand floating flames.",
     choices: [
-      { label: "Float a lantern with a wish", result: withEventRolls([ eventRoll("Meet a potential partner if old enough", "", c => c.age >= D.ageMin("romance") ? 0.25 : 0) ], (c, rng, A, roll) => { A.happy(8); if (c.age >= D.ageMin("romance") && roll()) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `As your lantern drifts off, your hand brushes ${f.name}'s at the rail and you walk the riverbank talking until moonset. You may court them in People if fate lingers.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; }) },
+      { label: "Float a lantern with a wish", maxAge: D.ageMin("romance") - 1, result: (c, rng, A) => { A.happy(8); cap(c, "soul", 1); return "You whisper a wish for your family and your future, and watch your little light join the river of stars."; } },
+      { label: "Float a lantern with a wish", minAge: "romance", result: withEventRolls([ eventRoll("Meet a potential partner", "", () => 0.25) ], (c, rng, A, roll) => { A.happy(8); if (roll()) { const sex = typeof E.preferredPartnerSex === "function" ? E.preferredPartnerSex(c, rng) : undefined; const f = A.meet("friend", { affinity: 28, sex }); return `As your lantern drifts off, your hand brushes ${f.name}'s at the rail and you walk the riverbank talking until moonset. You may court them in People if fate lingers.`; } return "You whisper a wish and watch your light join the river of stars. Your heart eases."; }) },
       { label: "Sell trinkets to the crowd", result: (c, rng, A) => { A.stones(rng.randint(4, 12)); return "You hawk paper charms to lovers and families, turning a tidy profit on the festival mood."; } },
     ],
   },
@@ -2469,7 +2518,7 @@ export const EVENTS = [
     id: "youth_festival_brawl", weight: 4, minAge: 12, maxAge: 22,
     text: () => "At the harvest festival, a drunken lout shoves your friend into the mud and spits an insult.",
     choices: [
-      { label: "Step in with your fists", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.45 + c.constitution / 250) ], (c, rng, A, roll) => { if (roll()) { cap(c, "constitution", 1); A.happy(5); c.reputation += 1; return "You lay him flat to cheers from the crowd. Your friend buys the wine."; } A.heal(-10); A.happy(-3); return "He is bigger and meaner than he looked; you take a beating, but never a backward step."; }) },
+      { label: "Step in with your fists", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.45 + c.constitution / 250) ], (c, rng, A, roll) => { if (roll()) { cap(c, "constitution", 1); A.happy(5); c.reputation += 1; return `You lay him flat to cheers from the crowd. Your friend buys the ${c.age >= D.ageMin("carouse") ? "wine" : "sweet rice-cakes"}.`; } A.heal(-10); A.happy(-3); return "He is bigger and meaner than he looked; you take a beating, but never a backward step."; }) },
       { label: "Defuse it with words", result: withEventRolls([ eventRoll("Success", "Charm", c => 0.4 + c.charm / 200) ], (c, rng, A, roll) => { if (roll()) { cap(c, "charm", 1); A.happy(3); return "A joke, a bow, a shared cup — and the whole thing dissolves into laughter."; } A.happy(-2); return "Your words fall flat, but the lout loses interest and staggers off."; }) },
     ],
   },
@@ -4065,7 +4114,7 @@ export const EVENTS = [
     id: "rogue_teahouse", weight: 5, minRealm: 1, maxRealm: 5, awakened: true,
     text: () => "A lonely teahouse on the mountain pass serves you a pot of fragrant cloud-mist tea. The owner smiles too much. In the corner, a merchant has fallen asleep over his cup — and is not breathing.",
     choices: [
-      { label: "Drink — your qi can burn off any drug", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.35 + (c.constitution || 0) / 200) ], (c, rng, A, roll) => { if (roll()) { A.qi(0.1); cap(c, "constitution", 1); return "The drug hits your meridians like warm syrup and your qi boils it away in three breaths. You finish the pot, pay, and leave the owner staring after you in naked terror."; } A.heal(-12); A.stones(-Math.floor((c.spiritStones || 0) * 0.2)); return "You wake in a ditch below the pass with a pounding skull and a much lighter purse."; }) },
+      { minAge: "carouse", label: "Drink — your qi can burn off any drug", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.35 + (c.constitution || 0) / 200) ], (c, rng, A, roll) => { if (roll()) { A.qi(0.1); cap(c, "constitution", 1); return "The drug hits your meridians like warm syrup and your qi boils it away in three breaths. You finish the pot, pay, and leave the owner staring after you in naked terror."; } A.heal(-12); A.stones(-Math.floor((c.spiritStones || 0) * 0.2)); return "You wake in a ditch below the pass with a pounding skull and a much lighter purse."; }) },
       { label: "Switch the cups while he isn't looking", result: withEventRolls([ eventRoll("Success", "Luck", c => 0.4 + (c.luck || 0) / 200) ], (c, rng, A, roll) => { if (roll()) { A.stones(rng.randint(15, 40) * (c.realm + 1)); A.karma(1); return "He drinks his own poison with a gracious toast and slumps over the counter. In the cellar you find the purses of a dozen travellers — and a dozen shallow graves. You take the purses and leave word for the magistrate."; } A.heal(-6); return "He catches your sleight of hand and flings a cleaver. You leave in a hurry, minus a slice of your ear."; }) },
       { label: "Expose the black shop", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
         const res = A.fight(["Black-Shop Teahouse Owner", A.power() * rng.uniform(0.6, 0.95), (c.realm + 1) * 6, "rogue"]);
@@ -4076,12 +4125,12 @@ export const EVENTS = [
     ],
   },
   {
-    id: "spirit_wine_brewer", weight: 5, minRealm: 1, maxRealm: 5, awakened: true,
+    id: "spirit_wine_brewer", weight: 5, minAge: "carouse", minRealm: 1, maxRealm: 5, awakened: true,
     text: () => "In a village of crooked chimneys, a toothless brewer sits on a hundred-year jar of Monkey-Peak spirit-wine. \"One cup clears the meridians,\" he cackles. \"Two clears the mind. Three, and you meet your ancestors.\"",
     choices: [
       { label: "Buy a sealed jar (30 stones)", cond: c => (c.spiritStones || 0) >= 30, result: (c, rng, A) => { A.stones(-30); A.qi(0.25); A.happy(6); return "You drink it over a month, one cup per full moon. Each cup unknots a meridian you didn't know was tangled."; } },
       { label: "Help him brew the next batch (5 herbs)", cond: c => (c.herbs || 0) >= 5, result: (c, rng, A) => { A.herbs(-5); c.alchemySkill = (c.alchemySkill || 0) + 2; cap(c, "comprehension", 1); A.happy(3); return "You spend a season stirring vats and learning which herbs ferment into fire and which into calm. The brewer says you'd have made a fine drunk."; } },
-      { label: "Drink three cups on a dare", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.4 + (c.constitution || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { A.qi(0.4); cap(c, "soul", 2); return "On the third cup you do meet your ancestors. They are disappointed in you, but they teach you a breathing trick anyway. You wake two days later, sober and sharper."; } A.heal(-10); A.happy(-4); return "You make it through two cups and spend the third week of your life you'd rather forget face-down in the brewer's pig-pen."; }) },
+      { minAge: "carouse", label: "Drink three cups on a dare", result: withEventRolls([ eventRoll("Success", "Constitution", c => 0.4 + (c.constitution || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { A.qi(0.4); cap(c, "soul", 2); return "On the third cup you do meet your ancestors. They are disappointed in you, but they teach you a breathing trick anyway. You wake two days later, sober and sharper."; } A.heal(-10); A.happy(-4); return "You make it through two cups and spend the third week of your life you'd rather forget face-down in the brewer's pig-pen."; }) },
     ],
   },
   {
@@ -4122,7 +4171,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: "underground_arena", weight: 5, minRealm: 1, maxRealm: 5, awakened: true,
+    id: "underground_arena", weight: 5, minAge: "arena", minRealm: 1, maxRealm: 5, awakened: true,
     text: () => "Beneath a gambling den in the lower city lies a pit of blood-stained sand where rogue cultivators fight for coin. The pit-boss eyes your build and makes an offer.",
     choices: [
       { label: "Fight in the pit", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
@@ -4225,10 +4274,10 @@ export const EVENTS = [
     ],
   },
   {
-    id: "drunken_sword_saint", weight: 4, minRealm: 2, maxRealm: 6, awakened: true,
+    id: "drunken_sword_saint", weight: 4, minAge: "carouse", minRealm: 2, maxRealm: 6, awakened: true,
     text: () => "A ragged drunk at an inn table is using a chopstick to cut flies out of the air — cleanly, in half. He sees you watching and slaps the table: \"Drinking contest! Win, and I'll show you a trick. Lose, and you pay.\"",
     choices: [
-      { label: "Accept the drinking contest", result: withEventRolls([ eventRoll("Win the drinking contest", "Constitution", c => 0.35 + (c.constitution || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { const t = A.learnTech(); A.happy(6); return t ? `Twenty jars in, he slumps and you are still sitting. True to his word, with a chopstick and a sigh, he shows you ${t}.` : "Twenty jars in he slumps, and shows you a sword-trick you already know. He seems more embarrassed than you."; } A.stones(-Math.min(c.spiritStones || 0, 20 * (c.realm + 1))); A.heal(-4); return "You wake under the table. Your purse is lighter. The drunk is gone, and every fly in the inn is cut neatly in half."; }) },
+      { minAge: "carouse", label: "Accept the drinking contest", result: withEventRolls([ eventRoll("Win the drinking contest", "Constitution", c => 0.35 + (c.constitution || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { const t = A.learnTech(); A.happy(6); return t ? `Twenty jars in, he slumps and you are still sitting. True to his word, with a chopstick and a sigh, he shows you ${t}.` : "Twenty jars in he slumps, and shows you a sword-trick you already know. He seems more embarrassed than you."; } A.stones(-Math.min(c.spiritStones || 0, 20 * (c.realm + 1))); A.heal(-4); return "You wake under the table. Your purse is lighter. The drunk is gone, and every fly in the inn is cut neatly in half."; }) },
       { label: "Ask to be his student instead", result: withEventRolls([ eventRoll("Success", "Charm", c => 0.3 + (c.charm || 0) / 300) ], (c, rng, A, roll) => { if (roll()) { cap(c, "comprehension", 2); A.qi(0.15); return "He looks at you for a long time, sober for the first time all night. \"One lesson,\" he says, and draws a single line in spilled wine. You spend a year understanding it."; } A.happy(-2); return "He laughs until he falls off the bench. \"Student! I haven't had a student in three hundred years. Go away.\""; }) },
       { label: "Leave him to his flies", result: (c, rng, A) => "You leave him to it. Years later, you will hear his name spoken in the same breath as the realm's great swordsmen, and wish you had stayed for one more drink." },
     ],
@@ -4303,7 +4352,7 @@ export const EVENTS = [
         return ["Before a thousand witnesses, you step onto the duelling platform."].concat(res);
       } },
       { label: "Decline with a courteous letter", result: (c, rng, A) => { dh(c, 3); c.reputation -= 2; return "\"The Dao is long,\" you write. \"We will both be stronger in fifty years. Ask me then.\" Some call it cowardice. Those who matter call it wisdom."; } },
-      { label: "Invite them to drink instead", result: withEventRolls([ eventRoll("Success", "Charm", c => 0.4 + (c.charm || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { cap(c, "charm", 2); cap(c, "comprehension", 2); c.reputation += 4; return "You send a jar of good wine instead of an answer. They come, suspicious, and stay for three days. You do not fight. You trade insights, and part as something like friends."; } A.happy(-3); return "They pour your wine onto the pavilion floor in front of everyone. The insult will be remembered."; }) },
+      { minAge: "carouse", label: "Invite them to drink instead", result: withEventRolls([ eventRoll("Success", "Charm", c => 0.4 + (c.charm || 0) / 250) ], (c, rng, A, roll) => { if (roll()) { cap(c, "charm", 2); cap(c, "comprehension", 2); c.reputation += 4; return "You send a jar of good wine instead of an answer. They come, suspicious, and stay for three days. You do not fight. You trade insights, and part as something like friends."; } A.happy(-3); return "They pour your wine onto the pavilion floor in front of everyone. The insult will be remembered."; }) },
     ],
   },
   {
@@ -5282,7 +5331,7 @@ export const EVENTS = [
         } else if (c.alive) { A.heal(-9); res.push("A smoke-pellet bursts between you; you disengage bloodied as the hunter vanishes into the gorge."); }
         return ["\"Take your tally and try.\""].concat(res);
       } },
-      { label: "Share trails and split the intelligence over wine", result: withEventRolls([
+      { minAge: "carouse", label: "Share trails and split the intelligence over wine", result: withEventRolls([
         eventRoll("Success", "Charm", c => 0.5 + (c.charm || 0) / 300)
       ], (c, rng, A, roll) => {
         if (roll()) {
@@ -5529,7 +5578,7 @@ export const EVENTS = [
         A.heal(-5); dh(c, 4); cap(c, "comprehension", 2); bumpDaoInsight(c, 16);
         return ["You refuse to numb it. Tracing the exact contour of your Dao Scar (道伤) shows you where your old circulation was brittle — turning an old wound into a merciless teacher."];
       } },
-      { label: "Share warm rice-wine with a roadside watchman until the rain ends", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Share warm rice-wine with a roadside watchman until the rain ends", result: (c, rng, A) => {
         A.happy(7); A.heal(-2); cap(c, "soul", 1);
         return ["You climb down to a smoky noodle-stall, buy two bowls of ginger-heated yellow wine, and listen to an old watchman complain about his knees. Strange how mortal company makes an immortal's wound feel bearable."];
       } },
@@ -6691,7 +6740,7 @@ export const EVENTS = [
         cap(c, "luck", 1); A.happy(3);
         return ["Master Lei lowers his voice beneath the clatter of chopsticks, sketching a scorched mountain pass on the back of a tea-bill where his outriders saw fire-birds circling midnight cracks.", ...clue];
       } },
-      { label: "Refuse payment — simply share a jug of coarse road-wine as equals", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Refuse payment — simply share a jug of coarse road-wine as equals", result: (c, rng, A) => {
         A.karma(6); c.reputation += 5; bumpMerchantFavorSafe(c, 2); A.happy(6);
         return ["Lei throws back his head with a booming laugh and pours two clay bowls to the brim. By morning, every caravan captain on the highway knows your name as a righteous protector of the roads."];
       } },
@@ -6700,16 +6749,16 @@ export const EVENTS = [
 
   // --- #15 Spirit Brews, Tea & Banquets (灵酒与悟道茶) ---
   {
-    id: "w4_drunken_sword_immortal", weight: 7, minRealm: 2, awakened: true, cooldown: 15,
+    id: "w4_drunken_sword_immortal", weight: 7, minAge: "carouse", minRealm: 2, awakened: true, cooldown: 15,
     speaker: () => "The Barefoot Drunken Sword-Immortal",
     text: () => "Moonlight silvers the curved clay tiles of a roadside temple. Perched astride the ridgepole with a stained crimson gourd tucked under one elbow is an untidy old swordsman with wild grey hair and eyes bright as wet flint. He flicks a brimming porcelain bowl straight down toward your hands — not a drop spills! \"Cold night for a sober Dao, youngster! Catch this Hundred-Blossom Spirit Wine (灵酒) and tell me if your sword still knows how to laugh!\"",
     choices: [
-      { label: "Drain the Spirit Wine in one breath and trade verses till dawn", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Drain the Spirit Wine in one breath and trade verses till dawn", result: (c, rng, A) => {
         grantBrewSafe(c, "crimson_wine");
         A.qi(0.32); bumpDaoInsight(c, 15); A.happy(8);
         return ["Liquid apricot-fire floods your chest, warming stagnant corners of your meridians while the old immortal claps time on the roof tiles with a dry peach-branch. For the next three years, the fragrance of his Spirit Wine (灵酒) lingers in your breath and steadies your cultivation."];
       } },
-      { label: "Leap onto the tiles and trade three wine-hazed sword-forms", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+      { minAge: "carouse", label: "Leap onto the tiles and trade three wine-hazed sword-forms", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
         const res = A.fight ? A.fight(["Drunken Sword-Immortal (Restrained)", A.power() * rng.uniform(0.82, 1.15), (c.realm + 1) * 10, "rogue"]) : ["Peach-wood and sword-qi chime across the moonlit roof."];
         grantBrewSafe(c, "crimson_wine");
         if (fightWon(c, res)) {
@@ -7063,7 +7112,7 @@ export const EVENTS = [
         c.reputation += 9; dh(c, 3); A.happy(5);
         return [`Wine ripples in every bowl across the room; the young blade's scabbard trembles against the floorboards and his face turns pale as chalk. You rise, pay your tab quietly, and step downstairs while the entire tavern whispers 「${activeEpithetTitle(c)}」 in hushed awe.`];
       } },
-      { label: "Send a jug of warm wine to the young skeptic and ask what the ballads miss", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Send a jug of warm wine to the young skeptic and ask what the ballads miss", result: (c, rng, A) => {
         A.karma(5); cap(c, "comprehension", 2); dh(c, 4);
         const w = satisfyWallSafe(c, "mortal_tempering");
         return [`Sitting incognito beside the blunt youngster, you listen with genuine amusement as he tears apart every flowery rumor about 「${activeEpithetTitle(c)}」. Hearing your own legend stripped of flattery leaves your mind wonderfully clear.`, ...w];
@@ -7781,7 +7830,7 @@ export const EVENTS = [
       return `Canvas mule-carts and feathered flying-banners line the willow bank outside ${locName(c)}. Leading a lively caravan of migrating rogue cultivators is ${who}, tapping a folded realm-map against a tea-bowl. "The borderlands grow restless and thin of qi," they remark with an easy smile. "We follow the richer Spirit Veins (灵脉) and open markets wherever Heaven lays them. Tell us, Fellow Daoist — is ${locName(c)} a place where wandering blades are welcome?"`;
     },
     choices: [
-      { label: "Host the caravan with warm wine and share your local ley-line charts (40 stones)", cond: c => (c.spiritStones || 0) >= 40, result: (c, rng, A) => {
+      { minAge: "carouse", label: "Host the caravan with warm wine and share your local ley-line charts (40 stones)", cond: c => (c.spiritStones || 0) >= 40, result: (c, rng, A) => {
         const loc = curLoc(c);
         const n = roamingDenizen(c);
         A.stones(-40); bumpAff(n, 14); shiftProsperitySafe(loc, 7); shiftSentimentSafe(c, 9, loc);
@@ -8203,7 +8252,7 @@ export const EVENTS = [
       return `Rain taps the oiled-paper windows of a timber wine-house in ${locName(c)}. On a low stool beside the charcoal stove, a blind pipa-player strikes a bright chord and begins singing a fresh ballad about 「${ep}」. Judging by the local 江湖风评 (Regional Sentiment: ${tier[1]} · ${tier[2]}), ${mood}.`;
     },
     choices: [
-      { label: "Toss silver-wrapped stones into the pipa bowl and buy warm wine for the house (30 stones)", cond: c => (c.spiritStones || 0) >= 30, result: (c, rng, A) => {
+      { minAge: "carouse", label: "Toss silver-wrapped stones into the pipa bowl and buy warm wine for the house (30 stones)", cond: c => (c.spiritStones || 0) >= 30, result: (c, rng, A) => {
         const loc = curLoc(c);
         A.stones(-30); shiftSentimentSafe(c, 11, loc); c.reputation = (c.reputation || 0) + 8;
         A.happy(8); cap(c, "charm", 1);
@@ -10592,7 +10641,7 @@ export const EVENTS = [
           ? `One warm drop of emerald nectar sends your 「${nRes.meta.name} · ${nRes.meta.cn}」 humming in fierce vitality — advancing to ${nRes.rankLabel} (Rank ${nRes.insect.rank}/5)${nRes.rankedUp ? " with newly hardened iridescent shells!" : "!"} (+3 Alchemy skill)`
           : "Studying the fragrant emerald nectar sharpens your apothecary eye (+3 Alchemy skill)."];
       } },
-      { label: "Share bitter plum wine and ask how Gu-masters neutralize swarm toxins", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Share bitter plum wine and ask how Gu-masters neutralize swarm toxins", result: (c, rng, A) => {
         c.alchemySkill = (c.alchemySkill || 0) + 4; cap(c, "comprehension", 2); purgeToxSafe(c, 14); bumpDaoInsight(c, 14);
         return ["Delighted to meet a cultivator who asks about antidote-craft rather than shortcuts, the old merchant shares three crisp Southern toxin-purging formulas (+4 Alchemy skill, −14 Pill Toxicity)."];
       } },
@@ -10779,7 +10828,7 @@ export const EVENTS = [
         cap(c, "comprehension", 2); A.happy(6);
         return [`Switching cleanly from ${curStyle} cadence into ${nextStyle} intention strips away stale habits! By dusk your Weapon Intent hums crisp and fluid (${nextStyle} · ${wi.tierInfo.name}, Exp ${wi.intent.exp}).`];
       } },
-      { label: "Buy the wanderer a warm earthen jug of millet wine and hear tales of old blade-saints (35 stones)", cond: c => (c.spiritStones || 0) >= 35, result: (c, rng, A) => {
+      { minAge: "carouse", label: "Buy the wanderer a warm earthen jug of millet wine and hear tales of old blade-saints (35 stones)", cond: c => (c.spiritStones || 0) >= 35, result: (c, rng, A) => {
         A.stones(-35);
         const wi = gainWeaponIntentSafe(c, 18);
         bumpDaoInsight(c, 18); A.karma(8); A.happy(6);
@@ -12048,7 +12097,7 @@ export const EVENTS = [
         gainWeaponIntentSafe(c, 12); clan.standing += 18; E.gainFame(c, 14);
         return ["Three crisp exchanges later his fan lies split in two on the flagstones. No one whispers behind your clan's back for the rest of the evening (+18 Clan Standing, +Weapon Intent, +Fame)."];
       } },
-      { label: "Sip your wine in silence and note every ally and schemer in the room", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Sip your wine in silence and note every ally and schemer in the room", result: (c, rng, A) => {
         dh(c, 6); cap(c, "comprehension", 2); A.stones(40);
         return ["A quiet merchant patriarch later sends a pouch of tribute to your quarters, impressed by an heir who knows when not to draw steel (+6 Dao Heart, +2 Comprehension, +40 stones)."];
       } },
@@ -12150,7 +12199,7 @@ export const EVENTS = [
         gainWeaponIntentSafe(c, 12, "blade"); E.gainFame(c, 8);
         return ["Knuckles crack like dry bamboo across the dirt yard. When you both step back breathless, the wanderer salutes you as an equal (+Weapon Intent, +Fame).", ...msgs];
       } },
-      { label: "Invite him for coarse wine and trade stories of mountain beasts", result: (c, rng, A) => {
+      { minAge: "carouse", label: "Invite him for coarse wine and trade stories of mountain beasts", result: (c, rng, A) => {
         A.herbs(6); cap(c, "constitution", 1); A.happy(7);
         return ["Over two jugs of millet wine he sketches the weak points of three frontier beasts and leaves you a tin of bone-mending salve (+6 herbs, +1 Constitution)."];
       } },
@@ -12633,7 +12682,7 @@ export const EVENTS = [
       { label: "Laugh — your bare palms and spirit spells need no mortal iron", result: (c, rng, A) => {
         const msgs = E.temperBody(c, rng, 1.4);
         cap(c, "constitution", 1);
-        return ["\"Stubborn brat!\" he laughs, tossing you a flask of iron-palm wine (+1 Constitution).", ...msgs];
+        return [`"Stubborn brat!" he laughs, tossing you ${c.age >= D.ageMin("carouse") ? "a flask of iron-palm wine" : "a jar of iron-palm liniment"} (+1 Constitution).`, ...msgs];
       } },
     ],
   },
@@ -13440,10 +13489,31 @@ export const EVENTS = [
 // event via `cooldown`). Keeps the same card from showing up over and over.
 const DEFAULT_COOLDOWN = 8;
 
+/* Age-appropriate content is decided BEFORE presentation, never by an outcome
+ * roll that silently zeroes out. Events and individual choices may carry
+ * `minAge` / `maxAge`: a number, or a key of D.AGE_MIN ("romance", "carouse",
+ * "mingle", ...) so every gate shares the one canonical table. A choice the
+ * character is too young (or too old) for is hidden; an event left with no
+ * visible choice does not fire at all. */
+const ageBound = v => typeof v === "string" ? D.ageMin(v) : v;
+export function ageFits(c, minAge, maxAge) {
+  const age = c.age || 0;
+  if (minAge != null && age < ageBound(minAge)) return false;
+  if (maxAge != null && age > ageBound(maxAge)) return false;
+  return true;
+}
+export function choiceEligible(c, ch) {
+  if (!ch) return false;
+  if (!ageFits(c, ch.minAge, ch.maxAge)) return false;
+  return !ch.cond || !!ch.cond(c);
+}
+// The choices a character would actually be shown for an event (or dialogue node).
+export const visibleChoices = (c, node) => (node?.choices || []).filter(ch => choiceEligible(c, ch));
+export { eligible as eventEligible };
+
 function eligible(c, e) {
   if (!c.alive) return false;
-  if (e.minAge != null && c.age < e.minAge) return false;
-  if (e.maxAge != null && c.age > e.maxAge) return false;
+  if (!ageFits(c, e.minAge, e.maxAge)) return false;
   if (e.minRealm != null && c.realm < e.minRealm) return false;
   if (e.maxRealm != null && c.realm > e.maxRealm) return false;
   if (e.awakened === true && !c.awakened) return false;
@@ -13453,6 +13523,7 @@ function eligible(c, e) {
   const last = (c.eventCooldowns || {})[e.id];
   if (last != null && c.age - last < (e.cooldown != null ? e.cooldown : DEFAULT_COOLDOWN)) return false;
   if (e.cond && !e.cond(c)) return false;
+  if (e.choices && !visibleChoices(c, e).length) return false;
   return true;
 }
 
@@ -13468,12 +13539,12 @@ function eligible(c, e) {
  * backward compatible: existing results return strings and simply terminate. */
 const isDialogueNode = r => r && typeof r === "object" && !Array.isArray(r) && Array.isArray(r.choices);
 function presentChoices(choices, c, rng, A, sagaName) {
-  return choices.filter(ch => !ch.cond || ch.cond(c)).map(ch => ({
+  return choices.filter(ch => choiceEligible(c, ch)).map(ch => ({
     label: typeof ch.label === "function" ? ch.label(c) : ch.label,
     odds: ch.result.odds?.(c) || [],
     oddsNote: ch.oddsNote || ch.result.oddsNote,
     fn: () => {
-      if (ch.cond && !ch.cond(c)) return ["You no longer have the means for that choice."];
+      if (!choiceEligible(c, ch)) return ["You no longer have the means for that choice."];
       const result = ch.result(c, rng, A);
       return isDialogueNode(result)
         ? presentNode(result, c, rng, A, sagaName)
@@ -13616,13 +13687,15 @@ function quietVignettes(c, rng, A) {
 export function rollYearEvents(c, rng, A) {
   const out = [];
   const draw = pool => { if (pool.length) out.push(instantiate(c, rng, A, rng.choices(pool, pool.map(e => e.weight || 1)))); };
+  // 0) A pending decision addressed to you (e.g. a discipleship offer) always comes first.
+  draw(EVENTS.filter(e => e.priority && eligible(c, e)));
   // 1) A due storyline beat takes priority, so multi-year arcs progress reliably
   //    rather than being lost in the weighted shuffle of ordinary events.
   draw(EVENTS.filter(e => e.arc && eligible(c, e)));
   // 2) An ordinary life event (never a second arc beat in the same year).
-  if (c.alive) draw(EVENTS.filter(e => !e.arc && eligible(c, e) && !out.some(o => o.id === e.id)));
+  if (c.alive) draw(EVENTS.filter(e => !e.arc && !e.priority && eligible(c, e) && !out.some(o => o.id === e.id)));
   // 3) A modest chance of one more, different event.
-  if (c.alive && rng.random() < 0.3) draw(EVENTS.filter(e => !e.arc && eligible(c, e) && !out.some(o => o.id === e.id)));
+  if (c.alive && rng.random() < 0.3) draw(EVENTS.filter(e => !e.arc && !e.priority && eligible(c, e) && !out.some(o => o.id === e.id)));
   // No scripted card came due — let a small, mechanically real "quiet year" stand
   // in, so every single year carries a consequence rather than empty flavour.
   if (c.alive && !out.length) out.push({ id: "quiet_" + c.age, auto: true, text: [quietYearEvent(c, rng, A)] });

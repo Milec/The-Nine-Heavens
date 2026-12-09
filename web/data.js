@@ -289,7 +289,7 @@ export function relationshipLabel(a) {
   return "Inseparable";
 }
 
-export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Sworn Friend", companion:"Dao Companion", enemy:"Enemy" };
+export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Friend", companion:"Dao Companion", enemy:"Enemy", mentor:"Mentor", sworn:"Sworn Sibling" };
 // A married companion's kin label, by their sex.
 export const spouseLabel = n => n.sex === "female" ? "Wife" : n.sex === "male" ? "Husband" : "Dao Partner";
 // Whom your heart turns toward: governs the sex of every suitor & dao companion.
