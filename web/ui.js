@@ -1786,7 +1786,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const imperial = n.imperialBlood || (!hidden && n.geno?.imperialBlood);
     const seat = E.imperialPosition(c, n);
     if (seat) cult.push(["Imperial Court", seatLabel(seat), "nobility"]);
-    if (peerage.rank || imperial) cult.push(["Peerage", `${peerage.rank ? peerage.name : "Commoner"}${imperial ? " · Imperial Blood 皇族血脉" : ""}`, "nobility"]);
+    if (peerage.rank || imperial) cult.push(["Peerage", peerageLabel(peerage.rank, imperial), "nobility"]);
     const house = D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
     if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
@@ -5887,7 +5887,7 @@ function creatorSystemRows(c, veilRoot = false) {
     : "None — acquire after Awakening";
   const nob = E.ensureNobility(c);
   const peer = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
-  const peerTxt = `${peer.name} (${peer.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`;
+  const peerTxt = peerageLabel(peer.rank, nob.imperialBlood, nob.formerNoble, true);
   const clan = E.ensureClan(c);
   const standing = E.clanStanding(c);
   const clanTxt = `${standing.name} (${standing.cn}) of the ${clan.name}${standing.crownHeir ? ` · ${standing.note}` : ""}`;
@@ -6205,6 +6205,13 @@ function doSlayDemon(demon) {
 // Every route to war on a great sect: a rogue alone at its gates, allies at your
 // back, the Imperial Banners. Shows odds, allies, costs and consequences first,
 // then asks once more before committing (twice for an eradication).
+// One label for a peerage row: an untitled member of the imperial house is of the
+// Imperial Clan (宗室), never a "Commoner".
+function peerageLabel(rank, imperial, fallen = false, cn = false) {
+  const row = D.NOBILITY_RANKS[rank || 0] || D.NOBILITY_RANKS[0];
+  if (!row.rank && imperial) return `Imperial Clan 宗室 · Imperial Blood`;
+  return `${row.name}${cn ? ` (${row.cn})` : ""}${imperial ? " · Imperial Blood 皇族血脉" : fallen ? " · Fallen House" : ""}`;
+}
 const fmtMight = n => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${Math.round(n)}`;
 function sectCampaignEntry(c, body) {
   if (!c.awakened || c.age < 16) return;
@@ -7253,7 +7260,7 @@ function openNobilityCourt(tab = "Court") {
     }
     if (tab === "Court") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_imperial_court", `${row.name} (${row.cn})`, "ev-splash"));
     body.appendChild(infoRows([
-      ["Peerage", `${row.name} (${row.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`, "nobility"],
+      ["Peerage", peerageLabel(row.rank, nob.imperialBlood, nob.formerNoble, true), "nobility"],
       ["Court Favour · Mandate", `${nob.courtFavor} favour · ${nob.mandate}/100 mandate`],
       ["Dragon Qi 龙气", dq.cult > 0 ? `+${Math.round(dq.cult * 100)}% cultivation · +${(dq.breakthrough * 100).toFixed(1)}% breakthrough` : "none — the dynasty does not know your name"],
     ]));

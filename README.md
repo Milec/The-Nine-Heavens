@@ -604,6 +604,7 @@ node   tests/test_bonds_teach.mjs # learning from a dao companion or sworn kin; 
 node   tests/test_sever_ties.mjs  # leaving a master, severing friendships and sworn oaths, dissolving a marriage
 node   tests/test_kin_union.mjs   # unions within noble & imperial houses: eligibility, ages, genetics
 node   tests/test_sect_war.mjs    # sect campaigns, imperial suppression, eradication & regional order
+node   tests/test_house_teaching.mjs # a house teaches its children methods; imperial canon; sect & devil rules
 
 # seeded balance simulations
 node   tools/sim_physiques.mjs    # attribute distributions per physique

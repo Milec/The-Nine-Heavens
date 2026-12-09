@@ -1477,6 +1477,35 @@ function selectNpcMethod(npc, keys, kin = []) {
   return pick;
 }
 
+// A house teaches its own children: the methods the parent knows, the clan's
+// scriptures, the other parent's art, the Imperial canon for imperial blood, and
+// open primers up to what the house's standing can buy. Sect-guarded arts stay
+// with the sect; devil-path arts pass only inside a devil-path line (selectNpcMethod).
+// Returns the key taught, or null. Upgrades only to a strictly better art.
+export const HOUSE_METHOD_TIER = { commoner: 1, cultivator: 2, noble: 3, imperial: 4 };
+export function houseMethodTier(c, kid) {
+  if (kid?.geno?.imperialBlood || c.nobility?.imperialBlood || (c.nobility?.rank || 0) >= 7) return HOUSE_METHOD_TIER.imperial;
+  if ((c.nobility?.rank || 0) >= 1 || ["noble", "royal"].includes(c.backgroundKey)) return HOUSE_METHOD_TIER.noble;
+  return (c.realm || 0) >= 2 ? HOUSE_METHOD_TIER.cultivator : HOUSE_METHOD_TIER.commoner;
+}
+export function teachHouseMethod(c, kid, coParent = null) {
+  if (!c || !kid?.geno || kid._awakened === false || kid.geno.rootKey === "none" || isMortalNpc(kid)) return null;
+  const clan = c.clan;
+  const keys = [
+    ...(c.cultivationMethods || []),
+    clan?.ancestralMethod, ...(clan?.methods || []),
+    coParent?.methodKey, ...(kid.inheritedMethods || []),
+    (kid.geno.imperialBlood || kid.imperialBlood) ? D.IMPERIAL_METHOD_KEY : null,
+    ...npcPublicMethods(kid, houseMethodTier(c, kid)),
+  ].filter(k => { const m = methodOf(k); return m && (!m.sectKey || m.sectKey === kid.sectKey) && (!m.imperial || kid.geno.imperialBlood || kid.imperialBlood); });
+  const pick = selectNpcMethod(kid, [...new Set(keys)], [c, coParent].filter(Boolean));
+  if (!pick || pick === kid.methodKey) return null;
+  if (npcMethodSpeedMult({ ...kid, methodKey: pick }) <= npcMethodSpeedMult(kid)) return null;   // only a real improvement
+  kid.methodKey = pick;
+  kid.techniques ||= ["basic_breathing"];
+  return pick;
+}
+
 function npcPublicMethods(npc, maxTier) {
   return NPC_PUBLIC_METHODS.filter(m => m.tier <= maxTier && m.minRealm <= npc.realm).map(m => m.key);
 }

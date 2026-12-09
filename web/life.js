@@ -911,6 +911,8 @@ export function awakenChild(c, k, rng) {
   k.methodKey ??= null;
   E.rollNpcBirthTraits(k, rng);
   E.ensureNpcProfile(k, rng, { realm: 0, stage: 0, age: childAge(c, k) });
+  const coParent = c.relationships.find(p => p?.familyId && p.familyId === k.coParentFamilyId) || null;
+  const taught = E.teachHouseMethod(c, k, coParent);
   k.power = Math.max(k.power || 0, E.npcPower(k));
   const root = D.ROOT_TYPES.find(r => r[0] === g.rootKey);
   const tier = D.ROOT_TIER[g.rootKey] || 0;
@@ -931,6 +933,7 @@ export function awakenChild(c, k, rng) {
   }
   if (phys && g.physiqueKey !== "ordinary" && g.rootKey !== "none") lines.push(`Physique: ${phys[1]}.`);
   lines.push(`Genetic Potential: ${g.potential}/100 — ${D.geneticPotentialLabel(g.potential)}.`);
+  if (taught) { const m = E.methodOf(taught); lines.push(`The house begins ${k.name}'s instruction in the ${m.name} (${m.cn}).`); }
   if (traits.length) lines.push(`Inherited from your line: ${traits.join(", ")}.`);
   k.affinity = Math.min(100, (k.affinity || 0) + 6);
   note(c, `${k.name} awakened: ${root ? root[1] : "no root"}, potential ${g.potential}.`);
@@ -1019,6 +1022,13 @@ export function ageUp(c, rng) {
       continue;
     }
     if (npc.realm == null) { if (isKid) E.ensureNpcProfile(npc, rng, { realm: 0 }); else continue; }
+    // The house keeps teaching its children: a first method, and better ones as
+    // they grow into them (the Imperial canon from its own realm, a clan scripture).
+    if (isKid && npc._awakened) {
+      const before = npc.methodKey;
+      const taught = E.teachHouseMethod(c, npc, c.relationships.find(p => p?.familyId && p.familyId === npc.coParentFamilyId) || null);
+      if (taught && before) note(c, `${npc.name} took up the ${E.methodOf(taught).name}.`);
+    }
     const step = E.advanceNpc(npc, rng, c.world);
     if (step === "realm" && !worldUp && (E.isCompanion(npc) || ["master", "disciple"].includes(E.effectiveRole(npc)) || isKid || (npc.affinity || 0) >= 60))
       worldUp = npc;
