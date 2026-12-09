@@ -1592,14 +1592,18 @@ function openTeachPicker(npc) {
     sheetBack(() => openPerson(npc));
   });
 }
+// Every title shown here comes from the one resolver (E.imperialPosition /
+// E.resolveTitle), so People, the Imperial Court and the Clan Hall always agree.
 function relLabel(n) {
+  const pos = state.c ? E.imperialPosition(state.c, n) : null;
   if (E.isCompanion(n)) {
     const bond = n.married ? (n.kin || "Spouse") : "Sweetheart";
-    return n.courtOffice && n.title ? `${bond} · ${n.title}` : bond;   // an officeholder keeps their seat
+    return pos ? `${bond} · ${pos.title}` : bond;   // an officeholder or consort keeps their seat
   }
   if (n.kin && state.c && E.isClanPatriarch(state.c, n))
-    return `${n.kin} · ${n.nobilityRank === 7 && n.title ? `${n.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
-  return n.kin || E.npcRoleLabel(n);
+    return `${n.kin} · ${pos ? `${pos.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
+  if (n.kin && pos) return `${n.kin} · ${pos.title}`;
+  return n.kin || (pos ? pos.title : E.npcRoleLabel(n));
 }
 function personRow(n) {
   const row = el("div", "listrow" + (E.isCompanion(n) && n.married ? " bound" : ""));
@@ -1610,7 +1614,8 @@ function personRow(n) {
   const ageVal = isChild ? L.childAge(state.c, n) : n.age;
   const ageStr = (ageVal != null && ageVal >= 0) ? ` · age ${ageVal}` : "";
   const realmStr = (!isChild && n.realm != null && n.realm > 0) ? ` · ${E.npcRealmName(n)}` : "";
-  const extra = n.occupation ? " · " + n.occupation : (n.parent ? " · child of " + escapeHtml(n.parent) : "");
+  const occupation = E.displayOccupation(state.c, n);
+  const extra = occupation ? " · " + occupation : (n.parent ? " · child of " + escapeHtml(n.parent) : "");
   const homeLoc = (n.home != null && state.c.world) ? W.locById(state.c, n.home) : null;
   const where = homeLoc ? ` · of ${escapeHtml(homeLoc.name)}` : "";
   row.innerHTML = `<div class="lr-ava ${personTint(n)}">${portraitForNpc({ ...n, age: ageVal }, n.name, "", { compact: true })}</div><div class="lr-main">
@@ -1724,7 +1729,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
       body.appendChild(infoRows([
         ["Relation", relLabel(n)], ["Status", n.alive ? "Living" : "Departed"],
         ["Realm", D.REALMS[n.realm || 0][0]],
-        ...(n.title ? [["Title", n.title]] : []),
+        ...(E.resolveTitle(c, n) ? [["Title", E.resolveTitle(c, n)]] : []),
         ...(n.maidenSurname ? [["Maiden surname", n.maidenSurname]] : []),
       ]));
       sheetBack(() => backFn());
@@ -1777,7 +1782,9 @@ function openPerson(n, backFn = openPeople, archived = false) {
     }
     const peerage = D.NOBILITY_RANKS[n.nobilityRank || 0];
     const imperial = n.imperialBlood || (!hidden && n.geno?.imperialBlood);
-    if (peerage.rank || imperial) cult.push(["Peerage", `${n.nobilityRank && n.title ? n.title : peerage.name}${imperial ? " · Imperial Blood 皇族血脉" : ""}`, "nobility"]);
+    const seat = E.imperialPosition(c, n);
+    if (seat) cult.push(["Imperial Court", seatLabel(seat), "nobility"]);
+    if (peerage.rank || imperial) cult.push(["Peerage", `${peerage.rank ? peerage.name : "Commoner"}${imperial ? " · Imperial Blood 皇族血脉" : ""}`, "nobility"]);
     const house = D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
     if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
@@ -1794,7 +1801,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
       ...ageRow,
       ...(n.parent ? [["Parent", n.parent]] : []),
       ...cult,
-      ...(n.occupation ? [["Occupation", n.occupation]] : []),
+      ...(E.displayOccupation(c, n) ? [["Occupation", E.displayOccupation(c, n)]] : []),
     ]));
     // Their own eight-tier attributes, once their talent is known (a child's is a
     // mystery until the Awakening; a babe has no profile to read yet).
@@ -1915,7 +1922,7 @@ function denizenRow(n) {
   const row = el("div", "listrow" + (mortal ? " mortal-row" : ""));
   const sub = mortal
     ? `${n.occupation || "Commoner"}${n.age != null ? ` · age ${n.age}` : ""}`
-    : `${(n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
+    : `${(n.demonic ? "☄ " : "") + (E.resolveTitle(state.c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
   row.innerHTML = `<div class="lr-ava ${n.demonic ? "tint-jade" : n.sectKey ? "tint-gold" : ""}">${portraitForNpc(n, n.name, "", { compact: true })}</div><div class="lr-main">
     <div class="lr-title">${escapeHtml(n.name)} ${kindBadgeHtml(n)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
   row.onclick = () => openDenizen(n);
@@ -1934,7 +1941,7 @@ function openDenizen(n, backFn = closeOverlay) {
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
       ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
-      ["Standing", (n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
+      ["Standing", (n.demonic ? "☄ " : "") + (E.resolveTitle(c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
       ["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"],
       ...(n.age != null ? [["Age", `${n.age} · lifespan ~${n.maxAge}`]] : []),
@@ -6802,6 +6809,100 @@ function renderImperialPavilion(body, c, nob, deedAct, act) {
   body.appendChild(el("p", "note", "Commissions and the Academy each cost a Pursuit deed; the Dragon-Vein Pool costs a Cultivation deed. Spend the favour you earn here, or petition the throne for a peerage from the Court tab."));
 }
 
+// Imperial Court → Offices: officers of state, the royal household and the line of
+// succession. A reigning Sovereign appoints, replaces and dismisses from here.
+function imperialSeatRow(body, c, title, person, sub, inspect) {
+  const row = el(person ? "button" : "div", "listrow imperial-office");
+  if (person) {
+    const portrait = person === c ? describePlayerPortrait(c) : describePortrait(person);
+    row.innerHTML = renderDynamicPortrait(portrait, person.name, "imperial-office-portrait", { compact: true });
+    row.onclick = person === c ? () => openSheet(() => openNobilityCourt("Offices")) : () => inspect(person);
+  }
+  row.insertAdjacentHTML("beforeend", `<div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(person ? (person === c ? `${c.name} (You)` : person.name) : "Vacant")}${sub ? ` · ${escapeHtml(sub)}` : ""}</div></div>`);
+  body.appendChild(row);
+  return row;
+}
+const courtFactionName = key => E.COURT_FACTIONS[key]?.name || "Unaligned";
+const seatLabel = pos => pos.title.includes(pos.cn) ? pos.title : `${pos.title} ${pos.cn}`;
+function renderImperialOffices(body, c, empire, inspect, act) {
+  const reigning = E.ensureNobility(c).rank === 7;
+  body.appendChild(el("div", "section-h", "Officers of State 朝廷百官"));
+  if (reigning) body.appendChild(el("p", "note", "As Sovereign you appoint, replace and dismiss the officers of state — each office once a year. The Heir must come from the reigning house. Controversial moves cost stability, mandate and the goodwill of the dismissed and their faction; empty seats weigh on the realm every year."));
+  for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
+    const person = E.imperialPersonByKey(c, empire?.offices[office]);
+    const info = E.COURT_OFFICE_INFO[office];
+    const sub = person && person !== c && office !== "sovereign"
+      ? `loyalty ${E.courtLoyalty(c, person)} · ${office === "heir" ? courtFactionName(E.courtFaction(c, person)) : `competence ${E.officeCompetence(c, office, person)} · ${courtFactionName(E.courtFaction(c, person))}`}`
+      : office === "heir" && !person ? "no eligible member of the house" : "";
+    imperialSeatRow(body, c, `${title} ${info.cn}`, person, sub, inspect);
+    if (!reigning || office === "sovereign") continue;
+    const g = leafGrid(body);
+    const used = empire.lastAppointment?.[office] === c.age;
+    g.mk(person ? (office === "heir" ? "Designate Another Heir" : "Replace") : (office === "heir" ? "Designate Heir" : "Appoint"),
+      used ? "already reshaped this year" : office === "heir" ? "from the line of succession" : "choose from qualified candidates",
+      () => openCourtAppointments(office), { disabled: used });
+    if (person) g.mk(office === "heir" ? "Leave Succession Open" : "Dismiss", used ? "already reshaped this year" : `${E.appointmentConsequences(c, office, null).stability} stability`,
+      () => act(() => E.dismissCourtOffice(c, office), "Offices"), { disabled: used });
+  }
+  const hh = empire?.household || {};
+  const household = [
+    ...(hh.consort != null ? [hh.consort] : []), ...(hh.dowagers || []), ...(hh.retired || []), ...(hh.children || []),
+  ].map(id => E.imperialPersonByKey(c, id)).filter((p, i, a) => p && a.indexOf(p) === i);
+  body.appendChild(el("div", "section-h", "Royal Household 皇室"));
+  if (!household.length) body.appendChild(el("p", "note", "The palace holds no consort, dowager or prince of the blood."));
+  for (const p of household) {
+    const pos = E.imperialPosition(c, p);
+    if (pos) imperialSeatRow(body, c, seatLabel(pos), p, p.kin ? `your ${p.kin}` : "", inspect);
+  }
+  const line = E.imperialHeirCandidates(c).slice(0, 6);
+  body.appendChild(el("div", "section-h", "Line of Succession 继承序列"));
+  if (!line.length) body.appendChild(el("p", "note", "No member of the reigning house stands in line — a succession crisis looms if the throne falls empty."));
+  line.forEach((x, i) => body.appendChild(el("p", "note", `${i + 1}. <b>${escapeHtml(x.person === c ? `${c.name} (You)` : x.person.name)}</b> · ${escapeHtml(x.relation)}${x.person.kin && x.person !== c ? ` · your ${escapeHtml(x.person.kin)}` : ""}`)));
+  if (empire) body.appendChild(infoRows(Object.entries(E.COURT_FACTIONS).map(([key, f]) =>
+    [`${f.name} ${f.cn}`, `${empire.factions?.[key] ?? 50}/100${(empire.factions?.[key] ?? 50) < 25 ? " · angry" : ""}`])));
+}
+function openCourtAppointments(office) {
+  const c = state.c;
+  const title = E.COURT_OFFICES[office];
+  const back = () => openNobilityCourt("Offices");
+  openOverlay(`${title} · Appointment`, body => {
+    const info = E.COURT_OFFICE_INFO[office];
+    body.appendChild(el("p", "note", `${escapeHtml(info.blurb)}${info.stat ? ` Weighs <b>${escapeHtml(info.stat)}</b>.` : ""}`));
+    if (office === "heir") {
+      const g = leafGrid(body);
+      g.mk("Restore Customary Succession", "the first in line becomes Heir", () => {
+        const r = E.restoreNaturalSuccession(c); logMessages(r); toast(r); save(); back();
+      }, { full: true });
+    }
+    const rows = E.courtOfficeCandidates(c, office, { limit: 12 });
+    const holder = E.imperialPersonByKey(c, c.world?.empire?.offices[office]);
+    if (holder) {
+      const removal = E.appointmentConsequences(c, office, null);
+      body.appendChild(el("p", "note", `${escapeHtml(removal.notes[0] || "")} — ${removal.stability} stability before the newcomer's own effect.`));
+    }
+    if (!rows.length) body.appendChild(el("p", "note", office === "heir" ? "No member of the reigning house is eligible." : "No candidate answers the summons."));
+    for (const x of rows) {
+      const cons = x.eligible && !x.current ? E.appointmentConsequences(c, office, x.person) : null;
+      const row = el("div", "listrow" + (x.eligible && !x.current ? "" : " disabled"));
+      const quals = office === "heir"
+        ? `${x.relation}${x.natural ? " · first in line" : ""} · loyalty ${x.loyalty} · ${D.REALMS[x.realm]?.[0] || "Mortal"} · age ${x.age}`
+        : `competence ${x.competence} · loyalty ${x.loyalty} · ${courtFactionName(x.faction)} · ${D.REALMS[x.realm]?.[0] || "Mortal"} · power ${x.power}`;
+      const status = x.current ? "holds this office" : !x.eligible ? `🔒 ${x.reason}` : x.holds ? `currently ${E.COURT_OFFICES[x.holds]}` : "";
+      const effect = cons ? `${cons.stability ? `${cons.stability} stability` : "no unrest"}${cons.mandate ? ` · ${cons.mandate} mandate` : ""}` : "";
+      row.innerHTML = `<div class="lr-ava">${portraitForNpc(x.person, x.name, "", { compact: true })}</div><div class="lr-main">
+        <div class="lr-title">${escapeHtml(x.name)}${x.person.kin ? ` <span class="lr-sub" style="display:inline">· ${escapeHtml(x.person.kin)}</span>` : ""}</div>
+        <div class="lr-sub">${escapeHtml(quals)}</div>
+        ${status || effect ? `<div class="lr-sub">${escapeHtml([status, effect].filter(Boolean).join(" · "))}</div>` : ""}
+        ${cons?.personNotes.length ? `<div class="lr-sub">${escapeHtml(cons.personNotes.join("; "))}</div>` : ""}</div>`;
+      if (x.eligible && !x.current) row.onclick = () => {
+        const r = E.appointCourtOffice(c, office, x.person); logMessages(r); toast(r); renderProfile(); save(); back();
+      };
+      body.appendChild(row);
+    }
+    sheetBack(back);
+  });
+}
+
 function openNobilityCourt(tab = "Court") {
   if (typeof tab !== "string") tab = "Court";
   const c = state.c;
@@ -6835,18 +6936,7 @@ function openNobilityCourt(tab = "Court") {
       body.appendChild(callout);
     }
     if (tab === "Offices") {
-      for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
-        const id = empire?.offices[office];
-        const person = id === "player" ? c : id != null ? E.npcByNid(c, id) : null;
-        const row = el(person ? "button" : "div", "listrow imperial-office");
-        if (person) {
-          const portrait = person === c ? describePlayerPortrait(c) : describePortrait(person);
-          row.innerHTML = renderDynamicPortrait(portrait, person.name, "imperial-office-portrait", { compact: true });
-          row.onclick = person === c ? () => openSheet(() => openNobilityCourt(tab)) : () => inspectPeer(person);
-        }
-        row.insertAdjacentHTML("beforeend", `<div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(person?.name || "Vacant")}</div></div>`);
-        body.appendChild(row);
-      }
+      renderImperialOffices(body, c, empire, inspectPeer, act);
       sheetBack(() => openNobilityCourt());
       return;
     }
@@ -6932,6 +7022,14 @@ function openNobilityCourt(tab = "Court") {
     } else {
       body.appendChild(infoRows([["Sitting Sovereign", sittingSovereignLabel(sovereign)]]));
     }
+    for (const key of ["consort", "heir"]) {
+      const id = key === "consort" ? empire?.household?.consort : empire?.offices.heir;
+      const who = E.imperialPersonByKey(c, id);
+      if (!who && key === "consort") continue;
+      const label = who ? E.imperialPosition(c, who)?.title || E.COURT_OFFICES.heir : E.COURT_OFFICES.heir;
+      if (who && who !== c) showKin(court.mk(label, who.name, () => inspectPeer(who)), who.kin);
+      else body.appendChild(infoRows([[label, who === c ? `${c.name} (You)` : "Vacant — no member of the house stands in line"]]));
+    }
 
     const peers = E.imperialPeers(c);
     if (peers.length) {
@@ -6939,7 +7037,7 @@ function openNobilityCourt(tab = "Court") {
       const roster = leafGrid(body);
       for (const peer of peers) {
         const rank = D.NOBILITY_RANKS[peer.nobilityRank];
-        const title = peer.title || rank?.name || "Imperial Blood";
+        const title = E.resolveTitle(c, peer) || rank?.name || "Imperial Blood";
         showKin(roster.mk(escapeHtml(peer.name), title, () => inspectPeer(peer)), peer.kin);
       }
     }
@@ -6968,7 +7066,7 @@ function openNobilityCourt(tab = "Court") {
       g.mk(`Claim the ${ims.method.name} ${ims.method.cn}`, ims.owned ? "✓ already in your meridians" : ims.ok ? `${ims.cost} favour · ${D.METHOD_TIERS[ims.method.tier].name} canon · ${ims.compat.label}${syn}` : `🔒 ${ims.reason}`,
         () => act(() => E.claimImperialMethod(c)), { full: true, primary: atCapital && ims.ok, disabled: !atCapital || !ims.ok, splash: "deed_breathing_art" });
     }
-    if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && ["imperial_heir", "royal"].includes(c.backgroundKey))) {
+    if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && (["imperial_heir", "royal"].includes(c.backgroundKey) || empire?.offices.heir === "player"))) {
       const ts = E.dragonThroneStatus(c);
       g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: atCapital && ts.ready, disabled: !atCapital || !ts.ready });
     }
@@ -7001,7 +7099,7 @@ function openClanHall(tab = "Overview") {
     const row = el("div", "listrow");
     row.innerHTML = `<div class="lr-ava tint-gold">${icon("people", { size: 16 })}</div>
       <div class="lr-main"><div class="lr-title">${escapeHtml(head.name)} · ${escapeHtml(D.clanRankName(4, p.sex))} (${escapeHtml(D.CLAN_RANKS[4].cn)})</div>
-      <div class="lr-sub">Head of the house${head.kin ? ` · your ${escapeHtml(head.kin)}` : ""}${head.sovereign ? ` · ${escapeHtml(p.title || "Imperial Sovereign")} — the headship passes with the throne` : ""}</div></div>`;
+      <div class="lr-sub">Head of the house${head.kin ? ` · your ${escapeHtml(head.kin)}` : ""}${head.sovereign ? ` · ${escapeHtml(E.resolveTitle(c, p) || "Imperial Sovereign")} — the headship passes with the throne` : ""}</div></div>`;
     row.onclick = () => openPerson(p);
     return row;
   };

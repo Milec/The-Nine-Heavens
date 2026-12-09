@@ -1920,15 +1920,409 @@ export const COURT_OFFICES = {
   preceptor: "State Preceptor",
   censor: "Imperial Censor",
 };
+// The appointed ministries. The Sovereign inherits and the Heir is dynastic: the
+// Heir must come from the reigning house (blood or adoption), never the court at large.
+export const MINISTRY_OFFICES = ["chancellor", "marshal", "preceptor", "censor"];
+export const COURT_OFFICE_INFO = {
+  sovereign:  { cn: "天子", kind: "throne", minRealm: 0, blurb: "Holds the Dragon Throne; the office passes only by succession." },
+  heir:       { cn: "储君", kind: "dynastic", minRealm: 0, blurb: "The designated successor, drawn from the reigning house: children, then grandchildren, siblings, nephews and nieces, then other dynasts." },
+  chancellor: { cn: "丞相", kind: "appointed", minRealm: 0, stat: "administration", blurb: "Heads the ministries and the treasury's ledgers." },
+  marshal:    { cn: "大将军", kind: "appointed", minRealm: 2, stat: "martial prowess", blurb: "Commands the imperial armies; needs Foundation-level cultivation or better." },
+  preceptor:  { cn: "国师", kind: "appointed", minRealm: 4, stat: "cultivation", blurb: "The court's cultivation authority; demands Golden Core or better." },
+  censor:     { cn: "御史大夫", kind: "appointed", minRealm: 0, stat: "integrity", blurb: "Impeaches corrupt officials; an honest temperament serves best." },
+};
+// The royal household: positions held by marriage, birth or retirement, not appointment.
+export const RETIRED_SOVEREIGN_TITLE = "Grand Retired Sovereign (太上皇)";
+export const ROYAL_HOUSEHOLD = {
+  consort:        { female: "Empress Consort", male: "Prince Consort", cn: "皇后", blurb: "Spouse of the reigning Sovereign." },
+  dowager:        { female: "Empress Dowager", male: "Grand Prince Dowager", cn: "皇太后", blurb: "Widowed or retired consort and parent of the reigning Sovereign or Heir." },
+  dowagerConsort: { female: "Dowager Consort", male: "Dowager Prince Consort", cn: "太妃", blurb: "Consort of a former Sovereign." },
+  retired:        { female: RETIRED_SOVEREIGN_TITLE, male: RETIRED_SOVEREIGN_TITLE, cn: "太上皇", blurb: "A Sovereign who abdicated and lives on in retirement." },
+  prince:         { female: "Imperial Princess", male: "Imperial Prince", cn: "皇子·公主", blurb: "Child of the reigning Sovereign." },
+};
+export const COURT_FACTIONS = {
+  kin:      { name: "Imperial Kin", cn: "宗室" },
+  nobility: { name: "Old Nobility", cn: "勋贵" },
+  scholars: { name: "Scholar-Officials", cn: "文臣" },
+  martial:  { name: "Martial Cultivators", cn: "武人" },
+};
+const HEIR_TIERS = ["Child", "Grandchild", "Sibling", "Nephew/Niece", "Dynastic kin"];
+const householdTitle = (key, person) => ROYAL_HOUSEHOLD[key][person?.sex === "male" ? "male" : "female"];
+const IMPERIAL_TITLES = new Set([
+  ...Object.values(COURT_OFFICES), ...Object.values(ROYAL_HOUSEHOLD).flatMap(h => [h.female, h.male]),
+  ...D.NOBILITY_RANKS.slice(1).map(r => r.name), "Imperial Duke", "Imperial Consort",
+]);
+export const isImperialTitle = title => !!title && IMPERIAL_TITLES.has(title);
 
 export const atImperialCapital = c => !c.world || c.location === getImperialCapital(c)?.id;
 const palaceRefusal = c => celestialResult(false, `You must travel to ${getImperialCapital(c)?.name || "the Imperial Capital"} to take this action in person.`);
+
+/* ---------- one identity for every imperial seat: "player" | nid | "fam:<familyId>" ---------- */
+export function imperialKey(c, person) {
+  if (!person) return null;
+  if (person === c) return "player";
+  if (person.nid != null) return person.nid;
+  return person.familyId ? `fam:${person.familyId}` : null;
+}
+export function imperialPersonByKey(c, key) {
+  if (key == null) return null;
+  if (key === "player") return c;
+  if (typeof key === "string" && key.startsWith("fam:")) {
+    const id = key.slice(4);
+    return (c.relationships || []).find(n => n?.familyId === id) || null;
+  }
+  return findPerson(c, key);
+}
+function keyIs(c, key, person) {
+  if (key == null || !person) return false;
+  if (person === c) return key === "player";
+  if (key === "player") return false;
+  if (person.nid != null && key === person.nid) return true;
+  if (person.familyId && key === `fam:${person.familyId}`) return true;
+  if (typeof key === "number" && person.nid == null && person.familyId) return findPerson(c, key)?.familyId === person.familyId;
+  return false;
+}
+const livingPerson = (c, p) => !!p && (p === c ? !!c.alive : !!p.alive);
+const personAge = (c, p) => p === c ? (c.age || 0) : p.age ?? (p.born != null ? (c.age || 0) - p.born : 0);
+const personRank = (c, p) => p === c ? (c.nobility?.rank || 0) : (p.nobilityRank || 0);
+const personBlood = (c, p) => p === c ? !!c.nobility?.imperialBlood : !!(p.imperialBlood || p.geno?.imperialBlood);
+const marriedIntoHouse = p => !!(p.marriedIn || p.maidenSurname || ["Empress Consort", "Imperial Consort"].includes(p.title));
+function ensureHousehold(empire) {
+  const hh = empire.household ||= {};
+  hh.consort ??= null;
+  if (!Array.isArray(hh.dowagers)) hh.dowagers = [];
+  if (!Array.isArray(hh.retired)) hh.retired = [];
+  if (!Array.isArray(hh.children)) hh.children = [];
+  if (!Array.isArray(hh.parentsOfThrone)) hh.parentsOfThrone = [];
+  return hh;
+}
+
+// Genealogy across the player's records (kin labels) and the world (parentNids).
+function imperialKinGraph(c, extra = []) {
+  const rel = (c.relationships || []).filter(Boolean);
+  const world = Array.isArray(c.world?.npcs) ? c.world.npcs : [];
+  const people = uniquePeople([...rel, ...world, ...extra.filter(p => p && p !== c)]);
+  const relSet = new Set(rel);
+  const byNid = new Map();
+  for (const p of people) if (p.nid != null && !byNid.has(p.nid)) byNid.set(p.nid, p);
+  const all = [c, ...people];
+  const canon = p => {
+    if (!p) return null;
+    if (p === c) return c;
+    return (p.nid != null && byNid.get(p.nid)) || (p.familyId && rel.find(n => n.familyId === p.familyId)) || p;
+  };
+  // Without parent records, the player and their siblings still share a household.
+  const ownParents = rel.filter(n => n.kin === "Father" || n.kin === "Mother");
+  const household = ownParents.length ? ownParents : [{ hearth: true }];
+  const spouses = rel.filter(n => n.married && isCompanion(n));
+  const parents = new Map([[c, household]]);
+  for (const p of people) {
+    if (!p.parentNids?.length && !relSet.has(p)) continue;
+    let ps = (p.parentNids || []).map(id => byNid.get(id)).filter(Boolean);
+    if (relSet.has(p)) {
+      if (p.kin === "Brother" || p.kin === "Sister") ps = [...ps, ...household];
+      else if (p.kin === "Son" || p.kin === "Daughter") ps = [...ps, c, ...spouses];
+      else if ((p.kin === "Grandson" || p.kin === "Granddaughter") && p.familyParentId) {
+        const parent = rel.find(n => n.familyId === p.familyParentId);
+        if (parent) ps = [...ps, parent];
+      }
+    }
+    parents.set(p, [...new Set(ps.map(canon))]);
+  }
+  const kids = new Map();
+  for (const p of all) for (const q of parents.get(p) || []) {
+    if (!kids.has(q)) kids.set(q, []);
+    kids.get(q).push(p);
+  }
+  const childrenOf = x => kids.get(canon(x)) || [];
+  const parentsOf = x => (parents.get(canon(x)) || []).filter(q => !q.hearth);
+  const siblingsOf = x => {
+    const me = canon(x);
+    return [...new Set((parents.get(me) || []).flatMap(q => kids.get(q) || []))].filter(p => p !== me);
+  };
+  return { all, canon, childrenOf, parentsOf, siblingsOf };
+}
+
+// Why a person may not stand as Heir to the given Sovereign ("" when eligible).
+function heirBar(c, p, sovereign, empire) {
+  if (!livingPerson(c, p)) return "deceased";
+  if (p === sovereign || (p !== c && sovereign !== c && sameNpc(p, sovereign))) return "the Sovereign";
+  const hh = empire?.household || {};
+  if ((hh.retired || []).some(k => keyIs(c, k, p))) return "an abdicated Sovereign";
+  if (p === c) {
+    if ((c.nobility?.rank || 0) >= 7) return "the Sovereign";
+    if (c.statePreceptor) return "serves as State Preceptor";
+    if (!c.nobility?.imperialBlood) return "holds no imperial blood";
+    return "";
+  }
+  if (marriedIntoHouse(p) || keyIs(c, hh.consort, p) || (hh.dowagers || []).some(k => keyIs(c, k, p))) return "married into the house";
+  if (p.demonic) return "fallen to the demonic path";
+  return "";
+}
+function isDynast(c, p) {
+  const surname = c.world?.imperialSurname;
+  if (!surname || !livingPerson(c, p) || !personBlood(c, p) || surnameOf(p) !== surname) return false;
+  return p === c || (!marriedIntoHouse(p) && !(p.married && isCompanion(p)));
+}
+const hasPlayerClaim = c => c.nobility?.rank === 6 || ["imperial_heir", "royal"].includes(c.backgroundKey);
+
+// The line of succession for a Sovereign (the sitting one by default): children,
+// grandchildren, siblings, nephews/nieces, then other members of the house.
+// Never an unrelated official. Each entry: { person, key, tier, relation }.
+export function imperialHeirCandidates(c, sovereign = getSittingSovereign(c)?.person, opts = {}) {
+  if (!c?.world || !sovereign) return [];
+  const empire = c.world.empire || {};
+  const g = opts.graph || imperialKinGraph(c, [sovereign]);
+  const S = g.canon(sovereign);
+  const kids = g.childrenOf(S);
+  const siblings = g.siblingsOf(S);
+  const groups = [kids, kids.flatMap(g.childrenOf), siblings, siblings.flatMap(g.childrenOf),
+    g.all.filter(p => isDynast(c, p))];
+  const seen = new Set(), out = [];
+  groups.forEach((group, tier) => {
+    for (const p of group) {
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (heirBar(c, p, S, empire)) continue;
+      out.push({ person: p, key: imperialKey(c, p), tier, relation: HEIR_TIERS[tier] });
+    }
+  });
+  const current = opts.natural ? null : empire.offices?.heir;
+  const rank = x => [x.tier, keyIs(c, current, x.person) ? 0 : 1, x.person === c && hasPlayerClaim(c) ? 0 : 1,
+    -personRank(c, x.person), -personAge(c, x.person)];
+  const cmp = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] - rb[i]; return 0; };
+  return out.sort(cmp);
+}
+
+// The consort of a Sovereign: your spouse when you reign, your other parent when
+// a parent reigns, you when you are wed to the throne, else the world spouse bond.
+function sovereignConsortOf(c, sovereign) {
+  if (!sovereign) return null;
+  const rel = c.relationships || [];
+  if (sovereign === c) return rel.find(n => n.alive && n.married && isCompanion(n)) || null;
+  const relS = rel.find(n => n === sovereign || sameNpc(n, sovereign));
+  if (relS) {
+    if (relS.married && isCompanion(relS)) return c.alive ? c : null;
+    if (relS.kin === "Father") return rel.find(n => n.kin === "Mother" && n.alive) || null;
+    if (relS.kin === "Mother") return rel.find(n => n.kin === "Father" && n.alive) || null;
+  }
+  const spouse = anyBondKind(sovereign, "spouse")[0];
+  return spouse ? npcByNid(c, spouse.nid) : null;
+}
+
+// The single authority on a person's place in the empire: throne, household or office.
+// Returns { key, kind, title, cn } or null. Reads the empire state only (cheap).
+export function imperialPosition(c, person) {
+  if (!c || !person || !livingPerson(c, person)) return null;
+  if (personRank(c, person) === 7) return { key: "sovereign", kind: "throne", title: COURT_OFFICES.sovereign, cn: COURT_OFFICE_INFO.sovereign.cn };
+  const empire = c.world?.empire;
+  if (!empire) return null;
+  const hh = empire.household || {};
+  const is = key => keyIs(c, key, person);
+  const house = key => ({ key, kind: "household", title: householdTitle(key, person), cn: ROYAL_HOUSEHOLD[key].cn });
+  if ((hh.retired || []).some(is)) return house("retired");
+  if (is(hh.consort)) return house("consort");
+  if ((hh.dowagers || []).some(is)) return house((hh.parentsOfThrone || []).some(is) ? "dowager" : "dowagerConsort");
+  for (const office of Object.keys(COURT_OFFICES)) {
+    if (office !== "sovereign" && is(empire.offices?.[office]))
+      return { key: office, kind: COURT_OFFICE_INFO[office].kind, title: COURT_OFFICES[office], cn: COURT_OFFICE_INFO[office].cn };
+  }
+  if ((hh.children || []).some(is)) return house("prince");
+  return null;
+}
+function peerageTitle(p) {
+  const rank = p.nobilityRank || 0;
+  if (!rank) return null;
+  if (rank === 5 && (p.imperialBlood || p.geno?.imperialBlood)) return marriedIntoHouse(p) ? "Imperial Consort" : "Imperial Duke";
+  return D.NOBILITY_RANKS[rank]?.name || null;
+}
+// The one title resolver used by People, the Imperial Court, the Clan Hall, NPC
+// profiles and event text: empire position first, then a personal title (sect,
+// epithet), then peerage, then clan rank.
+export function resolveTitle(c, person) {
+  if (!person) return null;
+  const pos = imperialPosition(c, person);
+  if (pos) return pos.title;
+  if (person === c) {
+    const rank = c.nobility?.rank || 0;
+    return rank ? D.NOBILITY_RANKS[rank].name : null;
+  }
+  if (person.title && person.title !== person.imperialTitle && !isImperialTitle(person.title)) return person.title;
+  return peerageTitle(person) || (person.clanKey && person.clanRank >= 3 ? D.clanRankName(person.clanRank, person.sex) : null);
+}
+export const officeOf = (c, person) => imperialPosition(c, person)?.key || null;
+// Birth occupations such as "the Imperial Sovereign" describe a seat, not a trade:
+// they are hidden once the resolver says otherwise (or shows the seat itself).
+export function displayOccupation(c, person) {
+  const occ = person?.occupation;
+  if (!occ) return null;
+  if (/^the imperial (sovereign|consort)$/i.test(occ)) return null;
+  if (/\bimperial (sovereign|consort|prince|princess)\b/i.test(occ) && imperialPosition(c, person)) return null;
+  return occ;
+}
+
+// Cached title strings stay strictly derived from the empire state.
+function syncImperialPerson(c, p, capitalId) {
+  const managed = p.nid != null || p.imperialTitle != null;
+  const pos = imperialPosition(c, p);
+  const office = pos && Object.hasOwn(COURT_OFFICES, pos.key) ? pos.key : null;
+  if (pos) {
+    if (p.title !== pos.title) {
+      if (p.title && p.title !== p.imperialTitle && !isImperialTitle(p.title)) p.beforeTitle ??= p.title;
+      p.title = pos.title;
+    }
+    p.imperialTitle = pos.title;
+  } else if (managed && (p.imperialTitle != null || p.courtOffice)) {
+    if (p.title === p.imperialTitle || isImperialTitle(p.title)) {
+      const before = p.beforeTitle ?? (isImperialTitle(p.beforeCourt?.title) ? null : p.beforeCourt?.title);
+      p.title = before || peerageTitle(p);
+    }
+    delete p.imperialTitle;
+    delete p.beforeTitle;
+  }
+  if (office) {
+    if (!p.courtOffice) p.beforeCourt = { role: p.role, title: p.beforeTitle ?? null };
+    p.courtOffice = office;
+    p.role = "court";
+    if (capitalId != null) p.home = capitalId;
+  } else if (p.courtOffice && managed) {
+    delete p.courtOffice;
+    if (p.beforeCourt) {
+      if (p.role === "court") p.role = p.beforeCourt.role;
+      delete p.beforeCourt;
+    }
+  }
+}
+function syncImperialTitles(c, empire, capitalId) {
+  // Only people who hold, held or may hold a seat need their cached title checked.
+  const hh = empire.household || {};
+  const keys = new Set([...Object.values(empire.offices || {}), hh.consort, ...(hh.dowagers || []), ...(hh.retired || []), ...(hh.children || [])]
+    .filter(k => k != null && k !== "player"));
+  for (const k of [...keys]) if (typeof k === "number") { const p = findPerson(c, k); if (p?.familyId) keys.add(`fam:${p.familyId}`); }
+  const relevant = p => p && (p.nid != null || p.familyId) && (p.courtOffice || p.imperialTitle != null || p.nobilityRank === 7 ||
+    keys.has(p.nid) || (p.familyId && keys.has(`fam:${p.familyId}`)));
+  const seen = new Set();
+  for (const p of [...(c.relationships || []), ...(Array.isArray(c.world?.npcs) ? c.world.npcs : [])]) {
+    if (seen.has(p) || !relevant(p)) continue;
+    seen.add(p);
+    syncImperialPerson(c, p, capitalId);
+  }
+  // The player's own office is recorded on the seat, never as a borrowed NPC role.
+  const mine = Object.keys(COURT_OFFICES).find(o => o !== "sovereign" && empire.offices?.[o] === "player");
+  if (mine) c.courtOffice = mine;
+  else delete c.courtOffice;
+  if (c.beforeCourt) {
+    if (c.role === "court") c.role = c.beforeCourt.role;
+    delete c.beforeCourt;
+  }
+  if (Object.values(COURT_OFFICES).includes(c.title)) delete c.title;
+}
+
+/* ---------------- ministers: loyalty, competence, faction ---------------- */
+export function courtLoyalty(c, p) {
+  if (!p || p === c) return 100;
+  const relation = (c.relationships || []).find(n => n === p || sameNpc(n, p));
+  const bond = relation && c.nobility?.rank === 7 ? (relation.affinity || 0) / 4 : 0;
+  return clamp(Math.round((p.courtLoyalty ?? 50) + bond), 0, 100);
+}
+export function courtFaction(c, p) {
+  if (!p) return null;
+  if (isDynast(c, p) || (p !== c && isImperialKin(p) && personBlood(c, p))) return "kin";
+  if (personRank(c, p) >= 1) return "nobility";
+  if (p !== c && (["court", "scholar"].includes(effectiveRole(p)) || isMortalNpc(p))) return "scholars";
+  return "martial";
+}
+export function officeCompetence(c, office, p) {
+  const realm = p === c ? (c.realm || 0) : (p.realm || 0);
+  const age = Math.min(90, personAge(c, p));
+  const rank = personRank(c, p);
+  const honor = p === c ? 0.5 : tmpr(p)?.honor ?? 0.5;
+  const scholarly = p !== c && ["court", "scholar"].includes(effectiveRole(p)) ? 12 : 0;
+  const wins = p === c ? 0 : Math.min(20, p.deeds?.wins || 0);
+  const score = office === "chancellor" ? 15 + realm * 5 + age / 3 + rank * 3 + scholarly
+    : office === "marshal" ? 10 + realm * 8 + wins + (p.weaponType ? 6 : 0)
+    : office === "preceptor" ? realm * 10 + (p.methodKey ? 5 : 0)
+    : office === "censor" ? 15 + realm * 4 + honor * 35 + scholarly / 2
+    : 30 + realm * 5 + rank * 4;
+  return clamp(Math.round(score), 0, 100);
+}
+function ministerBar(c, office, p, empire) {
+  if (!livingPerson(c, p)) return "deceased";
+  if (personRank(c, p) === 7) return "the Sovereign";
+  const hh = empire?.household || {};
+  if (keyIs(c, hh.consort, p) || (hh.dowagers || []).some(k => keyIs(c, k, p))) return "a consort may not hold a ministry";
+  if ((hh.retired || []).some(k => keyIs(c, k, p))) return "an abdicated Sovereign";
+  if (personAge(c, p) < D.COURT_MIN_AGE) return `under ${D.COURT_MIN_AGE}`;
+  const need = COURT_OFFICE_INFO[office]?.minRealm || 0;
+  if ((p === c ? c.realm || 0 : p.realm || 0) < need) return `needs ${D.REALMS[need][0]} cultivation`;
+  if (p === c) return office === "preceptor" ? "" : "you cannot appoint yourself";
+  if (p.demonic) return "fallen to the demonic path";
+  if (p.sectKey && (p.sectRank || 0) >= 3) return "bound to lead their sect";
+  if (p.clanKey && p.clanRank === 4) return "heads a rival clan";
+  return "";
+}
+// Bars that unseat a sitting minister (others only stop a new appointment).
+const HARD_BARS = new Set(["deceased", "the Sovereign", "a consort may not hold a ministry", "an abdicated Sovereign"]);
+function courtHolderOffice(c, empire, p) {
+  return Object.keys(COURT_OFFICES).find(o => o !== "sovereign" && keyIs(c, empire.offices?.[o], p)) || null;
+}
+// Everyone who could be named to an office, with their qualifications.
+// Heir: the dynastic line only. Ministries: court officials, peers, notable
+// independent cultivators, and (for a reigning player) your own acquaintances.
+export function courtOfficeCandidates(c, office, opts = {}) {
+  if (!c?.world || !Object.hasOwn(COURT_OFFICES, office) || office === "sovereign") return [];
+  const empire = c.world.empire || ensureEmpire(c);
+  const sovereign = getSittingSovereign(c)?.person;
+  const describe = (p, extra = {}) => ({
+    person: p, key: imperialKey(c, p), name: p === c ? c.name : p.name,
+    loyalty: courtLoyalty(c, p), competence: officeCompetence(c, office, p), faction: courtFaction(c, p),
+    realm: p === c ? c.realm || 0 : p.realm || 0, power: Math.round(p === c ? 0 : p.power || npcPower(p)),
+    age: personAge(c, p), holds: courtHolderOffice(c, empire, p), ...extra,
+  });
+  if (office === "heir") {
+    const natural = imperialHeirCandidates(c, sovereign, { natural: true })[0]?.person;
+    return imperialHeirCandidates(c, sovereign).map(x => describe(x.person, {
+      eligible: true, reason: "", tier: x.tier, relation: x.relation, natural: x.person === natural, score: 100 - x.tier * 10,
+      current: keyIs(c, empire.offices?.heir, x.person),
+    }));
+  }
+  const world = Array.isArray(c.world.npcs) ? c.world.npcs : [];
+  const reigning = c.nobility?.rank === 7;
+  const pool = uniquePeople([
+    ...(reigning || opts.all ? (c.relationships || []).filter(n => n?.alive && (n.age ?? personAge(c, n)) >= D.COURT_MIN_AGE) : []),
+    ...world.filter(n => n?.alive && (n.role === "court" || (n.nobilityRank || 0) >= 1 ||
+      ((n.realm || 0) >= 4 && ["rogue", "recluse", "scholar"].includes(n.role)))),
+    ...(c.statePreceptor && office === "preceptor" ? [c] : []),
+  ]);
+  const current = imperialPersonByKey(c, empire.offices?.[office]);
+  const rows = pool.map(p => {
+    const reason = ministerBar(c, office, p, empire);
+    const row = describe(p, { eligible: !reason, reason });
+    row.score = Math.round(row.competence * 0.6 + row.loyalty * 0.4);
+    row.current = !!current && (p === current || sameNpc(p, current));
+    return row;
+  });
+  rows.sort((a, b) => (b.eligible - a.eligible) || (b.score - a.score));
+  if (opts.limit == null) return rows;
+  const top = rows.slice(0, opts.limit);
+  const held = rows.find(r => r.current);
+  if (held && !top.includes(held)) top.push(held);
+  return top;
+}
 
 export function endImperialReign(c, empire, fate) {
   const sitting = empire.sitting;
   if (!sitting) return;
   const { name, surname, title } = sitting;
   empire.pastSovereigns.push({ name, surname, title, years: empire.reignYears, fate, endAge: c.age });
+  // The reigning consort becomes a dowager; an abdicating Sovereign retires.
+  const hh = ensureHousehold(empire);
+  const consort = imperialPersonByKey(c, hh.consort);
+  if (consort && livingPerson(c, consort) && !hh.dowagers.some(k => keyIs(c, k, consort))) hh.dowagers.push(hh.consort);
+  hh.consort = null;
+  const former = imperialPersonByKey(c, sitting.id);
+  if (fate === "abdication" && former && livingPerson(c, former) && !hh.retired.includes(sitting.id)) hh.retired.push(sitting.id);
+  delete empire.heirDesignation;
   empire.sitting = null;
 }
 
@@ -1951,9 +2345,18 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   empire.pastSovereigns ??= [];
   empire.edicts ??= [];
   const offices = empire.offices ||= {};
+  const legacyHousehold = !empire.household;
+  const hh = ensureHousehold(empire);
+  const factions = empire.factions ||= {};
+  for (const key of Object.keys(COURT_FACTIONS)) factions[key] = clamp(Number.isFinite(factions[key]) ? factions[key] : 50, 0, 100);
 
   if (!Array.isArray(world.npcs)) ensurePopulation(c, rng);
   if (world._nid == null) ensureNids(world);
+  const everyone = () => uniquePeople([...(c.relationships || []), ...world.npcs]);
+  if (legacyHousehold) {
+    // Saves from before the household: recover retirees from their recorded title.
+    for (const p of everyone()) if (p?.alive && p.title === RETIRED_SOVEREIGN_TITLE && imperialKey(c, p) != null) hh.retired.push(imperialKey(c, p));
+  }
   const sovereign = getSittingSovereign(c);
   const ruler = sovereign?.person;
   if (ruler && !sovereign.isPlayer && !world.npcs.includes(ruler)) linkWorldNpc(c, ruler);
@@ -1971,49 +2374,266 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
     empire.sovereignCount++;
     empire.sitting = { id: rulerId, name: ruler.name, surname: surnameOf(ruler), title: COURT_OFFICES.sovereign };
   }
+  offices.sovereign = rulerId;
 
-  const people = new Map();
-  for (const npc of [...world.npcs, ...(c.relationships || [])]) {
-    if (npc?.nid != null) people.set(npc.nid, npc);
-  }
-  const available = [...people.values()].filter(n => n.alive && n !== ruler && n.courtOffice !== "sovereign"
-    && n.age >= D.COURT_MIN_AGE && (n.role === "court" || (n.nobilityRank >= 4 && !isImperialKin(n))));
-  const assigned = new Map();
-  for (const [office, title] of Object.entries(COURT_OFFICES)) {
-    const current = people.get(offices[office]);
-    const free = npc => npc?.alive && !assigned.has(npc) && npc !== ruler;
-    let holder;
-    if (office === "sovereign") holder = ruler;
-    else if (office === "heir" && c.alive && c.nobility.rank < 7 && !c.statePreceptor && hasSuccessionClaim(c)) holder = c;
-    else if (office === "preceptor" && c.alive && c.statePreceptor && !assigned.has(c)) holder = c;
-    else if (free(current)) holder = current;
-    else if (office === "heir") holder = available.find(n => free(n) && n.nobilityRank === 6) || available.find(free);
-    else holder = available.find(free);
-    if (!holder && office !== "sovereign" && capital) {
-      holder = makeWorldNpc(rng, { role: "court", home: capital.id, realm: 3, age: 30 });
-      linkWorldNpc(c, holder);
-      people.set(holder.nid, holder);
-    }
-    offices[office] = holder === c ? "player" : holder?.nid ?? null;
-    if (!holder) continue;
-    assigned.set(holder, office);
-    if (!holder.courtOffice) {
-      holder.beforeCourt = { role: holder.role, title: holder.title };
-    }
-    holder.courtOffice = office;
-    Object.assign(holder, { role: "court", title, home: capital?.id ?? holder.home });
-  }
-  for (const person of [c, ...people.values()]) {
-    if (!person.courtOffice || assigned.has(person)) continue;
-    delete person.courtOffice;
-    if (person.beforeCourt) {
-      if (person.role === "court") person.role = person.beforeCourt.role;
-      if (Object.values(COURT_OFFICES).includes(person.title)) person.title = person.beforeCourt.title;
-      delete person.beforeCourt;
+  // ---- the royal household ----
+  const consort = ruler ? sovereignConsortOf(c, ruler) : null;
+  hh.consort = consort ? imperialKey(c, consort) : null;
+  if (legacyHousehold) {
+    for (const p of everyone()) {
+      if (!p?.alive || p === consort || !["Empress Consort", "Prince Consort"].includes(p.title)) continue;
+      const key = imperialKey(c, p);
+      if (key != null) hh.dowagers.push(key);
     }
   }
+  const stillHere = key => { const p = imperialPersonByKey(c, key); return livingPerson(c, p) && !keyIs(c, rulerId, p); };
+  hh.retired = [...new Set(hh.retired)].filter(stillHere);
+  hh.dowagers = [...new Set(hh.dowagers)].filter(k => stillHere(k) && !keyIs(c, hh.consort, imperialPersonByKey(c, k)));
+
+  // ---- the Heir: from the house only, by priority, or as the Sovereign designates ----
+  let heir = null;
+  const g = ruler ? imperialKinGraph(c, [ruler]) : null;
+  if (ruler) {
+    const line = imperialHeirCandidates(c, ruler, { graph: g });
+    const designated = empire.heirDesignation;
+    if (designated === "vacant") heir = null;
+    else if (designated != null && line.some(x => keyIs(c, designated, x.person))) heir = line.find(x => keyIs(c, designated, x.person)).person;
+    else {
+      if (designated != null) delete empire.heirDesignation;
+      heir = line[0]?.person || null;
+    }
+  } else if (c.alive && (c.nobility?.rank || 0) < 7 && !c.statePreceptor && (hasPlayerClaim(c) || offices.heir === "player")) {
+    heir = c;                                          // the claimant to a vacant throne
+  }
+  offices.heir = heir ? imperialKey(c, heir) : null;
+  if (heir && offices.heir == null) { linkWorldNpc(c, heir); offices.heir = heir.nid; }
+  hh.children = g ? g.childrenOf(ruler).filter(p => livingPerson(c, p)).map(p => imperialKey(c, p)).filter(k => k != null) : [];
+  hh.parentsOfThrone = g ? [ruler, heir].filter(Boolean).flatMap(p => g.parentsOf(p)).map(p => imperialKey(c, p)).filter(k => k != null) : [];
+
+  // ---- the ministries ----
+  const taken = [ruler, heir].filter(Boolean);
+  const isTaken = p => taken.some(t => t === p || (t !== c && p !== c && sameNpc(t, p)));
+  for (const office of MINISTRY_OFFICES) {
+    let holder = null;
+    if (office === "preceptor" && c.alive && c.statePreceptor && !isTaken(c)) holder = c;
+    else {
+      const current = imperialPersonByKey(c, offices[office]);
+      if (current && current !== c && !isTaken(current) && !HARD_BARS.has(ministerBar(c, office, current, empire))) holder = current;
+    }
+    // A reigning player governs their own vacancies; NPC courts fill theirs at once.
+    const fill = !holder && (!sovereign?.isPlayer || offices[office] === undefined);
+    if (fill) {
+      const best = courtOfficeCandidates(c, office).find(x => x.eligible && !isTaken(x.person) && x.person !== c &&
+        (x.person.role === "court" || ((x.person.nobilityRank || 0) >= 4 && !isImperialKin(x.person))));
+      holder = best?.person || null;
+      if (!holder && capital) {
+        holder = makeWorldNpc(rng, { role: "court", home: capital.id, realm: Math.max(3, COURT_OFFICE_INFO[office].minRealm), age: 30 });
+        linkWorldNpc(c, holder);
+      }
+    }
+    offices[office] = holder ? imperialKey(c, holder) : null;
+    if (holder) taken.push(holder);
+  }
+  syncImperialTitles(c, empire, capital?.id ?? null);
   syncImperialClan(c, sovereign);
   return empire;
+}
+
+/* ------------------ appointment, dismissal, designation ------------------ */
+function shiftFaction(empire, faction, amount) {
+  if (!faction || !empire.factions) return;
+  empire.factions[faction] = clamp((empire.factions[faction] ?? 50) + amount, 0, 100);
+}
+function sovereignMandate(c, actor, amount) {
+  if (!amount) return;
+  if (actor === c) c.nobility.mandate = clamp((c.nobility.mandate || 0) + amount, 0, 100);
+  else if (actor) actor.mandate = clamp((actor.mandate || 0) + amount, 0, 100);
+}
+function bruise(c, p, loyalty, affinity) {
+  if (!p || p === c) return;
+  p.courtLoyalty = clamp((p.courtLoyalty ?? 50) + loyalty, 0, 100);
+  const relation = (c.relationships || []).find(n => n === p || sameNpc(n, p));
+  if (relation && affinity) relation.affinity = clamp((relation.affinity || 0) + affinity, -100, 100);
+}
+// What a change of officeholder will cost or win: { stability, mandate, notes, incumbent }.
+export function appointmentConsequences(c, office, person) {
+  const empire = c.world?.empire;
+  const out = { stability: 0, mandate: 0, notes: [], personNotes: [], incumbent: null };
+  if (!empire || !Object.hasOwn(COURT_OFFICES, office)) return out;
+  const incumbent = imperialPersonByKey(c, empire.offices?.[office]);
+  if (incumbent && livingPerson(c, incumbent) && !(person && (incumbent === person || (incumbent !== c && person !== c && sameNpc(incumbent, person))))) {
+    out.incumbent = incumbent;
+    const comp = office === "heir" ? 40 : officeCompetence(c, office, incumbent);
+    out.stability -= 2 + Math.round(comp / 25);
+    const f = courtFaction(c, incumbent);
+    out.notes.push(`${incumbent.name} is removed (−loyalty, −affinity; the ${COURT_FACTIONS[f]?.name || "court"} faction is displeased)`);
+    if (courtLoyalty(c, incumbent) >= 70) { out.mandate -= 3; out.notes.push("casting off a loyal servant costs mandate"); }
+  }
+  if (!person) {
+    out.notes.push(`the seat of ${COURT_OFFICES[office]} stands vacant (−stability each year it stays empty)`);
+    if (office === "heir") { out.stability -= 6; out.mandate -= 5; out.notes.push("leaving the succession open unsettles the realm"); }
+    return out;
+  }
+  if (office === "heir") {
+    const natural = imperialHeirCandidates(c, getSittingSovereign(c)?.person, { natural: true })[0]?.person;
+    if (natural && natural !== person && !(natural !== c && person !== c && sameNpc(natural, person))) {
+      out.stability -= 6; out.mandate -= 5;
+      out.personNotes.push(`passing over ${natural === c ? "you" : natural.name}, first in the line of succession, angers the Imperial Kin`);
+    }
+  } else {
+    const comp = officeCompetence(c, office, person);
+    if (comp < 35) { out.stability -= 3; out.personNotes.push("an unqualified appointment draws murmurs at court"); }
+    const holds = courtHolderOffice(c, empire, person);
+    if (holds && holds !== office) out.personNotes.push(`${person.name} leaves the post of ${COURT_OFFICES[holds]}`);
+  }
+  out.personNotes.push(`${person === c ? "you" : person.name} gains loyalty; the ${COURT_FACTIONS[courtFaction(c, person)]?.name || "court"} faction is pleased`);
+  out.notes.push(...out.personNotes);
+  return out;
+}
+function applyCourtChange(c, empire, office, person, actor) {
+  const cons = appointmentConsequences(c, office, person);
+  if (cons.incumbent) {
+    bruise(c, cons.incumbent, -30, -15);
+    shiftFaction(empire, courtFaction(c, cons.incumbent), -10);
+  }
+  if (office === "heir" && person && cons.stability < -(cons.incumbent ? 2 : 0)) {
+    const natural = imperialHeirCandidates(c, getSittingSovereign(c)?.person, { natural: true })[0]?.person;
+    if (natural && natural !== person) bruise(c, natural, -25, -20);
+    shiftFaction(empire, "kin", -10);
+  }
+  if (person) {
+    bruise(c, person, 15, 8);
+    shiftFaction(empire, courtFaction(c, person), 5);
+  }
+  empire.stability = clamp((empire.stability ?? 70) + cons.stability, 0, 100);
+  sovereignMandate(c, actor, cons.mandate);
+  return cons;
+}
+// Name someone to an office. The reigning player acts by default; an NPC Sovereign
+// passes itself as opts.actor and follows the same eligibility rules.
+export function appointCourtOffice(c, office, target, opts = {}) {
+  return withNameGuard(c, () => appointCourtOfficeUnguarded(c, office, target, opts));
+}
+function appointCourtOfficeUnguarded(c, office, target, opts) {
+  if (!Object.hasOwn(COURT_OFFICES, office) || office === "sovereign") return celestialResult(false, "That seat is not filled by appointment.");
+  const actor = opts.actor || c;
+  if (actor === c) {
+    if (!c.alive || ensureNobility(c).rank !== 7) return celestialResult(false, "Only the sitting Sovereign may appoint the officers of state.");
+    if ((c.age || 0) < D.COURT_MIN_AGE) return celestialResult(false, `Your regents govern appointments until you are ${D.COURT_MIN_AGE}.`);
+  }
+  const empire = ensureEmpire(c);
+  if (!empire) return celestialResult(false, "There is no Imperial Court here.");
+  empire.lastAppointment ||= {};
+  if (actor === c && empire.lastAppointment[office] === c.age) return celestialResult(false, `You have already reshaped the office of ${COURT_OFFICES[office]} this year.`);
+  const row = courtOfficeCandidates(c, office, { all: true })
+    .find(x => x.person === target || (target && x.person !== c && target !== c && sameNpc(x.person, target)));
+  if (!row) return celestialResult(false, office === "heir"
+    ? `${target?.name || "They"} cannot be named Heir: only members of the reigning house are in the line of succession.`
+    : `${target?.name || "They"} cannot serve as ${COURT_OFFICES[office]}.`);
+  if (!row.eligible) return celestialResult(false, `${row.name} cannot serve as ${COURT_OFFICES[office]}: ${row.reason}.`);
+  if (row.current || keyIs(c, empire.offices[office], row.person)) return celestialResult(false, `${row.name} already holds that office.`);
+  const person = row.person;
+  if (imperialKey(c, person) == null) linkWorldNpc(c, person);
+  const cons = applyCourtChange(c, empire, office, person, actor);
+  const vacated = courtHolderOffice(c, empire, person);
+  if (vacated && vacated !== office) empire.offices[vacated] = null;
+  empire.offices[office] = imperialKey(c, person);
+  if (office === "heir") empire.heirDesignation = empire.offices.heir;
+  if (actor === c) empire.lastAppointment[office] = c.age;
+  ensureEmpire(c);
+  const text = `${actor === c ? "By your seal" : `By ${actor.name}'s seal`}, ${row.name} is named ${COURT_OFFICES[office]} (${COURT_OFFICE_INFO[office].cn}).`;
+  if (c.world) appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  const tail = [cons.stability ? `${cons.stability > 0 ? "+" : ""}${cons.stability} stability` : "", cons.mandate ? `${cons.mandate} mandate` : ""].filter(Boolean).join(", ");
+  return celestialResult(true, `${text}${tail ? ` (${tail})` : ""}`, { office, stability: cons.stability, mandate: cons.mandate, notes: cons.notes });
+}
+export function dismissCourtOffice(c, office, opts = {}) {
+  if (!Object.hasOwn(COURT_OFFICES, office) || office === "sovereign") return celestialResult(false, "That seat cannot be vacated by decree.");
+  const actor = opts.actor || c;
+  if (actor === c && (!c.alive || ensureNobility(c).rank !== 7)) return celestialResult(false, "Only the sitting Sovereign may dismiss the officers of state.");
+  const empire = ensureEmpire(c);
+  if (!empire) return celestialResult(false, "There is no Imperial Court here.");
+  empire.lastAppointment ||= {};
+  if (actor === c && empire.lastAppointment[office] === c.age) return celestialResult(false, `You have already reshaped the office of ${COURT_OFFICES[office]} this year.`);
+  const holder = imperialPersonByKey(c, empire.offices[office]);
+  if (!holder) return celestialResult(false, `The office of ${COURT_OFFICES[office]} is already vacant.`);
+  const cons = applyCourtChange(c, empire, office, null, actor);
+  empire.offices[office] = null;
+  if (office === "heir") empire.heirDesignation = "vacant";
+  if (actor === c) empire.lastAppointment[office] = c.age;
+  ensureEmpire(c);
+  const text = `${holder.name} is dismissed as ${COURT_OFFICES[office]}; the seat stands vacant.`;
+  if (c.world) appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+  return celestialResult(true, `${text} (${cons.stability} stability${cons.mandate ? `, ${cons.mandate} mandate` : ""})`, { office, stability: cons.stability, mandate: cons.mandate });
+}
+// Restore the customary line of succession after a designation or a vacancy.
+export function restoreNaturalSuccession(c) {
+  if (!c.alive || ensureNobility(c).rank !== 7) return celestialResult(false, "Only the sitting Sovereign may settle the succession.");
+  const empire = ensureEmpire(c);
+  delete empire.heirDesignation;
+  ensureEmpire(c);
+  const heir = imperialPersonByKey(c, empire.offices.heir);
+  return celestialResult(true, heir ? `The succession returns to custom: ${heir.name} is Imperial Heir.` : "No member of the house stands in the line of succession.");
+}
+
+// Place a successor on the throne (the departed's reign must already be closed).
+function crownSuccessor(c, person, capital) {
+  if (person === c) return;
+  if (person.nid == null) linkWorldNpc(c, person);
+  Object.assign(person, { nobilityRank: 7, imperialBlood: true, home: capital?.id ?? person.home, mandate: Math.max(person.mandate || 0, 70) });
+  if (person.geno) person.geno.imperialBlood = true;
+  if (c.world.imperialSurname && surnameOf(person) !== c.world.imperialSurname) setNpcSurname(person, c.world.imperialSurname);
+  c.world.throneVacant = false;
+}
+// The player hands the throne to the designated Heir and retires.
+export function abdicateThrone(c) {
+  return withNameGuard(c, () => {
+    if (!c.alive || ensureNobility(c).rank !== 7) return celestialResult(false, "Only the sitting Sovereign may abdicate.");
+    const empire = ensureEmpire(c);
+    const heir = imperialPersonByKey(c, empire?.offices.heir);
+    if (!heir || heir === c || !livingPerson(c, heir)) return celestialResult(false, "There is no Imperial Heir to receive the throne. Designate one first.");
+    endImperialReign(c, empire, "abdication");
+    c.nobility.rank = 6;
+    crownSuccessor(c, heir, getImperialCapital(c));
+    syncFamilyTree(c);
+    ensureEmpire(c);
+    const text = `${c.name} abdicates the Dragon Throne in favour of ${heir.name} and retires as ${RETIRED_SOVEREIGN_TITLE}.`;
+    appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+    return celestialResult(true, `✦ ${text}`);
+  });
+}
+// An aged NPC Sovereign may yield the throne to an NPC Heir and retire.
+export function npcSovereignAbdicates(c) {
+  return withNameGuard(c, () => {
+    const sovereign = getSittingSovereign(c);
+    if (!sovereign || sovereign.isPlayer) return null;
+    const empire = ensureEmpire(c);
+    const heir = imperialPersonByKey(c, empire.offices.heir);
+    if (!heir || heir === c || !livingPerson(c, heir)) return null;
+    const former = sovereign.person;
+    endImperialReign(c, empire, "abdication");
+    former.nobilityRank = 6;
+    former.mandate = 0;
+    crownSuccessor(c, heir, getImperialCapital(c));
+    syncFamilyTree(c);
+    ensureEmpire(c);
+    const text = `${former.name} abdicates the Dragon Throne; ${heir.name} ascends and ${former.name} retires as ${RETIRED_SOVEREIGN_TITLE}.`;
+    appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
+    return text;
+  });
+}
+// An NPC Sovereign governs by the same rules: disloyal ministers are replaced.
+function tickNpcCourtAdministration(c, empire, rng) {
+  const ruler = getSittingSovereign(c)?.person;
+  if (!ruler) return;
+  for (const office of MINISTRY_OFFICES) {
+    const holder = imperialPersonByKey(c, empire.offices[office]);
+    if (!holder || holder === c || courtLoyalty(c, holder) >= 20 || rng.random() >= 0.3) continue;
+    const best = courtOfficeCandidates(c, office).find(x => x.eligible && !x.holds && x.person !== c);
+    if (best) appointCourtOffice(c, office, best.person, { actor: ruler });
+  }
+  const heir = imperialPersonByKey(c, empire.offices.heir);
+  if (heir && heir !== c && (heir.age || 0) >= 20 && ruler.maxAge && ruler.age >= ruler.maxAge * 0.85 && rng.random() < 0.12)
+    npcSovereignAbdicates(c);
 }
 
 export function tickEmpire(c, rng) {
@@ -2021,10 +2641,20 @@ export function tickEmpire(c, rng) {
   const capital = getImperialCapital(c);
   if (!empire || !capital) return;
   if (empire.sitting) empire.reignYears++;
+  const playerReigns = c.nobility?.rank === 7;
+  // Empty seats and angry factions weigh on the realm.
+  const vacancies = playerReigns ? MINISTRY_OFFICES.filter(o => empire.offices[o] == null).length + (empire.offices.heir == null ? 1 : 0) : 0;
+  const angry = Object.values(empire.factions || {}).filter(v => v < 25).length;
+  for (const key of Object.keys(empire.factions || {})) empire.factions[key] += Math.sign(50 - empire.factions[key]) * Math.min(2, Math.abs(50 - empire.factions[key]));
+  for (const office of MINISTRY_OFFICES) {
+    const holder = imperialPersonByKey(c, empire.offices[office]);
+    if (holder && holder !== c && holder.courtLoyalty != null) holder.courtLoyalty += Math.sign(50 - holder.courtLoyalty);
+  }
   const pressure = Math.floor((capital.unrest || 0) / 20)
-    + sectWarsActive(c).length + activeCalamities(c).length;
+    + sectWarsActive(c).length + activeCalamities(c).length + vacancies + angry;
   empire.stability = clamp(empire.stability + 2 - pressure, 0, 100);
   empire.treasury += Math.round(3 * (capital.prosperity ?? 50) * (0.5 + empire.stability / 100));
+  if (!playerReigns && empire.sitting) tickNpcCourtAdministration(c, empire, rng || new RNG(hashStr(`court-year|${c.name}|${c.age}`)));
 }
 
 export function imperialTreasuryAction(c, mode) {
@@ -2061,6 +2691,7 @@ export function applyImperialBirthKin(c, npc) {
     Object.assign(npc, { title: "Imperial Sovereign", nobilityRank: 7, courtFavor: 110, mandate: 70 });
   } else {
     if (heir && npc.kin === "Mother") npc.maidenSurname ||= D.SURNAMES.find(name => name !== c.world.imperialSurname);
+    if (npc.kin === "Mother") npc.marriedIn = true;     // a consort of the house, not of its blood line
     npc.nobilityRank = heir && npc.kin === "Mother" ? 6 : 5;
     npc.title = npc.kin === "Mother" ? (heir ? "Empress Consort" : "Imperial Consort") : "Imperial Duke";
   }
@@ -2390,10 +3021,14 @@ function tickNpcCourt(npc, throneOccupied, regentOccupied, imperialSurname, reco
   npc.nobilityRank = next.rank;
   if (!inherited) npc.courtFavor -= next.rank === 7 ? 60 : next.favorCost;
   if (next.rank >= 6) {
-    npc.imperialBlood = true;
-    if (npc.geno) npc.geno.imperialBlood = true;
     npc.title = next.name;
-    setNpcSurname(npc, imperialSurname);
+    // A Prince-Regent's title confers no blood: only the throne itself (or birth)
+    // joins someone to the reigning house and its line of succession.
+    if (next.rank === 7 || npc.imperialBlood || npc.geno?.imperialBlood) {
+      npc.imperialBlood = true;
+      if (npc.geno) npc.geno.imperialBlood = true;
+      setNpcSurname(npc, imperialSurname);
+    }
   }
   if (next.rank >= 5) record("court", `${npc.name} ascended to ${next.name} (${next.rank === 7 ? "皇帝" : next.cn}).`, "nobility");
   return true;
@@ -6349,38 +6984,57 @@ export function issueImperialDecree(c, key) {
   return celestialResult(true, text, { decree: dec.key });
 }
 function hasSuccessionClaim(c) {
-  return c.nobility?.rank === 6 || ["imperial_heir", "royal"].includes(c.backgroundKey);
+  return c.nobility?.rank === 6 || ["imperial_heir", "royal"].includes(c.backgroundKey) || c.world?.empire?.offices?.heir === "player";
 }
 
 export function resolveImperialSuccession(c, departed, rng = new RNG()) {
   return withNameGuard(c, () => resolveImperialSuccessionUnguarded(c, departed, rng));
 }
+// A Sovereign has died: the designated Heir (else the first in the dynastic line,
+// read against the departed) succeeds. With no one of the house left, the realm
+// falls into a succession crisis: a claimant player is called, or the mightiest
+// peer seizes the throne and founds a new dynasty. Never an unrelated official.
 function resolveImperialSuccessionUnguarded(c, departed, rng = new RNG()) {
   if (departed?.alive || departed?.nobilityRank !== 7 || c.nobility?.rank === 7) return null;
   const world = c.world;
   if (!world || world.throneVacant || normalizeSovereign(c, Object.getOwnPropertyDescriptor(world, "npcs")?.value)) return null;
-  if (world.empire?.sitting && world.empire.sitting.id === departed.nid) endImperialReign(c, world.empire, "death");
+  const empire = world.empire;
+  // Only an explicit designation overrides the customary line read against the departed.
+  const designatedKey = empire?.heirDesignation != null && empire.heirDesignation !== "vacant" ? empire.heirDesignation : null;
+  if (empire?.sitting && keyIs(c, empire.sitting.id, departed)) endImperialReign(c, empire, "death");
   // Reserve the seat before reading a lazily generated population.
   world.throneVacant = true;
   ensurePopulation(c, rng);
   const capital = getImperialCapital(c);
+  const line = imperialHeirCandidates(c, departed, { natural: true });
+  const designated = imperialPersonByKey(c, designatedKey);
+  const heir = (designated && line.find(x => x.person === designated || (designated !== c && x.person !== c && sameNpc(x.person, designated)))?.person)
+    || line[0]?.person || null;
   let text;
-  if (c.alive && hasSuccessionClaim(c)) {
+  if (heir === c) {
     text = `${departed.name} has left the Dragon Throne vacant. The Imperial Court calls you to claim the succession.`;
-  } else {
-    let successor = imperialPeers(c).find(n => n.imperialBlood || n.geno?.imperialBlood);
-    if (!successor) {
-      successor = makeWorldNpc(rng, { role: "court", realm: 6, home: capital?.id, age: 30 });
-      ensureNids(world);
-      successor.nid = world._nid++;
-      world.npcs.push(successor);
-    }
-    Object.assign(successor, { nobilityRank: 7, title: "Imperial Sovereign", imperialBlood: true, home: capital?.id, mandate: 70 });
-    if (successor.geno) successor.geno.imperialBlood = true;
-    setNpcSurname(successor, world.imperialSurname);
-    world.throneVacant = false;
+  } else if (heir) {
+    crownSuccessor(c, heir, capital);
     syncFamilyTree(c);
-    text = `${successor.name} succeeds ${departed.name} upon the Dragon Throne.`;
+    text = `${heir.name} succeeds ${departed.name} upon the Dragon Throne.`;
+  } else if (c.alive && hasSuccessionClaim(c)) {
+    text = `${departed.name} has left the Dragon Throne vacant with no heir of the blood. In the succession crisis, the Imperial Court calls you to claim the succession.`;
+  } else {
+    // Succession crisis: the house is extinct; the mightiest peer founds a new dynasty.
+    const pop = world.npcs.filter(n => n?.alive && n !== departed && !isMortalNpc(n) && (n.nobilityRank || 0) >= 3 && !n.demonic);
+    let founder = pop.sort((a, b) => (b.nobilityRank || 0) - (a.nobilityRank || 0) || (b.power || npcPower(b)) - (a.power || npcPower(a)))[0];
+    if (!founder) {
+      founder = makeWorldNpc(rng, { role: "court", realm: 6, home: capital?.id, age: 30 });
+      linkWorldNpc(c, founder);
+    }
+    const surname = surnameOf(founder);
+    founder.surname = surname;
+    const fallen = world.dynastyName;
+    world.imperialSurname = surname;
+    world.dynastyName = `Imperial House of ${surname}`;
+    crownSuccessor(c, founder, capital);
+    syncFamilyTree(c);
+    text = `${departed.name} leaves no heir of the blood, ending the ${fallen || "old dynasty"}. In the succession crisis ${founder.name} seizes the Dragon Throne and founds the ${world.dynastyName}.`;
   }
   ensureEmpire(c, rng);
   appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text });
@@ -6394,7 +7048,9 @@ export function dragonThroneStatus(c) {
   const age = succession ? 16 : D.NOBILITY_RANKS[7].minAge;
   const favor = succession ? 40 : 80;
   const mandate = succession ? 50 : n.imperialBlood ? 70 : 95;
+  const abdicated = (c.world?.empire?.household?.retired || []).includes("player");
   const reqs = [
+    ...(abdicated ? [{ label: "an abdicated Sovereign may not reclaim the throne", ok: false }] : []),
     { label: succession ? "right of succession" : "Prince-Regent rank", ok: succession || n.rank >= 6 },
     { label: `${D.REALMS[realm][0]} cultivation`, ok: (c.realm || 0) >= realm },
     { label: `age ${age}`, ok: (c.age || 0) >= age },
@@ -6413,11 +7069,12 @@ export function claimDragonThrone(c) {
   const former = getSittingSovereign(c)?.person;
   const surname = surnameOf(c);
   if (former) {
-    const abdicates = isImperialKin(former) && surnameOf(former) === surname;
+    // The designated Heir or a kinsman of the house receives an abdication; anyone
+    // else takes the throne by usurpation. The resolver retitles both.
+    const abdicates = (isImperialKin(former) && surnameOf(former) === surname) || empire?.offices?.heir === "player";
     if (empire) endImperialReign(c, empire, abdicates ? "abdication" : "usurpation");
     former.nobilityRank = 6;
-    former.title = isImperialKin(former) && surnameOf(former) === surname
-      ? "Grand Retired Sovereign (太上皇)" : D.NOBILITY_RANKS[6].name;
+    former.title = abdicates ? RETIRED_SOVEREIGN_TITLE : D.NOBILITY_RANKS[6].name;
     former.mandate = 0;
     appendAnnal(c, { y: c.age, kind: "court", glyph: "nobility", text: `${former.name} yielded the Dragon Throne to ${c.name}.` });
   }

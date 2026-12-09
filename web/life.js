@@ -608,7 +608,27 @@ export function succeedAsHeir(old, child, rng) {
       E.linkWorldNpc(c, ruler);
       c.world.empire.sitting.id = ruler.nid;
     } else if (c.world.empire.sitting?.id === "player") {
-      E.endImperialReign(old, c.world.empire, "abdication");
+      E.endImperialReign(old, c.world.empire, old.alive ? "abdication" : "death");
+    }
+    // The household is keyed to the old line's records: rebuild it for the heir.
+    // A widowed consort of the departed Sovereign is the heir's parent, now Dowager.
+    const oldHousehold = empire.household || {};
+    const household = c.world.empire.household = { consort: null, dowagers: [], retired: [], children: [], parentsOfThrone: [] };
+    delete c.world.empire.heirDesignation;
+    // Living retirees and dowagers who carry into the heir's family keep their standing.
+    const carry = (keys, into) => {
+      for (const key of keys || []) {
+        const person = E.imperialPersonByKey(old, key);
+        const kin = person?.familyId && c.relationships.find(n => n.alive && n.familyId === person.familyId);
+        if (kin) into.push(`fam:${kin.familyId}`);
+      }
+    };
+    carry(oldHousehold.retired, household.retired);
+    carry(oldHousehold.dowagers, household.dowagers);
+    if (old.nobility?.rank === 7) {
+      const widow = c.relationships.find(n => n.alive && ["Mother", "Father"].includes(n.kin) && n.familyId !== old.familyId);
+      const key = widow && E.imperialKey(c, widow);
+      if (key != null) c.world.empire.household.dowagers.push(key);
     }
     E.ensureEmpire(c);
   }

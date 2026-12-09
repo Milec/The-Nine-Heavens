@@ -5617,6 +5617,7 @@ function testImperialClanIdentity() {
   r.age = 20;
   r.backgroundKey = "noble";                                     // no longer holds a claim of their own
   r.nobility.rank = 5;
+  r.statePreceptor = { locId: E.getImperialCapital(r).id };     // a child of the throne stays in the line unless they serve as Preceptor
   const rf = fatherOf(r);
   rf.alive = false;
   E.resolveImperialSuccession(r, rf, rng);
