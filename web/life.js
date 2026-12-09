@@ -352,7 +352,11 @@ function meetPerson(c, rng, role, opts = {}) {
     const hint = role === "master" ? Math.min(top, r + rng.randint(1, 2))
       : role === "disciple" ? Math.max(0, r - rng.randint(2, 4))
       : Math.max(0, Math.min(top, r + rng.randint(-1, 1)));
-    E.ensureNpcProfile(n, rng, { realm: opts.realm != null ? opts.realm : hint, power: opts.power });
+    // A child's new friends and rivals are other children, not grown strangers.
+    let age = opts.age;
+    if (age == null && (role === "friend" || role === "rival") && (c.age || 0) < D.COMING_OF_AGE)
+      age = clampN((c.age || 0) + rng.randint(-2, 2), D.AWAKENING_AGE - 1, D.COMING_OF_AGE - 1);
+    E.ensureNpcProfile(n, rng, { realm: opts.realm != null ? opts.realm : hint, power: opts.power, age });
   }
   // Everyone you meet hails from somewhere — kin share your home; others, the
   // place you met them. Lets the world feel peopled by locals.
@@ -533,7 +537,7 @@ export function succeedAsHeir(old, child, rng) {
   // is simulated, so the heir has truly been circulating them since childhood.
   {
     const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : []), child?.methodKey].filter(Boolean);
-    E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod);   // the method you imparted to them is the one they breathe
+    E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod, [old, child].filter(Boolean));   // the method you imparted to them is the one they breathe
   }
   // The heir has cultivated since their own childhood — simulate that youth so
   // they begin at a realm befitting their age and talent (no tribulation risk).
@@ -1020,6 +1024,8 @@ export function ageUp(c, rng) {
   // Milestone: the spiritual-root awakening.
   if (!c.awakened && c.age >= D.AWAKENING_AGE) events.push(awakeningInstance(c, A));
 
+  // A senior who knows you well may offer formal discipleship (answered on a choice card).
+  E.tickDiscipleOffers(c, rng);
   // Random life events.
   for (const ev of rollYearEvents(c, rng, A)) {
     if (ev.id === "grandchild") recordGrandchild(c, rng);
@@ -1276,7 +1282,7 @@ export function masterMethodFor(c, npc) {
   const owned = new Set(c.cultivationMethods || []);
   const maxTier = Math.max(1, Math.min(4, 1 + Math.floor((npc.realm || 0) / 2)));
   const pool = D.CULTIVATION_METHODS.filter(m => !owned.has(m.key) && m.tier <= maxTier && (c.realm || 0) >= m.minRealm
-    && (!m.sectKey || m.sectKey === npc.sectKey) && E.methodCompatibility(c, m.key).usable);
+    && (!m.sectKey || m.sectKey === npc.sectKey) && E.methodAlignmentOk(c, m.key, [npc]) && E.methodCompatibility(c, m.key).usable);
   if (!pool.length) return null;
   return pool.sort((a, b) => E.methodEffectiveMult(c, b.key) - E.methodEffectiveMult(c, a.key))[0].key;
 }
@@ -1661,7 +1667,11 @@ function rawRelationActions(c, npc) {
     acts.push({ id: "guidance", label: "Train under their instruction 家传指点" });
   if (familyKinClass(npc)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (role === "rival" || role === "friend") acts.push({ id: "spar", label: "Spar" });
-  if ((role === "rival" || role === "friend") && !courtshipBlock(c, npc))
+  // Friend, mentor, sworn sibling and formal master are distinct bonds.
+  if (role === "friend" && npc.mentor) acts.push({ id: "mguidance", label: "Seek their guidance (mentor)" });
+  if ((role === "friend" || role === "rival") && E.discipleshipFit(c, npc).ok) acts.push({ id: "askdisciple", label: "Ask to become their disciple 拜师" });
+  if (role === "friend" && !npc.sworn && (npc.affinity || 0) >= 70 && !BLOOD_KIN.test(npc.kin || "")) acts.push({ id: "swear", label: "Swear brotherhood / sisterhood 结拜" });
+  if ((role === "rival" || role === "friend") && !npc.sworn && !courtshipBlock(c, npc))
     acts.push({ id: "court", label: "Confess feelings & court 倾心相求" });
   if (role === "companion") {
     if (!npc.married) {
@@ -1902,6 +1912,13 @@ export function doRelationAction(c, npc, action, rng) {
       adj(2);
       if (rng.random() < 0.5) { cap(c, "comprehension", 1); return [`${npc.name} shares hard-won cultivation wisdom.`]; }
       return [`${npc.name} tells old stories of the family's cultivators.`];
+    }
+    case "askdisciple": return E.requestDiscipleship(c, npc, rng);
+    case "swear": {
+      if (npc.sworn) return [`You and ${npc.name} are already sworn kin.`];
+      npc.sworn = true; adj(10); happy(5);
+      note(c, `Swore brotherhood with ${npc.name}.`);
+      return [`Before heaven and earth you and ${npc.name} light incense and swear to be kin in all but blood. Your friend is now your Sworn Sibling.`];
     }
     // ---- with your master ----
     case "seekteaching": {
@@ -2164,10 +2181,12 @@ export function acquaintDenizen(c, npc, rng) {
   if (rng.random() >= chance)
     return [`${npc.name} hears you out with cool courtesy, but no rapport takes. Raise your renown and seek them again another year.`];
 
-  let role = "friend", aff = 16 + Math.floor(pull / 8), line;
-  if (gap >= 3 && c.reputation >= 25 && !E.findNpc(c, "master") && rng.random() < 0.55) {
-    role = "master"; aff = 30;
-    line = `✦ ${npc.name} sees rare promise in you and offers to take you in hand — you have found a Master!`;
+  // An acquaintance is a friend (or a rival) — never a master by accident. A far
+  // mightier senior taken with you may instead OFFER discipleship, which you
+  // accept or decline on the coming year's choice card.
+  let role = "friend", aff = 16 + Math.floor(pull / 8), line, offer = false;
+  if (gap >= 3 && c.reputation >= 25 && !E.hasFormalMaster(c) && !c.discipleOffer && rng.random() < 0.55) {
+    aff = 30; offer = true;
   } else if (npc.sectKey === "bloodcult" || rng.random() < 0.12) {
     role = "rival"; aff = -8;
     line = `You cross words with ${npc.name}; sparks fly, and a wary rivalry is born.`;
@@ -2176,8 +2195,10 @@ export function acquaintDenizen(c, npc, rng) {
   if (!line) line = `You strike up an acquaintance with ${npc.name}. A new bond enters your life. (${E.npcStatus(npc)})`;
   c.relationships.push(npc);
   E.linkWorldNpc(c, npc);
+  if (offer && E.discipleshipFit(c, npc).ok && E.makeDiscipleOffer(c, npc, "acquaint"))
+    line = `✦ ${npc.name} sees rare promise in you, and before you part lets it be known they would take you as a personal disciple — if you will have them.`;
   c.happiness = clampN(c.happiness + 3, 0, 100);
-  note(c, `Made the acquaintance of ${npc.name}${role === "master" ? ", who became your master" : ""}.`);
+  note(c, `Made the acquaintance of ${npc.name}.`);
   return [line];
 }
 

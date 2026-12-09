@@ -934,7 +934,7 @@ export const EVENT_SPLASH_MAP = {
   beast_egg: "ev_wild_beast",
 
   // Wandering sages, masters & taverns
-  old_master: "ev_wandering_sage", youth_oddmentor: "ev_wandering_sage",
+  old_master: "ev_wandering_sage", discipleship_offer: "saga_tutelage", youth_oddmentor: "ev_wandering_sage",
   wandering_monk_riddle: "ev_wandering_sage", beggar_immortal: "ev_wandering_sage",
   chess_immortal: "ev_wandering_sage", kindly_elder: "ev_wandering_sage",
   drinking_contest: "ev_wandering_sage", dlg_hermit: "ev_wandering_sage",

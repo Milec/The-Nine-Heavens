@@ -797,7 +797,8 @@ function openCultivationMethods() {
       const can = !o.active && o.compat.usable && o.realmOk;
       const r = el("div", "listrow" + (o.active ? " bound" : can ? "" : " disabled"));
       const why = o.active ? "✦ Circulating" : !o.compat.usable ? o.compat.reason : !o.realmOk ? `Needs ${D.REALMS[m.minRealm][0]}` : "Tap to circulate";
-      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
+      const origin = o.origin ? (o.origin.kind === "inherited" ? "Inherited canon · " : "Learned art · ") : "";
+      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(origin)}${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
       if (can) r.onclick = () => { const res = E.setActiveMethod(c, m.key); logMessages(res); toast(res); renderProfile(); save(); openCultivationMethods(); };
       body.appendChild(r);
     }
@@ -1455,8 +1456,8 @@ function challengeGenius(g) {
 // Relationship actions, grouped for the person screen so the menu reads at a
 // glance. Any action not listed here falls into a trailing "Other" section.
 const REL_ACTION_CATS = [
-  { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile"] },
-  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp"] },
+  { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile", "swear"] },
+  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway", "enfeoff"] },
   { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel"] },
