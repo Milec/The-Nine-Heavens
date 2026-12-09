@@ -1460,7 +1460,7 @@ const REL_ACTION_CATS = [
   { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "seekmethod", "teachmethod", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway", "enfeoff"] },
-  { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel"] },
+  { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel", "leavemaster", "sever", "divorce"] },
 ];
 // A foldaway section: tap the header to collapse/expand the group in place. The
 // open/closed state lives in a session-scoped map so it survives re-renders.
@@ -1847,6 +1847,13 @@ function openPerson(n, backFn = openPeople, archived = false) {
           });
           return;
         }
+        // Ending a bond is hard to undo: show what will happen and ask first.
+        const sv = L.severance(c, n);
+        if (sv && sv.id === act.id && !act._confirmed) {
+          confirmStep(act.label, sv.lines, act.label, "this cannot easily be undone",
+            () => { act._confirmed = true; try { b.onclick(); } finally { act._confirmed = false; } }, () => openPerson(n, backFn), { danger: true });
+          return;
+        }
         // A request on cooldown (or one the relative cannot grant) is explained without spending a deed.
         const blocked = L.relationActionBlock(c, n, act.id);
         if (blocked) { logMessages([blocked]); toast([blocked]); renderProfile(); openPerson(n, backFn); return; }
@@ -1856,6 +1863,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
         if (act.id === "audience" || act.id === "enfeoff") save();
         if (!c.alive) { closeOverlay(); checkDeath(); return; }
         if (!n.alive) { closeOverlay(); openPeople(); return; }
+        if (!c.relationships.some(r => E.sameNpc(r, n))) { openPeople(); toast(res); return; }   // a bond severed
         openPerson(n, backFn); toast(res);
       };
       return b;
@@ -4700,7 +4708,9 @@ function openSect() {
     mk("Sect Store", "25 contrib → pills & manuals", () => runFree(() => E.exchangeContribution(c, state.rng)));
     const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => confirmStep("Leave the Sect?", [
       `You will renounce your place as ${D.withIndef(E.rankName(c))} of the ${E.sectName(c)}.`,
-      `Your ${c.contribution || 0} contribution and every rank earned are forfeit; rejoining starts from what your cultivation and standing alone can claim.`],
+      `Your ${c.contribution || 0} contribution and every rank earned are forfeit; rejoining starts from what your cultivation and standing alone can claim.`,
+      ...c.relationships.filter(n => n.alive && E.effectiveRole(n) === "master" && n.sectKey === c.sectKey)
+        .map(m => `${m.name} remains your master after you go — leaving the sect makes it easier to take leave of them gracefully (People → ${m.name}).`)],
       "Renounce the sect 退出宗门", "go rogue", () => runFree(() => E.leaveSect(c)), openSect, { danger: true }); grid.appendChild(leave);
     body.appendChild(grid);
   });

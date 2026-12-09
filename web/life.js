@@ -1649,6 +1649,96 @@ export function familyTutelage(c, npc, rng, adj = () => {}) {
   }
   return lines;
 }
+/* ------------------------------ severing ties ------------------------------
+ * A bond not of blood can always be ended. How it ends depends on the other
+ * person: a master you have outgrown, or whose sect you have already left, may
+ * part as a friend; a proud one takes it as betrayal. `severance` describes the
+ * step (for the menu and its confirmation); `severTies` carries it out. */
+const PROUD_TEMPERS = new Set(["prideful", "ruthless"]);
+function leaveMasterOdds(c, npc) {
+  const temper = E.npcTemperament(npc);
+  const leftSect = !!npc.sectKey && npc.sectKey !== c.sectKey;
+  const surpassed = (c.realm || 0) >= (npc.realm || 0);
+  const p = clampN(0.35 + (npc.affinity || 0) / 200 + (leftSect ? 0.25 : 0) + (surpassed ? 0.2 : 0) - (PROUD_TEMPERS.has(temper) ? 0.3 : 0), 0.05, 0.95);
+  return { p, leftSect, surpassed, temper };
+}
+export function severance(c, npc) {
+  if (!npc?.alive || familyKinClass(npc) || BLOOD_KIN.test(npc.kin || "")) return null;
+  const role = E.effectiveRole(npc);
+  if (role === "master") {
+    const o = leaveMasterOdds(c, npc);
+    return { id: "leavemaster", label: "Take leave of your master 辞别师门", lines: [
+      `You will end your discipleship under ${npc.name}. ${o.leftSect ? `You have already left ${herOf(npc)} sect, ` : ""}${o.surpassed ? "your cultivation now matches or exceeds theirs, " : ""}and ${herOf(npc)} temperament is ${o.temper}.`,
+      `Chance ${sheOf(npc)} lets you go with grace: ${Math.round(o.p * 100)}% — then ${sheOf(npc)} remains a friend${(npc.affinity || 0) >= 30 ? " and mentor" : ""}. Otherwise it is taken as betrayal: the bond sours, your renown suffers, and ${sheOf(npc)} may become your enemy.`] };
+  }
+  if (role === "companion" && npc.married) return { id: "divorce", label: "Dissolve the marriage 和离", lines: [
+    `You will end your marriage to ${npc.name}. Your children remain your children.`,
+    `How ${sheOf(npc)} takes it depends on your bond (${npc.affinity || 0}): a gentle parting may leave a friend; a bitter one an enemy. Any title held through the marriage passes with it.`] };
+  if (role === "friend") {
+    const what = npc.sworn ? "sworn oath" : npc.mentor ? "mentorship and friendship" : "friendship";
+    return { id: "sever", label: npc.sworn ? "Dissolve your sworn oath 割袍断义" : "Sever ties 断绝往来", lines: [
+      `You will end your ${what} with ${npc.name}. ${sheOf(npc).replace(/^./, x => x.toUpperCase())} will no longer appear among your bonds, though you may meet again as strangers.`,
+      npc.sworn ? "Breaking an oath sworn before heaven and earth costs you renown, and a proud sibling may become your enemy." : "A friend you cut off may resent it."] };
+  }
+  return null;
+}
+function forgetBond(c, npc) {
+  if (npc.nid == null && c.world) E.linkWorldNpc(c, npc);   // they live on in the world as a stranger
+  c.relationships = c.relationships.filter(n => n !== npc && !(npc.nid != null && n.nid === npc.nid));
+  if (npc.bonds) npc.bonds = npc.bonds.filter(b => b.nid !== "player");
+  delete npc.kin; npc.resides = false; npc.mentor = false; npc.sworn = false; npc.formalMaster = false;
+}
+export function severTies(c, npc, action, rng) {
+  const sv = severance(c, npc);
+  if (!sv || sv.id !== action) return ["There is no such bond to sever."];
+  const happy = n => { c.happiness = clampN(c.happiness + n, 0, 100); };
+  const temper = E.npcTemperament(npc);
+  if (action === "leavemaster") {
+    const o = leaveMasterOdds(c, npc);
+    npc.formalMaster = false;
+    if (rng.random() < o.p) {
+      setBondRole(npc, "friend"); delete npc.kin;
+      npc.mentor = (npc.affinity || 0) >= 30;
+      npc.affinity = clampN((npc.affinity || 0) - 5, -100, 100);
+      note(c, `Took leave of ${npc.name}'s tutelage.`);
+      return [`You kneel three times before ${npc.name} and ask leave to walk your own road. ${sheOf(npc).replace(/^./, x => x.toUpperCase())} is silent a long moment, then raises you up. "Go. Do not shame what I taught you."${npc.mentor ? " You part as master and student no longer — but as friends, and they will still offer guidance." : " You part as friends."}`];
+    }
+    npc.affinity = clampN((npc.affinity || 0) - rng.randint(20, 35), -100, 100);
+    c.reputation = Math.max(-50, c.reputation - 4);
+    happy(-4);
+    note(c, `Broke from ${npc.name}'s tutelage in bitterness.`);
+    if (npc.affinity < -10 || PROUD_TEMPERS.has(temper)) {
+      setBondRole(npc, "enemy"); delete npc.kin; npc.mentor = false;
+      return [`${npc.name} hears you out with a face like iron. "A disciple who abandons their master is worse than a stranger." Word spreads that you turned your back on your teacher (−4 fame). Your former master is now your enemy.`];
+    }
+    setBondRole(npc, "friend"); delete npc.kin; npc.mentor = false;
+    return [`${npc.name} lets you go, but coldly. The jianghu murmurs that you abandoned your master (−4 fame); what remains between you is a strained acquaintance.`];
+  }
+  if (action === "divorce") {
+    const gentle = rng.random() < clampN(0.3 + (npc.affinity || 0) / 200 - (PROUD_TEMPERS.has(temper) ? 0.2 : 0), 0.05, 0.85);
+    npc.married = false; npc.resides = false; delete npc.kin;
+    npc.affinity = clampN((npc.affinity || 0) - rng.randint(20, 40), -100, 100);
+    happy(-rng.randint(6, 12));
+    note(c, `Dissolved the marriage with ${npc.name}.`);
+    if (c.world?.empire) E.ensureEmpire(c);   // a consort's seat follows the marriage
+    if (gentle) { setBondRole(npc, "friend"); return [`You and ${npc.name} sign the letter of parting (和离书) and divide the household without rancour. What was a marriage becomes a careful friendship.`]; }
+    setBondRole(npc, "enemy");
+    return [`The marriage ends in bitterness. ${npc.name} leaves your household vowing never to forgive you — a spouse becomes a foe.`];
+  }
+  // sever: a friendship, mentorship or sworn oath
+  const sworn = !!npc.sworn;
+  if (sworn) { c.reputation = Math.max(-50, c.reputation - 3); happy(-4); }
+  if (sworn && (PROUD_TEMPERS.has(temper) || rng.random() < 0.3)) {
+    npc.sworn = false; npc.mentor = false; npc.affinity = clampN((npc.affinity || 0) - 50, -100, 100);
+    setBondRole(npc, "enemy");
+    note(c, `Broke the sworn oath with ${npc.name}.`);
+    return [`You cut the hem of your robe before ${npc.name}: the oath is dissolved (割袍断义, −3 fame). Your sworn kin does not forgive it — they are now your enemy.`];
+  }
+  forgetBond(c, npc);
+  note(c, `Severed ties with ${npc.name}.`);
+  return [sworn ? `You cut the hem of your robe before ${npc.name}: the oath is dissolved (割袍断义, −3 fame). You go your separate ways.`
+    : `You let your friendship with ${npc.name} lapse. You are strangers now.`];
+}
 // The pre-flight refusal for a bond action that is on cooldown or otherwise
 // impossible right now, so the interface can explain it without spending a deed.
 export function relationActionBlock(c, npc, action) {
@@ -1742,6 +1832,9 @@ function rawRelationActions(c, npc) {
   // cast off entirely; a friend or rival driven low enough turns to open enmity.
   if (role !== "enemy") acts.push({ id: "harsh", label: role === "companion" && !npc.married ? "Quarrel bitterly" : "Speak harshly" });
   if (role === "companion" && !npc.married) acts.push({ id: "breakup", label: "Break it off" });
+  // Every bond not of blood can be ended: a master taken leave of, a friendship,
+  // mentorship or sworn oath severed, a marriage dissolved.
+  { const sv = severance(c, npc); if (sv) acts.push({ id: sv.id, label: sv.label }); }
   if (role === "enemy") { acts.push({ id: "insult", label: "Threaten them" }); acts.push({ id: "reconcile", label: "Make peace" }); acts.push({ id: "duel", label: "Challenge to a duel" }); }
   return acts;
 }
@@ -2149,6 +2242,7 @@ export function doRelationAction(c, npc, action, rng) {
       setBondRole(npc, "friend"); npc.affinity = clampN(Math.min(npc.affinity, 20), -100, 100);
       return [`You gently end your courtship with ${npc.name}. The romance fades, though a wary friendship remains.`];
     }
+    case "leavemaster": case "sever": case "divorce": return severTies(c, npc, action, rng);
     case "expel": {
       if (npc.role !== "disciple") return ["They are not your disciple to expel."];
       npc.role = "enemy"; npc.resides = false; delete npc.kin; adj(-rng.randint(15, 30)); happy(-2);
