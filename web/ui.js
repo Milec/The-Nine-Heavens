@@ -1747,7 +1747,6 @@ function openPerson(n, backFn = openPeople, archived = false) {
         cult.push(["Genetic Potential", `${pot}/100 · ${D.geneticPotentialLabel(pot)}`]);
         const traits = E.inheritedTraits(n.geno).filter(t => t !== rootName(n.geno.rootKey) && t !== ph);
         if (traits.length) cult.push(["Inherited Traits", traits.join(", ")]);
-        cult.push(["Realm Ceiling", D.REALMS[E.npcRealmCap(n)]?.[0] || "Mortal"]);
       }
     } else if (hidden) {
       cult.push(["Spiritual Root", "Unrevealed (awakens at 6)", "root"]);
@@ -1768,10 +1767,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
         cult.push(["Cultivation Method", "None learned", "cultivationMethod"]);
       }
     }
-    if (n.geno && !hidden) {
-      const cap = D.REALMS[E.npcRealmCap(n)][0];
-      cult.push(["Realm Ceiling", `${cap}${n.ceilingBonus ? ` (+${n.ceilingBonus} guided)` : ""}`]);
-    }
+    if (n.geno && !hidden) cult.push(["Realm Ceiling", npcCeilingText(n)]);
     if (!hidden) {
       const destiny = D.DESTINY_BY_KEY[n.geno?.destinyKey];
       if (destiny) cult.push(["Innate Destiny", `${destiny.name} (${destiny.cn})`]);
@@ -5689,6 +5685,18 @@ function renderFateRoll() {
   }, false);
 }
 
+// One NPC's hard qi-realm ceiling and how it is built: the root's own reach, the
+// bloodline / destiny / potential steps, and any recorded exception (with reason).
+function npcCeilingText(n) {
+  const info = E.npcCeilingInfo(n);
+  const realm = i => D.REALMS[i]?.[0] || "Mortal";
+  if (info.mortal) return "Mortal — no qi realm";
+  const parts = [`root reaches ${realm(info.base)}`];
+  for (const s of info.sources) parts.push(`+${s.amount} ${s.label}`);
+  for (const x of info.exceptions) parts.push(`+${x.steps} ${x.reason}`);
+  return `${realm(info.cap)} (${parts.join(" · ")})`;
+}
+
 /* ------------------------- character creator ----------------------------- */
 function creatorOpts() {
   const cr = state.creator, o = { favor: meta.favor() };
@@ -5701,11 +5709,17 @@ function creatorOpts() {
   if (cr.destinyKey) o.destinyKey = cr.destinyKey;
   if (cr.eraKey) o.eraKey = cr.eraKey;
   o.orientation = E.normalizeOrientation(cr.orientation);
+  o.fateSeed = cr.fateSeed;
   return o;
 }
-function rebuildPreview() {
+// The creator holds one fate seed: changing a selection re-births the same soul
+// with only that choice altered (every facet draws from its own stream), so the
+// base attribute rolls never shift under you. "Reroll" draws a fresh seed.
+function newFateSeed() { return (Math.random() * 0x100000000) >>> 0; }
+function rebuildPreview(reroll = false) {
   const cr = state.creator;
-  cr.preview = L.bornCharacter(new E.RNG(), cr.name || null, cr.sex || null, creatorOpts());
+  if (reroll || !Number.isFinite(cr.fateSeed)) cr.fateSeed = newFateSeed();
+  cr.preview = L.bornCharacter(new E.RNG(cr.fateSeed), cr.name || null, cr.sex || null, creatorOpts());
 }
 function crSelect(label, options, current, onChange) {
   const wrap = el("div", "cr-field");
@@ -5744,7 +5758,7 @@ function renderCreator() {
     const rand = { v: "", t: "🎲 Random" };
     const change = (key) => (v) => { cr[key] = v; rebuildPreview(); renderCreator(); };
     body.appendChild(crSelect("Spiritual Root 灵根", [rand, ...D.ROOT_TYPES.map(r => ({ v: r[0], t: r[1] }))], cr.rootKey, change("rootKey")));
-    body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => ({ v: p[0], t: p[1] }))], cr.physiqueKey, change("physiqueKey")));
+    body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => { const pr = D.physiqueProfile(p[0]); return { v: p[0], t: `${p[1]} · ${pr.rarity}${pr.focus !== "None" ? ` · ${pr.focus}` : ""}` }; })], cr.physiqueKey, change("physiqueKey")));
     body.appendChild(crSelect("Appearance 容貌", [rand, ...D.APPEARANCES.map(a => ({ v: a[0], t: a[1] }))], cr.appearanceKey, change("appearanceKey")));
     body.appendChild(crSelect("Birth Standing 出身", [rand, ...D.BACKGROUNDS.map(b => ({ v: b[0], t: b[1] }))], cr.backgroundKey, change("backgroundKey")));
     body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: `${D.omenImprintAt(i).name} — ${o[0].length > 34 ? o[0].slice(0, 32) + "…" : o[0]}` }))], cr.omenIndex, change("omenIndex")));
@@ -5757,7 +5771,7 @@ function renderCreator() {
 
     const reroll = el("button", "mbtn full");
     reroll.innerHTML = "🎲 Reroll the Random Parts<small>re-rolls attributes, destinies &amp; anything left to fate</small>";
-    reroll.onclick = () => { rebuildPreview(); renderCreator(); };
+    reroll.onclick = () => { rebuildPreview(true); renderCreator(); };
     body.appendChild(reroll);
 
     const begin = el("button", "mbtn full primary");
@@ -5847,6 +5861,7 @@ function creatorPreviewCard(c, opts = {}) {
     ["Soul Sense", tg("soul", "soul")], ["Fortune", tg("luck", "luck")], ["Charm", tg("charm", "charm")],
   ];
   wrap.appendChild(infoRows(rows));
+  wrap.appendChild(birthBreakdown(c, veilRoot));
   if ((c.destinies || []).length) {
     wrap.appendChild(el("div", "cr-subh", "Innate Destinies 先天气运"));
     wrap.appendChild(renderDestinyCards(c.destinies));
@@ -5866,6 +5881,39 @@ function creatorPreviewCard(c, opts = {}) {
     wrap.appendChild(el("p", "note", "✦ " + D.physEffect(c).desc));
   wrap.appendChild(el("p", "note", "✦ " + birthVerdict(c, veilRoot)));
   return wrap;
+}
+// Where each birth attribute came from — base roll, omen, root, looks, upbringing,
+// physique — exactly as generateCharacter applied it (c.birthAttrs), plus what the
+// root and physique do to cultivation speed. Roots shape comprehension, speed and
+// affinities; physiques shape the body and soul.
+function birthBreakdown(c, veilRoot = false) {
+  const box = el("details", "cr-breakdown");
+  box.appendChild(el("summary", "cr-subh", "Birth Breakdown 根骨明细"));
+  const b = c.birthAttrs;
+  const names = { comprehension: "Comprehension", constitution: "Constitution", soul: "Soul Sense", luck: "Fortune", charm: "Charm" };
+  const labels = [["roll", "base roll"], ["omen", "omen"], ["root", "root"], ["appearance", "looks"], ["upbringing", "upbringing"], ["physique", "physique"]];
+  const sgn = v => (v > 0 ? `+${v}` : `${v}`);
+  const rows = [];
+  if (b) {
+    for (const [k, nm] of Object.entries(names)) {
+      const r = b[k]; if (!r) continue;
+      const parts = labels.filter(([f]) => f === "roll" || r[f])
+        .map(([f, l]) => f === "roll" ? `${l} ${r[f]}` : f === "root" && veilRoot ? "veiled root" : `${l} ${sgn(r[f])}`);
+      const extra = c[k] !== r.total ? ` · later gifts ${sgn(c[k] - r.total)}` : "";
+      rows.push([nm, `${c[k]} = ${parts.join(" · ")}${extra}`]);
+    }
+  } else rows.push(["Attributes", "(this soul was born before the breakdown was recorded)"]);
+  const pr = D.physiqueProfile(c.physiqueKey);
+  const physQi = E.physiqueQiMult(c);
+  rows.push(["Physique", `${pr.rarity} · specialty ${pr.focus} · Constitution ×${pr.body} · Soul ×${pr.soul} · Qi ×${pr.qi}${pr.luck ? ` · Fortune +${pr.luck}` : ""}`]);
+  if (!veilRoot && c.root) {
+    const base = Number.isFinite(c.root.baseMultiplier) ? c.root.baseMultiplier : c.root.multiplier / physQi;
+    rows.push(["Root", `Comprehension ${sgn(c.root.comprehensionBonus || 0)} before the birth curve · cultivation ×${base.toFixed(2)}${c.root.elements?.length ? ` · affinities ${c.root.elements.join(", ")}` : ""}`]);
+    rows.push(["Cultivation Speed", `root ×${base.toFixed(2)} × physique ×${physQi} = ×${c.root.multiplier.toFixed(2)}`]);
+  }
+  box.appendChild(infoRows(rows));
+  box.appendChild(el("p", "note", "Roots decide comprehension, cultivation speed and elemental affinity; physiques decide the body (Constitution) and soul. Changing a selection re-births only that facet — the base rolls stay until you reroll."));
+  return box;
 }
 function resumeFrom(sv) {
   state.c = sv.c; state.rng = new E.RNG(0); state.rng.s = sv.s >>> 0; state.deadHandled = false;

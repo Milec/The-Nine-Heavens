@@ -93,6 +93,9 @@ export function rootRarity(key) {
 }
 
 // [key, display, blurb, bodyMult, qiMult, soulMult, luckBonus, weight]
+// bodyMult / soulMult strengthen Constitution / Soul Sense at birth (on the birth
+// ladder — see engine.physiqueBirthValue); qiMult multiplies cultivation speed
+// through the spiritual root; luckBonus adds to Fortune; weight is birth rarity.
 export const PHYSIQUES = [
   ["ordinary", "Ordinary Body (凡体)", "An unremarkable mortal frame.", 1.0, 1.0, 1.0, 0, 820],
   ["sturdy", "Iron-Boned Body (铁骨体)", "Born with unusually dense bones and tendons.", 1.35, 1.0, 1.0, 0, 70],
@@ -104,10 +107,25 @@ export const PHYSIQUES = [
   ["gale", "Gale-Spirit Body (罡风之体)", "Quicksilver flesh, light as wind and twice as hard to pin.", 1.1, 1.2, 1.2, 1, 12],
   ["swordheart", "Sword-Heart Body (剑心通明体)", "A body and mind honed for the blade; killing intent comes as easily as breath.", 1.2, 1.2, 1.4, 1, 11],
   ["titan", "Earth-Titan Body (后土巨灵体)", "Flesh like living mountain-rock — slow to gather qi, but all but unbreakable.", 1.9, 0.9, 1.0, 0, 9],
-  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.5, 1.2, 3, 4],
+  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.6, 1.3, 3, 3],
   ["dragon", "True Dragon Body (真龙之躯)", "The blood of dragons runs in you — overwhelming in body and qi alike.", 1.7, 1.5, 1.2, 3, 4],
   ["immortal", "Undying Golden Body (不灭金身)", "Legends say such flesh cannot truly die while a single drop of blood remains.", 2.2, 1.3, 1.2, 5, 2],
 ];
+
+// A physique's rarity tier and specialty, derived from its row (so new physiques
+// classify themselves): rarity from the birth weight, specialty from whichever of
+// its body / qi / soul multipliers stand out.
+export const PHYSIQUE_RARITY = [[400, "Common"], [40, "Uncommon"], [9, "Rare"], [3, "Legendary"], [0, "Mythic"]];
+export function physiqueProfile(key) {
+  const row = PHYSIQUES.find(p => p[0] === key) || PHYSIQUES[0];
+  const [, , , body, qi, soul, luck, weight] = row;
+  const tierIdx = PHYSIQUE_RARITY.findIndex(([min]) => weight >= min);
+  const top = Math.max(body, qi, soul);
+  const focus = top <= 1 ? [] : [["Body", body], ["Qi", qi], ["Soul", soul]]
+    .filter(([, m]) => m > 1 && m >= top - 0.15).map(([n]) => n);
+  return { key: row[0], rarity: PHYSIQUE_RARITY[tierIdx][1], rarityRank: PHYSIQUE_RARITY.length - 1 - tierIdx,
+    focus: focus.length ? focus.join(" & ") : "None", body, qi, soul, luck, weight };
+}
 
 // [key, display, blurb, reputation, spiritStones, items, weight]
 export const BACKGROUNDS = [

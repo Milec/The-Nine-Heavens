@@ -1010,7 +1010,7 @@ export function ageUp(c, rng) {
 
   // Your nemesis cultivates too, always shadowing your strength.
   const nem = getNemesis(c);
-  if (nem) { nem.power = Math.max(nem.power * 1.03, E.basePower(c) * rng.uniform(1.0, 1.18)); if ((nem.realm || 0) < c.realm) nem.realm = c.realm; }
+  if (nem) { nem.power = Math.max(nem.power * 1.03, E.basePower(c) * rng.uniform(1.0, 1.18)); if ((nem.realm || 0) < c.realm) E.raiseNpcRealm(nem, c.realm, E.NEMESIS_CEILING_REASON); }
 
   // Vitals drift gently; old age erodes health.
   c.happiness = clampN(c.happiness + rng.randint(-2, 2), 0, 100);
