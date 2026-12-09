@@ -57,6 +57,73 @@ const BIRTH_GAMMA = 2.1;     // >1 curves most souls down to tier 1; only the gi
 const BIRTH_FLOOR = 3;       // even an ordinary soul isn't scraping the very bottom of the ladder
 // Bend a raw birth attribute onto the low tiers (1..3) with the curve above.
 const birthTierValue = raw => clamp(BIRTH_FLOOR + Math.round((BIRTH_TIER_CAP - BIRTH_FLOOR) * Math.pow(Math.min(1, Math.max(0, raw) / BIRTH_PRE_MAX), BIRTH_GAMMA)), 1, BIRTH_TIER_CAP);
+export const BIRTH_ATTR_CAP = BIRTH_TIER_CAP;
+export const BIRTH_ATTRS = ["comprehension", "constitution", "soul", "luck", "charm"];
+
+// A special physique strengthens its attributes *on the birth ladder itself*: a
+// multiplier m closes a share (1 − m^−1.5) of the gap between the curved value and
+// the birth cap. Applied after the curve (not to the raw roll before it), a rarer,
+// stronger physique is always better in its specialty, the base roll still
+// matters, and the cap can never swallow the bonus — a multiplier on the raw roll
+// fed through the convex curve used to pin ~37% of Golden-Body births at exactly
+// the cap while hiding the qi/soul gifts of other physiques.
+const BIRTH_PHYSIQUE_POWER = 1.5;
+export function physiqueBirthValue(base, mult) {
+  if (!(mult > 0) || mult === 1) return base;
+  if (mult < 1) return clamp(Math.round(base * mult), 1, BIRTH_TIER_CAP);
+  return clamp(Math.round(BIRTH_TIER_CAP - (BIRTH_TIER_CAP - base) * Math.pow(mult, -BIRTH_PHYSIQUE_POWER)), 1, BIRTH_TIER_CAP);
+}
+// Upbringing: what a childhood in each birth standing trains into a soul.
+export const BIRTH_NURTURE = {
+  scholar: ["comprehension", 8], noble: ["comprehension", 6], royal: ["luck", 10],
+  martial: ["constitution", 10], hermit: ["comprehension", 12], demon: ["soul", 8],
+  slave: ["constitution", -6], beggar: ["luck", -4],
+  temple: ["comprehension", 8], corsair: ["constitution", 6], nomad: ["constitution", 8],
+  physician: ["comprehension", 4], fallen: ["charm", 4],
+};
+// The single recipe for birth attributes (used by generateCharacter and shown in
+// the creator). `rolls` holds the five raw 1..100 rolls. Every source adds to a
+// raw score in order — base roll, omen, root (comprehension only), upbringing,
+// physique fortune — which is bent onto the birth ladder; the physique's body /
+// soul multipliers are then applied on the ladder (physiqueBirthValue). Each
+// step's contribution is recorded as the change it made to the final value, so
+// the parts always sum to the total. Roots shape comprehension, cultivation speed
+// and affinities; physiques shape the body (constitution) and soul — by design.
+export function birthAttributes(c, rolls) {
+  const phys = D.PHYSIQUES.find(p => p[0] === c.physiqueKey) || D.PHYSIQUES[0];
+  const [, , , bodyM, , soulM, luckB] = phys;
+  const omen = D.BIRTH_OMENS[c.omenIndex ?? 6] || D.BIRTH_OMENS[6];
+  const appearance = D.APPEARANCES.find(a => a[0] === c.appearanceKey);
+  const nurture = BIRTH_NURTURE[c.backgroundKey];
+  const out = {};
+  for (const a of BIRTH_ATTRS) {
+    const adds = [
+      ["roll", rolls[a]],
+      ["omen", { comprehension: omen[1], constitution: omen[2], soul: omen[3], luck: omen[4], charm: 0 }[a]],
+      ["root", a === "comprehension" ? (c.root?.comprehensionBonus || 0) : 0],
+      ["appearance", a === "charm" ? (appearance?.[2] || 0) : 0],
+      ["upbringing", nurture && nurture[0] === a ? nurture[1] : 0],
+      ["physique", a === "luck" ? luckB : 0],
+    ];
+    const row = { roll: 0, omen: 0, root: 0, appearance: 0, upbringing: 0, physique: 0 };
+    let raw = 0, prev = 0;
+    for (const [k, v] of adds) {
+      raw += v || 0;
+      const cur = birthTierValue(raw);
+      row[k] += cur - prev;
+      prev = cur;
+    }
+    const mult = a === "constitution" ? bodyM : a === "soul" ? soulM : 1;
+    const fin = physiqueBirthValue(prev, mult);
+    row.physique += fin - prev;
+    row.total = fin;
+    row.rawRoll = rolls[a];
+    out[a] = row;
+  }
+  return out;
+}
+// The physique's qi multiplier on cultivation (folded into c.root.multiplier at birth).
+export const physiqueQiMult = c => (D.PHYSIQUES.find(p => p[0] === c?.physiqueKey) || [])[4] ?? 1;
 
 /* ------------------------- derived stats --------------------------------- */
 export const realmName = c => D.REALMS[c.realm][0];
@@ -770,7 +837,9 @@ export function awakenTrueFiveRoot(c) {
   if (!c.alive || !earnedTrueFiveRoot(c.root?.key, c.bodyRealm)) return "";
   const [key, display, multiplier, comprehensionBonus, , blurb] = D.TRUE_FIVE_ROOT;
   const gain = comprehensionBonus - (c.root.comprehensionBonus ?? -5);
-  c.root = { key, display, multiplier, comprehensionBonus, elements: D.ELEMENTS.slice(), blurb };
+  // The physique's qi affinity still flows through the reforged root.
+  c.root = { key, display, baseMultiplier: multiplier, multiplier: Math.round(multiplier * physiqueQiMult(c) * 1000) / 1000,
+    comprehensionBonus, elements: D.ELEMENTS.slice(), blurb };
   c.comprehension = Math.min(160, c.comprehension + gain);
   recomputeMaxAge(c);
   const message = "⛰ Your mortal veins open into a True Five Root. All five elements now answer your breath.";
@@ -965,7 +1034,9 @@ export function migrateSave(c, rng = new RNG()) {
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
   migrateImperialBirth(c, legacyCapital);
+  migrateRootMultiplier(c);
   awakenTrueFiveRoot(c);
+  normalizePopulationCeilings(c);
   if (c.root?.key === "heavenly_jade") c.root.elements = D.HEAVENLY_JADE_ELEMENTS.slice();
   ensureCultivationMethods(c);   // legacy cultivators receive a compatible starter method
   ensureClan(c);
@@ -975,6 +1046,19 @@ export function migrateSave(c, rng = new RNG()) {
   seedWorldEchoes(c);
   if (legacy) c.saveVersion = 2;
   return c;
+}
+
+// Older saves folded the physique's qi affinity into root.multiplier without
+// recording the root's own share; and a True Five Root earned before this fix
+// dropped the physique's affinity altogether. Record / restore both.
+function migrateRootMultiplier(c) {
+  const root = c.root;
+  if (!root || Number.isFinite(root.baseMultiplier)) return;
+  const q = physiqueQiMult(c);
+  if (root.key === D.TRUE_FIVE_ROOT[0] && root.multiplier === D.TRUE_FIVE_ROOT[2]) {
+    root.baseMultiplier = root.multiplier;
+    root.multiplier = Math.round(root.multiplier * q * 1000) / 1000;
+  } else root.baseMultiplier = Math.round(root.multiplier / q * 1000) / 1000;
 }
 
 // Roll 2-3 distinct Innate Destinies biased by origin, root, physique, favor & past life.
@@ -1114,21 +1198,27 @@ function applyBirthGrants(c, brng) {
 // `opts` may force any birth choice: { rootKey, physiqueKey, backgroundKey,
 // appearanceKey, omenIndex, constellationKey, destinyKey, destinyKeys,
 // eraKey, favor, pastLife }. Anything omitted is rolled at random.
+// `opts.fateSeed` (a number) gives every birth facet its own independent stream,
+// so the character creator can change one selection (say, the physique) without
+// re-rolling unrelated ones (the base attribute rolls, the appearance, the omen…).
 export function generateCharacter(rng, name, opts = {}) {
-  const pick = (table, wi, key, keyIdx = 0) => key ? (table.find(r => r[keyIdx] === key) || weightedChoice(rng, table, wi)) : weightedChoice(rng, table, wi);
+  const fateSeed = Number.isFinite(opts.fateSeed) ? opts.fateSeed >>> 0 : null;
+  const stream = tag => fateSeed == null ? rng : new RNG(hashStr(`${fateSeed}|${tag}`));
+  const pick = (table, wi, key, r) => key ? (table.find(row => row[0] === key) || weightedChoice(r, table, wi)) : weightedChoice(r, table, wi);
   const c = newCharacter();
-  c.name = name || makeName(rng);
+  c.name = name || makeName(stream("name"));
   c.orientation = normalizeOrientation(opts.orientation ?? opts.pastLife?.orientation);
-  c.root = rollRoot(rng, opts.rootKey === D.TRUE_FIVE_ROOT[0] ? undefined : opts.rootKey);
+  c.root = rollRoot(stream("root"), opts.rootKey === D.TRUE_FIVE_ROOT[0] ? undefined : opts.rootKey);
 
-  const [pk, pdisp, pblurb, bodyM, qiM, soulM, luckB] = pick(D.PHYSIQUES, 7, opts.physiqueKey);
+  const [pk, pdisp, pblurb, , qiM] = pick(D.PHYSIQUES, 7, opts.physiqueKey, stream("physique"));
   c.physiqueKey = pk; c.physiqueName = pdisp; c.physiqueBlurb = pblurb;
 
-  const [bk, bdisp, bblurb, rep, stones, items] = pick(D.BACKGROUNDS, 6, opts.backgroundKey);
+  const [bk, bdisp, bblurb, rep, stones, items] = pick(D.BACKGROUNDS, 6, opts.backgroundKey, stream("background"));
   c.backgroundKey = bk; c.backgroundName = bdisp; c.backgroundBlurb = bblurb;
   c.reputation = rep; c.spiritStones = stones; c.inventory = items.slice();
 
   let omenRow, omenIdx;
+  const omenRng = stream("omen");
   if (opts.omenIndex != null && D.BIRTH_OMENS[opts.omenIndex]) {
     omenIdx = opts.omenIndex;
     omenRow = D.BIRTH_OMENS[omenIdx];
@@ -1141,48 +1231,33 @@ export function generateCharacter(rng, name, opts = {}) {
       if (karmicDir < 0 && ausp < 0) w *= 1.8;
       return w;
     });
-    omenRow = rng.choices(D.BIRTH_OMENS, weights);
+    omenRow = omenRng.choices(D.BIRTH_OMENS, weights);
     omenIdx = D.BIRTH_OMENS.indexOf(omenRow);
   } else {
-    omenRow = weightedChoice(rng, D.BIRTH_OMENS, 5);
+    omenRow = weightedChoice(omenRng, D.BIRTH_OMENS, 5);
     omenIdx = D.BIRTH_OMENS.indexOf(omenRow);
   }
-  const [omen, oComp, oBody, oSoul, oLuck] = omenRow;
-  c.omen = omen;
+  c.omen = omenRow[0];
   c.omenIndex = omenIdx >= 0 ? omenIdx : 6;
   c.omenKey = D.omenImprintAt(c.omenIndex).key;
 
-  const [ak, adisp, charmBonus, ablurb] = pick(D.APPEARANCES, 4, opts.appearanceKey);
+  const [ak, adisp, , ablurb] = pick(D.APPEARANCES, 4, opts.appearanceKey, stream("appearance"));
   c.appearanceKey = ak; c.appearanceName = adisp; c.appearanceBlurb = ablurb;
 
-  c.comprehension = rollAttribute(rng) + c.root.comprehensionBonus + oComp;
-  c.constitution = rollAttribute(rng) + oBody;
-  c.soul = rollAttribute(rng) + oSoul;
-  c.luck = rollAttribute(rng) + luckB + oLuck;
-  c.charm = rollAttribute(rng) + charmBonus;
-
-  c.constitution = Math.round(c.constitution * bodyM);
-  c.soul = Math.round(c.soul * soulM);
+  // The five birth attributes, built from one shared recipe (see birthAttributes):
+  // base roll → omen → root → upbringing on the birth curve, then the physique.
+  const attrRng = stream("attributes");
+  const rolls = Object.fromEntries(BIRTH_ATTRS.map(a => [a, rollAttribute(attrRng)]));
+  const birth = birthAttributes(c, rolls);
+  for (const a of BIRTH_ATTRS) c[a] = birth[a].total;
+  c.birthAttrs = birth;
+  // A physique's qi affinity speeds cultivation through the root; keep the root's
+  // own multiplier alongside so the two can be shown (and re-applied) separately.
+  c.root.baseMultiplier = c.root.multiplier;
   if (qiM !== 1.0) c.root.multiplier = Math.round(c.root.multiplier * qiM * 1000) / 1000;
 
-  const nurture = {
-    scholar: ["comprehension", 8], noble: ["comprehension", 6], royal: ["luck", 10],
-    martial: ["constitution", 10], hermit: ["comprehension", 12], demon: ["soul", 8],
-    slave: ["constitution", -6], beggar: ["luck", -4],
-    temple: ["comprehension", 8], corsair: ["constitution", 6], nomad: ["constitution", 8],
-    physician: ["comprehension", 4], fallen: ["charm", 4],
-  };
-  if (nurture[bk]) { const [a, d] = nurture[bk]; c[a] += d; }
-  // A newborn soul begins low on the eight-tier ladder: root, omen, physique and
-  // upbringing decide *where* in the first three tiers you start — a fine birth
-  // lands you at tier 2, a heavenly one at tier 3 — but nothing is born at the
-  // summit. The long climb up tiers 4..8 is the work of a life of cultivation.
-  // (Legacy — reincarnation and heirs — layers its own gains above this cap.)
-  for (const a of ["comprehension", "constitution", "soul", "luck", "charm"])
-    c[a] = birthTierValue(c[a]);
-
   // Dedicated deterministic sub-RNG seeded from the birth roll so we never perturb downstream rng state
-  const bSeedStr = `${c.name}|${c.root?.key}|${c.root?.multiplier}|${c.physiqueKey}|${c.backgroundKey}|${c.omenIndex}|${c.appearanceKey}|${c.comprehension},${c.constitution},${c.soul},${c.luck},${c.charm}`;
+  const bSeedStr = fateSeed != null ? `fate|${fateSeed}|${c.name}` : `${c.name}|${c.root?.key}|${c.root?.multiplier}|${c.physiqueKey}|${c.backgroundKey}|${c.omenIndex}|${c.appearanceKey}|${c.comprehension},${c.constitution},${c.soul},${c.luck},${c.charm}`;
   let bHash = 2166136261 >>> 0;
   for (let i = 0; i < bSeedStr.length; i++) bHash = Math.imul(bHash ^ bSeedStr.charCodeAt(i), 16777619) >>> 0;
   const brng = new RNG(bHash);
@@ -1246,8 +1321,10 @@ export function rollGenome(rng) {
   const [rootKey] = rollBirthRoot(rng);
   // The genome holds a soul's *birth* attributes — low on the ladder (tiers 1..3),
   // just like a freshly rolled player; a long cultivation life raises them (npcAttr).
-  return genomeShape(rootKey, rng.choices(D.PHYSIQUES, GENOME_PHYSIQUE_WEIGHTS)[0], rng.choices(D.APPEARANCES, GENOME_APPEARANCE_WEIGHTS)[0],
-    rollGenomeAttribute(rng), rollGenomeAttribute(rng), rollGenomeAttribute(rng),
+  // A special physique strengthens body and soul exactly as it does a player's birth.
+  const phys = rng.choices(D.PHYSIQUES, GENOME_PHYSIQUE_WEIGHTS);
+  return genomeShape(rootKey, phys[0], rng.choices(D.APPEARANCES, GENOME_APPEARANCE_WEIGHTS)[0],
+    rollGenomeAttribute(rng), physiqueBirthValue(rollGenomeAttribute(rng), phys[3]), physiqueBirthValue(rollGenomeAttribute(rng), phys[5]),
     rollGenomeAttribute(rng), rollGenomeAttribute(rng));
 }
 // The player's own heritable genome (including one heritable Innate Destiny, if any),
@@ -1388,13 +1465,17 @@ export const npcRootName = npc => { const r = D.ROOT_CATALOG.find(x => x[0] === 
 // existing power for older saves). opts: { realm, stage, power }.
 export function ensureNpcProfile(npc, rng, opts = {}) {
   if (!npc) return npc;
-  if (!npc.geno) npc.geno = rollGenome(rng);
+  const freshGeno = !npc.geno;
+  if (freshGeno) npc.geno = rollGenome(rng);
   if (["genius", "rival", "nemesis"].includes(npc.role)) rollNpcBirthTraits(npc, rng);
   if (npc.physiqueKey == null) npc.physiqueKey = npc.geno.physiqueKey;
   if (npc.realm == null) {
     if (opts.realm != null) npc.realm = clamp(opts.realm, 0, D.REALMS.length - 1);
     else if (npc.power) npc.realm = clamp(Math.round((Math.pow(Math.max(1, npc.power), 1 / 2.1) - 1) / 10), 0, D.REALMS.length - 1);
     else npc.realm = 0;
+    // A person invented at a given realm is given a talent that could carry them
+    // there; a known genome is never rewritten (the realm is clamped below instead).
+    if (freshGeno) npc.realm = fitNpcRootToRealm(npc, npc.realm, rng);
   }
   if (npc.stage == null) npc.stage = opts.stage != null ? opts.stage : (npc.realm > 0 ? rng.randint(0, Math.max(0, D.REALMS[npc.realm][2] - 1)) : 0);
   if (!npc.techniques) {
@@ -1419,6 +1500,8 @@ export function ensureNpcProfile(npc, rng, opts = {}) {
   else if (!npc.power) npc.power = npcPower(npc);
   // Their own age and lifespan — higher realms (and a tempered root) live far longer.
   if (npc.maxAge == null) npc.maxAge = D.REALMS[npc.realm][3];
+  // The realm ceiling and the lifespan it implies hold for every NPC record.
+  enforceNpcCeiling(npc);
   if (npc.age == null) {
     const base = { master: 60, disciple: 16, family: 28 }[npc.role] || 22;
     npc.age = opts.age != null ? opts.age : Math.min(npc.maxAge - 2, base + npc.realm * 8 + rng.randint(-5, 12));
@@ -1431,17 +1514,130 @@ export function ensureNpcProfile(npc, rng, opts = {}) {
 const NPC_REALM_CAP = { none: 0, waste: 3, quad: 4, triple: 5, dual: 6, heavenly: 8, true_five: 8, swordroot: 8, variant: 9, thunderroot: 9, iceroot: 9, voidroot: 9, chaos: 10, heavenly_jade: 10 };
 export const isMortalNpc = npc => !!(npc && (npc.isMortal || npc.role === "mortal"));
 // The qi-realm ceiling reflects the NPC's root, bloodline, destiny and potential.
-export function npcRealmCap(npc) {
-  if (!npc?.geno || isMortalNpc(npc)) return 0;
+// It is a HARD ceiling (unlike the player, whose root only slows the climb): an
+// NPC may stand above their root's reach only through a recorded exception —
+// guidance past the ceiling (guideNpcBeyondCeiling), a nemesis's fated rivalry, …
+// — each kept in npc.ceilingBonus / npc.ceilingReasons and shown on their profile.
+export function npcCeilingInfo(npc) {
+  const top = D.REALMS.length - 1;
+  const sources = [], exceptions = (npc?.ceilingReasons || []).map(r => ({ ...r }));
+  if (!npc?.geno || isMortalNpc(npc)) return { cap: 0, base: 0, rootKey: npc?.geno?.rootKey ?? null, sources, exceptions, mortal: true };
   const g = npc.geno, rootKey = g.rootKey || "waste";
   const bonus = Number(npc.ceilingBonus) || 0;
-  if (rootKey === "none") return clamp(bonus, 0, D.REALMS.length - 1);
-  let cap = NPC_REALM_CAP[rootKey] ?? 4;
-  if (g.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, g.bloodlineKey)) cap += 1;
-  const dest = g.destinyKey && D.DESTINY_BY_KEY[g.destinyKey];
-  if (dest && (dest.tier === "heaven" || dest.tier === "immortal")) cap += 1;
-  if ((g.potential || 0) >= 80) cap += 1;
-  return clamp(cap + bonus, 0, D.REALMS.length - 1);
+  const base = rootKey === "none" ? 0 : (NPC_REALM_CAP[rootKey] ?? 4);
+  if (rootKey !== "none") {
+    if (g.bloodlineKey && Object.hasOwn(D.BLOODLINE_BY_KEY, g.bloodlineKey)) sources.push({ label: "bloodline", amount: 1 });
+    const dest = g.destinyKey && D.DESTINY_BY_KEY[g.destinyKey];
+    if (dest && (dest.tier === "heaven" || dest.tier === "immortal")) sources.push({ label: "destiny", amount: 1 });
+    if (genomeQuality(g) >= 80) sources.push({ label: "potential", amount: 1 });
+  }
+  // Legacy guidance recorded only as a bare bonus still counts, with a generic reason.
+  const explained = exceptions.reduce((a, r) => a + (r.steps || 0), 0);
+  if (bonus > explained) exceptions.push({ reason: "Guided beyond their ceiling", steps: bonus - explained });
+  const cap = clamp(base + sources.reduce((a, x) => a + x.amount, 0) + bonus, 0, top);
+  return { cap, base, rootKey, sources, exceptions, mortal: false };
+}
+export const npcRealmCap = npc => npcCeilingInfo(npc).cap;
+
+// An NPC's lifespan, derived from their actual realm state: the qi realm's span
+// plus their tempered body's (plus any recorded longevity). A mortal-realm soul
+// keeps its own shorter natural span.
+export function npcLifespan(npc) {
+  return D.REALMS[clamp(npc?.realm || 0, 0, D.REALMS.length - 1)][3] + D.bodyRealmAt(npc?.bodyRealm || 0)[5] + (Number(npc?.longevityBonus) || 0);
+}
+// (a mortal's natural span varies a little either side of the Mortal realm's 80 years)
+const MORTAL_SPAN_SLACK = 5;
+// `settle` re-derives the span outright (a breakthrough, a load); otherwise the
+// span is only ever capped at what the realm grants — a lifespan beyond the realm
+// actually held is impossible, while a shortened one (a wound, a curse) stands.
+function syncNpcLifespan(npc, settle = false) {
+  const span = npcLifespan(npc);
+  const cur = Number.isFinite(npc.maxAge) ? npc.maxAge : span;
+  if ((npc.realm || 0) === 0) npc.maxAge = Math.min(cur, span + MORTAL_SPAN_SLACK);
+  else npc.maxAge = settle ? span : Math.min(cur, span);
+}
+// Record a legitimate reason an NPC may climb past their natural ceiling.
+export function grantNpcCeilingException(npc, steps, reason) {
+  if (!npc || !(steps > 0)) return;
+  npc.ceilingBonus = (Number(npc.ceilingBonus) || 0) + steps;
+  const list = (npc.ceilingReasons ||= []);
+  const row = list.find(r => r.reason === reason);
+  if (row) row.steps += steps; else list.push({ reason, steps });
+}
+// Raise an NPC to `realm` by a deliberate, named mechanic: anything past their
+// ceiling is recorded as an exception (with `reason`); the lifespan follows.
+export function raiseNpcRealm(npc, realm, reason) {
+  if (!npc) return;
+  const target = clamp(realm, 0, D.REALMS.length - 1);
+  if (target <= (npc.realm || 0)) return;
+  const cap = npcRealmCap(npc);
+  if (target > cap) grantNpcCeilingException(npc, target - cap, reason);
+  npc.realm = target; npc.stage = 0;
+  syncNpcLifespan(npc, true);
+}
+// Give a freshly invented NPC a spiritual root able to carry them to `target`,
+// drawn by birth weight from `pool` (or every cultivating root if the pool has
+// none tall enough). Realms past Mahayana are never invented: only a root whose
+// own ceiling reaches higher keeps such a target. Returns the realm they can hold.
+const NPC_GEN_TOP = 9;
+function fitNpcRootToRealm(npc, target, rng, pool = null) {
+  if (!npc?.geno || isMortalNpc(npc) || target <= npcRealmCap(npc)) return target;
+  const need = Math.min(target, NPC_GEN_TOP);
+  const tall = rows => rows.filter(([key]) => (NPC_REALM_CAP[key] ?? 0) >= need);
+  const eligible = pool && tall(pool).length ? tall(pool) : tall(CULTIVATOR_ROOTS);
+  if (eligible.length) {
+    npc.geno.rootKey = weightedChoice(rng, eligible, 4)[0];
+    delete npc.rootElements;
+    if (Number.isFinite(npc.geno.potential)) npc.geno.potential = genomeQuality({ ...npc.geno, potential: undefined });
+  }
+  return Math.min(target, npcRealmCap(npc));
+}
+// The one shared ceiling rule, used at generation, every yearly advance and on
+// save-load: an NPC above their ceiling (without a recorded exception) is set
+// back to it — stage, pace and power with them — and every NPC's lifespan is
+// re-derived from the realm they actually hold. Returns true if a realm changed.
+export function enforceNpcCeiling(npc, settle = false) {
+  if (!npc || npc.realm == null) return false;
+  let changed = false;
+  const cap = npcRealmCap(npc);
+  if (npc.realm > cap) {
+    const formerFormula = npcPower(npc);
+    const edge = clamp((npc.power || formerFormula) / Math.max(1, formerFormula), 1, 1.5);
+    npc.realm = cap;
+    npc.stage = clamp(npc.stage || 0, 0, D.REALMS[cap][2] - 1);
+    npc.cultProgress = Math.min(npc.cultProgress || 0, 0.5);
+    if (npc.power != null) npc.power = Math.round(npcPower(npc) * edge);
+    changed = true;
+  }
+  syncNpcLifespan(npc, settle);
+  return changed;
+}
+export const NEMESIS_CEILING_REASON = "Fated nemesis — hatred drives them past their talent to shadow you";
+// Save-load normalization for every NPC record of a character: the realm's
+// population (if already materialized) and the character's own relationships.
+export function normalizePopulationCeilings(c) {
+  const world = c?.world;
+  const lazy = world && Object.getOwnPropertyDescriptor(world, "npcs")?.get;
+  const pop = !lazy && Array.isArray(world?.npcs) ? world.npcs : [];
+  let clamped = 0;
+  for (const npc of [...pop, ...(c?.relationships || [])]) {
+    if (!npc || typeof npc !== "object") continue;
+    // A nemesis shadowing you past their talent is the nemesis mechanic itself.
+    if (npc.role === "nemesis" && npc.realm > npcRealmCap(npc))
+      grantNpcCeilingException(npc, npc.realm - npcRealmCap(npc), NEMESIS_CEILING_REASON);
+    // Older builds gave cultivating relatives (and other invented people) the
+    // genome's default "no root" while seating them at a qi realm: a root-less,
+    // method-less cultivator. Their realm is what the player has known, so the
+    // missing root is supplied (stable per person) instead of the realm erased.
+    if (npc.geno?.rootKey === "none" && (npc.realm || 0) > 0 && !(Number(npc.ceilingBonus) > 0) && !isMortalNpc(npc)) {
+      fitNpcRootToRealm(npc, npc.realm, new RNG(hashStr(`legacy-root|${npc.name}|${npc.nid ?? ""}`)));
+      if (!npc.methodKey && npc._awakened !== false)
+        npc.methodKey = selectNpcMethod(npc, npcSectMethods(npc)) ||
+          selectNpcMethod(npc, npcPublicMethods(npc, Math.min(4, 1 + Math.floor(npc.realm / 2))));
+    }
+    if (enforceNpcCeiling(npc, true)) clamped++;
+  }
+  return clamped;
 }
 
 export function canGuidePastCeiling(c, npc) {
@@ -1470,7 +1666,7 @@ export function guideNpcBeyondCeiling(c, npc, rng, opts = {}) {
   if (!opts.free && c.spiritStones < check.costStones) return [`Guidance costs ${check.costStones} spirit stones.`];
   if (!opts.free) c.spiritStones -= check.costStones;
   npc.geno ??= { ...rollGenome(rng), rootKey: "none" };
-  npc.ceilingBonus = (Number(npc.ceilingBonus) || 0) + 1;
+  grantNpcCeilingException(npc, 1, `Guided beyond their ceiling by ${c.name}`);
   if (isMortalNpc(npc)) {
     npc.isMortal = false;
     if (npc.role === "mortal") npc.role = "world";
@@ -1548,6 +1744,7 @@ function awakenNpcTrueFiveRoot(npc) {
 // Returns the progression axis advanced this tick, or null.
 export function advanceNpc(npc, rng, world = null) {
   if (!npc?.alive || npc.realm == null || !npc.geno || isMortalNpc(npc) || npc._awakened === false) return null;
+  enforceNpcCeiling(npc);   // a realm raised past the ceiling elsewhere settles back before any climb
   awakenNpcTrueFiveRoot(npc);
   const rootKey = npc.geno.rootKey || "waste";
   const pace = npcMethodSpeedMult(npc);
@@ -1560,6 +1757,7 @@ export function advanceNpc(npc, rng, world = null) {
     npc.bodyRealm = oldBodyRealm + 1;
     awakenNpcTrueFiveRoot(npc);
     npc.maxAge = (npc.maxAge ?? D.REALMS[npc.realm][3]) + D.bodyRealmAt(npc.bodyRealm)[5] - D.bodyRealmAt(oldBodyRealm)[5];
+    syncNpcLifespan(npc);
     npc.power = Math.max(npc.power || 0, npcPower(npc));
     return "body";
   }
@@ -1586,7 +1784,7 @@ export function advanceNpc(npc, rng, world = null) {
     npc.realm += 1; npc.stage = 0; broke = true;
   }
   if (broke) {
-    npc.maxAge = D.REALMS[npc.realm][3] + D.bodyRealmAt(npc.bodyRealm)[5];
+    syncNpcLifespan(npc, true);
     if (rng.random() < 0.4) {                                          // and sometimes a new art
       const arts = npc.sectKey ? (D.SECT_ARTS[npc.sectKey] || [])
         .filter(([, rank]) => rank <= (npc.sectRank || 0)).map(([key]) => key) : NPC_TECH_POOL;
@@ -1634,7 +1832,11 @@ function makeWorldNpc(rng, opts = {}) {
   if (opts.title) npc.title = opts.title;
   if (["clan", "court"].includes(npc.role)) rollNpcBirthTraits(npc, rng);
   if (!opts.sectKey && opts.realm === 0) npc.methodKey = null;
-  return ensureNpcProfile(npc, rng, { realm: opts.realm, power: opts.power, age: opts.age });
+  // The realm a role calls for must be one their talent can hold: a forced root
+  // keeps its own ceiling (the realm is clamped), a rolled one is drawn to fit.
+  const realm = opts.realm == null ? undefined
+    : opts.rootKey ? Math.min(opts.realm, npcRealmCap(npc)) : fitNpcRootToRealm(npc, opts.realm, rng, opts.rootPool || CULTIVATOR_ROOTS);
+  return ensureNpcProfile(npc, rng, { realm, power: opts.power, age: opts.age });
 }
 // A mortal (凡人): no qi, no realm, an ordinary trade and an ordinary lifespan.
 // Most of the realm's people are mortals; cultivators are the rare few.
@@ -1657,9 +1859,8 @@ function makeMortalNpc(rng, home) {
 }
 // A rising wanderer whose title is awarded by the Heaven Board.
 function makeGenius(rng, realm, home) {
-  const rootKey = weightedChoice(rng, GENIUS_ROOTS, 4)[0];
   const r = realm != null ? realm : rng.choices([2, 3, 4, 5, 6, 7], [24, 28, 22, 14, 8, 4]);
-  return makeWorldNpc(rng, { rootKey, realm: r, role: "genius", home });
+  return makeWorldNpc(rng, { rootPool: GENIUS_ROOTS, realm: r, role: "genius", home });
 }
 // Title the strongest as-yet-untitled cultivators, so the Heaven Board always
 // has named stars at its head however the population shifts over the years.
