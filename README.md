@@ -599,6 +599,7 @@ node   tests/test_ws_c.mjs        # family support, allowances, training with re
 node   tests/test_ws_d.mjs        # succession, royal household, title resolver, court appointments
 node   tests/test_ws_e.mjs        # Codex coverage & data-derived mechanics, rarity-scaled awakenings
 node   tests/test_integration.mjs # cross-system seams, end to end
+node   tests/test_sect_war.mjs    # sect campaigns, imperial suppression, eradication & regional order
 
 # seeded balance simulations
 node   tools/sim_physiques.mjs    # attribute distributions per physique

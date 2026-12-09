@@ -113,9 +113,15 @@ const HIGH_HOUSES = ["noble", "royal", "imperial_heir"];
 const livingParent = c => c.relationships.find(n => n.alive && (n.kin === "Father" || n.kin === "Mother"));
 const invitationRank = c => c.realm >= 3 ? 2 : c.realm >= 2 ? 1 : 0;
 const rankName = rank => D.SECT_RANKS[rank][0].split(" (")[0];
+// Standing (not eradicated) great sects — every random sect pick goes through this.
+const liveSectKeys = c => (E.activeSectKeys ? E.activeSectKeys(c) : (D.SECTS || []).map(s => s[0])).filter(Boolean);
+const sectLive = (c, key) => !E.sectActive || E.sectActive(c, key);
 const scoutSect = c => {
   const tier = D.ROOT_TIER[c.root.key] || 0;
-  return tier >= 3 ? "azure" : tier >= 1 ? "fiveelem" : "cloudmist";
+  const want = tier >= 3 ? "azure" : tier >= 1 ? "fiveelem" : "cloudmist";
+  if (sectLive(c, want)) return want;
+  return ["azure", "fiveelem", "cloudmist"].find(k => sectLive(c, k))
+    || liveSectKeys(c).find(k => D.SECT_BY_KEY[k][2] !== "demonic" && D.SECT_BY_KEY[k][5] <= 1) || want;
 };
 const recommendationToken = "Jade Recommendation Token";
 function clearRecommendation(c) {
@@ -126,7 +132,7 @@ function clearRecommendation(c) {
 
 function enroll(c, key, rank, { contribution = 0, missions = 0 } = {}) {
   const sect = D.SECT_BY_KEY[key];
-  if (!sect || c.sectKey || c.ownSect || c.realm < sect[5]) return false;
+  if (!sect || !sectLive(c, key) || c.sectKey || c.ownSect || c.realm < sect[5]) return false;
   const recommended = c._scouted && (!c._scoutedSect || c._scoutedSect === key);
   if (E.enrollInSect) {
     if (!E.enrollInSect(c, key, rank, { contribution, missions })) return false;
@@ -425,7 +431,7 @@ const bumpMerchantFavorSafe = (c, d = 1) => {
   return mf[locId];
 };
 const rivalSectKeyFor = c => {
-  const list = (D.SECTS || []).map(s => s[0]).filter(k => k && k !== c.sectKey);
+  const list = liveSectKeys(c).filter(k => k !== c.sectKey);
   if (!list.length) return "azure";
   return list[(c.age || 0) % list.length];
 };
@@ -752,14 +758,14 @@ const roamingDenizen = c => {
 const twoRivalSects = c => {
   const w = activeWar(c);
   if (w && w.a && w.b && D.SECT_BY_KEY?.[w.a] && D.SECT_BY_KEY?.[w.b]) return [w.a, w.b];
-  const keys = (D.SECTS || []).map(s => s[0]).filter(Boolean);
+  const keys = liveSectKeys(c);
   const pool = keys.filter(k => k !== c.sectKey);
   const a = pool[(c.age || 0) % Math.max(1, pool.length)] || "azure";
   const b = pool[((c.age || 0) + 2) % Math.max(1, pool.length)] || (a === "heavensword" ? "bloodcult" : "heavensword");
   return a === b ? [a, a === "azure" ? "heavensword" : "azure"] : [a, b];
 };
 const brokenSectKey = c => {
-  const keys = (D.SECTS || []).map(s => s[0]).filter(Boolean);
+  const keys = liveSectKeys(c);
   for (const k of keys) {
     try {
       if (E.sectStanding?.(c, k)?.broken) return k;
@@ -8171,7 +8177,7 @@ export const EVENTS = [
   },
   {
     id: "w5_fallen_sect_survivors", weight: 6, minRealm: 2, awakened: true, cooldown: 16,
-    cond: c => (D.SECTS || []).some(s => s[0] !== c.sectKey && E.sectStanding?.(c, s[0])?.broken),
+    cond: c => liveSectKeys(c).some(k => k !== c.sectKey && E.sectStanding?.(c, k)?.broken),
     speaker: () => "Surviving Disciples of a Battered Mountain Gate",
     text: c => {
       const bk = brokenSectKey(c);

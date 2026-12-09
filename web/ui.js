@@ -2543,7 +2543,7 @@ function actWorld() {
     const nAnnals = (c.world && c.world.chronicle && c.world.chronicle.length) || 0;
     g.mk("Annals of the Realm 风云录", nAnnals ? `the unfolding deeds of ${nAnnals} recorded turns` : "the realm's history, as it is written", openAnnals, { full: true });
     const wars = E.sectWarsActive(c).length;
-    const nSects = D.SECTS.length;
+    const nSects = E.activeSects(c).length;
     g.mk("Sects of the Realm 宗门录", wars ? `the ${nSects} great sects · ${wars} war${wars > 1 ? "s" : ""} raging` : `the ${nSects} great sects & their feuds`, openSectsRealm, { full: true });
     g.mk("Achievements & Legacy", "feats across all your lives", () => openAchievements(actWorld), { full: true });
     sheetBack(openActivities);
@@ -2805,7 +2805,7 @@ function openSectsRealm() {
   E.ensureSectWorld(c);
   openOverlay("Sects of the Realm 宗门录", body => {
     const wars = E.sectWarsActive(c);
-    const nSects = D.SECTS.length;
+    const nSects = E.activeSects(c).length;
     const memberCounts = sectMemberCounts(c);
     const warCountBySect = new Map();
     for (const w of wars) {
@@ -2850,7 +2850,7 @@ function openSectsRealm() {
           }
         }
         if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
-          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
+          const rival = E.activeSectKeys(c).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
           if (rival) {
             const ib = el("button", "mbtn full danger");
             ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
@@ -2888,6 +2888,13 @@ function openSectsRealm() {
         const warN = warCountBySect.get(key) || 0;
         const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral")
           .map(o => `${SECT_REL_TAG[E.sectRelOf(c, key, o)]} ${D.SECT_BY_KEY[o][1].split(" (")[0]}`);
+        if (st.destroyed) {   // razed: a line of history, not a living power
+          const gone = el("div", "listrow disabled");
+          gone.innerHTML = `<div class="lr-ava">${icon("ruin", { size: 22 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(s[1].split(" (")[0])} <span class="sh-count">Eradicated 覆灭</span></div><div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · razed by ${escapeHtml(st.destroyed.by || "unknown hands")}</div></div>`;
+          gone.onclick = () => openSectDossier(key);
+          listWrap.appendChild(gone);
+          continue;
+        }
         const row = el("div", "listrow" + (mine ? " bound" : "") + (warN ? " sect-at-war" : ""));
         const master = fig && fig.master ? `${fig.master.name} · ${D.REALMS[fig.master.realm][0]}` : "—";
         const tint = s[2] === "demonic" ? "tint-jade" : st.broken ? "" : "tint-gold";
@@ -2926,12 +2933,14 @@ function openSectDossier(key) {
     const members = sectMemberCounts(c).get(key) || 0;
     body.appendChild(infoRows([
       ["Nature", SECT_ALIGN_LABEL[s[2]] || s[2]],
-      ["Standing", st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Standing", st.destroyed ? `Eradicated (覆灭) by ${st.destroyed.by || "unknown hands"}` : st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
       ["Cultivators", `${members} living`],
       ...(seat ? [["Seat", seat.name]] : []),
     ]));
     body.appendChild(el("p", "note", s[9] || s[s.length - 1]));
     renderSectFigures(c, key, fig, body);
+    if (!st.destroyed && c.awakened && key !== c.sectKey)
+      leafGrid(body).mk("Sect Campaign 征伐", "odds, allies & consequences of an assault", () => openSectCampaign(key, {}, () => openSectDossier(key)), { full: true, splash: "deed_sect_war" });
     const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral");
     if (rels.length) {
       body.appendChild(el("div", "section-h", "Relations"));
@@ -3019,7 +3028,7 @@ function openMarket(tab = "Market") {
       body.appendChild(el("div", "section-h", "Buy Intelligence 买天机"));
       const eligibleSects = c.ownSect
         ? E.sectWarRivals(c).map(r => ({ key: r.key, name: r.sect[1].split(" (")[0] }))
-        : D.SECTS.filter(s => s[0] !== c.sectKey).map(s => ({ key: s[0], name: s[1].split(" (")[0] }));
+        : E.activeSects(c).filter(s => s[0] !== c.sectKey).map(s => ({ key: s[0], name: s[1].split(" (")[0] }));
       if (!state._intelSect || !eligibleSects.some(s => s.key === state._intelSect)) {
         state._intelSect = eligibleSects[0]?.key || D.SECTS[0][0];
       }
@@ -3540,7 +3549,7 @@ function openWorldMap() {
     const census = el("div", "realm-census");
     census.innerHTML = `<div class="rc-stat"><span class="rc-val">${locs.length}</span><span class="rc-lbl">Places</span></div>`
       + `<div class="rc-stat"><span class="rc-val">${livingNpcs.length}</span><span class="rc-lbl">Cultivators</span></div>`
-      + `<div class="rc-stat"><span class="rc-val">${D.SECTS.length}</span><span class="rc-lbl">Great Sects</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${E.activeSects(c).length}</span><span class="rc-lbl">Great Sects</span></div>`
       + `<div class="rc-stat${activeWars.length ? " rc-alert" : ""}"><span class="rc-val">${activeWars.length}</span><span class="rc-lbl">Active Wars</span></div>`;
     body.appendChild(census);
 
@@ -3621,7 +3630,7 @@ function openWorldMap() {
       const isHere = loc.id === c.location;
       const isDest = !!(activePath && loc.id === c.journeyTo);
       const isAbode = c.abodeLocation === loc.id;
-      const isSeat = !!loc.sectKey;
+      const isSeat = !!loc.sectKey && !loc.ruinOf;
       const hasDemon = demonLocs.has(loc.id);
       const hasGathering = gatheringLocs.has(loc.id);
       const hasEcho = echoLocs.has(loc.id);
@@ -3735,7 +3744,7 @@ function openWorldMap() {
       if (f === "all") return true;
       const t = W.typeOf(loc);
       if (f === "settlements") return !loc.sectKey && (["city", "town", "village", "academy"].includes(loc.type) || (t.settle && t.market));
-      if (f === "sects") return !!loc.sectKey || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
+      if (f === "sects") return (!!loc.sectKey && !loc.ruinOf) || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
       if (f === "wilds") return ["wild", "ruin", "frontier", "sanctum"].includes(loc.type) || (!t.market && (t.hunt > 0 || t.delve > 0));
       if (f === "threats") return isThreatLoc(loc);
       return true;
@@ -3814,7 +3823,7 @@ function openWorldMap() {
         const tags = [W.typeOf(loc).label,
           loc.id === capitalId ? "Imperial Capital 帝都" : null,
           loc.id === fiefId ? "Your Fief 封地" : null,
-          loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
+          loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? (loc.ruinOf ? "☠ ruins of the " : "⚑ ") + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
           trait ? "✦ " + trait.label : null,
           c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
           hasDemon ? "☄ Demon" : null,
@@ -3871,15 +3880,37 @@ function openLocationCard(id) {
       ["Region", `${reg ? reg[1] : ""} · ${DANGER_TIER(danger)} (×${danger})`, "region"],
       ["Spirit Vein 灵脉", `${vein[1]} (${vein[2]}) · ${vein[3] >= 0 ? "+" : ""}${Math.round(vein[3] * 100)}% qi`],
       ["Order & Trade", `Prosperity ${Math.round(loc.prosperity ?? 50)} · Unrest ${Math.round(loc.unrest || 0)}`],
+      ...(() => {   // what presses on the land, and where it is settling
+        const ord = E.regionalOrder(c, loc), u = Math.round(loc.unrest || 0);
+        if (!ord.factors.length && u <= ord.unrest + 2) return [];
+        return [["Order settling toward", `Unrest ${ord.unrest} · Prosperity ${ord.prosperity}${ord.factors.length ? ` — ${ord.factors.join("; ")}` : ""}`]];
+      })(),
       ["Regional Sentiment 风评", `${sent.label} (${sent.cn}) · ${sent.score >= 0 ? "+" : ""}${Math.round(sent.score)}`],
       ["Sphere of Influence", ctrlLabel],
       ["Market", W.locMarket(loc) ? (loc.landmark?.key === "spirit_market" ? "yes — Grand Spirit Emporium" : "yes — buy & sell here") : "none (the wilds)"],
     ];
     if (lmSpec) rows.push(["World Landmark 奇观", `${lmSpec.name} (${lmSpec.cn})${loc.landmark.legacy ? " · Past-Era Relic" : ""}`]);
-    if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
+    if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) {
+      const razed = loc.ruinOf ? E.sectStanding(c, loc.sectKey).destroyed : null;
+      rows.push(loc.ruinOf ? ["Ruined sect seat", `${D.SECT_BY_KEY[loc.sectKey][1]} — eradicated${razed?.by ? ` by ${razed.by}` : ""}`] : ["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
+    }
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
     body.appendChild(infoRows(rows));
+    // A great sect's seat can be assaulted from its gates or any place on its roads.
+    const seatKey = loc.sectKey && !loc.ruinOf && E.sectActive(c, loc.sectKey) ? loc.sectKey : null;
+    if (seatKey && c.awakened && seatKey !== c.sectKey) {
+      const plan = E.sectCampaignPlan(c, seatKey, {});
+      const sName = D.SECT_BY_KEY[seatKey][1].split(" (")[0];
+      const box = el("div", "w3-callout" + (D.SECT_BY_KEY[seatKey][2] === "demonic" ? " danger" : ""),
+        `<strong>⚔ Sect Campaign · ${escapeHtml(sName)} (征伐)</strong><p>Garrison ${fmtMight(plan.garrison)} · your host ${fmtMight(plan.mine)}${plan.allies.length ? ` (${plan.allies.length} all${plan.allies.length > 1 ? "ies" : "y"})` : " (alone)"} · field ${Math.round(plan.odds * 100)}%${plan.canEradicate ? " · <b>can be eradicated</b>" : ""}.${plan.ok ? "" : ` ${escapeHtml(plan.reason)}`}</p>`);
+      body.appendChild(box);
+      leafGrid(box).mk(`Assault the ${escapeHtml(sName)}`, plan.ok ? "see odds, allies & consequences" : "see what it would take",
+        () => openSectCampaign(seatKey, {}, () => openLocationCard(id)), { full: true, primary: plan.ok, splash: "deed_sect_war" });
+    } else if (loc.ruinOf) {
+      const razed = E.sectStanding(c, loc.ruinOf).destroyed;
+      body.appendChild(el("div", "w3-callout", `<strong>☠ Ruins of the ${escapeHtml(D.SECT_BY_KEY[loc.ruinOf][1].split(" (")[0])}</strong><p>Eradicated${razed?.by ? ` by ${escapeHtml(razed.by)}` : ""}. Its halls stand empty; scavengers delve the sealed vaults below.</p>`));
+    }
     const calLoc = E.calamityAtLoc(c, id);
     if (calLoc && D.CALAMITY_BY_KEY[calLoc.key]) {
       const cs = D.CALAMITY_BY_KEY[calLoc.key];
@@ -4039,7 +4070,7 @@ function openLocationCard(id) {
       .sort((a, b) => (b.power || 0) - (a.power || 0));
     if (denizens.length) {
       const mortalCount = denizens.filter(n => E.isMortalNpc(n)).length;
-      const hdr = loc.sectKey && D.SECT_BY_KEY[loc.sectKey]
+      const hdr = loc.sectKey && !loc.ruinOf && D.SECT_BY_KEY[loc.sectKey]
         ? `The ${D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0]} · ${denizens.length}`
         : `Residents Here · ${denizens.length - mortalCount} cultivators · ${mortalCount} mortals`;
       body.appendChild(el("div", "section-h", hdr));
@@ -4126,7 +4157,7 @@ function openLocationCard(id) {
       const acts = el("div", "menu-grid");
       const act = (label, sub, fn) => { const b = el("button", "mbtn"); b.innerHTML = `${escapeHtml(label)}<small>${escapeHtml(sub)}</small>`; b.onclick = fn; acts.appendChild(b); };
       if (W.locMarket(loc)) act("Visit the Market", "buy & sell here", () => openMarket("Market"));
-      if (loc.sectKey && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
+      if (loc.sectKey && !loc.ruinOf && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);
     }
@@ -4600,10 +4631,11 @@ function openSect() {
   const c = state.c;
   openOverlay("Sect Affairs", body => {
     if (!c.awakened) { body.appendChild(el("p", "note", "You cannot join a sect before your spiritual root awakens.")); return; }
+    sectCampaignEntry(c, body);
     if (c.ownSect) { renderOwnSect(c, body); return; }
     if (!c.sectKey) {
       body.appendChild(el("p", "note", "Sects offer cultivation bonuses, stipends, missions, and exclusive arts. Travel to a sect’s mountain seat to seek entry."));
-      for (const s of D.SECTS) {
+      for (const s of E.activeSects(c)) {
         const ok = c.realm >= s[5];
         const seat = W.sectSeat(c, s[0]);
         const atSeat = !!(seat && seat.id === c.location);
@@ -4778,7 +4810,7 @@ function renderOwnSect(c, body) {
     for (const sec of D.SECTS) {
       const sk = sec[0];
       const st = E.sectStanding(c, sk);
-      if (st.broken) continue;
+      if (st.broken || st.destroyed) continue;
       const curT = c.sectTreaties?.[sk];
       const row = el("div", "listrow" + (curT ? " bound" : ""));
       row.innerHTML = `<div class="lr-ava">${icon("sect", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(sec[1].split(" (")[0])}${curT ? ` · ${curT === "ally" ? "ALLIED 盟约" : "TRUCE 停战"}` : ""}</div><div class="lr-sub">${sec[2]} · ${curT ? "Protected by sworn pact" : "No active treaty"}</div></div>`;
@@ -4894,6 +4926,7 @@ function openSectWar() {
       const sub = `${r.broken || treaty ? "" : deedTag("act") + " · "}${s[2]} · might ${r.strength} · ${Math.floor(r.chance * 100)}% to prevail${state2}${r.hostile ? " · sworn foes" : ""}`;
       const rrow = el("div", "listrow" + (r.broken || treaty ? " disabled" : ""));
       rrow.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}</div><div class="lr-sub">${sub}<br>${s[9]}</div></div>`;
+      if (r.broken && !treaty) { rrow.classList.remove("disabled"); rrow.onclick = () => openSectCampaign(r.key, { eradicate: true }, openSectWar); }
       if (!r.broken && !treaty) { applySplashRow(rrow, "deed_sect_war"); rrow.onclick = () => { if (!useAction("act")) return; logMessages(E.wageSectWar(c, state.rng, r.key)); renderProfile(); if (!state.c.alive) checkDeath(); else openSectWar(); }; }
       body.appendChild(rrow);
     }
@@ -6130,6 +6163,142 @@ function doSlayDemon(demon) {
     endActivityYear();
   });
 }
+/* --------------------- sect campaigns (征伐·剿灭·灭门) ---------------------- */
+// Every route to war on a great sect: a rogue alone at its gates, allies at your
+// back, the Imperial Banners. Shows odds, allies, costs and consequences first,
+// then asks once more before committing (twice for an eradication).
+const fmtMight = n => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${Math.round(n)}`;
+function sectCampaignEntry(c, body) {
+  if (!c.awakened || c.age < 16) return;
+  const g = leafGrid(body);
+  g.mk("Sect Campaigns 征伐", "march on a great sect — alone or with allies", openSectCampaigns, { full: true, splash: "deed_sect_war" });
+}
+function openSectCampaigns() {
+  const c = state.c;
+  E.ensurePopulation(c, state.rng);
+  openOverlay("Sect Campaigns 征伐", body => {
+    body.appendChild(el("p", "note", `Any cultivator of ${D.REALMS[E.SECT_CAMPAIGN_MIN_REALM][0]} or above may assault a great sect from its seat or a place on its roads. You face its guardians in battle; then the hosts clash at the odds shown. Allies — your sect, sworn alliances, companions and, for the throne, the Imperial Banners — swell your side. A broken or overwhelmed sect may be <b>eradicated</b>.`));
+    for (const s of D.SECTS) {
+      const key = s[0], st = E.sectStanding(c, key), seat = W.sectSeat(c, key);
+      const row = el("div", "listrow" + (st.destroyed ? " disabled" : ""));
+      let sub;
+      if (st.destroyed) sub = `Eradicated by ${escapeHtml(st.destroyed.by || "unknown hands")}${seat ? ` · ruins at ${escapeHtml(seat.name)}` : ""}`;
+      else {
+        const plan = E.sectCampaignPlan(c, key, {});
+        sub = `${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${escapeHtml(st.broken ? `In Ruins (${st.broken}y)` : st.label)} · garrison ${fmtMight(plan.garrison)} · field ${Math.round(plan.odds * 100)}%${plan.ok ? " · ready" : ` · ${escapeHtml(plan.reason)}`}`;
+      }
+      row.innerHTML = `<div class="lr-ava ${s[2] === "demonic" ? "tint-jade" : ""}">${icon(st.destroyed || st.broken ? "ruin" : "sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(s[1].split(" (")[0])}</div><div class="lr-sub">${sub}</div></div>`;
+      if (!st.destroyed) row.onclick = () => openSectCampaign(key, {}, openSectCampaigns);
+      body.appendChild(row);
+    }
+    sheetBack(openSect);
+  });
+}
+function openSectCampaign(key, opts = {}, back = null) {
+  const c = state.c, s = D.SECT_BY_KEY[key]; if (!s) return;
+  E.ensurePopulation(c, state.rng);
+  const name = s[1].split(" (")[0];
+  openOverlay(`征伐 · ${name}`, body => {
+    const plan = E.sectCampaignPlan(c, key, opts);
+    const st = E.sectStanding(c, key);
+    body.appendChild(infoRows([
+      ["Sect", `${s[1]} · ${SECT_ALIGN_LABEL[s[2]] || s[2]}`],
+      ["Standing", st.destroyed ? "Eradicated" : st.broken ? `In Ruins (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Seat", plan.seat ? `${plan.seat.name}${plan.atSeat ? " · you are here" : plan.nearSeat ? " · on its roads" : ""}` : "unknown"],
+      ["Garrison might", fmtMight(plan.garrison)],
+    ]));
+    if (st.destroyed) { body.appendChild(el("p", "note", "Nothing remains to assault.")); sheetBack(back || openSectCampaigns); return; }
+    // Mode pills: ride in person, raise the Banners, or (Sovereign) dispatch them.
+    const banners = plan.banners;
+    const sov = c.nobility?.rank === 7;
+    if (banners.ok || sov || c.world?.empire?.offices?.marshal === "player") {
+      const pills = el("div", "w3-pills");
+      const mode = (label, o) => {
+        const active = !!o.dispatch === !!opts.dispatch && !!o.banners === !!opts.banners;
+        const b = el("button", "pill-btn" + (active ? " active" : ""), label);
+        b.onclick = () => openSectCampaign(key, { ...o, eradicate: opts.eradicate }, back);
+        pills.appendChild(b);
+      };
+      mode("In person", {});
+      mode("+ Imperial Banners", { banners: true });
+      if (sov) mode("Dispatch the Banners", { dispatch: true, banners: true });
+      body.appendChild(pills);
+      if (!banners.ok) body.appendChild(el("p", "note", `🐉 Banners: ${escapeHtml(banners.reason)}`));
+      else body.appendChild(el("p", "note", `🐉 Banners: might ${fmtMight(banners.might)} · −${banners.cost.treasury} 💎 treasury · −${banners.cost.stability} stability${banners.marshal ? ` · Marshal ${escapeHtml(banners.marshal === c ? "you" : banners.marshal.name)}` : " · no Marshal"}`));
+    }
+    // The odds, laid bare.
+    body.appendChild(el("div", "section-h", "Your Host 我方"));
+    const hostRows = [];
+    if (!plan.dispatch) hostRows.push(["You", fmtMight(plan.myMight)]);
+    for (const a of plan.allies) hostRows.push([a.label, fmtMight(a.might)]);
+    if (!hostRows.length) hostRows.push(["—", "no one marches"]);
+    hostRows.push(["Total vs garrison beyond the duel", `${fmtMight(plan.mine)} vs ${fmtMight(plan.theirs)}`]);
+    body.appendChild(infoRows(hostRows));
+    body.appendChild(el("div", "section-h", "The Battle 战局"));
+    const gNames = plan.guardians.map(n => `${escapeHtml(n.name)} (${escapeHtml(n.title || E.npcRealmName(n))}, ${escapeHtml(E.npcRealmName(n))}, ${fmtMight(n.power || E.npcPower(n))})`).join(" and ");
+    const step1 = plan.dispatch
+      ? `① Marshal ${escapeHtml(plan.duelist ? plan.duelist.name : "—")} duels ${gNames || "the sect's champion"} — ${Math.round((plan.duelOdds || 0) * 100)}% to prevail.`
+      : `① You face ${gNames || "the sect's remnant guard"} in battle (your power ${fmtMight(plan.myMight)}).`;
+    body.appendChild(el("p", "note", `${step1}<br>② Then the hosts clash: <b>${Math.round(plan.odds * 100)}%</b> to take the mountain gate${plan.dispatch ? ` (${Math.round(plan.oddsFull * 100)}% if the Marshal falls)` : ""}.`));
+    if (plan.canEradicate) {
+      const lab = el("label", "note");
+      lab.innerHTML = `<input type="checkbox" ${opts.eradicate ? "checked" : ""}> <b>Eradicate</b> the ${escapeHtml(name)} (灭门) — ${plan.broken ? "it already lies broken" : "your host overwhelms it three to one"}. Irreversible.`;
+      lab.querySelector("input").onchange = e => openSectCampaign(key, { ...opts, eradicate: e.target.checked }, back);
+      body.appendChild(lab);
+    } else body.appendChild(el("p", "note", "Eradication becomes possible once the sect lies broken, or if your host outnumbers its garrison three to one."));
+    body.appendChild(el("div", "section-h", "Consequences 因果"));
+    body.appendChild(el("p", "note", plan.consequences.map(x => `• ${escapeHtml(x)}`).join("<br>")));
+    if (!plan.ok) {
+      body.appendChild(el("p", "note", `🔒 ${escapeHtml(plan.reason)}`));
+      if (plan.seat && !plan.nearSeat && !plan.dispatch) leafGrid(body).mk("View the Seat", plan.seat.name, () => openLocationCard(plan.seat.id), { full: true });
+    } else {
+      const go = el("button", "mbtn full " + (plan.eradicate ? "danger" : "primary"));
+      go.innerHTML = `${plan.dispatch ? "Dispatch the Imperial Banners" : plan.eradicate ? "March to Eradicate" : "March on the Sect"}<small>${plan.dispatch ? "the Marshal leads · no deed" : `${deedTag("act")} · field ${Math.round(plan.odds * 100)}%`}</small>`;
+      go.onclick = () => confirmSectCampaign(key, opts, plan, back);
+      body.appendChild(go);
+    }
+    sheetBack(back || openSectCampaigns);
+  });
+}
+function confirmSectCampaign(key, opts, plan, back) {
+  const c = state.c, name = D.SECT_BY_KEY[key][1].split(" (")[0];
+  openOverlay(plan.eradicate ? "Confirm Eradication 灭门" : "Confirm Campaign", body => {
+    body.appendChild(el("p", "note", plan.eradicate
+      ? `<b style="color:var(--red)">You are about to wipe the ${escapeHtml(name)} from the world.</b> If you prevail, its leaders die, its disciples scatter and ${escapeHtml(plan.seat ? plan.seat.name : "its seat")} becomes ruins. This cannot be undone.`
+      : `March on the ${escapeHtml(name)}? Field odds ${Math.round(plan.odds * 100)}%.`));
+    body.appendChild(el("p", "note", plan.consequences.map(x => `• ${escapeHtml(x)}`).join("<br>")));
+    const g = leafGrid(body);
+    g.mk(plan.eradicate ? "Yes — raze it 灭门" : "Commit 出征", plan.dispatch ? "send the host" : "to battle", () => launchSectCampaign(key, opts), { full: true, primary: true });
+    g.mk("Back", "reconsider", () => openSectCampaign(key, opts, back), { full: true });
+    sheetBack(() => openSectCampaign(key, opts, back));
+  });
+}
+function launchSectCampaign(key, opts) {
+  const c = state.c;
+  if (opts.dispatch) {
+    closeOverlay();
+    logMessages(E.dispatchImperialBanners(c, state.rng, key, { eradicate: opts.eradicate }));
+    endActivityYear();
+    return;
+  }
+  if (!ageAllows("boss")) return;
+  const pre = E.sectCampaignPlan(c, key, opts);
+  if (!pre.ok) { logMessages([pre.reason]); return; }
+  if (!useAction("act")) return;
+  const begun = E.beginSectCampaign(c, key, opts);
+  if (!begun.ok) { logMessages(begun.messages); return; }
+  closeOverlay();
+  logMessages(begun.messages);
+  const plan = begun.plan, name = D.SECT_BY_KEY[key][1].split(" (")[0];
+  const foes = plan.guardians.map(n => C.makeEnemyFromNpc(c, n, state.rng, { boss: true, reward: (c.realm + 1) * 10 }));
+  if (!foes.length) foes.push(C.makeBoss(c, state.rng, { name: `${name} Gate Warden`, factorMult: 1 }));
+  startBattle(foes[0], { enemies: foes, title: `征伐 · ${name}`, map: "battlefield" }, o => {
+    const cc = state.c;
+    const lines = E.concludeSectCampaign(cc, state.rng, o === "win" ? "win" : o === "flee" ? "flee" : "lose");
+    if (cc.alive || o === "win") logMessages(lines);
+    endActivityYear();
+  });
+}
 /* ----------------------- alchemy furnace minigame ------------------------ */
 // Keep the heat needle inside the drifting target band over several phases to
 // build pill quality; stray too far and instability risks an explosion.
@@ -6919,6 +7088,38 @@ function renderImperialOffices(body, c, empire, inspect, act) {
   if (empire) body.appendChild(infoRows(Object.entries(E.COURT_FACTIONS).map(([key, f]) =>
     [`${f.name} ${f.cn}`, `${empire.factions?.[key] ?? 50}/100${(empire.factions?.[key] ?? 50) < 25 ? " · angry" : ""}`])));
 }
+// Edicts of Suppression (剿灭令): the throne names a sect within the realm for
+// suppression. Against a devil-path sect it rallies the court and the orthodox
+// sects to the Banners; against an orthodox sect the court and factions recoil.
+function renderSuppressionEdicts(body, c, act) {
+  body.appendChild(el("div", "section-h", "Edicts of Suppression 剿灭令"));
+  const sup = E.activeSuppression(c);
+  if (sup) {
+    const ss = D.SECT_BY_KEY[sup.key];
+    body.appendChild(el("p", "note", `In force: the <b>${escapeHtml(ss[1].split(" (")[0])}</b> is proscribed (issued by ${escapeHtml(sup.issuer || "the throne")}; ${Math.max(0, E.SECT_SUPPRESSION_YEARS - ((c.world.year || 0) - (sup.year || 0)))} yr left).${ss[2] === "demonic" ? " The orthodox sects answer the summons, and imperial patrols ease the dread in its lands." : ""}`));
+    leafGrid(body).mk(`Campaign against the ${escapeHtml(ss[1].split(" (")[0])}`, "odds, allies & the Banners", () => openSectCampaign(sup.key, { banners: true }, () => openNobilityCourt("Decrees")), { full: true, primary: true, splash: "deed_sect_war" });
+  }
+  if (c.nobility?.rank !== 7) {
+    if (!sup) body.appendChild(el("p", "note", "Only the reigning Sovereign may proscribe a sect."));
+    return;
+  }
+  if (sup) return;
+  body.appendChild(el("p", "note", "Name a sect within the realm for suppression. A devil-path sect: +stability, the Martial faction cheers, orthodox sects join the Banners, its lands calm. An orthodox sect: −stability, −mandate, the Scholar-Officials and Old Nobility are outraged (−Karma)."));
+  for (const s of E.activeSects(c)) {
+    if (s[0] === c.sectKey) continue;
+    const demonic = s[2] === "demonic";
+    const r = el("div", "listrow");
+    r.innerHTML = `<div class="lr-ava ${demonic ? "tint-jade" : ""}">${icon("scroll", { size: 16 })}</div><div class="lr-main"><div class="lr-title">Proscribe the ${escapeHtml(s[1].split(" (")[0])}</div><div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${demonic ? "+3 stability · +mandate · +Karma" : s[2] === "righteous" ? "−10 stability · −mandate · −Karma · factions outraged" : "−5 stability · −mandate · factions uneasy"}</div></div>`;
+    r.onclick = () => openOverlay("Confirm Edict 剿灭令", b2 => {
+      b2.appendChild(el("p", "note", `Seal an Edict of Suppression against the ${escapeHtml(s[1].split(" (")[0])}? It stands for ${E.SECT_SUPPRESSION_YEARS} years, or until the sect falls.`));
+      const g = leafGrid(b2);
+      g.mk("Seal the Edict", demonic ? "the realm rallies" : "the court will remember", () => act(() => E.issueSuppressionEdict(c, s[0]), "Decrees"), { full: true, primary: true });
+      g.mk("Back", "reconsider", () => openNobilityCourt("Decrees"), { full: true });
+      sheetBack(() => openNobilityCourt("Decrees"));
+    });
+    body.appendChild(r);
+  }
+}
 function openCourtAppointments(office) {
   const c = state.c;
   const title = E.COURT_OFFICES[office];
@@ -7062,6 +7263,7 @@ function openNobilityCourt(tab = "Court") {
         if (!reason) r.onclick = () => act(() => E.issueImperialDecree(c, dec.key), "Decrees");
         body.appendChild(r);
       }
+      renderSuppressionEdicts(body, c, act);
       sheetBack(() => openNobilityCourt("Court"));
       return;
     }

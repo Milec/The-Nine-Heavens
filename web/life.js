@@ -772,7 +772,7 @@ const AWAKEN_ROOT_SIGN = {
 // Only sects whose gates open at Body Tempering, so the envoy's follow-up can enrol you.
 function recruitingSect(c) {
   const els = c.root?.elements || [];
-  const pool = D.SECTS.filter(s => s[2] !== "demonic" && s[5] <= 1);
+  const pool = E.activeSects(c).filter(s => s[2] !== "demonic" && s[5] <= 1);
   return pool.slice().sort((a, b) => (els.includes(b[3]) - els.includes(a[3])) || (b[6] - a[6]) || (b[4] - a[4]))[0];
 }
 
