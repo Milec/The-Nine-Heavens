@@ -935,6 +935,9 @@ export function ageUp(c, rng) {
   // A sect you founded gathers members and prestige, spreads your name, and pays
   // you a stipend from its treasury (its seat is your abode).
   sectYearly(c, rng, events);
+  // Parents of means pay a minor's allowance and cultivation stipend, and a great
+  // house keeps tutors for its children.
+  worldEvent("family_stipend", familyYearly(c));
 
   // A body tempers slowly just by living a hard cultivator's life — and for the
   // rootless, this quiet hardening is the whole of their climb.
@@ -1294,6 +1297,311 @@ export function methodTeachTarget(c, npc) {
   if (npc.methodKey === gate.method.key) return { ok: false, reason: `${npc.name} already circulates the ${gate.method.name}.` };
   return { ok: true, reason: "", method: gate.method };
 }
+
+/* ------------- family support: requests, allowances & tutelage ------------- */
+// A household's means decide what a child may ask of it. The base is what one
+// parent of each birth standing can spare in a single request; the clan's
+// treasury, a relative's own peerage and the Imperial Treasury raise (and bound)
+// it, while kinship, succession, talent, temperament and affection shape it.
+export const FAMILY_SUPPORT_BASE = {
+  slave: 0, beggar: 0, temple: 2, peasant: 3, nomad: 4, hunter: 4, corsair: 8, fallen: 8,
+  scholar: 10, physician: 10, martial: 14, hermit: 18, sect: 20, merchant: 22, demon: 24,
+  noble: 45, royal: 90, imperial_heir: 150,
+};
+// How freely each temperament opens its purse, and how well it teaches.
+export const FAMILY_GENEROSITY = { jovial: 1.25, loyal: 1.2, ambitious: 1.1, righteous: 1, eccentric: 1, cunning: 0.9, prideful: 0.85, vengeful: 0.85, reclusive: 0.8, ruthless: 0.7 };
+export const FAMILY_TEACHING = { loyal: 1.15, righteous: 1.1, ruthless: 1.1, ambitious: 1.05, jovial: 1, eccentric: 1, cunning: 0.95, prideful: 0.9, vengeful: 0.9, reclusive: 0.85 };
+// Temperaments that refuse outright to keep funding a grown child (heirs excepted).
+const SELF_RELIANCE_TEMPERS = new Set(["ruthless", "prideful", "reclusive"]);
+const KIN_CLASS = { Father: "parent", Mother: "parent", Ancestor: "elder", "Honoured Ancestor": "elder", Brother: "sibling", Sister: "sibling", Relative: "relative" };
+const KIN_SUPPORT = { parent: 1, elder: 0.85, sibling: 0.4, relative: 0.3 };
+// Requests the whole household will grant you in one year, across all relatives.
+export const FAMILY_AID_PER_YEAR = 2;
+// The share of a shared treasury (imperial or clan) one request or stipend may draw.
+const PURSE_SHARE = 0.3;
+const PILL_VALUE = 30;   // what a Qi pill costs the house that hands it over
+
+// "parent" | "elder" | "sibling" | "relative" for your living birth family; null otherwise.
+export const familyKinClass = npc => (npc && E.effectiveRole(npc) === "family" && KIN_CLASS[npc.kin]) || null;
+const isSovereignNpc = n => !!n && n.alive && (n.nobilityRank === 7 || n.courtOffice === "sovereign");
+// The sitting Sovereign, or the parent wed to them: their gifts come from the Imperial Treasury.
+function isImperialHousehold(c, npc) {
+  if (isSovereignNpc(npc)) return true;
+  if (familyKinClass(npc) !== "parent") return false;
+  return c.relationships.some(p => p !== npc && familyKinClass(p) === "parent" && isSovereignNpc(p));
+}
+const herOf = npc => npc.sex === "female" ? "her" : npc.sex === "male" ? "his" : "their";
+const sheOf = npc => npc.sex === "female" ? "she" : npc.sex === "male" ? "he" : "they";
+const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+// "the Empress Consort", "a weaver", or "" — who this relative is in the world.
+function familyRoleLabel(c, npc) {
+  if (npc.title) return `the ${npc.title}`;
+  if (isImperialHousehold(c, npc)) return "the Imperial Consort";
+  return npc.occupation || "";
+}
+// "your mother Wei Lan (the Empress Consort)" — names the relative and their station.
+export function familyWho(c, npc) {
+  const kin = /Ancestor/.test(npc.kin || "") ? "ancestor" : String(npc.kin || "relative").toLowerCase();
+  const role = familyRoleLabel(c, npc);
+  return `your ${kin} ${npc.name}${role ? ` (${role})` : ""}`;
+}
+const WhoOf = (c, npc) => capFirst(familyWho(c, npc));
+// Your place in the line of succession, which weighs on how freely you are supported.
+export function successionStanding(c) {
+  if (c.nobility?.rank === 7) return null;
+  if (c.backgroundKey === "imperial_heir" || c.nobility?.rank === 6 || c.world?.empire?.offices?.heir === "player")
+    return { key: "crown", mult: 1.5, label: "Crown Heir" };
+  if (c.backgroundKey === "royal") return { key: "royal", mult: 1.2, label: "imperial scion" };
+  if (c.clan && D.CLAN_BORN_INNER.includes(c.backgroundKey)) return { key: "clan", mult: 1.1, label: "direct-line scion" };
+  return null;
+}
+// Where a relative's gift comes from, and how much is actually there.
+export function familyPurse(c, npc) {
+  if (isImperialHousehold(c, npc)) {
+    const empire = c.world?.empire || E.ensureEmpire(c);
+    if (empire) return { kind: "imperial", name: "the Imperial Treasury", available: () => Math.max(0, empire.treasury || 0), take: n => { empire.treasury -= n; } };
+  }
+  if (c.clan && D.CLAN_BORN_INNER.includes(c.backgroundKey))
+    return { kind: "clan", name: `the ${c.clan.name} treasury`, available: () => Math.max(0, c.clan.wealth || 0), take: n => { c.clan.wealth -= n; } };
+  return { kind: "private", name: `${herOf(npc)} own purse`, available: () => Infinity, take: () => {} };
+}
+// The household's means behind one relative's gift, before the purse's own limits.
+function householdBase(c, npc) {
+  let base = FAMILY_SUPPORT_BASE[c.backgroundKey] ?? 5;
+  if (c.clan && D.CLAN_BORN_INNER.includes(c.backgroundKey))
+    base = Math.max(base, Math.round(D.clanTierOf(c.clan.standing)[4] * 0.4 + (c.clan.hallTier || 0) * 8));
+  const rank = npc.nobilityRank || 0;
+  if (rank > 0 && D.NOBILITY_RANKS[rank]) base = Math.max(base, Math.round(D.NOBILITY_RANKS[rank].stipend * 0.6));
+  return base;
+}
+// A house invests more in a child whose root promises more.
+const talentMult = c => c.awakened && c.root ? 0.85 + 0.1 * (D.ROOT_TIER[c.root.key] || 0) : 1;
+// What one relative would give on a single request (deterministic; the request rolls variance).
+export function familySupportOffer(c, npc) {
+  const cls = familyKinClass(npc);
+  if (!cls) return { stones: 0, pills: 0, base: 0, kinClass: null };
+  const base = householdBase(c, npc), heir = successionStanding(c), temper = E.npcTemperament(npc);
+  const age = c.age || 0;
+  const kinMult = KIN_SUPPORT[cls];
+  const ageMult = age < D.COMING_OF_AGE ? 1 : age < 30 ? 0.6 : 0.3;
+  const aff = clampN(0.5 + (npc.affinity || 0) / 100, 0.3, 1.5);
+  const stones = Math.round(base * kinMult * (heir?.mult || 1) * talentMult(c) * (FAMILY_GENEROSITY[temper] ?? 1) * aff * ageMult);
+  const pills = base >= 40 && c.awakened && kinMult >= 0.85 && age < 30 ? (base >= 120 || heir?.key === "crown" ? 2 : 1) : 0;
+  return { stones, pills, base, kinClass: cls, heir, temper, purse: familyPurse(c, npc) };
+}
+function familyAidLedger(c) {
+  if (!c.familyAid || typeof c.familyAid !== "object") c.familyAid = { age: -99, count: 0 };
+  if (c.familyAid.age !== c.age) { c.familyAid.age = c.age; c.familyAid.count = 0; }
+  return c.familyAid;
+}
+// Why a relative will not be asked (or cannot give) right now — "" when they might.
+export function familySupportBlock(c, npc) {
+  const cls = familyKinClass(npc);
+  if (!npc?.alive || !cls) return "Only your living parents, elders and siblings can be asked to support you.";
+  const ageBlock = socialAgeBlock(c, "askhelp");
+  if (ageBlock) return ageBlock;
+  const W = WhoOf(c, npc);
+  if (npc.lastAidAge === c.age) return `You already asked ${familyWho(c, npc)} this year. ${capFirst(sheOf(npc))} expects the last gift to be put to use first.`;
+  if (familyAidLedger(c).count >= FAMILY_AID_PER_YEAR)
+    return `Your household has already opened its purse for you ${FAMILY_AID_PER_YEAR} times this year — ${familyWho(c, npc)} will not be asked again until the new year.`;
+  if ((npc.affinity || 0) < -10) return `${W} is too estranged from you to open ${herOf(npc)} purse.`;
+  if (cls === "sibling" && (npc.age ?? 99) < D.COMING_OF_AGE) return `${npc.name} is still a child, with no purse of ${herOf(npc)} own to share.`;
+  const offer = familySupportOffer(c, npc);
+  if (offer.base <= 0) return `${W} owns nothing — not a single spirit stone. ${capFirst(sheOf(npc))} squeezes your hand instead, ashamed.`;
+  if ((c.age || 0) >= D.COMING_OF_AGE && SELF_RELIANCE_TEMPERS.has(offer.temper) && !offer.heir)
+    return `${W} folds ${herOf(npc)} arms. "You are grown now. Stand on your own feet."`;
+  // A fifth request in as many years wears thin all but the most open-handed; a year's rest restores patience.
+  if (npc.lastAidAge === c.age - 1 && (npc.aidStreak || 0) >= 3 && (FAMILY_GENEROSITY[offer.temper] ?? 1) < 1.2)
+    return `${W} sighs. "Every year, the same open hand. Show me what you built with the last ${npc.aidStreak + 1} gifts."`;
+  const avail = offer.purse.available();
+  if (avail * PURSE_SHARE < Math.max(10, offer.stones * 0.2)) {
+    const left = Math.floor(avail);
+    return offer.purse.kind === "imperial"
+      ? `${W} spreads empty hands: ${offer.purse.name} holds only ${left} spirit stones, and the realm's needs come before a child's.`
+      : `${W} shakes ${herOf(npc)} head: ${offer.purse.name} holds only ${left} spirit stones — the house cannot spare more this year.`;
+  }
+  return "";
+}
+// A temperament's own way of saying no.
+const REFUSE_LINES = {
+  ruthless: (W) => `${W} regards you coldly. "Weakness that must be fed is weakness still. Earn it."`,
+  prideful: (W, p) => `${W} does not lower ${p} gaze. "A child of this house does not hold out a begging bowl."`,
+  reclusive: (W) => `${W} never looks up from meditation. The silence is your answer.`,
+  cunning: (W) => `${W} smiles thinly. "And what will you give me in return? Come back when you have an answer."`,
+  vengeful: (W) => `${W} has not forgotten your last slight, and lets you leave empty-handed.`,
+  eccentric: (W) => `${W} hands you a single pebble with great ceremony. It is, as far as you can tell, only a pebble.`,
+};
+// The request itself: a temperament- and affection-weighted chance, then the gift.
+export function askFamilySupport(c, npc, rng, adj = () => {}) {
+  const block = familySupportBlock(c, npc);
+  if (block) return [block];
+  const offer = familySupportOffer(c, npc), W = WhoOf(c, npc), led = familyAidLedger(c);
+  npc.aidStreak = npc.lastAidAge === c.age - 1 ? (npc.aidStreak || 0) + 1 : 0;
+  npc.lastAidAge = c.age;
+  led.count += 1;
+  const chance = clampN(0.6 + (npc.affinity || 0) / 200 + (offer.heir ? 0.15 : 0)
+    + ((FAMILY_GENEROSITY[offer.temper] ?? 1) - 1) * 0.5 - (npc.aidStreak || 0) * 0.05, 0.15, 0.97);
+  if (rng.random() >= chance) {
+    adj(-1);
+    const line = REFUSE_LINES[offer.temper];
+    return [line ? line(W, herOf(npc)) : `"Not this time," says ${familyWho(c, npc)}. "Show me what you did with the last."`];
+  }
+  const purse = offer.purse;
+  let stones = Math.max(1, Math.round(offer.stones * Math.pow(0.8, npc.aidStreak || 0) * rng.uniform(0.85, 1.15)));
+  let pills = offer.pills;
+  if (purse.kind !== "private") {
+    const room = Math.floor(purse.available() * PURSE_SHARE);
+    stones = Math.min(stones, room);
+    pills = Math.min(pills, Math.floor(Math.max(0, room - stones) / PILL_VALUE));
+    purse.take(stones + pills * PILL_VALUE);
+  }
+  c.spiritStones += stones; c.pills = (c.pills || 0) + pills;
+  adj((c.age || 0) < D.COMING_OF_AGE ? 1 : -1);
+  const gift = `${stones} spirit stone${stones === 1 ? "" : "s"}${pills ? ` and ${pills} Qi pill${pills === 1 ? "" : "s"}` : ""}`;
+  const from = purse.kind === "private" ? "" : ` from ${purse.name}`;
+  const why = offer.heir?.key === "crown" ? ` "The ${offer.heir.label} will want for nothing that makes ${c.sex === "female" ? "her" : "him"} strong."`
+    : offer.heir ? ` "Remember whose blood you carry — the house invests in its own."`
+    : offer.base < 10 ? " It is more than the family can easily spare."
+    : (c.age || 0) >= D.COMING_OF_AGE ? ` "Spend it on your cultivation — and stand on your own feet soon."` : ` "Spend it on your cultivation, not sweets."`;
+  return [`${W} grants you ${gift}${from}.${why}`];
+}
+
+// The yearly allowance a minor of a moneyed house receives without asking. A clan
+// house already shares its income with you each year (E.tickClan); on top of that
+// it pays a cultivation stipend of Qi pills from its treasury and keeps tutors for
+// its children. Families of private means pay a modest stone allowance instead.
+export const FAMILY_ALLOWANCE_MIN_AGE = 4;
+export function familyAllowanceOffer(c) {
+  const age = c.age || 0;
+  if (!c.alive || age < FAMILY_ALLOWANCE_MIN_AGE || age >= D.COMING_OF_AGE) return null;
+  const elders = c.relationships.filter(n => n.alive && ["parent", "elder"].includes(familyKinClass(n)) && (n.affinity || 0) >= 0);
+  if (!elders.length) return null;
+  // The best-placed elder sets the household's standard.
+  const { n: elder, base } = elders.map(n => ({ n, base: householdBase(c, n) })).sort((a, b) => b.base - a.base)[0];
+  const heir = successionStanding(c), gen = FAMILY_GENEROSITY[E.npcTemperament(elder)] ?? 1;
+  const clanHouse = !!(c.clan && D.CLAN_BORN_INNER.includes(c.backgroundKey));
+  const stones = clanHouse ? 0 : Math.round(base * 0.5 * gen * talentMult(c));
+  const pills = c.awakened && base >= 40 ? (heir?.key === "crown" ? 3 : base >= 90 ? 2 : 1) : 0;
+  const tutelage = clanHouse ? (c.clan.hallTier >= 3 ? 2 : c.clan.hallTier >= 1 ? 1 : 0) : 0;
+  if (stones < 5 && !pills && !tutelage) return null;
+  return { elder, stones: stones >= 5 ? stones : 0, pills, tutelage, heir, purse: familyPurse(c, elder) };
+}
+// Paid once per year in ageUp; returns the year's log lines.
+export function familyYearly(c) {
+  const offer = familyAllowanceOffer(c);
+  if (!offer) return [];
+  const { elder, purse } = offer;
+  let { stones, pills } = offer;
+  const lines = [];
+  if (purse.kind !== "private" && (stones || pills)) {
+    const room = Math.floor(purse.available() * PURSE_SHARE);
+    stones = Math.min(stones, room);
+    pills = Math.min(pills, Math.floor(Math.max(0, room - stones) / PILL_VALUE));
+    if (!stones && !pills) lines.push(`🏮 ${WhoOf(c, elder)} sends word that ${purse.name} is too depleted to pay your stipend this year.`);
+    else purse.take(stones + pills * PILL_VALUE);
+  }
+  if (stones || pills) {
+    c.spiritStones += stones; c.pills = (c.pills || 0) + pills;
+    const gift = [stones ? `${stones} spirit stones` : "", pills ? `${pills} Qi pill${pills === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    lines.push(`🏮 Family stipend: ${familyWho(c, elder)} sees that you receive ${gift}${purse.kind === "private" ? "" : ` from ${purse.name}`}${offer.heir ? `, as befits a ${offer.heir.label}` : ""}.`);
+  }
+  if (offer.tutelage) {
+    // A great house's tutors: letters and dao-classics on even years, drills on odd.
+    const key = c.age % 2 === 0 ? "comprehension" : "constitution";
+    cap(c, key, offer.tutelage);
+    if (key === "constitution") E.recomputeMaxHp(c);
+    lines.push(`📜 The ${c.clan.name}'s tutors drill you in ${key === "comprehension" ? "the dao-classics" : "the clan's foundation stances"} (+${offer.tutelage} ${key}).`);
+  }
+  return lines;
+}
+
+// Training under a parent or qualified relative (家传指点). What they can teach
+// depends on what they are — a mortal weaver teaches letters, not qi — and how
+// well on their realm, arts, temperament, insight, affection and the method you share.
+export function familyTutorQuality(c, npc) {
+  const temper = E.npcTemperament(npc);
+  // Qualification is the realm they actually reached: a mortal (realm 0) never drew qi.
+  const mortal = E.isMortalNpc(npc) || (npc.realm || 0) < 1 || npc._awakened === false;
+  const affinity = clampN(0.7 + Math.max(0, npc.affinity || 0) / 200, 0.7, 1.2);
+  const teaching = (FAMILY_TEACHING[temper] ?? 1) * clampN(0.8 + (npc.geno?.comprehension ?? 40) / 200, 0.8, 1.4);
+  const gate = E.canCultivateQi(c);
+  let compat = 1, compatNote = "";
+  if (gate.ok && !mortal && npc.methodKey) {
+    if (npc.methodKey === gate.method.key) { compat = 1.3; compatNote = `the ${gate.method.name} you both circulate`; }
+    else if (!E.npcMethodCompatibility(npc, gate.method.key).usable) { compat = 0.75; compatNote = `a method ${herOf(npc)} own root cannot feel`; }
+  }
+  const house = c.clan && D.CLAN_BORN_INNER.includes(c.backgroundKey) ? 1 + (c.clan.hallTier || 0) * 0.05 : 1;
+  const gap = (npc.realm || 0) - (c.realm || 0) + ((npc.realm || 0) === (c.realm || 0) && (npc.stage || 0) > (c.stage || 0) ? 0.5 : 0);
+  return { mortal, gap, temper, affinity, teaching, compat, compatNote, house, mult: affinity * teaching * compat * house };
+}
+export function familyTutelageBlock(c, npc) {
+  if (!npc?.alive || !familyKinClass(npc)) return "Only your living family can instruct you this way.";
+  const ageBlock = socialAgeBlock(c, "guidance");
+  if (ageBlock) return ageBlock;
+  if (npc.lastTrainAge === c.age) return `${WhoOf(c, npc)} has already drilled you this year. "Digest what you learned first."`;
+  if ((npc.affinity || 0) < -20) return `${WhoOf(c, npc)} will not waste ${herOf(npc)} time teaching you.`;
+  const q = familyTutorQuality(c, npc);
+  if (q.mortal && (c.realm || 0) >= 1 && (c.age || 0) >= D.COMING_OF_AGE) return `${npc.name} has taught you all a mortal life can teach — you have nothing left to learn from ${herOf(npc)} lessons.`;
+  if (!q.mortal && (q.gap <= -2 || (q.gap <= 0 && (npc.age ?? 0) <= (c.age || 0)))) return `${npc.name} has nothing left to teach you.`;
+  return "";
+}
+const MORTAL_BODY_WORK = /farm|hunt|herd|martial|fleet|reaver|horse|smith|servant|maid|captain/i;
+export function familyTutelage(c, npc, rng, adj = () => {}) {
+  const block = familyTutelageBlock(c, npc);
+  if (block) return [block];
+  E.ensureNpcProfile(npc, rng);
+  const q = familyTutorQuality(c, npc), W = WhoOf(c, npc);
+  npc.lastTrainAge = c.age;
+  adj(rng.randint(2, 4)); c.happiness = clampN(c.happiness + 1, 0, 100);
+  const pts = n => Math.max(1, Math.round(n * q.mult));
+  const lines = [];
+  // A mortal relative passes on what a mortal life taught them — never qi.
+  if (q.mortal) {
+    const body = MORTAL_BODY_WORK.test(npc.occupation || "");
+    cap(c, body ? "constitution" : "comprehension", 1);
+    if (body) E.recomputeMaxHp(c);
+    lines.push(body ? `${W} works you through the day's labour beside ${herOf(npc)} own — your body grows a little sturdier (+1 constitution).`
+      : `${W} teaches you letters and proverbs by lamplight (+1 comprehension).`);
+    if (c.awakened && c.root && c.root.key !== "none") lines.push(`But ${sheOf(npc)} has never drawn qi, and cannot guide yours.`);
+    return lines;
+  }
+  // Before the Awakening: foundations — posture, breath, letters and the body.
+  if (!c.awakened || (c.age || 0) < D.AWAKENING_AGE) {
+    const n = pts(1 + (q.gap >= 3 ? 1 : 0));
+    cap(c, "comprehension", n); cap(c, "constitution", 1); E.recomputeMaxHp(c);
+    lines.push(`${W} teaches you the foundations: how to sit, how to breathe, how to read the first dao-classic (+${n} comprehension, +1 constitution).`);
+    return lines;
+  }
+  const gate = E.canCultivateQi(c);
+  if (gate.ok && q.gap > 0) {
+    const frac = Math.min(0.3, (0.05 + 0.035 * Math.min(q.gap, 5)) * q.mult);
+    c.qi += E.qiToNext(c) * frac; advanceStages(c);
+    lines.push(`${W} lays a palm on your back and guides your qi${q.compatNote ? ` through ${q.compatNote}` : ""} (+${Math.round(frac * 100)}% of a stage).`);
+  } else if (!c.root || c.root.key === "none") {
+    for (const m of E.temperBody(c, rng, 1 + q.mult)) if (m[0] === "⛰") lines.push(m);
+    cap(c, "constitution", pts(1)); E.recomputeMaxHp(c);
+    lines.push(`${W} drills you in the stances of the flesh, since qi will not answer you.`);
+  } else {
+    const n = pts(1);
+    cap(c, "comprehension", n);
+    lines.push(`${W} walks you through ${herOf(npc)} own insights into the dao (+${n} comprehension).${gate.ok ? "" : " Without a breathing method of your own, the qi lessons must wait."}`);
+  }
+  // Martial instruction: a relative may hand down one of their own arts.
+  const arts = masterTeachable(c, npc);
+  if (arts.length && rng.random() < clampN(0.12 + 0.08 * q.mult + (c.comprehension || 0) / 800, 0, 0.5)) {
+    const t = rng.choice(arts); c.techniques.push(t);
+    note(c, `${npc.name} taught you ${D.TECHNIQUES[t][0]}.`);
+    lines.push(`Pleased with you, ${npc.name} hands down one of ${herOf(npc)} own arts: the ${D.TECHNIQUES[t][0]}.`);
+  }
+  return lines;
+}
+// The pre-flight refusal for a bond action that is on cooldown or otherwise
+// impossible right now, so the interface can explain it without spending a deed.
+export function relationActionBlock(c, npc, action) {
+  if (action === "askhelp") return familySupportBlock(c, npc);
+  if (action === "guidance" && familyKinClass(npc)) return familyTutelageBlock(c, npc);
+  return "";
+}
 export const MAX_DISCIPLES = 3;
 export const getDisciples = c => c.relationships.filter(n => n.role === "disciple" && n.alive);
 
@@ -1348,8 +1656,10 @@ function rawRelationActions(c, npc) {
     acts.push({ id: "spar", label: "Spar (a lesson in arms)" });
     acts.push({ id: "askmaster", label: "Ask for cultivation supplies" });
   }
-  if (role === "family" && (npc.realm || 0) >= 2) acts.push({ id: "guidance", label: "Seek their guidance" });
-  if (role === "family" && ["noble", "royal", "imperial_heir"].includes(c.backgroundKey)) acts.push({ id: "askhelp", label: "Ask for resources" });
+  // Parents, elders and older siblings teach and support you, each by their own means.
+  if (familyKinClass(npc) && !/nothing left to (teach|learn)/.test(familyTutelageBlock(c, npc)))
+    acts.push({ id: "guidance", label: "Train under their instruction 家传指点" });
+  if (familyKinClass(npc)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (role === "rival" || role === "friend") acts.push({ id: "spar", label: "Spar" });
   if ((role === "rival" || role === "friend") && !courtshipBlock(c, npc))
     acts.push({ id: "court", label: "Confess feelings & court 倾心相求" });
@@ -1588,6 +1898,7 @@ export function doRelationAction(c, npc, action, rng) {
         `You press five spirit stones into ${npc.name}'s palm. Their surprised smile stays with you.`,
       ])];
     case "guidance": {
+      if (familyKinClass(npc)) return familyTutelage(c, npc, rng, adj);
       adj(2);
       if (rng.random() < 0.5) { cap(c, "comprehension", 1); return [`${npc.name} shares hard-won cultivation wisdom.`]; }
       return [`${npc.name} tells old stories of the family's cultivators.`];
@@ -1703,9 +2014,7 @@ export function doRelationAction(c, npc, action, rng) {
       note(c, `Bestowed the ${D.ARTIFACT_BY_KEY[spare][1]} upon ${npc.name}.`);
       return [`You bestow the ${D.ARTIFACT_BY_KEY[spare][1]} upon ${npc.name}. They kowtow, overcome, and grow markedly stronger.`];
     }
-    case "askhelp":
-      if (rng.random() < 0.6) { const g = rng.randint(20, 80); c.spiritStones += g; adj(-2); return [`Your influential family sends ${g} spirit stones — with a lecture about responsibility.`]; }
-      return [`Your family refuses to coddle you further. "Stand on your own feet."`];
+    case "askhelp": return askFamilySupport(c, npc, rng, adj);
     case "spar": {
       const win = E.power(c) * rng.uniform(0.85, 1.2) >= npc.power * rng.uniform(0.85, 1.2);
       adj(win ? rng.randint(2, 6) : rng.randint(-3, 2)); happy(1);
