@@ -184,6 +184,7 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "Choosing your romance preference, courting friends and peers into Dao Companions, wedding, dual cultivation, and raising heirs.",
     body: [
+      "**Unions within the house (近亲联姻).** Noble and imperial houses — those born noble, royal or as the imperial heir, or raised to any peerage — may, like great dynasties of old, keep the blood within the family: a sibling or collateral kinsman of age who is warm enough toward you (bond 50+) may be courted and wed. A parent, child, grandparent, grandchild or ancestor never may, and commoners may not at all. A child of such a union carries the house's [[guide_genetics|bloodline]] truer (an heir keeps 90% of its purity rather than 60%) and keeps any Imperial Blood — but risks the **Inbred (近亲之殇)** defect (25% between siblings, 10% between distant kin, +15% for each parent who was themselves inbred), which weakens constitution, soul and genetic potential. Parting from a kinsman spouse returns them to the family.",
       "Matters of the heart open once you come of age (16+). You control your **Romance Preference (情缘取向)** — **Opposite Sex (异性)**, **Same Sex (同性)**, or **Any (不限)** — from birth and may update it anytime on your Character Sheet. Every random romance encounter, social mingle, and reborn bond honours your preference.",
       "You never have to rely on random chance to find love: befriend any cultivator or court official, build rapport, and choose **Confess feelings & court (倾心相求)** to let friendship (or a warmed-up rivalry at affinity 25+) blossom into romance. Court officeholders who become your Dao Companion retain their political office, peerage, and imperial standing seamlessly.",
       "Once affinity reaches 55+, propose marriage to share **Dual Cultivation**, invite your spouse to live at your [[guide_abode|Cave Abode]], trigger **Companion Resonance**, and bear children (age 18+) whose genomes inherit from both parents on your [[guide_family_tree|Family Tree]]."
@@ -233,17 +234,17 @@ export const CODEX_ARTICLES = [
     title: "Spiritual Roots (灵根)",
     cn: "先天灵根",
     category: "birth",
-    summary: "The twelve root grades from Mortal Veins to Primordial Chaos — setting cultivation speed, elemental affinities, and root passives.",
+    summary: "Every root grade from Mortal Veins to the primordial Chaos and Heavenly Jade roots — setting cultivation speed, elemental affinities, rarity and root passives.",
     body: [
-      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins. False Five and Quad roots account for most of the rest, and Chaos is a once-in-a-millennium talent.",
-      "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; and [[root:chaos|Chaos Root]] harmonizes across every law.",
+      "A cultivator's **Spiritual Root** determines both raw qi-gathering speed and elemental affinities (Metal, Wood, Water, Fire, Earth — plus Variant elements Ice, Lightning, Wind, Void, and Primordial Chaos). Fewer, purer elements channel qi far faster than muddled four- or five-element roots. Half of all births have Mortal Veins and False Five and Quad roots account for most of the rest; the primordial [[root:chaos|Chaos]] and [[root:heavenly_jade|Heavenly Jade]] roots are roots of myth. The exact odds of every root are tabulated below.",
+      "Beyond base speed, rare roots carry distinct **Root Passives**: [[root:none|Mortal Veins]] gains +18% body tempering speed; [[root:swordroot|Sword-Bone Root]] sharpens Weapon Intent and crit; [[root:thunderroot|Heavenly Thunder Root]] softens tribulations; [[root:iceroot|Profound Ice Root]] cuts Heart-Demon Haze; [[root:voidroot|Void Spirit Root]] boosts Dao insight, dodge, and grotto discounts; [[root:chaos|Chaos Root]] harmonizes across every law; and [[root:heavenly_jade|Heavenly Jade Root]] carries every elemental affinity with a special mastery of Light.",
       "Your root's elements directly govern [[guide_methods_compat|Cultivation Method Compatibility]] — pairing a pure single-element or variant root with its matching Heaven or Immortal canon produces extraordinary velocity."
     ],
     tips: [
-      "Chaos Root (0.35% fresh roll) is the pinnacle root overall, able to wield Primordial Chaos Genesis Art at Supreme Resonance.",
+      "Chaos and Heavenly Jade are the pinnacle roots, both able to wield Primordial Chaos Genesis Art at Supreme Resonance; tap any root for its exact multiplier, odds and realm potential.",
       "Mixed roots (Triple/Quad/False Five) thrive with Five-Element Balanced breathing methods that cycle all phases without waste."
     ],
-    related: ["guide_methods_compat", "guide_physiques", "guide_genetics", "root:chaos", "root:voidroot", "root:swordroot", "root:none"]
+    related: ["guide_methods_compat", "guide_physiques", "guide_genetics", "root:heavenly_jade", "root:chaos", "root:voidroot", "root:swordroot", "root:none"]
   },
   {
     id: "guide_physiques",
@@ -283,6 +284,7 @@ export const CODEX_ARTICLES = [
     category: "birth",
     summary: "How parents pass spiritual roots, physiques, bloodlines, Imperial Blood, destinies, and Genetic Potential to children.",
     body: [
+      "**A house teaches its own (家传功法).** When a child of yours awakens with a spiritual root, the house begins their instruction at once, and keeps raising them to better arts as they grow: your own methods, the clan's scriptures, the other parent's art, the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] for those of imperial blood (from its own realm), and open primers up to what the house's standing affords — commoners the simplest, nobles more, the imperial house the most. A sect's guarded art stays with the sect, and a righteous house never hands down a devil art. A rootless child learns no qi method. An untitled child of the imperial house is of the **Imperial Clan (宗室)**, never a commoner.",
       "Every character — player and [[guide_npc_world|NPC]] alike — carries a heritable genome recording root grade, physique, core aptitude genes, ancestral [[guide_daos|Bloodline]], [[guide_nobility|Imperial Blood]], and heritable [[guide_birth|Innate Destinies]].",
       "When two cultivators bear a child, **Genetic Potential (根骨潜质, 0–100)** combines both parents' lineage quality across five tiers: Mundane, Promising, Gifted, Prodigious, and Heaven-Defying. Stronger parents can improve a child's ordinary root up to Dual and influence physique rarity, starting attributes, NPC cultivation pace, and breakthrough odds. Mortal Veins and prodigy roots keep their standard birth odds.",
       "At age six your children undergo [[guide_awakening|Awakening]]. Once grown, you can impart your active [[guide_methods|Cultivation Method]] directly to them, and when your life concludes, **Heir Succession** passes your clan headship, nobility peerage, bloodline, and methods down to the next generation."
@@ -443,13 +445,14 @@ export const CODEX_ARTICLES = [
     body: [
       "Nine **Great Sects** dominate the cultivation landscape — spanning righteous, neutral, and demonic alignments from the humble [[sect:cloudmist|Cloud Mist Sect]] to elite bastions like [[sect:heavensword|Heavenly Sword Sect]] and [[sect:starforge|Starfall Observatory]].",
       "Joining any sect immediately imparts its entry [[guide_methods|Cultivation Method]], grants a cultivation speed bonus and yearly stipend, and opens the **Scripture Pavilion** where contribution buys higher-tier breathing canons and sect-exclusive combat [[guide_techniques|Techniques]].",
-      "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect."
+      "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect.",
+      "No sect is beyond reach: any strong cultivator may lay siege to one, alone or with allies and the Imperial Banners, and a broken sect can be eradicated outright — see [[guide_sect_campaigns|Sect Campaigns & Eradication]]."
     ],
     tips: [
       "Every sect requires at least Realm 1 (Qi Condensation) and a minimum root tier to join — humble mortals must first find a starter breathing method and reach Qi Condensation.",
       "From Core Disciple onward, sect promotions require passing a trial-by-combat against a rank guardian."
     ],
-    related: ["guide_methods", "guide_techniques", "guide_clans", "sect:cloudmist", "sect:azure", "sect:heavensword"]
+    related: ["guide_methods", "guide_techniques", "guide_clans", "guide_sect_campaigns", "sect:cloudmist", "sect:azure", "sect:heavensword"]
   },
   {
     id: "guide_clans",
@@ -490,14 +493,14 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Climbing the dynasty's eight-tier peerage seated at the Imperial Capital, taxing fiefs, issuing decrees, serving as State Preceptor, and ruling from the Dragon Throne.",
     body: [
-      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a physicalized, persistent world institution (`c.world.empire`) anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Crown Heir / Prince-Regent, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
+      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a physicalized, persistent world institution (`c.world.empire`) anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Imperial Heir, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — plus the **Royal Household** (Empress Consort, Empress Dowager, Dowager Consort, Grand Retired Sovereign, Imperial Princes & Princesses) are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
       "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as Prince-Regent atop the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
       "**Imperial Blood (皇族血脉)** grants court access from age 14, speeds favour and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, resonates with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)** — a single-stacked bonus to both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]].",
       "Even **non-imperial prodigies** (age 14+) may be scouted by an Imperial Censor or apply at the Capital to enter **Imperial Court Service (朝廷供奉)** — unlocking the **Pavilion** for **Imperial Commissions (皇命差事)**, **Dragon-Vein Pool Cultivation (龙脉灵池)**, **Imperial Academy Lectures**, and the **Imperial Armory (内库兑换)** (Qi Pills, Breakthrough Pills, spirit supplies, techniques, and a Profound breathing canon). Titled peers also govern a **Fief** marked on the World Map, issue **Imperial Decrees**, and seek **Imperial Audience** with the Sovereign. In-person Palace actions require standing at the Imperial Capital (with a 1-click Journey button when afar). Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)**, manage the **Imperial Treasury**, elevate your Clan into the ruling dynasty, and **Bestow Peerages (封爵)** upon kin and allies."
     ],
     tips: [
       "Visit the Imperial Capital on the World Map (or People → Clan & Court) to enter the Imperial Court, inspect the sitting Sovereign, or manage your Fief.",
-      "If the sitting Imperial Sovereign passes away, a Prince-Regent or designated Imperial Heir gains an immediate succession opening to claim the vacant Dragon Throne.",
+      "If the sitting Imperial Sovereign passes away or abdicates, the designated Imperial Heir — always a member of the reigning house — gains an immediate succession opening; with no eligible dynast the throne falls into a succession crisis. As Sovereign you appoint, replace and dismiss the Chancellor, Marshal, Preceptor and Censor, and designate your Heir, from Imperial Court → Offices.",
       "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
     ],
     related: ["guide_clans", "guide_family_tree", "guide_world", "guide_methods", "guide_genetics", "guide_npc_world", "noble:1", "noble:7", "method:imperial_dragon_canon"]

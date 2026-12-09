@@ -63,16 +63,21 @@ const GLOSSARY = {
   birthGrade: ["Fate Grade 命品", "An overall reading of your soul's birth gifts — Mortal, Earth-Blessed, Heaven-Chosen, Immortal Sovereign, or Chaos-Defying — shaped by root, physique, destinies, omen, and Birth Resonances."],
   birthSynergy: ["Birth Resonance 天生共鸣", "Rare cross-trait harmonies unlocked when your Spiritual Root, Physique, Background, Omen, Natal Star, and Destinies align into an extraordinary archetype."],
 };
-function showTip(key) {
+// `codexId` points the tip's Codex link at a specific entry (your own root,
+// physique, star…) instead of the general guide for the glossary term.
+function showTip(key, codexId = null) {
   const g = GLOSSARY[key]; if (!g) return;
   let t = $("tip");
-  if (!t) { t = el("div"); t.id = "tip"; ($("app") || document.body).appendChild(t); }
+  // On <body>, not inside #app: #app is its own stacking context (z-index 1), which
+  // buried the tip — and its Codex link — beneath any open overlay such as the sheet.
+  if (!t) { t = el("div"); t.id = "tip"; document.body.appendChild(t); }
   const dismiss = () => { t.classList.remove("show"); t.inert = true; };
   t.onclick = dismiss;
   t.innerHTML = `<b>${escapeHtml(g[0])}</b><br>${escapeHtml(g[1])}<div class="tip-x">tap to dismiss</div>`;
-  const id = codexIdForGlossary(key);
+  const specific = codexId ? getCodexEntry(codexId) : null;
+  const id = specific ? specific.id : codexIdForGlossary(key);
   if (id) {
-    const link = el("button", "codex-link", "Open in Codex →");
+    const link = el("button", "codex-link", specific ? `Open ${escapeHtml(specific.title)} in Codex →` : "Open in Codex →");
     link.type = "button";
     link.onclick = e => {
       e.stopPropagation();
@@ -792,7 +797,8 @@ function openCultivationMethods() {
       const can = !o.active && o.compat.usable && o.realmOk;
       const r = el("div", "listrow" + (o.active ? " bound" : can ? "" : " disabled"));
       const why = o.active ? "✦ Circulating" : !o.compat.usable ? o.compat.reason : !o.realmOk ? `Needs ${D.REALMS[m.minRealm][0]}` : "Tap to circulate";
-      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
+      const origin = o.origin ? (o.origin.kind === "inherited" ? "Inherited canon · " : "Learned art · ") : "";
+      r.innerHTML = `<div class="lr-ava">${icon("scroll", { size: 15 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(m.name)} (${escapeHtml(m.cn)}) ${methodTierHtml(m)}</div><div class="lr-sub">${escapeHtml(origin)}${escapeHtml(methodAffinityText(m))} · ${methodGradeHtml(o.compat, o.mult)} · ${escapeHtml(why)}</div></div>`;
       if (can) r.onclick = () => { const res = E.setActiveMethod(c, m.key); logMessages(res); toast(res); renderProfile(); save(); openCultivationMethods(); };
       body.appendChild(r);
     }
@@ -1450,11 +1456,11 @@ function challengeGenius(g) {
 // Relationship actions, grouped for the person screen so the menu reads at a
 // glance. Any action not listed here falls into a trailing "Other" section.
 const REL_ACTION_CATS = [
-  { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile"] },
-  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp"] },
+  { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile", "swear"] },
+  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "seekmethod", "teachmethod", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway", "enfeoff"] },
-  { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel"] },
+  { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel", "leavemaster", "sever", "divorce"] },
 ];
 // A foldaway section: tap the header to collapse/expand the group in place. The
 // open/closed state lives in a session-scoped map so it survives re-renders.
@@ -1592,14 +1598,18 @@ function openTeachPicker(npc) {
     sheetBack(() => openPerson(npc));
   });
 }
+// Every title shown here comes from the one resolver (E.imperialPosition /
+// E.resolveTitle), so People, the Imperial Court and the Clan Hall always agree.
 function relLabel(n) {
+  const pos = state.c ? E.imperialPosition(state.c, n) : null;
   if (E.isCompanion(n)) {
     const bond = n.married ? (n.kin || "Spouse") : "Sweetheart";
-    return n.courtOffice && n.title ? `${bond} · ${n.title}` : bond;   // an officeholder keeps their seat
+    return pos ? `${bond} · ${pos.title}` : bond;   // an officeholder or consort keeps their seat
   }
   if (n.kin && state.c && E.isClanPatriarch(state.c, n))
-    return `${n.kin} · ${n.nobilityRank === 7 && n.title ? `${n.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
-  return n.kin || E.npcRoleLabel(n);
+    return `${n.kin} · ${pos ? `${pos.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
+  if (n.kin && pos) return `${n.kin} · ${pos.title}`;
+  return n.kin || (pos ? pos.title : E.npcRoleLabel(n));
 }
 function personRow(n) {
   const row = el("div", "listrow" + (E.isCompanion(n) && n.married ? " bound" : ""));
@@ -1610,7 +1620,8 @@ function personRow(n) {
   const ageVal = isChild ? L.childAge(state.c, n) : n.age;
   const ageStr = (ageVal != null && ageVal >= 0) ? ` · age ${ageVal}` : "";
   const realmStr = (!isChild && n.realm != null && n.realm > 0) ? ` · ${E.npcRealmName(n)}` : "";
-  const extra = n.occupation ? " · " + n.occupation : (n.parent ? " · child of " + escapeHtml(n.parent) : "");
+  const occupation = E.displayOccupation(state.c, n);
+  const extra = occupation ? " · " + occupation : (n.parent ? " · child of " + escapeHtml(n.parent) : "");
   const homeLoc = (n.home != null && state.c.world) ? W.locById(state.c, n.home) : null;
   const where = homeLoc ? ` · of ${escapeHtml(homeLoc.name)}` : "";
   row.innerHTML = `<div class="lr-ava ${personTint(n)}">${portraitForNpc({ ...n, age: ageVal }, n.name, "", { compact: true })}</div><div class="lr-main">
@@ -1724,7 +1735,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
       body.appendChild(infoRows([
         ["Relation", relLabel(n)], ["Status", n.alive ? "Living" : "Departed"],
         ["Realm", D.REALMS[n.realm || 0][0]],
-        ...(n.title ? [["Title", n.title]] : []),
+        ...(E.resolveTitle(c, n) ? [["Title", E.resolveTitle(c, n)]] : []),
         ...(n.maidenSurname ? [["Maiden surname", n.maidenSurname]] : []),
       ]));
       sheetBack(() => backFn());
@@ -1735,14 +1746,13 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
     const cult = [];
     if (n.geno && !hidden) {
-      cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root"]);
-      const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique"]);
+      cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root", `root:${n.geno.rootKey}`]);
+      const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique", `physique:${n.physiqueKey || n.geno.physiqueKey}`]);
       {
         const pot = Number.isFinite(n.geno.potential) ? n.geno.potential : E.genomeQuality(n.geno);
         cult.push(["Genetic Potential", `${pot}/100 · ${D.geneticPotentialLabel(pot)}`]);
         const traits = E.inheritedTraits(n.geno).filter(t => t !== rootName(n.geno.rootKey) && t !== ph);
         if (traits.length) cult.push(["Inherited Traits", traits.join(", ")]);
-        cult.push(["Realm Ceiling", D.REALMS[E.npcRealmCap(n)]?.[0] || "Mortal"]);
       }
     } else if (hidden) {
       cult.push(["Spiritual Root", "Unrevealed (awakens at 6)", "root"]);
@@ -1763,10 +1773,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
         cult.push(["Cultivation Method", "None learned", "cultivationMethod"]);
       }
     }
-    if (n.geno && !hidden) {
-      const cap = D.REALMS[E.npcRealmCap(n)][0];
-      cult.push(["Realm Ceiling", `${cap}${n.ceilingBonus ? ` (+${n.ceilingBonus} guided)` : ""}`]);
-    }
+    if (n.geno && !hidden) cult.push(["Realm Ceiling", npcCeilingText(n)]);
     if (!hidden) {
       const destiny = D.DESTINY_BY_KEY[n.geno?.destinyKey];
       if (destiny) cult.push(["Innate Destiny", `${destiny.name} (${destiny.cn})`]);
@@ -1777,7 +1784,9 @@ function openPerson(n, backFn = openPeople, archived = false) {
     }
     const peerage = D.NOBILITY_RANKS[n.nobilityRank || 0];
     const imperial = n.imperialBlood || (!hidden && n.geno?.imperialBlood);
-    if (peerage.rank || imperial) cult.push(["Peerage", `${n.nobilityRank && n.title ? n.title : peerage.name}${imperial ? " · Imperial Blood 皇族血脉" : ""}`, "nobility"]);
+    const seat = E.imperialPosition(c, n);
+    if (seat) cult.push(["Imperial Court", seatLabel(seat), "nobility"]);
+    if (peerage.rank || imperial) cult.push(["Peerage", peerageLabel(peerage.rank, imperial), "nobility"]);
     const house = D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
     if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
@@ -1794,7 +1803,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
       ...ageRow,
       ...(n.parent ? [["Parent", n.parent]] : []),
       ...cult,
-      ...(n.occupation ? [["Occupation", n.occupation]] : []),
+      ...(E.displayOccupation(c, n) ? [["Occupation", E.displayOccupation(c, n)]] : []),
     ]));
     // Their own eight-tier attributes, once their talent is known (a child's is a
     // mystery until the Awakening; a babe has no profile to read yet).
@@ -1838,12 +1847,23 @@ function openPerson(n, backFn = openPeople, archived = false) {
           });
           return;
         }
+        // Ending a bond is hard to undo: show what will happen and ask first.
+        const sv = L.severance(c, n);
+        if (sv && sv.id === act.id && !act._confirmed) {
+          confirmStep(act.label, sv.lines, act.label, "this cannot easily be undone",
+            () => { act._confirmed = true; try { b.onclick(); } finally { act._confirmed = false; } }, () => openPerson(n, backFn), { danger: true });
+          return;
+        }
+        // A request on cooldown (or one the relative cannot grant) is explained without spending a deed.
+        const blocked = L.relationActionBlock(c, n, act.id);
+        if (blocked) { logMessages([blocked]); toast([blocked]); renderProfile(); openPerson(n, backFn); return; }
         if (!useAction("social")) return;
         const res = L.doRelationAction(c, n, act.id, state.rng);
         logMessages(res); renderProfile();
         if (act.id === "audience" || act.id === "enfeoff") save();
         if (!c.alive) { closeOverlay(); checkDeath(); return; }
         if (!n.alive) { closeOverlay(); openPeople(); return; }
+        if (!c.relationships.some(r => E.sameNpc(r, n))) { openPeople(); toast(res); return; }   // a bond severed
         openPerson(n, backFn); toast(res);
       };
       return b;
@@ -1915,7 +1935,7 @@ function denizenRow(n) {
   const row = el("div", "listrow" + (mortal ? " mortal-row" : ""));
   const sub = mortal
     ? `${n.occupation || "Commoner"}${n.age != null ? ` · age ${n.age}` : ""}`
-    : `${(n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
+    : `${(n.demonic ? "☄ " : "") + (E.resolveTitle(state.c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")} · ${E.npcRealmName(n)}${n.age != null ? ` · age ${n.age}` : ""}`;
   row.innerHTML = `<div class="lr-ava ${n.demonic ? "tint-jade" : n.sectKey ? "tint-gold" : ""}">${portraitForNpc(n, n.name, "", { compact: true })}</div><div class="lr-main">
     <div class="lr-title">${escapeHtml(n.name)} ${kindBadgeHtml(n)}</div><div class="lr-sub">${escapeHtml(sub)}</div></div>`;
   row.onclick = () => openDenizen(n);
@@ -1934,11 +1954,11 @@ function openDenizen(n, backFn = closeOverlay) {
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
       ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
-      ["Standing", (n.demonic ? "☄ " : "") + (n.title || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
+      ["Standing", (n.demonic ? "☄ " : "") + (E.resolveTitle(c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
       ["Realm", `${E.npcRealmName(n)} (${D.REALMS[n.realm][1]})`, "realm"],
       ...(n.age != null ? [["Age", `${n.age} · lifespan ~${n.maxAge}`]] : []),
-      ["Spiritual Root", n.geno ? rootName(n.geno.rootKey) : "—", "root"],
+      ["Spiritual Root", n.geno ? rootName(n.geno.rootKey) : "—", "root", n.geno ? `root:${n.geno.rootKey}` : null],
       ["Temperament", `${tmp.name} (${tmp.cn})`, "charm"],
       ...(arts.length ? [["Arts", arts.join(", ")]] : []),
       ["Power", Math.floor(n.power || E.npcPower(n)), "power"],
@@ -2531,7 +2551,7 @@ function actWorld() {
     const nAnnals = (c.world && c.world.chronicle && c.world.chronicle.length) || 0;
     g.mk("Annals of the Realm 风云录", nAnnals ? `the unfolding deeds of ${nAnnals} recorded turns` : "the realm's history, as it is written", openAnnals, { full: true });
     const wars = E.sectWarsActive(c).length;
-    const nSects = D.SECTS.length;
+    const nSects = E.activeSects(c).length;
     g.mk("Sects of the Realm 宗门录", wars ? `the ${nSects} great sects · ${wars} war${wars > 1 ? "s" : ""} raging` : `the ${nSects} great sects & their feuds`, openSectsRealm, { full: true });
     g.mk("Achievements & Legacy", "feats across all your lives", () => openAchievements(actWorld), { full: true });
     sheetBack(openActivities);
@@ -2793,7 +2813,7 @@ function openSectsRealm() {
   E.ensureSectWorld(c);
   openOverlay("Sects of the Realm 宗门录", body => {
     const wars = E.sectWarsActive(c);
-    const nSects = D.SECTS.length;
+    const nSects = E.activeSects(c).length;
     const memberCounts = sectMemberCounts(c);
     const warCountBySect = new Map();
     for (const w of wars) {
@@ -2838,7 +2858,7 @@ function openSectsRealm() {
           }
         }
         if (exposedKey && D.SECT_BY_KEY[exposedKey]) {
-          const rival = D.SECTS.map(s => s[0]).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
+          const rival = E.activeSectKeys(c).find(k => k !== exposedKey && !E.sectStanding(c, k).broken && !["ally", "war"].includes(E.sectRelOf(c, exposedKey, k)));
           if (rival) {
             const ib = el("button", "mbtn full danger");
             ib.innerHTML = `Incite Proxy War: ${escapeHtml(D.SECT_BY_KEY[exposedKey][1].split(" (")[0])} vs ${escapeHtml(D.SECT_BY_KEY[rival][1].split(" (")[0])} 挑拨离间<small>160 💎 + Pavilion intel · sparks war (−Karma)</small>`;
@@ -2876,6 +2896,13 @@ function openSectsRealm() {
         const warN = warCountBySect.get(key) || 0;
         const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral")
           .map(o => `${SECT_REL_TAG[E.sectRelOf(c, key, o)]} ${D.SECT_BY_KEY[o][1].split(" (")[0]}`);
+        if (st.destroyed) {   // razed: a line of history, not a living power
+          const gone = el("div", "listrow disabled");
+          gone.innerHTML = `<div class="lr-ava">${icon("ruin", { size: 22 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(s[1].split(" (")[0])} <span class="sh-count">Eradicated 覆灭</span></div><div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · razed by ${escapeHtml(st.destroyed.by || "unknown hands")}</div></div>`;
+          gone.onclick = () => openSectDossier(key);
+          listWrap.appendChild(gone);
+          continue;
+        }
         const row = el("div", "listrow" + (mine ? " bound" : "") + (warN ? " sect-at-war" : ""));
         const master = fig && fig.master ? `${fig.master.name} · ${D.REALMS[fig.master.realm][0]}` : "—";
         const tint = s[2] === "demonic" ? "tint-jade" : st.broken ? "" : "tint-gold";
@@ -2914,12 +2941,14 @@ function openSectDossier(key) {
     const members = sectMemberCounts(c).get(key) || 0;
     body.appendChild(infoRows([
       ["Nature", SECT_ALIGN_LABEL[s[2]] || s[2]],
-      ["Standing", st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Standing", st.destroyed ? `Eradicated (覆灭) by ${st.destroyed.by || "unknown hands"}` : st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
       ["Cultivators", `${members} living`],
       ...(seat ? [["Seat", seat.name]] : []),
     ]));
     body.appendChild(el("p", "note", s[9] || s[s.length - 1]));
     renderSectFigures(c, key, fig, body);
+    if (!st.destroyed && c.awakened && key !== c.sectKey)
+      leafGrid(body).mk("Sect Campaign 征伐", "odds, allies & consequences of an assault", () => openSectCampaign(key, {}, () => openSectDossier(key)), { full: true, splash: "deed_sect_war" });
     const rels = D.SECTS.map(o => o[0]).filter(o => o !== key && E.sectRelOf(c, key, o) !== "neutral");
     if (rels.length) {
       body.appendChild(el("div", "section-h", "Relations"));
@@ -3007,7 +3036,7 @@ function openMarket(tab = "Market") {
       body.appendChild(el("div", "section-h", "Buy Intelligence 买天机"));
       const eligibleSects = c.ownSect
         ? E.sectWarRivals(c).map(r => ({ key: r.key, name: r.sect[1].split(" (")[0] }))
-        : D.SECTS.filter(s => s[0] !== c.sectKey).map(s => ({ key: s[0], name: s[1].split(" (")[0] }));
+        : E.activeSects(c).filter(s => s[0] !== c.sectKey).map(s => ({ key: s[0], name: s[1].split(" (")[0] }));
       if (!state._intelSect || !eligibleSects.some(s => s.key === state._intelSect)) {
         state._intelSect = eligibleSects[0]?.key || D.SECTS[0][0];
       }
@@ -3528,7 +3557,7 @@ function openWorldMap() {
     const census = el("div", "realm-census");
     census.innerHTML = `<div class="rc-stat"><span class="rc-val">${locs.length}</span><span class="rc-lbl">Places</span></div>`
       + `<div class="rc-stat"><span class="rc-val">${livingNpcs.length}</span><span class="rc-lbl">Cultivators</span></div>`
-      + `<div class="rc-stat"><span class="rc-val">${D.SECTS.length}</span><span class="rc-lbl">Great Sects</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${E.activeSects(c).length}</span><span class="rc-lbl">Great Sects</span></div>`
       + `<div class="rc-stat${activeWars.length ? " rc-alert" : ""}"><span class="rc-val">${activeWars.length}</span><span class="rc-lbl">Active Wars</span></div>`;
     body.appendChild(census);
 
@@ -3609,7 +3638,7 @@ function openWorldMap() {
       const isHere = loc.id === c.location;
       const isDest = !!(activePath && loc.id === c.journeyTo);
       const isAbode = c.abodeLocation === loc.id;
-      const isSeat = !!loc.sectKey;
+      const isSeat = !!loc.sectKey && !loc.ruinOf;
       const hasDemon = demonLocs.has(loc.id);
       const hasGathering = gatheringLocs.has(loc.id);
       const hasEcho = echoLocs.has(loc.id);
@@ -3723,7 +3752,7 @@ function openWorldMap() {
       if (f === "all") return true;
       const t = W.typeOf(loc);
       if (f === "settlements") return !loc.sectKey && (["city", "town", "village", "academy"].includes(loc.type) || (t.settle && t.market));
-      if (f === "sects") return !!loc.sectKey || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
+      if (f === "sects") return (!!loc.sectKey && !loc.ruinOf) || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
       if (f === "wilds") return ["wild", "ruin", "frontier", "sanctum"].includes(loc.type) || (!t.market && (t.hunt > 0 || t.delve > 0));
       if (f === "threats") return isThreatLoc(loc);
       return true;
@@ -3802,7 +3831,7 @@ function openWorldMap() {
         const tags = [W.typeOf(loc).label,
           loc.id === capitalId ? "Imperial Capital 帝都" : null,
           loc.id === fiefId ? "Your Fief 封地" : null,
-          loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? "⚑ " + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
+          loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? (loc.ruinOf ? "☠ ruins of the " : "⚑ ") + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
           trait ? "✦ " + trait.label : null,
           c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
           hasDemon ? "☄ Demon" : null,
@@ -3859,15 +3888,37 @@ function openLocationCard(id) {
       ["Region", `${reg ? reg[1] : ""} · ${DANGER_TIER(danger)} (×${danger})`, "region"],
       ["Spirit Vein 灵脉", `${vein[1]} (${vein[2]}) · ${vein[3] >= 0 ? "+" : ""}${Math.round(vein[3] * 100)}% qi`],
       ["Order & Trade", `Prosperity ${Math.round(loc.prosperity ?? 50)} · Unrest ${Math.round(loc.unrest || 0)}`],
+      ...(() => {   // what presses on the land, and where it is settling
+        const ord = E.regionalOrder(c, loc), u = Math.round(loc.unrest || 0);
+        if (!ord.factors.length && u <= ord.unrest + 2) return [];
+        return [["Order settling toward", `Unrest ${ord.unrest} · Prosperity ${ord.prosperity}${ord.factors.length ? ` — ${ord.factors.join("; ")}` : ""}`]];
+      })(),
       ["Regional Sentiment 风评", `${sent.label} (${sent.cn}) · ${sent.score >= 0 ? "+" : ""}${Math.round(sent.score)}`],
       ["Sphere of Influence", ctrlLabel],
       ["Market", W.locMarket(loc) ? (loc.landmark?.key === "spirit_market" ? "yes — Grand Spirit Emporium" : "yes — buy & sell here") : "none (the wilds)"],
     ];
     if (lmSpec) rows.push(["World Landmark 奇观", `${lmSpec.name} (${lmSpec.cn})${loc.landmark.legacy ? " · Past-Era Relic" : ""}`]);
-    if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) rows.push(["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
+    if (loc.sectKey && D.SECT_BY_KEY[loc.sectKey]) {
+      const razed = loc.ruinOf ? E.sectStanding(c, loc.sectKey).destroyed : null;
+      rows.push(loc.ruinOf ? ["Ruined sect seat", `${D.SECT_BY_KEY[loc.sectKey][1]} — eradicated${razed?.by ? ` by ${razed.by}` : ""}`] : ["Sect seat", D.SECT_BY_KEY[loc.sectKey][1]]);
+    }
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
     body.appendChild(infoRows(rows));
+    // A great sect's seat can be assaulted from its gates or any place on its roads.
+    const seatKey = loc.sectKey && !loc.ruinOf && E.sectActive(c, loc.sectKey) ? loc.sectKey : null;
+    if (seatKey && c.awakened && seatKey !== c.sectKey) {
+      const plan = E.sectCampaignPlan(c, seatKey, {});
+      const sName = D.SECT_BY_KEY[seatKey][1].split(" (")[0];
+      const box = el("div", "w3-callout" + (D.SECT_BY_KEY[seatKey][2] === "demonic" ? " danger" : ""),
+        `<strong>⚔ Sect Campaign · ${escapeHtml(sName)} (征伐)</strong><p>Garrison ${fmtMight(plan.garrison)} · your host ${fmtMight(plan.mine)}${plan.allies.length ? ` (${plan.allies.length} all${plan.allies.length > 1 ? "ies" : "y"})` : " (alone)"} · field ${Math.round(plan.odds * 100)}%${plan.canEradicate ? " · <b>can be eradicated</b>" : ""}.${plan.ok ? "" : ` ${escapeHtml(plan.reason)}`}</p>`);
+      body.appendChild(box);
+      leafGrid(box).mk(`Assault the ${escapeHtml(sName)}`, plan.ok ? "see odds, allies & consequences" : "see what it would take",
+        () => openSectCampaign(seatKey, {}, () => openLocationCard(id)), { full: true, primary: plan.ok, splash: "deed_sect_war" });
+    } else if (loc.ruinOf) {
+      const razed = E.sectStanding(c, loc.ruinOf).destroyed;
+      body.appendChild(el("div", "w3-callout", `<strong>☠ Ruins of the ${escapeHtml(D.SECT_BY_KEY[loc.ruinOf][1].split(" (")[0])}</strong><p>Eradicated${razed?.by ? ` by ${escapeHtml(razed.by)}` : ""}. Its halls stand empty; scavengers delve the sealed vaults below.</p>`));
+    }
     const calLoc = E.calamityAtLoc(c, id);
     if (calLoc && D.CALAMITY_BY_KEY[calLoc.key]) {
       const cs = D.CALAMITY_BY_KEY[calLoc.key];
@@ -4027,7 +4078,7 @@ function openLocationCard(id) {
       .sort((a, b) => (b.power || 0) - (a.power || 0));
     if (denizens.length) {
       const mortalCount = denizens.filter(n => E.isMortalNpc(n)).length;
-      const hdr = loc.sectKey && D.SECT_BY_KEY[loc.sectKey]
+      const hdr = loc.sectKey && !loc.ruinOf && D.SECT_BY_KEY[loc.sectKey]
         ? `The ${D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0]} · ${denizens.length}`
         : `Residents Here · ${denizens.length - mortalCount} cultivators · ${mortalCount} mortals`;
       body.appendChild(el("div", "section-h", hdr));
@@ -4114,7 +4165,7 @@ function openLocationCard(id) {
       const acts = el("div", "menu-grid");
       const act = (label, sub, fn) => { const b = el("button", "mbtn"); b.innerHTML = `${escapeHtml(label)}<small>${escapeHtml(sub)}</small>`; b.onclick = fn; acts.appendChild(b); };
       if (W.locMarket(loc)) act("Visit the Market", "buy & sell here", () => openMarket("Market"));
-      if (loc.sectKey && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
+      if (loc.sectKey && !loc.ruinOf && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);
     }
@@ -4584,25 +4635,51 @@ function openTreasureCard(key) {
   });
 }
 
+// A deliberate second step before an action that is hard to undo: what will happen,
+// then a confirm button and a way back. Used where one stray tap would cost a life's work.
+function confirmStep(title, lines, label, sub, onConfirm, back, opts = {}) {
+  openOverlay(title, body => {
+    for (const line of lines) body.appendChild(el("p", "note", line));
+    const g = leafGrid(body);
+    const yes = g.mk(label, sub, onConfirm, { full: true, primary: !opts.danger });
+    if (opts.danger) yes.classList.add("danger");
+    g.mk("Go back", "change nothing", back, { full: true });
+  });
+}
+function confirmJoinSect(c, s) {
+  const entry = E.sectEntryRank(c, s), senior = entry.rank >= E.SECT_SENIOR_ENTRY;
+  const grade = D.SECT_RANKS[entry.rank][0];
+  const lines = [
+    `You are about to seek entry to the ${s[1]} (${s[2]}).`,
+    senior ? `Its elders will receive you without a test and seat you as ${D.withIndef(grade)}.`
+      : `Admission is by assessment: ${Math.floor(E.joinChance(c, s) * 100)}% chance. If accepted you enter as ${D.withIndef(grade)}.`,
+    entry.standing ? `Your cultivation alone earns ${D.withIndef(D.SECT_RANKS[entry.byRealm][0])}; ${entry.standing} lifts you one rank higher.` : "",
+    "Sect Master is never granted at the gate: it is won through promotion from within.",
+    s[2] === "demonic" ? "⚠ Joining a demonic sect will make the righteous world eye you with suspicion." : "",
+  ].filter(Boolean);
+  confirmStep(`Join the ${s[1].split(" (")[0]}?`, lines, senior ? "Accept the seat 入宗" : "Present yourself 求入山门", senior ? grade : "seek admission",
+    () => runFree(() => E.attemptJoin(c, state.rng, s[0])), openSect);
+}
 function openSect() {
   const c = state.c;
   openOverlay("Sect Affairs", body => {
     if (!c.awakened) { body.appendChild(el("p", "note", "You cannot join a sect before your spiritual root awakens.")); return; }
+    sectCampaignEntry(c, body);
     if (c.ownSect) { renderOwnSect(c, body); return; }
     if (!c.sectKey) {
       body.appendChild(el("p", "note", "Sects offer cultivation bonuses, stipends, missions, and exclusive arts. Travel to a sect’s mountain seat to seek entry."));
-      for (const s of D.SECTS) {
+      for (const s of E.activeSects(c)) {
         const ok = c.realm >= s[5];
         const seat = W.sectSeat(c, s[0]);
         const atSeat = !!(seat && seat.id === c.location);
         const gate = !ok ? `needs ${D.REALMS[s[5]][0]}`
-          : atSeat ? `${Math.floor(E.joinChance(c, s) * 100)}% accepted · you are at the gate`
+          : atSeat ? (E.sectEntryRank(c, s).rank >= E.SECT_SENIOR_ENTRY ? `received as ${D.SECT_RANKS[E.sectEntryRank(c, s).rank][0]} · you are at the gate` : `${Math.floor(E.joinChance(c, s) * 100)}% accepted · enter as ${D.SECT_RANKS[E.sectEntryRank(c, s).rank][0]} · you are at the gate`)
           : seat ? `journey to ${seat.name} to seek entry` : "seat unknown";
         const recommended = c._scouted && (!c._scoutedSect || c._scoutedSect === s[0]);
         const token = recommended ? " · recommendation token (+25% admission odds)" : "";
         const row = el("div", "listrow" + (!ok ? " disabled" : atSeat ? " bound" : ""));
         row.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}${atSeat ? " ★" : ""}</div><div class="lr-sub">${s[2]} · ${gate}${token}<br>${s[9]}</div></div>`;
-        if (ok && atSeat) row.onclick = () => runFree(() => E.attemptJoin(c, state.rng, s[0]));
+        if (ok && atSeat) row.onclick = () => confirmJoinSect(c, s);
         else if (ok && seat) row.onclick = () => openLocationCard(seat.id);
         body.appendChild(row);
       }
@@ -4661,7 +4738,12 @@ function openSect() {
     mk("Sect Library 传功", "learn the sect's signature arts", openSectLibrary);
     mk("Grand Tournament", "interactive duels", doTournament, false, "act", "deed_tournament");
     mk("Sect Store", "25 contrib → pills & manuals", () => runFree(() => E.exchangeContribution(c, state.rng)));
-    const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => runFree(() => E.leaveSect(c)); grid.appendChild(leave);
+    const leave = el("button", "mbtn full danger"); leave.innerHTML = "Leave the Sect<small>go rogue</small>"; leave.onclick = () => confirmStep("Leave the Sect?", [
+      `You will renounce your place as ${D.withIndef(E.rankName(c))} of the ${E.sectName(c)}.`,
+      `Your ${c.contribution || 0} contribution and every rank earned are forfeit; rejoining starts from what your cultivation and standing alone can claim.`,
+      ...c.relationships.filter(n => n.alive && E.effectiveRole(n) === "master" && n.sectKey === c.sectKey)
+        .map(m => `${m.name} remains your master after you go — leaving the sect makes it easier to take leave of them gracefully (People → ${m.name}).`)],
+      "Renounce the sect 退出宗门", "go rogue", () => runFree(() => E.leaveSect(c)), openSect, { danger: true }); grid.appendChild(leave);
     body.appendChild(grid);
   });
 }
@@ -4766,7 +4848,7 @@ function renderOwnSect(c, body) {
     for (const sec of D.SECTS) {
       const sk = sec[0];
       const st = E.sectStanding(c, sk);
-      if (st.broken) continue;
+      if (st.broken || st.destroyed) continue;
       const curT = c.sectTreaties?.[sk];
       const row = el("div", "listrow" + (curT ? " bound" : ""));
       row.innerHTML = `<div class="lr-ava">${icon("sect", { size: 16 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(sec[1].split(" (")[0])}${curT ? ` · ${curT === "ally" ? "ALLIED 盟约" : "TRUCE 停战"}` : ""}</div><div class="lr-sub">${sec[2]} · ${curT ? "Protected by sworn pact" : "No active treaty"}</div></div>`;
@@ -4882,6 +4964,7 @@ function openSectWar() {
       const sub = `${r.broken || treaty ? "" : deedTag("act") + " · "}${s[2]} · might ${r.strength} · ${Math.floor(r.chance * 100)}% to prevail${state2}${r.hostile ? " · sworn foes" : ""}`;
       const rrow = el("div", "listrow" + (r.broken || treaty ? " disabled" : ""));
       rrow.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}</div><div class="lr-sub">${sub}<br>${s[9]}</div></div>`;
+      if (r.broken && !treaty) { rrow.classList.remove("disabled"); rrow.onclick = () => openSectCampaign(r.key, { eradicate: true }, openSectWar); }
       if (!r.broken && !treaty) { applySplashRow(rrow, "deed_sect_war"); rrow.onclick = () => { if (!useAction("act")) return; logMessages(E.wageSectWar(c, state.rng, r.key)); renderProfile(); if (!state.c.alive) checkDeath(); else openSectWar(); }; }
       body.appendChild(rrow);
     }
@@ -4952,6 +5035,7 @@ function openCodex(id = null, backFn = null, opts = {}) {
     body.append(codex);
     if (backFn) sheetBack(backFn);
     render();
+    body.scrollTop = 0;   // the overlay body is reused: start a Codex page at its top, not at the sheet's scroll offset
 
     function button(label, action, cls = "codex-button") {
       const node = el("button", cls);
@@ -5151,15 +5235,15 @@ function openSheet(backFn) {
       const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
       const rootEff = D.ROOT_EFFECTS?.[c.root?.key];
       const rows = [
-        ["Fate Grade 命品", `${grade.name} (${grade.cn})`, "birthGrade"],
+        ["Fate Grade 命品", `${grade.name} (${grade.cn})`, "birthGrade", `grade:${grade.key}`],
         ["Birthplace 降生地", c.birthplace || (W.currentLoc(c)?.name ?? "Unknown"), "region"],
-        ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar"],
-        ["Spiritual Root", c.awakened ? `${c.root.display}${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root"],
+        ["Natal Star 生辰星宿", natal ? `${natal.name} (${natal.cn})${natalOn ? " · ✦ Resonating!" : ""}` : "—", "natalStar", natal ? `star:${natal.key}` : null],
+        ["Spiritual Root", c.awakened ? `${c.root.display} · ×${c.root.multiplier} cultivation${c.root.elements.length ? " [" + c.root.elements.join(", ") + "]" : ""}` : "Unknown — awakens at age 6 (未测)", "root", c.awakened ? `root:${c.root.key}` : null],
         ["Cultivation Method 功法", (() => { const am = E.methodOf(c.activeMethod); if (!am) return (c.cultivationMethods || []).length ? "None circulating" : "None — seek a breathing method"; const cp = E.methodCompatibility(c, am.key); return `${am.name} (${am.cn}) · ${D.METHOD_TIERS[am.tier].name} · ${c.awakened ? cp.label : "untested"}`; })(), "cultivationMethod"],
-        ["Physique", c.physiqueName, "physique"],
+        ["Physique", c.physiqueName, "physique", `physique:${c.physiqueKey}`],
         ["Appearance", c.appearanceName],
         ["Standing", c.backgroundName],
-        ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen"],
+        ["Birth Omen 异象", `${imp.name} (${imp.cn})`, "omen", `omen:${c.omenIndex ?? 6}`],
       ];
       w.appendChild(infoRows(rows));
       w.appendChild(birthModsSummary(c, { open: true }));
@@ -5201,7 +5285,7 @@ function openSheet(backFn) {
       rows.push(["Dao Heart 道心", `${E.daoHeartLabel(c.daoHeart || 0)} (${Math.round(c.daoHeart || 0)}/${E.DAO_HEART_MAX})`]);
       if (c.bloodline?.key && D.BLOODLINE_BY_KEY[c.bloodline.key]) {
         const bl = D.BLOODLINE_BY_KEY[c.bloodline.key];
-        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`, "bloodline"]);
+        rows.push(["Bloodline 血脉", `${bl.name} (${bl.cn}) · Rank ${c.bloodline.rank || 1} (${c.bloodline.purity || 0}%)`, "bloodline", `bloodline:${bl.key}`]);
       }
       if ((c.grotto?.tier || 0) > 0 && D.GROTTO_BY_TIER[c.grotto.tier]) {
         const gt = D.GROTTO_BY_TIER[c.grotto.tier];
@@ -5282,15 +5366,15 @@ function openSheet(backFn) {
 function infoRows(rows) {
   const wrap = el("div");
   for (const row of rows) {
-    const [k, v, tip] = row;
+    const [k, v, tip, codexId] = row;
     const r = el("div", "kv" + (tip ? " tappable" : ""));
     r.appendChild(el("span", "k", escapeHtml(String(k)) + (tip ? ' <span class="info-i">ⓘ</span>' : "")));
     r.appendChild(el("span", "v", escapeHtml(String(v))));
     if (tip) {
       r.tabIndex = 0;
       r.setAttribute("role", "button");
-      r.onclick = () => showTip(tip);
-      r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTip(tip); } };
+      r.onclick = () => showTip(tip, codexId);
+      r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showTip(tip, codexId); } };
     }
     wrap.appendChild(r);
   }
@@ -5680,6 +5764,18 @@ function renderFateRoll() {
   }, false);
 }
 
+// One NPC's hard qi-realm ceiling and how it is built: the root's own reach, the
+// bloodline / destiny / potential steps, and any recorded exception (with reason).
+function npcCeilingText(n) {
+  const info = E.npcCeilingInfo(n);
+  const realm = i => D.REALMS[i]?.[0] || "Mortal";
+  if (info.mortal) return "Mortal — no qi realm";
+  const parts = [`root reaches ${realm(info.base)}`];
+  for (const s of info.sources) parts.push(`+${s.amount} ${s.label}`);
+  for (const x of info.exceptions) parts.push(`+${x.steps} ${x.reason}`);
+  return `${realm(info.cap)} (${parts.join(" · ")})`;
+}
+
 /* ------------------------- character creator ----------------------------- */
 function creatorOpts() {
   const cr = state.creator, o = { favor: meta.favor() };
@@ -5692,11 +5788,17 @@ function creatorOpts() {
   if (cr.destinyKey) o.destinyKey = cr.destinyKey;
   if (cr.eraKey) o.eraKey = cr.eraKey;
   o.orientation = E.normalizeOrientation(cr.orientation);
+  o.fateSeed = cr.fateSeed;
   return o;
 }
-function rebuildPreview() {
+// The creator holds one fate seed: changing a selection re-births the same soul
+// with only that choice altered (every facet draws from its own stream), so the
+// base attribute rolls never shift under you. "Reroll" draws a fresh seed.
+function newFateSeed() { return (Math.random() * 0x100000000) >>> 0; }
+function rebuildPreview(reroll = false) {
   const cr = state.creator;
-  cr.preview = L.bornCharacter(new E.RNG(), cr.name || null, cr.sex || null, creatorOpts());
+  if (reroll || !Number.isFinite(cr.fateSeed)) cr.fateSeed = newFateSeed();
+  cr.preview = L.bornCharacter(new E.RNG(cr.fateSeed), cr.name || null, cr.sex || null, creatorOpts());
 }
 function crSelect(label, options, current, onChange) {
   const wrap = el("div", "cr-field");
@@ -5735,7 +5837,7 @@ function renderCreator() {
     const rand = { v: "", t: "🎲 Random" };
     const change = (key) => (v) => { cr[key] = v; rebuildPreview(); renderCreator(); };
     body.appendChild(crSelect("Spiritual Root 灵根", [rand, ...D.ROOT_TYPES.map(r => ({ v: r[0], t: r[1] }))], cr.rootKey, change("rootKey")));
-    body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => ({ v: p[0], t: p[1] }))], cr.physiqueKey, change("physiqueKey")));
+    body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => { const pr = D.physiqueProfile(p[0]); return { v: p[0], t: `${p[1]} · ${pr.rarity}${pr.focus !== "None" ? ` · ${pr.focus}` : ""}` }; })], cr.physiqueKey, change("physiqueKey")));
     body.appendChild(crSelect("Appearance 容貌", [rand, ...D.APPEARANCES.map(a => ({ v: a[0], t: a[1] }))], cr.appearanceKey, change("appearanceKey")));
     body.appendChild(crSelect("Birth Standing 出身", [rand, ...D.BACKGROUNDS.map(b => ({ v: b[0], t: b[1] }))], cr.backgroundKey, change("backgroundKey")));
     body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: `${D.omenImprintAt(i).name} — ${o[0].length > 34 ? o[0].slice(0, 32) + "…" : o[0]}` }))], cr.omenIndex, change("omenIndex")));
@@ -5748,7 +5850,7 @@ function renderCreator() {
 
     const reroll = el("button", "mbtn full");
     reroll.innerHTML = "🎲 Reroll the Random Parts<small>re-rolls attributes, destinies &amp; anything left to fate</small>";
-    reroll.onclick = () => { rebuildPreview(); renderCreator(); };
+    reroll.onclick = () => { rebuildPreview(true); renderCreator(); };
     body.appendChild(reroll);
 
     const begin = el("button", "mbtn full primary");
@@ -5785,7 +5887,7 @@ function creatorSystemRows(c, veilRoot = false) {
     : "None — acquire after Awakening";
   const nob = E.ensureNobility(c);
   const peer = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
-  const peerTxt = `${peer.name} (${peer.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`;
+  const peerTxt = peerageLabel(peer.rank, nob.imperialBlood, nob.formerNoble, true);
   const clan = E.ensureClan(c);
   const standing = E.clanStanding(c);
   const clanTxt = `${standing.name} (${standing.cn}) of the ${clan.name}${standing.crownHeir ? ` · ${standing.note}` : ""}`;
@@ -5838,6 +5940,7 @@ function creatorPreviewCard(c, opts = {}) {
     ["Soul Sense", tg("soul", "soul")], ["Fortune", tg("luck", "luck")], ["Charm", tg("charm", "charm")],
   ];
   wrap.appendChild(infoRows(rows));
+  wrap.appendChild(birthBreakdown(c, veilRoot));
   if ((c.destinies || []).length) {
     wrap.appendChild(el("div", "cr-subh", "Innate Destinies 先天气运"));
     wrap.appendChild(renderDestinyCards(c.destinies));
@@ -5857,6 +5960,39 @@ function creatorPreviewCard(c, opts = {}) {
     wrap.appendChild(el("p", "note", "✦ " + D.physEffect(c).desc));
   wrap.appendChild(el("p", "note", "✦ " + birthVerdict(c, veilRoot)));
   return wrap;
+}
+// Where each birth attribute came from — base roll, omen, root, looks, upbringing,
+// physique — exactly as generateCharacter applied it (c.birthAttrs), plus what the
+// root and physique do to cultivation speed. Roots shape comprehension, speed and
+// affinities; physiques shape the body and soul.
+function birthBreakdown(c, veilRoot = false) {
+  const box = el("details", "cr-breakdown");
+  box.appendChild(el("summary", "cr-subh", "Birth Breakdown 根骨明细"));
+  const b = c.birthAttrs;
+  const names = { comprehension: "Comprehension", constitution: "Constitution", soul: "Soul Sense", luck: "Fortune", charm: "Charm" };
+  const labels = [["roll", "base roll"], ["omen", "omen"], ["root", "root"], ["appearance", "looks"], ["upbringing", "upbringing"], ["physique", "physique"]];
+  const sgn = v => (v > 0 ? `+${v}` : `${v}`);
+  const rows = [];
+  if (b) {
+    for (const [k, nm] of Object.entries(names)) {
+      const r = b[k]; if (!r) continue;
+      const parts = labels.filter(([f]) => f === "roll" || r[f])
+        .map(([f, l]) => f === "roll" ? `${l} ${r[f]}` : f === "root" && veilRoot ? "veiled root" : `${l} ${sgn(r[f])}`);
+      const extra = c[k] !== r.total ? ` · later gifts ${sgn(c[k] - r.total)}` : "";
+      rows.push([nm, `${c[k]} = ${parts.join(" · ")}${extra}`]);
+    }
+  } else rows.push(["Attributes", "(this soul was born before the breakdown was recorded)"]);
+  const pr = D.physiqueProfile(c.physiqueKey);
+  const physQi = E.physiqueQiMult(c);
+  rows.push(["Physique", `${pr.rarity} · specialty ${pr.focus} · Constitution ×${pr.body} · Soul ×${pr.soul} · Qi ×${pr.qi}${pr.luck ? ` · Fortune +${pr.luck}` : ""}`]);
+  if (!veilRoot && c.root) {
+    const base = Number.isFinite(c.root.baseMultiplier) ? c.root.baseMultiplier : c.root.multiplier / physQi;
+    rows.push(["Root", `Comprehension ${sgn(c.root.comprehensionBonus || 0)} before the birth curve · cultivation ×${base.toFixed(2)}${c.root.elements?.length ? ` · affinities ${c.root.elements.join(", ")}` : ""}`]);
+    rows.push(["Cultivation Speed", `root ×${base.toFixed(2)} × physique ×${physQi} = ×${c.root.multiplier.toFixed(2)}`]);
+  }
+  box.appendChild(infoRows(rows));
+  box.appendChild(el("p", "note", "Roots decide comprehension, cultivation speed and elemental affinity; physiques decide the body (Constitution) and soul. Changing a selection re-births only that facet — the base rolls stay until you reroll."));
+  return box;
 }
 function resumeFrom(sv) {
   state.c = sv.c; state.rng = new E.RNG(0); state.rng.s = sv.s >>> 0; state.deadHandled = false;
@@ -6062,6 +6198,149 @@ function doSlayDemon(demon) {
       cc.reputation = Math.max(-200, cc.reputation - 3);
       logMessages([`${demon.title || demon.name} proves too strong; you flee with your life and little else. The demon's shadow lengthens over the land.`]);
     }
+    endActivityYear();
+  });
+}
+/* --------------------- sect campaigns (征伐·剿灭·灭门) ---------------------- */
+// Every route to war on a great sect: a rogue alone at its gates, allies at your
+// back, the Imperial Banners. Shows odds, allies, costs and consequences first,
+// then asks once more before committing (twice for an eradication).
+// One label for a peerage row: an untitled member of the imperial house is of the
+// Imperial Clan (宗室), never a "Commoner".
+function peerageLabel(rank, imperial, fallen = false, cn = false) {
+  const row = D.NOBILITY_RANKS[rank || 0] || D.NOBILITY_RANKS[0];
+  if (!row.rank && imperial) return `Imperial Clan 宗室 · Imperial Blood`;
+  return `${row.name}${cn ? ` (${row.cn})` : ""}${imperial ? " · Imperial Blood 皇族血脉" : fallen ? " · Fallen House" : ""}`;
+}
+const fmtMight = n => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${Math.round(n)}`;
+function sectCampaignEntry(c, body) {
+  if (!c.awakened || c.age < 16) return;
+  const g = leafGrid(body);
+  g.mk("Sect Campaigns 征伐", "march on a great sect — alone or with allies", openSectCampaigns, { full: true, splash: "deed_sect_war" });
+}
+function openSectCampaigns() {
+  const c = state.c;
+  E.ensurePopulation(c, state.rng);
+  openOverlay("Sect Campaigns 征伐", body => {
+    body.appendChild(el("p", "note", `Any cultivator of ${D.REALMS[E.SECT_CAMPAIGN_MIN_REALM][0]} or above may assault a great sect from its seat or a place on its roads. You face its guardians in battle; then the hosts clash at the odds shown. Allies — your sect, sworn alliances, companions and, for the throne, the Imperial Banners — swell your side. A broken or overwhelmed sect may be <b>eradicated</b>.`));
+    for (const s of D.SECTS) {
+      const key = s[0], st = E.sectStanding(c, key), seat = W.sectSeat(c, key);
+      const row = el("div", "listrow" + (st.destroyed ? " disabled" : ""));
+      let sub;
+      if (st.destroyed) sub = `Eradicated by ${escapeHtml(st.destroyed.by || "unknown hands")}${seat ? ` · ruins at ${escapeHtml(seat.name)}` : ""}`;
+      else {
+        const plan = E.sectCampaignPlan(c, key, {});
+        sub = `${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${escapeHtml(st.broken ? `In Ruins (${st.broken}y)` : st.label)} · garrison ${fmtMight(plan.garrison)} · field ${Math.round(plan.odds * 100)}%${plan.ok ? " · ready" : ` · ${escapeHtml(plan.reason)}`}`;
+      }
+      row.innerHTML = `<div class="lr-ava ${s[2] === "demonic" ? "tint-jade" : ""}">${icon(st.destroyed || st.broken ? "ruin" : "sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(s[1].split(" (")[0])}</div><div class="lr-sub">${sub}</div></div>`;
+      if (!st.destroyed) row.onclick = () => openSectCampaign(key, {}, openSectCampaigns);
+      body.appendChild(row);
+    }
+    sheetBack(openSect);
+  });
+}
+function openSectCampaign(key, opts = {}, back = null) {
+  const c = state.c, s = D.SECT_BY_KEY[key]; if (!s) return;
+  E.ensurePopulation(c, state.rng);
+  const name = s[1].split(" (")[0];
+  openOverlay(`征伐 · ${name}`, body => {
+    const plan = E.sectCampaignPlan(c, key, opts);
+    const st = E.sectStanding(c, key);
+    body.appendChild(infoRows([
+      ["Sect", `${s[1]} · ${SECT_ALIGN_LABEL[s[2]] || s[2]}`],
+      ["Standing", st.destroyed ? "Eradicated" : st.broken ? `In Ruins (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Seat", plan.seat ? `${plan.seat.name}${plan.atSeat ? " · you are here" : plan.nearSeat ? " · on its roads" : ""}` : "unknown"],
+      ["Garrison might", fmtMight(plan.garrison)],
+    ]));
+    if (st.destroyed) { body.appendChild(el("p", "note", "Nothing remains to assault.")); sheetBack(back || openSectCampaigns); return; }
+    // Mode pills: ride in person, raise the Banners, or (Sovereign) dispatch them.
+    const banners = plan.banners;
+    const sov = c.nobility?.rank === 7;
+    if (banners.ok || sov || c.world?.empire?.offices?.marshal === "player") {
+      const pills = el("div", "w3-pills");
+      const mode = (label, o) => {
+        const active = !!o.dispatch === !!opts.dispatch && !!o.banners === !!opts.banners;
+        const b = el("button", "pill-btn" + (active ? " active" : ""), label);
+        b.onclick = () => openSectCampaign(key, { ...o, eradicate: opts.eradicate }, back);
+        pills.appendChild(b);
+      };
+      mode("In person", {});
+      mode("+ Imperial Banners", { banners: true });
+      if (sov) mode("Dispatch the Banners", { dispatch: true, banners: true });
+      body.appendChild(pills);
+      if (!banners.ok) body.appendChild(el("p", "note", `🐉 Banners: ${escapeHtml(banners.reason)}`));
+      else body.appendChild(el("p", "note", `🐉 Banners: might ${fmtMight(banners.might)} · −${banners.cost.treasury} 💎 treasury · −${banners.cost.stability} stability${banners.marshal ? ` · Marshal ${escapeHtml(banners.marshal === c ? "you" : banners.marshal.name)}` : " · no Marshal"}`));
+    }
+    // The odds, laid bare.
+    body.appendChild(el("div", "section-h", "Your Host 我方"));
+    const hostRows = [];
+    if (!plan.dispatch) hostRows.push(["You", fmtMight(plan.myMight)]);
+    for (const a of plan.allies) hostRows.push([a.label, fmtMight(a.might)]);
+    if (!hostRows.length) hostRows.push(["—", "no one marches"]);
+    hostRows.push(["Total vs garrison beyond the duel", `${fmtMight(plan.mine)} vs ${fmtMight(plan.theirs)}`]);
+    body.appendChild(infoRows(hostRows));
+    body.appendChild(el("div", "section-h", "The Battle 战局"));
+    const gNames = plan.guardians.map(n => `${escapeHtml(n.name)} (${escapeHtml(n.title || E.npcRealmName(n))}, ${escapeHtml(E.npcRealmName(n))}, ${fmtMight(n.power || E.npcPower(n))})`).join(" and ");
+    const step1 = plan.dispatch
+      ? `① Marshal ${escapeHtml(plan.duelist ? plan.duelist.name : "—")} duels ${gNames || "the sect's champion"} — ${Math.round((plan.duelOdds || 0) * 100)}% to prevail.`
+      : `① You face ${gNames || "the sect's remnant guard"} in battle (your power ${fmtMight(plan.myMight)}).`;
+    body.appendChild(el("p", "note", `${step1}<br>② Then the hosts clash: <b>${Math.round(plan.odds * 100)}%</b> to take the mountain gate${plan.dispatch ? ` (${Math.round(plan.oddsFull * 100)}% if the Marshal falls)` : ""}.`));
+    if (plan.canEradicate) {
+      const lab = el("label", "note");
+      lab.innerHTML = `<input type="checkbox" ${opts.eradicate ? "checked" : ""}> <b>Eradicate</b> the ${escapeHtml(name)} (灭门) — ${plan.broken ? "it already lies broken" : "your host overwhelms it three to one"}. Irreversible.`;
+      lab.querySelector("input").onchange = e => openSectCampaign(key, { ...opts, eradicate: e.target.checked }, back);
+      body.appendChild(lab);
+    } else body.appendChild(el("p", "note", "Eradication becomes possible once the sect lies broken, or if your host outnumbers its garrison three to one."));
+    body.appendChild(el("div", "section-h", "Consequences 因果"));
+    body.appendChild(el("p", "note", plan.consequences.map(x => `• ${escapeHtml(x)}`).join("<br>")));
+    if (!plan.ok) {
+      body.appendChild(el("p", "note", `🔒 ${escapeHtml(plan.reason)}`));
+      if (plan.seat && !plan.nearSeat && !plan.dispatch) leafGrid(body).mk("View the Seat", plan.seat.name, () => openLocationCard(plan.seat.id), { full: true });
+    } else {
+      const go = el("button", "mbtn full " + (plan.eradicate ? "danger" : "primary"));
+      go.innerHTML = `${plan.dispatch ? "Dispatch the Imperial Banners" : plan.eradicate ? "March to Eradicate" : "March on the Sect"}<small>${plan.dispatch ? "the Marshal leads · no deed" : `${deedTag("act")} · field ${Math.round(plan.odds * 100)}%`}</small>`;
+      go.onclick = () => confirmSectCampaign(key, opts, plan, back);
+      body.appendChild(go);
+    }
+    sheetBack(back || openSectCampaigns);
+  });
+}
+function confirmSectCampaign(key, opts, plan, back) {
+  const c = state.c, name = D.SECT_BY_KEY[key][1].split(" (")[0];
+  openOverlay(plan.eradicate ? "Confirm Eradication 灭门" : "Confirm Campaign", body => {
+    body.appendChild(el("p", "note", plan.eradicate
+      ? `<b style="color:var(--red)">You are about to wipe the ${escapeHtml(name)} from the world.</b> If you prevail, its leaders die, its disciples scatter and ${escapeHtml(plan.seat ? plan.seat.name : "its seat")} becomes ruins. This cannot be undone.`
+      : `March on the ${escapeHtml(name)}? Field odds ${Math.round(plan.odds * 100)}%.`));
+    body.appendChild(el("p", "note", plan.consequences.map(x => `• ${escapeHtml(x)}`).join("<br>")));
+    const g = leafGrid(body);
+    g.mk(plan.eradicate ? "Yes — raze it 灭门" : "Commit 出征", plan.dispatch ? "send the host" : "to battle", () => launchSectCampaign(key, opts), { full: true, primary: true });
+    g.mk("Back", "reconsider", () => openSectCampaign(key, opts, back), { full: true });
+    sheetBack(() => openSectCampaign(key, opts, back));
+  });
+}
+function launchSectCampaign(key, opts) {
+  const c = state.c;
+  if (opts.dispatch) {
+    closeOverlay();
+    logMessages(E.dispatchImperialBanners(c, state.rng, key, { eradicate: opts.eradicate }));
+    endActivityYear();
+    return;
+  }
+  if (!ageAllows("boss")) return;
+  const pre = E.sectCampaignPlan(c, key, opts);
+  if (!pre.ok) { logMessages([pre.reason]); return; }
+  if (!useAction("act")) return;
+  const begun = E.beginSectCampaign(c, key, opts);
+  if (!begun.ok) { logMessages(begun.messages); return; }
+  closeOverlay();
+  logMessages(begun.messages);
+  const plan = begun.plan, name = D.SECT_BY_KEY[key][1].split(" (")[0];
+  const foes = plan.guardians.map(n => C.makeEnemyFromNpc(c, n, state.rng, { boss: true, reward: (c.realm + 1) * 10 }));
+  if (!foes.length) foes.push(C.makeBoss(c, state.rng, { name: `${name} Gate Warden`, factorMult: 1 }));
+  startBattle(foes[0], { enemies: foes, title: `征伐 · ${name}`, map: "battlefield" }, o => {
+    const cc = state.c;
+    const lines = E.concludeSectCampaign(cc, state.rng, o === "win" ? "win" : o === "flee" ? "flee" : "lose");
+    if (cc.alive || o === "win") logMessages(lines);
     endActivityYear();
   });
 }
@@ -6802,6 +7081,132 @@ function renderImperialPavilion(body, c, nob, deedAct, act) {
   body.appendChild(el("p", "note", "Commissions and the Academy each cost a Pursuit deed; the Dragon-Vein Pool costs a Cultivation deed. Spend the favour you earn here, or petition the throne for a peerage from the Court tab."));
 }
 
+// Imperial Court → Offices: officers of state, the royal household and the line of
+// succession. A reigning Sovereign appoints, replaces and dismisses from here.
+function imperialSeatRow(body, c, title, person, sub, inspect) {
+  const row = el(person ? "button" : "div", "listrow imperial-office");
+  if (person) {
+    const portrait = person === c ? describePlayerPortrait(c) : describePortrait(person);
+    row.innerHTML = renderDynamicPortrait(portrait, person.name, "imperial-office-portrait", { compact: true });
+    row.onclick = person === c ? () => openSheet(() => openNobilityCourt("Offices")) : () => inspect(person);
+  }
+  row.insertAdjacentHTML("beforeend", `<div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(person ? (person === c ? `${c.name} (You)` : person.name) : "Vacant")}${sub ? ` · ${escapeHtml(sub)}` : ""}</div></div>`);
+  body.appendChild(row);
+  return row;
+}
+const courtFactionName = key => E.COURT_FACTIONS[key]?.name || "Unaligned";
+const seatLabel = pos => pos.title.includes(pos.cn) ? pos.title : `${pos.title} ${pos.cn}`;
+function renderImperialOffices(body, c, empire, inspect, act) {
+  const reigning = E.ensureNobility(c).rank === 7;
+  body.appendChild(el("div", "section-h", "Officers of State 朝廷百官"));
+  if (reigning) body.appendChild(el("p", "note", "As Sovereign you appoint, replace and dismiss the officers of state — each office once a year. The Heir must come from the reigning house. Controversial moves cost stability, mandate and the goodwill of the dismissed and their faction; empty seats weigh on the realm every year."));
+  for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
+    const person = E.imperialPersonByKey(c, empire?.offices[office]);
+    const info = E.COURT_OFFICE_INFO[office];
+    const sub = person && person !== c && office !== "sovereign"
+      ? `loyalty ${E.courtLoyalty(c, person)} · ${office === "heir" ? courtFactionName(E.courtFaction(c, person)) : `competence ${E.officeCompetence(c, office, person)} · ${courtFactionName(E.courtFaction(c, person))}`}`
+      : office === "heir" && !person ? "no eligible member of the house" : "";
+    imperialSeatRow(body, c, `${title} ${info.cn}`, person, sub, inspect);
+    if (!reigning || office === "sovereign") continue;
+    const g = leafGrid(body);
+    const used = empire.lastAppointment?.[office] === c.age;
+    g.mk(person ? (office === "heir" ? "Designate Another Heir" : "Replace") : (office === "heir" ? "Designate Heir" : "Appoint"),
+      used ? "already reshaped this year" : office === "heir" ? "from the line of succession" : "choose from qualified candidates",
+      () => openCourtAppointments(office), { disabled: used });
+    if (person) g.mk(office === "heir" ? "Leave Succession Open" : "Dismiss", used ? "already reshaped this year" : `${E.appointmentConsequences(c, office, null).stability} stability`,
+      () => act(() => E.dismissCourtOffice(c, office), "Offices"), { disabled: used });
+  }
+  const hh = empire?.household || {};
+  const household = [
+    ...(hh.consort != null ? [hh.consort] : []), ...(hh.dowagers || []), ...(hh.retired || []), ...(hh.children || []),
+  ].map(id => E.imperialPersonByKey(c, id)).filter((p, i, a) => p && a.indexOf(p) === i);
+  body.appendChild(el("div", "section-h", "Royal Household 皇室"));
+  if (!household.length) body.appendChild(el("p", "note", "The palace holds no consort, dowager or prince of the blood."));
+  for (const p of household) {
+    const pos = E.imperialPosition(c, p);
+    if (pos) imperialSeatRow(body, c, seatLabel(pos), p, p.kin ? `your ${p.kin}` : "", inspect);
+  }
+  const line = E.imperialHeirCandidates(c).slice(0, 6);
+  body.appendChild(el("div", "section-h", "Line of Succession 继承序列"));
+  if (!line.length) body.appendChild(el("p", "note", "No member of the reigning house stands in line — a succession crisis looms if the throne falls empty."));
+  line.forEach((x, i) => body.appendChild(el("p", "note", `${i + 1}. <b>${escapeHtml(x.person === c ? `${c.name} (You)` : x.person.name)}</b> · ${escapeHtml(x.relation)}${x.person.kin && x.person !== c ? ` · your ${escapeHtml(x.person.kin)}` : ""}`)));
+  if (empire) body.appendChild(infoRows(Object.entries(E.COURT_FACTIONS).map(([key, f]) =>
+    [`${f.name} ${f.cn}`, `${empire.factions?.[key] ?? 50}/100${(empire.factions?.[key] ?? 50) < 25 ? " · angry" : ""}`])));
+}
+// Edicts of Suppression (剿灭令): the throne names a sect within the realm for
+// suppression. Against a devil-path sect it rallies the court and the orthodox
+// sects to the Banners; against an orthodox sect the court and factions recoil.
+function renderSuppressionEdicts(body, c, act) {
+  body.appendChild(el("div", "section-h", "Edicts of Suppression 剿灭令"));
+  const sup = E.activeSuppression(c);
+  if (sup) {
+    const ss = D.SECT_BY_KEY[sup.key];
+    body.appendChild(el("p", "note", `In force: the <b>${escapeHtml(ss[1].split(" (")[0])}</b> is proscribed (issued by ${escapeHtml(sup.issuer || "the throne")}; ${Math.max(0, E.SECT_SUPPRESSION_YEARS - ((c.world.year || 0) - (sup.year || 0)))} yr left).${ss[2] === "demonic" ? " The orthodox sects answer the summons, and imperial patrols ease the dread in its lands." : ""}`));
+    leafGrid(body).mk(`Campaign against the ${escapeHtml(ss[1].split(" (")[0])}`, "odds, allies & the Banners", () => openSectCampaign(sup.key, { banners: true }, () => openNobilityCourt("Decrees")), { full: true, primary: true, splash: "deed_sect_war" });
+  }
+  if (c.nobility?.rank !== 7) {
+    if (!sup) body.appendChild(el("p", "note", "Only the reigning Sovereign may proscribe a sect."));
+    return;
+  }
+  if (sup) return;
+  body.appendChild(el("p", "note", "Name a sect within the realm for suppression. A devil-path sect: +stability, the Martial faction cheers, orthodox sects join the Banners, its lands calm. An orthodox sect: −stability, −mandate, the Scholar-Officials and Old Nobility are outraged (−Karma)."));
+  for (const s of E.activeSects(c)) {
+    if (s[0] === c.sectKey) continue;
+    const demonic = s[2] === "demonic";
+    const r = el("div", "listrow");
+    r.innerHTML = `<div class="lr-ava ${demonic ? "tint-jade" : ""}">${icon("scroll", { size: 16 })}</div><div class="lr-main"><div class="lr-title">Proscribe the ${escapeHtml(s[1].split(" (")[0])}</div><div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${demonic ? "+3 stability · +mandate · +Karma" : s[2] === "righteous" ? "−10 stability · −mandate · −Karma · factions outraged" : "−5 stability · −mandate · factions uneasy"}</div></div>`;
+    r.onclick = () => openOverlay("Confirm Edict 剿灭令", b2 => {
+      b2.appendChild(el("p", "note", `Seal an Edict of Suppression against the ${escapeHtml(s[1].split(" (")[0])}? It stands for ${E.SECT_SUPPRESSION_YEARS} years, or until the sect falls.`));
+      const g = leafGrid(b2);
+      g.mk("Seal the Edict", demonic ? "the realm rallies" : "the court will remember", () => act(() => E.issueSuppressionEdict(c, s[0]), "Decrees"), { full: true, primary: true });
+      g.mk("Back", "reconsider", () => openNobilityCourt("Decrees"), { full: true });
+      sheetBack(() => openNobilityCourt("Decrees"));
+    });
+    body.appendChild(r);
+  }
+}
+function openCourtAppointments(office) {
+  const c = state.c;
+  const title = E.COURT_OFFICES[office];
+  const back = () => openNobilityCourt("Offices");
+  openOverlay(`${title} · Appointment`, body => {
+    const info = E.COURT_OFFICE_INFO[office];
+    body.appendChild(el("p", "note", `${escapeHtml(info.blurb)}${info.stat ? ` Weighs <b>${escapeHtml(info.stat)}</b>.` : ""}`));
+    if (office === "heir") {
+      const g = leafGrid(body);
+      g.mk("Restore Customary Succession", "the first in line becomes Heir", () => {
+        const r = E.restoreNaturalSuccession(c); logMessages(r); toast(r); save(); back();
+      }, { full: true });
+    }
+    const rows = E.courtOfficeCandidates(c, office, { limit: 12 });
+    const holder = E.imperialPersonByKey(c, c.world?.empire?.offices[office]);
+    if (holder) {
+      const removal = E.appointmentConsequences(c, office, null);
+      body.appendChild(el("p", "note", `${escapeHtml(removal.notes[0] || "")} — ${removal.stability} stability before the newcomer's own effect.`));
+    }
+    if (!rows.length) body.appendChild(el("p", "note", office === "heir" ? "No member of the reigning house is eligible." : "No candidate answers the summons."));
+    for (const x of rows) {
+      const cons = x.eligible && !x.current ? E.appointmentConsequences(c, office, x.person) : null;
+      const row = el("div", "listrow" + (x.eligible && !x.current ? "" : " disabled"));
+      const quals = office === "heir"
+        ? `${x.relation}${x.natural ? " · first in line" : ""} · loyalty ${x.loyalty} · ${D.REALMS[x.realm]?.[0] || "Mortal"} · age ${x.age}`
+        : `competence ${x.competence} · loyalty ${x.loyalty} · ${courtFactionName(x.faction)} · ${D.REALMS[x.realm]?.[0] || "Mortal"} · power ${x.power}`;
+      const status = x.current ? "holds this office" : !x.eligible ? `🔒 ${x.reason}` : x.holds ? `currently ${E.COURT_OFFICES[x.holds]}` : "";
+      const effect = cons ? `${cons.stability ? `${cons.stability} stability` : "no unrest"}${cons.mandate ? ` · ${cons.mandate} mandate` : ""}` : "";
+      row.innerHTML = `<div class="lr-ava">${portraitForNpc(x.person, x.name, "", { compact: true })}</div><div class="lr-main">
+        <div class="lr-title">${escapeHtml(x.name)}${x.person.kin ? ` <span class="lr-sub" style="display:inline">· ${escapeHtml(x.person.kin)}</span>` : ""}</div>
+        <div class="lr-sub">${escapeHtml(quals)}</div>
+        ${status || effect ? `<div class="lr-sub">${escapeHtml([status, effect].filter(Boolean).join(" · "))}</div>` : ""}
+        ${cons?.personNotes.length ? `<div class="lr-sub">${escapeHtml(cons.personNotes.join("; "))}</div>` : ""}</div>`;
+      if (x.eligible && !x.current) row.onclick = () => {
+        const r = E.appointCourtOffice(c, office, x.person); logMessages(r); toast(r); renderProfile(); save(); back();
+      };
+      body.appendChild(row);
+    }
+    sheetBack(back);
+  });
+}
+
 function openNobilityCourt(tab = "Court") {
   if (typeof tab !== "string") tab = "Court";
   const c = state.c;
@@ -6835,18 +7240,7 @@ function openNobilityCourt(tab = "Court") {
       body.appendChild(callout);
     }
     if (tab === "Offices") {
-      for (const [office, title] of Object.entries(E.COURT_OFFICES)) {
-        const id = empire?.offices[office];
-        const person = id === "player" ? c : id != null ? E.npcByNid(c, id) : null;
-        const row = el(person ? "button" : "div", "listrow imperial-office");
-        if (person) {
-          const portrait = person === c ? describePlayerPortrait(c) : describePortrait(person);
-          row.innerHTML = renderDynamicPortrait(portrait, person.name, "imperial-office-portrait", { compact: true });
-          row.onclick = person === c ? () => openSheet(() => openNobilityCourt(tab)) : () => inspectPeer(person);
-        }
-        row.insertAdjacentHTML("beforeend", `<div class="lr-main"><div class="lr-title">${escapeHtml(title)}</div><div class="lr-sub">${escapeHtml(person?.name || "Vacant")}</div></div>`);
-        body.appendChild(row);
-      }
+      renderImperialOffices(body, c, empire, inspectPeer, act);
       sheetBack(() => openNobilityCourt());
       return;
     }
@@ -6866,7 +7260,7 @@ function openNobilityCourt(tab = "Court") {
     }
     if (tab === "Court") body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_imperial_court", `${row.name} (${row.cn})`, "ev-splash"));
     body.appendChild(infoRows([
-      ["Peerage", `${row.name} (${row.cn})${nob.imperialBlood ? " · Imperial Blood 皇族血脉" : nob.formerNoble ? " · Fallen House" : ""}`, "nobility"],
+      ["Peerage", peerageLabel(row.rank, nob.imperialBlood, nob.formerNoble, true), "nobility"],
       ["Court Favour · Mandate", `${nob.courtFavor} favour · ${nob.mandate}/100 mandate`],
       ["Dragon Qi 龙气", dq.cult > 0 ? `+${Math.round(dq.cult * 100)}% cultivation · +${(dq.breakthrough * 100).toFixed(1)}% breakthrough` : "none — the dynasty does not know your name"],
     ]));
@@ -6914,6 +7308,7 @@ function openNobilityCourt(tab = "Court") {
         if (!reason) r.onclick = () => act(() => E.issueImperialDecree(c, dec.key), "Decrees");
         body.appendChild(r);
       }
+      renderSuppressionEdicts(body, c, act);
       sheetBack(() => openNobilityCourt("Court"));
       return;
     }
@@ -6932,6 +7327,14 @@ function openNobilityCourt(tab = "Court") {
     } else {
       body.appendChild(infoRows([["Sitting Sovereign", sittingSovereignLabel(sovereign)]]));
     }
+    for (const key of ["consort", "heir"]) {
+      const id = key === "consort" ? empire?.household?.consort : empire?.offices.heir;
+      const who = E.imperialPersonByKey(c, id);
+      if (!who && key === "consort") continue;
+      const label = who ? E.imperialPosition(c, who)?.title || E.COURT_OFFICES.heir : E.COURT_OFFICES.heir;
+      if (who && who !== c) showKin(court.mk(label, who.name, () => inspectPeer(who)), who.kin);
+      else body.appendChild(infoRows([[label, who === c ? `${c.name} (You)` : "Vacant — no member of the house stands in line"]]));
+    }
 
     const peers = E.imperialPeers(c);
     if (peers.length) {
@@ -6939,7 +7342,7 @@ function openNobilityCourt(tab = "Court") {
       const roster = leafGrid(body);
       for (const peer of peers) {
         const rank = D.NOBILITY_RANKS[peer.nobilityRank];
-        const title = peer.title || rank?.name || "Imperial Blood";
+        const title = E.resolveTitle(c, peer) || rank?.name || "Imperial Blood";
         showKin(roster.mk(escapeHtml(peer.name), title, () => inspectPeer(peer)), peer.kin);
       }
     }
@@ -6968,7 +7371,7 @@ function openNobilityCourt(tab = "Court") {
       g.mk(`Claim the ${ims.method.name} ${ims.method.cn}`, ims.owned ? "✓ already in your meridians" : ims.ok ? `${ims.cost} favour · ${D.METHOD_TIERS[ims.method.tier].name} canon · ${ims.compat.label}${syn}` : `🔒 ${ims.reason}`,
         () => act(() => E.claimImperialMethod(c)), { full: true, primary: atCapital && ims.ok, disabled: !atCapital || !ims.ok, splash: "deed_breathing_art" });
     }
-    if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && ["imperial_heir", "royal"].includes(c.backgroundKey))) {
+    if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && (["imperial_heir", "royal"].includes(c.backgroundKey) || empire?.offices.heir === "player"))) {
       const ts = E.dragonThroneStatus(c);
       g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: atCapital && ts.ready, disabled: !atCapital || !ts.ready });
     }
@@ -7001,7 +7404,7 @@ function openClanHall(tab = "Overview") {
     const row = el("div", "listrow");
     row.innerHTML = `<div class="lr-ava tint-gold">${icon("people", { size: 16 })}</div>
       <div class="lr-main"><div class="lr-title">${escapeHtml(head.name)} · ${escapeHtml(D.clanRankName(4, p.sex))} (${escapeHtml(D.CLAN_RANKS[4].cn)})</div>
-      <div class="lr-sub">Head of the house${head.kin ? ` · your ${escapeHtml(head.kin)}` : ""}${head.sovereign ? ` · ${escapeHtml(p.title || "Imperial Sovereign")} — the headship passes with the throne` : ""}</div></div>`;
+      <div class="lr-sub">Head of the house${head.kin ? ` · your ${escapeHtml(head.kin)}` : ""}${head.sovereign ? ` · ${escapeHtml(E.resolveTitle(c, p) || "Imperial Sovereign")} — the headship passes with the throne` : ""}</div></div>`;
     row.onclick = () => openPerson(p);
     return row;
   };

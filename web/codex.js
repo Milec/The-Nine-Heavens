@@ -13,9 +13,11 @@
 import * as D from "./data.js";
 import * as E from "./engine.js";
 import { ARC_META } from "./events.js";
+import { AWAKEN_BY_BAND } from "./life.js";
 import { CODEX_CATEGORIES, CODEX_ARTICLES, GLOSSARY_TO_CODEX } from "./codex_lore.js";
 
 /* ------------------------------ helpers ---------------------------------- */
+const fmtChanceG = p => `${(p * 100).toFixed(p < 0.0001 ? 4 : p < 0.01 ? 3 : 2)}%`;
 const L = (id, label) => (label ? `[[${id}|${label}]]` : `[[${id}]]`);
 const pct = (x, sign = true) => `${sign && x > 0 ? "+" : ""}${Math.round(x * 1000) / 10}%`;
 const num = n => (typeof n === "number" ? n.toLocaleString("en-US") : String(n));
@@ -38,8 +40,12 @@ const EFFECT_LABELS = {
   travelBonus: "travel swiftness", lootBonus: "spoils", abyssBonus: "abyssal spoils", toxMult: "toxicity ×", gardenBonus: "garden yield",
   weaponIntentBonus: "weapon intent growth", deathSaveBonus: "survival grit", deathSave: "cheat-death chance", qiPool: "combat qi",
   healBonus: "healing arts", vsDemon: "damage vs demons", appraisalBonus: "relic appraisal", natalAmp: "natal resonance",
-  starfallChance: "starfall chance",
+  starfallChance: "starfall chance", sectJoinBonus: "sect admission", sectContribBonus: "sect merit", tribSoften: "tribulation fury softened",
+  grottoDisc: "Grotto/Abode discount", startKarma: "starting Karma", lightAttunement: "Light-art attunement",
 };
+// Multiplicative keys read as "×0.8", not as a percentage bonus.
+const MULT_EFFECTS = new Set(["toxMult", "hazeMult"]);
+const MULT_LABELS = { hazeMult: "Heart-Demon Haze", toxMult: "toxicity" };
 function effectsText(eff) {
   if (!eff || typeof eff !== "object") return "";
   const out = [];
@@ -49,6 +55,7 @@ function effectsText(eff) {
     if (typeof v === "boolean") { if (v) out.push(label); continue; }
     if (typeof v === "string") { out.push(`${label}: ${v}`); continue; }
     if (typeof v !== "number") continue;
+    if (MULT_EFFECTS.has(k)) { out.push(`${MULT_LABELS[k] || label} ×${v}`); continue; }
     out.push(k === "lifespanBonus" || Math.abs(v) >= 2 ? `${v > 0 ? "+" : ""}${v} ${label}` : `${pct(v)} ${label}`);
   }
   return out.join(", ");
@@ -169,6 +176,24 @@ for (const a of CODEX_ARTICLES) {
     body: a.body || [], tips: a.tips || [], related: a.related || [], tags: ["guide", a.category], kind: "guide" });
 }
 
+// Guides whose numbers would drift if hand-written get generated paragraphs.
+function extendGuide(id, paragraphs) {
+  const e = ENTRIES.get(id);
+  if (e) e.body = [...e.body, ...paragraphs];
+}
+{
+  const rows = D.ROOT_TYPES.slice().sort((a, b) => b[4] - a[4]).map(([key, display, mult]) => {
+    const r = D.rootRarity(key);
+    return `• ${L(`root:${key}`, splitCn(display)[0])} — ×${mult}, ${r.band.label}: ${fmtChanceG(r.chance)} (about 1 in ${Math.round(r.oneIn).toLocaleString("en-US")})`;
+  });
+  extendGuide("guide_roots", [`**Birth odds of every root** (from the generator's own weights):\n${rows.join("\n")}`]);
+  const bands = D.ROOT_RARITY_BANDS.filter(b => b.key !== "common").map(b => {
+    const roots = D.ROOT_TYPES.filter(r => D.rootRarity(r[0]).band?.key === b.key).map(r => L(`root:${r[0]}`, splitCn(r[1])[0]));
+    return `• **${b.label} (${b.cn})** — ${joinList(roots)}`;
+  });
+  extendGuide("guide_awakening", [`The testing-stone's answer — and the world's reaction — scales with how rare your root truly is. A prodigy's root makes a clan proud; a once-in-a-generation root brings a sect envoy with a Jade Recommendation Token; a once-in-a-century root summons several sects; and a root of myth cracks the stone itself, honours the clan register and reaches the Imperial Court's records.\n${bands.join("\n")}`]);
+}
+
 /* ============================ 2. realms =================================== */
 D.REALMS.forEach(([name, cn, stages, lifespan, qiPerStage, diff], i) => {
   const prev = i > 0 ? L(`realm:${i - 1}`, D.REALMS[i - 1][0]) : null;
@@ -226,33 +251,89 @@ if (D.BODY_REALMS.length === 8) {
 }
 
 /* ======================= 3. birth & destiny =============================== */
-const ROOT_TOTAL = D.ROOT_TYPES.reduce((s, r) => s + r[4], 0);
-for (const [key, display, mult, comp, weight, blurb] of D.ROOT_CATALOG) {
+// Every number a root's article shows comes from here, read straight from the
+// generator's tables and functions (ROOT_TYPES weights, ROOT_MULT_ROLL,
+// ROOT_EFFECTS, npcRealmCap, methodCompatibility), so the Codex cannot drift.
+const HEAVEN_DESTINY = D.BIRTH_DESTINIES.find(d => d.tier === "immortal" || d.tier === "heaven");
+const fmtChance = fmtChanceG;
+const fmtOneIn = n => Math.round(n).toLocaleString("en-US");
+const roundMult = x => Math.round(x * 1000) / 1000;
+export function codexRootMechanics(key) {
+  const row = D.ROOT_CATALOG.find(r => r[0] === key);
+  if (!row) return null;
+  const [, display, mult, comp, weight] = row;
+  const rarity = D.rootRarity(key);
+  const fx = D.ROOT_EFFECTS[key] || {};
+  const rolled = weight > 0;   // forged roots (True Five) keep their base multiplier
+  const multRange = rolled ? [roundMult(mult * E.ROOT_MULT_ROLL[0]), roundMult(mult * E.ROOT_MULT_ROLL[1])] : [mult, mult];
+  const samples = rootElementSamples(key);
+  const elements = [...new Set(samples.flat())];
+  const fixed = samples.length === 1;
+  const npcBase = E.npcRealmCap({ geno: { rootKey: key } });
+  const npcMax = E.npcRealmCap({ geno: { rootKey: key, bloodlineKey: D.BLOODLINES[0]?.key, destinyKey: HEAVEN_DESTINY?.key, potential: 100 } });
+  const fits = D.CULTIVATION_METHODS.map(m => rootMethodFit(key, m));
+  return {
+    key, display, tier: D.ROOT_TIER[key] ?? 0, mult, multRange, comprehension: comp,
+    weight, chance: rarity.chance, oneIn: rarity.oneIn, band: rarity.band,
+    elements, elementsFixed: fixed, elementCount: samples[0]?.length || 0,
+    lightAttunement: fx.lightAttunement || 0,
+    qiRealms: key !== "none", npcRealmCap: npcBase, npcRealmCapMax: npcMax,
+    methodsUsable: fits.filter(f => f.mult > 0 && GRADE_SCORE[f.grade] >= 1).length,
+    methodsHarmonious: fits.filter(f => GRADE_SCORE[f.grade] >= 3).length,
+    methodsTotal: D.CULTIVATION_METHODS.length,
+    effects: fx,
+  };
+}
+function rootElementText(mx) {
+  const k = mx.key;
+  if (k === "none") return "None — no element at all";
+  if (k === "waste") return `All five, muddied: ${D.ELEMENTS.join(", ")}`;
+  if (k === "true_five") return `All five, in balance: ${D.ELEMENTS.join(", ")}`;
+  if (k === "heavenly_jade") return `All ${mx.elements.length}: ${mx.elements.map(e => (e === "Light" && mx.lightAttunement ? `Light (+${Math.round(mx.lightAttunement * 100)} pts attunement)` : e)).join(", ")}`;
+  if (mx.elementsFixed) return mx.elements.join(", ");
+  const pool = k === "variant" ? D.VARIANT_ELEMENTS : D.ELEMENTS;
+  return `${mx.elementCount === 1 ? "One" : cap(String(mx.elementCount))} of ${pool.join(", ")} (rolled at birth)`;
+}
+const realmName = i => D.REALMS[Math.max(0, Math.min(D.REALMS.length - 1, i))][0];
+function rootRealmText(mx) {
+  if (!mx.qiRealms) return { you: "Qi realms sealed — Body Cultivation only", npc: `${realmName(mx.npcRealmCap)} unless guided past it` };
+  return {
+    you: `No root ceiling — up to ${realmName(D.REALMS.length - 1)} (method ceilings & breakthrough odds still apply)`,
+    npc: `${realmName(mx.npcRealmCap)}${mx.npcRealmCapMax > mx.npcRealmCap ? `, up to ${realmName(mx.npcRealmCapMax)} with bloodline, Heaven destiny & high potential` : ""}`,
+  };
+}
+for (const [key, display, , , weight, blurb] of D.ROOT_CATALOG) {
   const [title, cn] = splitCn(display);
-  const p = weight / ROOT_TOTAL;
-  const chance = `${(p * 100).toFixed(p < 0.0001 ? 4 : 2)}%`;
+  const mx = codexRootMechanics(key);
+  const { mult, multRange, comprehension: comp, band } = mx;
+  const chance = fmtChance(mx.chance);
   const fx = D.ROOT_EFFECTS[key];
   const methods = bestMethodsForRoot(key);
   const syns = synergiesWith(`root:${key}`);
   const els = rootElementSamples(key);
-  const elText = key === "heavenly_jade" ? "all elements, with enhanced Light attunement" : key === "true_five" ? "all five elements, in balance" :
-    key === "none" ? "no element at all" : key === "waste" ? "all five elements, muddied" :
-    els.length === 1 ? `${els[0].join("")}` : `${els[0].length} of the five elements, rolled at birth`;
+  const elText = rootElementText(mx);
+  const realm = rootRealmText(mx);
+  const multText = multRange[0] === multRange[1] ? `×${mult}` : `×${mult} (rolled ×${multRange[0]}–×${multRange[1]})`;
   const availability = weight ? `${chance} roll` : "Earned at Indestructible God-Body";
+  const reaction = band ? AWAKEN_BY_BAND[band.key] : null;
   const body = [blurb,
-    (weight ? `Revealed at the ${L("guide_awakening", "Age-6 Awakening")}: **${chance}** of standard random births (about 1 in ${Math.round(1 / p).toLocaleString("en-US")}). ` : "") +
-    `It multiplies qi cultivation ×${mult}, ${comp >= 0 ? "adds" : "costs"} ${Math.abs(comp)} Comprehension and carries ${elText}.`];
-  if (fx?.desc) body.push(`**Lifelong passive:** ${fx.desc}`);
+    (weight ? `Revealed at the ${L("guide_awakening", "Age-6 Awakening")}: **${chance}** of standard random births (about 1 in ${fmtOneIn(mx.oneIn)}) — **${band.label} (${band.cn})**. ` : "") +
+    `It multiplies qi cultivation **×${mult}**${multRange[0] === multRange[1] ? "" : ` — each birth rolls ×${multRange[0]}–×${multRange[1]}`}, then your ${L("guide_physiques", "physique")}'s qi multiplier scales it. It ${comp >= 0 ? "adds" : "costs"} ${Math.abs(comp)} Comprehension at birth. Elements: ${elText}.`,
+    `**Realm potential:** ${realm.you}. An NPC born with it tops out at ${realm.npc}.`];
+  if (fx && Object.keys(fx).length) body.push(`**Lifelong passive:** ${fx.desc || `${cap(effectsText(fx))}.`}`);
+  if (reaction) body.push(`**At the Awakening:** +${reaction.fame} Fame, +${reaction.kin} parental affinity, +${reaction.clan} clan standing${reaction.recruit ? ", and a sect envoy brings a Jade Recommendation Token" : ""}${reaction.court ? `; peers of the realm gain +${reaction.court} court favour` : ""}.`);
   if (key === "none") body.push(`No ${L("guide_methods", "breathing method")} can draw qi through mortal veins — walk the ${L("guide_body", "Body Cultivation")} road instead, from ${L("bodyrealm:1", D.BODY_REALMS[1][0])} upward.`);
-  else if (methods.length) body.push(`Best-resonating ${L("guide_methods_compat", "Cultivation Methods")}: ${methods.map(x => `${L(`method:${x.m.key}`, x.m.name)} (${E.METHOD_GRADES[x.f.grade]?.label || x.f.grade})`).join(", ")}.`);
+  else if (methods.length) body.push(`Circulates ${mx.methodsUsable} of ${mx.methodsTotal} ${L("guide_methods_compat", "Cultivation Methods")} (${mx.methodsHarmonious} at Harmonious or better). Best-resonating: ${methods.map(x => `${L(`method:${x.m.key}`, x.m.name)} (${E.METHOD_GRADES[x.f.grade]?.label || x.f.grade})`).join(", ")}.`);
   if (syns.length) body.push(`Part of the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
-  add({ id: `root:${key}`, title, cn, category: "birth", summary: `${availability} · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
-    body, facts: [["Root tier", D.ROOT_TIER[key] ?? 0], ["Cultivation ×", mult], ["Comprehension", `${comp >= 0 ? "+" : ""}${comp}`],
-      ...(weight ? [["Roll chance", chance], ["Rarity", `~1 in ${Math.round(1 / p).toLocaleString("en-US")}`]] : [["Availability", availability]]),
-      ["Elements", cap(elText)],
-      ...(fx ? [["Passive", effectsText(fx)]] : [])],
+  add({ id: `root:${key}`, title, cn, category: "birth", summary: `${band ? `${band.label} · ` : ""}${availability} · ×${mult} cultivation · ${comp >= 0 ? "+" : ""}${comp} Comprehension.`,
+    body, facts: [["Root tier", `${mx.tier} / 6`], ["Cultivation ×", multText], ["Comprehension", `${comp >= 0 ? "+" : ""}${comp}`],
+      ...(weight ? [["Rarity", `${band.label} (${band.cn})`], ["Roll chance", chance], ["Odds", `~1 in ${fmtOneIn(mx.oneIn)}`]] : [["Availability", availability]]),
+      ["Elements", elText],
+      ["Realm potential (you)", realm.you], ["Realm potential (NPC)", realm.npc],
+      ...(key !== "none" ? [["Method compatibility", `${mx.methodsUsable} / ${mx.methodsTotal} usable · ${mx.methodsHarmonious} Harmonious+`]] : []),
+      ...(fx && Object.keys(fx).length ? [["Passive", effectsText(fx)]] : [])],
     related: ["guide_roots", "guide_awakening", "guide_methods_compat", ...methods.slice(0, 3).map(x => `method:${x.m.key}`), ...syns],
-    tags: ["root", "birth", ...els.flat().map(e => e.toLowerCase())], order: D.ROOT_TIER[key] ?? 0 });
+    tags: ["root", "birth", ...(band ? [band.key] : []), ...els.flat().map(e => e.toLowerCase())], order: D.ROOT_TIER[key] ?? 0 });
 }
 
 const PHYS_TOTAL = D.PHYSIQUES.reduce((s, r) => s + r[7], 0);
@@ -264,13 +345,14 @@ for (const [key, display, blurb, bodyM, qiM, soulM, luck, weight] of D.PHYSIQUES
   const syns = synergiesWith(`physique:${key}`);
   const elements = D.physiqueElements({ physiqueKey: key });
   const body = [blurb,
-    `Rolled at birth in **${(p * 100).toFixed(2)}%** of lives (about 1 in ${Math.round(1 / p)}). Birth multipliers: Constitution ×${bodyM}, qi ×${qiM}, Soul Sense ×${soulM}${luck ? `, +${luck} Fortune` : ""}.`,
+    `Rolled at birth in **${(p * 100).toFixed(2)}%** of lives (about 1 in ${Math.round(1 / p)}). Birth multipliers: Constitution ×${bodyM}, qi ×${qiM} (applied to your ${L("guide_roots", "root's")} cultivation multiplier), Soul Sense ×${soulM}${luck ? `, +${luck} Fortune` : ""}.`,
     `**Ongoing effect:** ${fx.desc || "none"}`,
     `${L("guide_body", "Body Cultivation")} cap: ${L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])}${D.BODY_PHYSIQUES.includes(key) ? " — a natural body-cultivation frame." : "."}`];
   if (syns.length) body.push(`Unlocks the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `physique:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · body cap ${D.BODY_REALMS[bcap][0]}.`,
     body, facts: [["Constitution ×", bodyM], ["Qi ×", qiM], ["Soul Sense ×", soulM], ["Fortune", `+${luck}`], ["Body cap", L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])],
-      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${PHYS_TOTAL})`], ...(elements.length ? [["Innate elements", elements.join(", ")]] : [])],
+      ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${PHYS_TOTAL})`], ...(elements.length ? [["Innate elements", elements.join(", ")]] : []),
+      ...(effectsText(fx) ? [["Effect", effectsText(fx)]] : [])],
     related: ["guide_physiques", "guide_body", `bodyrealm:${bcap}`, ...syns], tags: ["physique", "birth", ...elements.map(element => element.toLowerCase())] });
 }
 
@@ -311,18 +393,21 @@ for (const [key, display, blurb, rep, stones, items, weight] of D.BACKGROUNDS) {
     tags: ["origin", "background", "birth", ...bias] });
 }
 
+const DESTINY_WEIGHT_TOTAL = D.BIRTH_DESTINIES.reduce((sum, d) => sum + (d.weight || 0), 0);
 for (const d of D.BIRTH_DESTINIES) {
   const tier = D.DESTINY_TIERS[d.tier] || {};
+  const drawP = (d.weight || 0) / DESTINY_WEIGHT_TOTAL;
   const syns = synergiesWith(`destiny:${d.key}`);
   const bgs = D.BACKGROUNDS.filter(b => (D.BACKGROUND_PROFILES[b[0]]?.destinyBias || []).some(t => (d.tags || []).includes(t)));
   const body = [d.blurb,
-    `A **${tier.label || d.tier} (${tier.cn || ""})** destiny${d.heritable ? ", heritable by your children" : ""}. Rolled 2–3 per birth on the ${L("guide_birth", "Wheel of Fate")}.`];
+    `A **${tier.label || d.tier} (${tier.cn || ""})** destiny${d.heritable ? ", heritable by your children" : ""}. Rolled 2–3 per birth on the ${L("guide_birth", "Wheel of Fate")}: base draw weight ${d.weight} of ${DESTINY_WEIGHT_TOTAL} (${(drawP * 100).toFixed(1)}% per draw before origin bias).`];
   if (d.effects) body.push(`**Effects:** ${effectsText(d.effects)}.`);
   if ((d.daoBias || []).length) body.push(`Drawn toward ${d.daoBias.filter(k => D.DAO_BY_KEY[k]).map(k => L(`dao:${k}`, splitCn(D.DAO_BY_KEY[k][1])[0])).join(", ")}.`);
   if (bgs.length) body.push(`Origins that favour it: ${bgs.map(b => L(`bg:${b[0]}`, splitCn(b[1])[0])).join(", ")}.`);
   if (syns.length) body.push(`Unlocks ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `destiny:${d.key}`, title: d.name, cn: d.cn, category: "birth", summary: d.blurb,
-    body, facts: [["Tier", `${tier.label || d.tier} (${tier.cn || ""})`], ["Heritable", d.heritable ? "Yes" : "No"], ["Tags", (d.tags || []).join(", ")]],
+    body, facts: [["Tier", `${tier.label || d.tier} (${tier.cn || ""})`], ["Heritable", d.heritable ? "Yes" : "No"], ["Draw weight", `${d.weight} / ${DESTINY_WEIGHT_TOTAL} (${(drawP * 100).toFixed(1)}% per draw)`],
+      ...(d.effects ? [["Effects", effectsText(d.effects)]] : []), ["Tags", (d.tags || []).join(", ")]],
     related: ["guide_birth", "guide_genetics", ...syns, ...(d.daoBias || []).filter(k => D.DAO_BY_KEY[k]).map(k => `dao:${k}`)],
     tags: ["destiny", "birth", d.tier, ...(d.tags || [])] });
 }
@@ -462,8 +547,32 @@ for (const [key, display, align, element, prestige, minRealm, joinTier, speed, r
   add({ id: `sect:${key}`, title, cn, category: "sects", summary: `${cap(align)} · prestige ${prestige} · ${pct(speed)} cultivation.`,
     body, facts: [["Alignment", cap(align)], ["Element", element || "—"], ["Prestige", prestige], ["Min realm", L(`realm:${minRealm}`, D.REALMS[minRealm][0])], ["Min root tier", joinTier],
       ["Cultivation speed", pct(speed)], ["Fame on joining", `${rep >= 0 ? "+" : ""}${rep}`]],
-    related: ["guide_sects", ...(sm ? [`method:${sm.starter}`] : []), ...arts.slice(-2).map(([k]) => `tech:${k}`)],
+    related: ["guide_sects", "guide_sect_campaigns", ...(sm ? [`method:${sm.starter}`] : []), ...arts.slice(-2).map(([k]) => `tech:${k}`)],
     tags: ["sect", align, element ? element.toLowerCase() : null].filter(Boolean), order: prestige });
+}
+
+/* Sect campaigns, imperial suppression & eradication — numbers drawn from the engine. */
+{
+  const demonic = D.SECTS.filter(s => s[2] === "demonic"), orthodox = D.SECTS.filter(s => s[2] === "righteous");
+  const minR = E.SECT_CAMPAIGN_MIN_REALM;
+  const costs = D.SECTS.map(s => [s, E.imperialBannerCost(s[0])]);
+  add({ id: "guide_sect_campaigns", title: "Sect Campaigns & Eradication", cn: "征伐·剿灭·灭门", category: "sects",
+    summary: "Assault a great sect alone or with allies, raise the Imperial Banners, proscribe a sect by edict, and raze a broken sect for good.",
+    body: [
+      `Any cultivator of ${L(`realm:${minR}`, D.REALMS[minR][0])} or above may march on a [[guide_sects|great sect]] — a rogue alone, a disciple whose sect is at war, a founder with their own disciples, or the Dragon Throne. Stand at the sect's mountain seat or any place on its roads and open its location card (or the **Sect Campaigns** list in Sect Affairs, or a sect's dossier in Sects of the Realm).`,
+      "**Garrison might** is the sect's living roster in combat power: its Sect Master in full, each Elder at half, each disciple at 15%, scaled by its standing (a broken sect fields barely a third). Your side adds your own power and every ally. You personally face its guardians in a [[guide_grid_combat|grid battle]] — alone, the Sect Master and its foremost Elder; with allies worth a quarter of the garrison, the Master alone; with allies worth 60%, only an Elder while your host ties down the Master. Defeat can kill you as in any battle.",
+      "If the guardians fall, the hosts clash at the **field odds** shown beforehand: with your might M against what remains of the garrison G, the odds are (M/G)^1.5 ÷ (1 + (M/G)^1.5), bounded between 4% and 96% (+10% with Pavilion intelligence on that sect). Victory breaks the sect for 8–15 years and wins spirit stones, fame and sometimes a treasure; failure wounds you, emboldens the sect and costs your allies.",
+      `**Allies**: your founded sect (by prestige and disciples), your own sect if it is at war with the target (35% of its garrison), each sect sworn to you in alliance (25%), up to four companions, sworn kin, disciples or a spouse (half their power), and — under an Edict of Suppression against a devil-path sect — every standing orthodox sect (${orthodox.map(s => L(`sect:${s[0]}`, splitCn(s[1])[0])).join(", ")}) answering the summons (15% each).`,
+      `**The Imperial Banners (御林军)**: the Sovereign or the Imperial Marshal may raise a standing host whose might grows with Realm Stability and the Imperial Treasury, led by the Marshal of the [[guide_nobility|Imperial Court]]. The Banners march on devil-path sects (${demonic.map(s => L(`sect:${s[0]}`, splitCn(s[1])[0])).join(", ")}) or on any sect named in an edict. Each campaign costs ${costs.map(([s, c]) => `${splitCn(s[1])[0]} ${c.treasury}💎/−${c.stability}`).join(", ")} (treasury / stability). The Sovereign may also **dispatch** the Banners from afar — the Marshal duels the Sect Master in your stead.`,
+      `**Edicts of Suppression (剿灭令)**: from the Decrees tab the Sovereign proscribes one sect at a time for ${E.SECT_SUPPRESSION_YEARS} years. Against a devil-path sect the court rallies (+stability, Martial faction pleased, +mandate, +Karma), imperial patrols ease the dread in its lands, and the orthodox sects join the Banners. Against an orthodox sect the realm recoils: −10 stability, −mandate, −Karma, and the Scholar-Officials and Old Nobility are outraged (a neutral sect costs half as much).`,
+      "**Karma & reputation**: purging a devil-path sect is a righteous deed (+Karma, +fame). Attacking an orthodox sect unprovoked is villainy (−Karma, −reputation) and the orthodox sects renounce their pacts with you; a neutral sect costs less. A sanctioned war — your own sect at war with it, or an edict the throne enforces — softens the stain.",
+      `**Eradication (灭门)**: a sect already broken, or one your host outnumbers three to one, may be wiped out (you are asked twice). Its leaders die, most disciples are slain and the rest scatter as rogues, its seat becomes **ruins**, its land falls to the victor or lies unclaimed, and it vanishes from join lists, wars, recruitment and the realm's random tidings. You plunder its Scripture Pavilion (a sect canon), a signature art and a treasure. Razing a devil-path sect earns great Karma and fame and lifts the dread across its region; razing an orthodox one is an atrocity. After ${E.SECT_REFOUND_YEARS} years or more, scattered survivors may rekindle it at its old seat, written into the Annals.`,
+      "**Regional order**: unrest is no longer permanent. Each year a place's unrest eases toward its settled level, and prosperity recovers toward what that order allows. A standing devil-path sect presses +22 unrest on the lands it holds (+12 under an edict, +6 while broken), demons in residence +8 each; wars and calamities still push the other way. A location card shows where its order is settling and why.",
+      "The world's own powers use the same rules: an overwhelming sect may raze a routed rival, and an NPC Sovereign may proscribe a devil-path sect and send the Banners against it.",
+    ],
+    facts: [["Minimum realm", D.REALMS[minR][0]], ["Edict lasts", `${E.SECT_SUPPRESSION_YEARS} years`], ["Refounding after", `${E.SECT_REFOUND_YEARS}+ years`]],
+    related: ["guide_sects", "guide_nobility", "guide_grid_combat", "guide_karma", ...demonic.map(s => `sect:${s[0]}`)],
+    tags: ["sect", "war", "campaign", "eradication", "edict", "empire"], order: 1 });
 }
 
 /* ======================= 8. daos & arcana ================================= */
@@ -484,13 +593,20 @@ if (!D.DAO_BY_KEY.chaos) {
     body: [`The ${L("guide_daos", "Great Daos guide")} names the Dao of Chaos in its account of cosmic laws. In play, Chaos appears as a ${L("root:chaos", "Spiritual Root")} affinity.`],
     facts: [["Availability", "Lore"]], related: ["guide_daos", "root:chaos"], tags: ["dao", "chaos", "lore"] });
 }
+const BLOODLINE_DESTINIES = D.BIRTH_DESTINIES.filter(d => d.startGrant?.awakenBloodline);
 for (const b of D.BLOODLINES) {
   const star = D.CONSTELLATION_BY_KEY[b.key];
+  // Realm-ceiling lift for an NPC of middling root, read from npcRealmCap itself.
+  const capLift = E.npcRealmCap({ geno: { rootKey: "triple", bloodlineKey: b.key } }) - E.npcRealmCap({ geno: { rootKey: "triple" } });
   add({ id: `bloodline:${b.key}`, title: b.name, cn: b.cn, category: "daos", summary: b.blurb,
     body: [b.blurb, `A ${b.element} ${L("guide_daos", "bloodline")} that ripens through ${D.BLOODLINE_RANKS.join(" → ")}. Per rank: ${pct(b.cultPerRank)} cultivation, ${pct(b.atkPerRank)} attack, ${pct(b.hpPerRank)} HP.`,
       `Battle burst — **${b.burstName} (${b.burstCn})**: ${pct(b.burstAtk)} attack and a ${pct(b.burstShield, false)} shield for ${pct(b.burstHpCost, false)} HP.`,
-      ...(star ? [`Its kindred natal star is ${L(`star:${star.key}`, star.name)}.`] : [])],
-    facts: [["Element", b.element], ["Cultivation / rank", pct(b.cultPerRank)], ["Attack / rank", pct(b.atkPerRank)], ["Burst", b.burstName]],
+      ...(star ? [`Its kindred natal star is ${L(`star:${star.key}`, star.name)}.`] : []),
+      `**Realm potential:** a bloodline lifts an NPC's qi-realm ceiling by ${capLift} realm${capLift === 1 ? "" : "s"} and passes to children through ${L("guide_genetics", "heredity")}.` +
+      (BLOODLINE_DESTINIES.length ? ` At birth it can also stir through the destin${BLOODLINE_DESTINIES.length === 1 ? "y" : "ies"} ${BLOODLINE_DESTINIES.map(d => L(`destiny:${d.key}`, d.name)).join(", ")}, awakening at the ${L("guide_awakening", "Age-6 Awakening")}.` : "")],
+    facts: [["Element", b.element], ["Cultivation / rank", pct(b.cultPerRank)], ["Attack / rank", pct(b.atkPerRank)], ["HP / rank", pct(b.hpPerRank)],
+      ["Burst", `${b.burstName}: ${pct(b.burstAtk)} attack, ${pct(b.burstShield, false)} shield, costs ${pct(b.burstHpCost, false)} HP`],
+      ["NPC realm ceiling", `+${capLift}`]],
     related: ["guide_daos", "guide_genetics", star ? `star:${star.key}` : null], tags: ["bloodline", b.element.toLowerCase()] });
 }
 for (const f of D.HEAVENLY_FLAMES) {
@@ -594,7 +710,7 @@ const OFFICE_LORE = {
   sovereign:  { cn: "天子", text: "Seated upon the Dragon Throne, the Sovereign commands the dynasty's Dragon Qi, holds court, keeps the Imperial Treasury and bestows peerages.",
     path: () => `Held by whoever sits the throne — ${L(`noble:7`, D.NOBILITY_RANKS[7].name)} is the peak of the peerage. A player may ascend through succession or a claim pressed by an ${L("noble:6", D.NOBILITY_RANKS[6].name)}.`, related: ["noble:7", "office:heir"] },
   heir:       { cn: "储君", text: "The acknowledged successor, schooled in statecraft and shadowed by every faction at court.",
-    path: () => `Filled by a living claimant: the ${L("bg:imperial_heir", "Imperial Heir")} or a ${L("bg:royal", "Imperial Blood")} cultivator, or a ${L("noble:6", D.NOBILITY_RANKS[6].name)} of the court. When the throne falls empty, the Heir is first in line.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
+    path: () => `Drawn only from the reigning house — never an unrelated courtier. The line runs children → grandchildren → siblings → nephews & nieces → other dynasts of the imperial blood (consorts, retired sovereigns and demonic cultivators are excluded), and is recalculated after every birth, death, marriage and abdication. The Sovereign may designate any eligible dynast; if no one is eligible the seat stays vacant, and an empty throne without an heir opens a succession crisis. Born the ${L("bg:imperial_heir", "Imperial Heir")}, you hold it from the cradle.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
   chancellor: { cn: "丞相", text: "Head of the ministries, the Grand Chancellor balances revenue, tribute and the endless petitions of the provinces.",
     path: () => `Appointed from the court's own officials or great peers (${L("noble:4", D.NOBILITY_RANKS[4].name)}+ outside the imperial kin).`, related: ["noble:4", "office:censor"] },
   marshal:    { cn: "大将军", text: "Commander of the Imperial Banners; the Marshal rides against rebels and keeps the prefectures quiet.",
@@ -606,13 +722,26 @@ const OFFICE_LORE = {
 };
 Object.entries(E.COURT_OFFICES || {}).forEach(([key, title], i) => {
   const o = OFFICE_LORE[key] || { cn: "", text: `${title} of the Imperial Court.`, path: () => "", related: [] };
+  const info = (E.COURT_OFFICE_INFO || {})[key] || {};
+  const KIND = { throne: "Throne — passes only by succession", dynastic: "Dynastic — designated from the reigning house", appointed: "Appointed — the Sovereign may appoint, replace or dismiss" };
   add({ id: `office:${key}`, title, cn: o.cn, category: "clans", summary: o.text,
     body: [o.text,
-      `One of the six physical **Court Offices (朝廷官职)** of the ${L("guide_nobility", "Imperial Court")}. Its holder is stationed at the Imperial Capital and appears there on the World Map; a holder you befriend, court or wed keeps the office — your bond waits beneath the court robes (${L("guide_romance", "Romance")}).`,
+      `One of the ${Object.keys(E.COURT_OFFICES).length} physical **Court Offices (朝廷官职)** of the ${L("guide_nobility", "Imperial Court")}. Its holder is stationed at the Imperial Capital and appears there on the World Map; a holder you befriend, court or wed keeps the office — your bond waits beneath the court robes (${L("guide_romance", "Romance")}).`,
       o.path(),
+      ...(info.kind === "appointed" ? [`As Sovereign you manage this seat from **Imperial Court → Offices**: each candidate shows loyalty, ${info.stat || "competence"}, faction and cultivation, and every appointment or dismissal previews its cost to Realm Stability, your Mandate and the court factions before you commit. A seat may be changed once a year; a vacancy costs stability each year it stays open. NPC sovereigns obey the same rules.`] : []),
       `Offices: ${Object.entries(E.COURT_OFFICES).map(([k, t]) => (k === key ? `**${t}**` : L(`office:${k}`, t))).join(" · ")}.`],
-    facts: [["Office", title], ["Stationed", "Imperial Capital"], ["Order", `${i + 1} of ${Object.keys(E.COURT_OFFICES).length}`]],
+    facts: [["Office", title], ["Kind", KIND[info.kind] || "—"], ...(info.minRealm ? [["Minimum realm", D.REALMS[info.minRealm][0]]] : []), ...(info.stat ? [["Judged on", info.stat]] : []), ["Stationed", "Imperial Capital"], ["Order", `${i + 1} of ${Object.keys(E.COURT_OFFICES).length}`]],
     related: ["guide_nobility", ...o.related, "guide_romance"], tags: ["office", "court", "imperial", "official"], order: i });
+});
+// The royal household: seats held by marriage, birth or retirement, not appointment.
+Object.entries(E.ROYAL_HOUSEHOLD || {}).forEach(([key, h], i) => {
+  const title = h.female === h.male ? h.female : `${h.female} / ${h.male}`;
+  add({ id: `household:${key}`, title, cn: h.cn, category: "clans", summary: h.blurb,
+    body: [h.blurb,
+      `A seat of the **Royal Household (皇室)**, shown beside the Court Offices. It is held by marriage, birth or retirement — never by appointment — and is re-derived from the throne itself, so every screen (People, Imperial Court, Clan Hall, profiles) reads the same title. When a reign ends by death or abdication the consort becomes Empress Dowager if mother of the new Sovereign or Heir, otherwise Dowager Consort; an abdicating Sovereign becomes ${E.RETIRED_SOVEREIGN_TITLE}. There is only ever one sitting Sovereign.`,
+      `Household: ${Object.entries(E.ROYAL_HOUSEHOLD).map(([k, x]) => (k === key ? `**${x.female}**` : L(`household:${k}`, x.female))).join(" · ")}.`],
+    facts: [["Seat", title], ["Held by", "Marriage, birth or retirement"]],
+    related: ["guide_nobility", "office:sovereign", "office:heir"], tags: ["household", "court", "imperial", "consort", "dowager"], order: 10 + i });
 });
 // Cross-links: the peerage ladder points at offices, commissions & supplies; the
 // Imperial Heir origin points at the Citadel and the throne's offices.

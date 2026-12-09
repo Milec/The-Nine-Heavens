@@ -591,6 +591,24 @@ web/              # mobile-first PWA port (iOS & Android)
 ```bash
 python tests/test_game.py      # the terminal/Python build  (or: python -m pytest)
 node   tests/test_web.mjs       # the mobile web (PWA) build  (Node 18+)
+
+# focused regression suites (playtest remediation)
+node   tests/test_ws_a.mjs        # birth attributes, physiques vs roots, NPC realm ceilings & lifespans
+node   tests/test_ws_b.mjs        # method alignment, age-gated event choices, discipleship consent
+node   tests/test_ws_c.mjs        # family support, allowances, training with relatives
+node   tests/test_ws_d.mjs        # succession, royal household, title resolver, court appointments
+node   tests/test_ws_e.mjs        # Codex coverage & data-derived mechanics, rarity-scaled awakenings
+node   tests/test_integration.mjs # cross-system seams, end to end
+node   tests/test_sect_entry.mjs  # sect entry rank by realm & standing, join/leave confirmation, courting preference
+node   tests/test_bonds_teach.mjs # learning from a dao companion or sworn kin; legacy NPC root refit; leader headroom
+node   tests/test_sever_ties.mjs  # leaving a master, severing friendships and sworn oaths, dissolving a marriage
+node   tests/test_kin_union.mjs   # unions within noble & imperial houses: eligibility, ages, genetics
+node   tests/test_sect_war.mjs    # sect campaigns, imperial suppression, eradication & regional order
+node   tests/test_house_teaching.mjs # a house teaches its children methods; imperial canon; sect & devil rules
+
+# seeded balance simulations
+node   tools/sim_physiques.mjs    # attribute distributions per physique
+node   tools/sim_npc_realms.mjs   # population-level realm-ceiling audit over centuries
 ```
 
 Both suites play hundreds of randomised lives headlessly to guarantee the game

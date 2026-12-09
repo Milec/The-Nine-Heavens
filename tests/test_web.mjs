@@ -1721,7 +1721,9 @@ function testTrueFiveRoot() {
   const mind = c.comprehension;
   const lines = E.temperBody(c, rng);
   assert(lines.some(line => line.includes("True Five Root")), "the body breakthrough announces the new root");
-  assert(c.root.key === "true_five" && c.root.multiplier === heavenly[2], "Mortal Veins gain Heavenly Root cultivation power at the peak");
+  // The root itself matches a Heavenly Root; the physique's qi affinity still applies on top.
+  assert(c.root.key === "true_five" && c.root.baseMultiplier === heavenly[2] &&
+    c.root.multiplier === Math.round(heavenly[2] * E.physiqueQiMult(c) * 1000) / 1000, "Mortal Veins gain Heavenly Root cultivation power at the peak");
   assert(D.ROOT_TIER[c.root.key] === D.ROOT_TIER.heavenly && c.root.elements.join() === D.ELEMENTS.join(), "the earned root is tier four with all five elements");
   assert(c.comprehension === Math.min(160, mind + 15), "the root upgrades Comprehension once");
   assert(!E.awakenTrueFiveRoot(c), "the reward is idempotent");
@@ -5617,6 +5619,7 @@ function testImperialClanIdentity() {
   r.age = 20;
   r.backgroundKey = "noble";                                     // no longer holds a claim of their own
   r.nobility.rank = 5;
+  r.statePreceptor = { locId: E.getImperialCapital(r).id };     // a child of the throne stays in the line unless they serve as Preceptor
   const rf = fatherOf(r);
   rf.alive = false;
   E.resolveImperialSuccession(r, rf, rng);

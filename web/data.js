@@ -55,11 +55,11 @@ export const ROOT_TYPES = [
   ["iceroot", "Profound Ice Root (玄冰灵根)", 3.35, 13, 100,
     "A root seen once in a generation, attuned to glacial cold and stillness."],
   ["voidroot", "Void Spirit Root (虚灵根)", 3.45, 16, 30,
-    "Once in a few generations, a root attunes to the empty Void that underlies all things."],
+    "Seen perhaps once in a century, a root attuned to the empty Void that underlies all things."],
   ["chaos", "Chaos Root (混沌灵根)", 5.00, 22, 2,
-    "A once-in-a-millennium talent. This primordial root devours all elements."],
+    "A root of myth, recorded perhaps once in ten thousand years. This primordial root devours all elements."],
   ["heavenly_jade", "Heavenly Jade Root (天玉灵根)", 5.00, 22, 2,
-    "A righteous primordial root as powerful as Chaos, with every affinity and a special mastery of Light."],
+    "A root of myth, recorded perhaps once in ten thousand years: a righteous primordial root as powerful as Chaos, with every elemental affinity and a special mastery of Light."],
 ];
 
 const heavenlyRoot = ROOT_TYPES.find(row => row[0] === "heavenly");
@@ -67,7 +67,35 @@ export const TRUE_FIVE_ROOT = ["true_five", "True Five Root (真五行灵根)", 
   "Forged from Mortal Veins at the Indestructible God-Body realm. All five elements circulate in balance with the power of a Heavenly Root."];
 export const ROOT_CATALOG = [...ROOT_TYPES, TRUE_FIVE_ROOT];
 
+// Actual birth rarity of each root, computed from the ROOT_TYPES weights the
+// generator rolls (engine.js rollBirthRoot). Bands name how often such a child
+// appears; awakening narration and the Codex both read them, so prose can't drift.
+export const ROOT_WEIGHT_TOTAL = ROOT_TYPES.reduce((sum, row) => sum + row[4], 0);
+export const ROOT_RARITY_BANDS = [   // ordered rarest first; minOneIn = rarity threshold
+  { key: "myth",       minOneIn: 200000, label: "Once in Ten Thousand Years", cn: "万古一遇", phrase: "a root of myth, seen perhaps once in ten thousand years" },
+  { key: "era",        minOneIn: 20000,  label: "Once in a Century",          cn: "百年一遇", phrase: "a root seen perhaps once in a century" },
+  { key: "generation", minOneIn: 1000,   label: "Once in a Generation",       cn: "一代一遇", phrase: "a talent born once in a generation" },
+  { key: "prodigy",    minOneIn: 100,    label: "Prodigy",                    cn: "天骄",     phrase: "a prodigy's root, perhaps one child in a few hundred" },
+  { key: "common",     minOneIn: 0,      label: "Common",                     cn: "寻常",     phrase: "a common root" },
+];
+export const ROOT_RARITY_BAND_BY_KEY = Object.fromEntries(ROOT_RARITY_BANDS.map(b => [b.key, b]));
+// Probability a random birth rolls this root (0 for roots that are earned, not born).
+export function rootRollChance(key) {
+  const row = ROOT_TYPES.find(r => r[0] === key);
+  return row && ROOT_WEIGHT_TOTAL ? row[4] / ROOT_WEIGHT_TOTAL : 0;
+}
+// { band, chance, oneIn } — `band` is null for roots never rolled at birth (True Five).
+export function rootRarity(key) {
+  const chance = rootRollChance(key);
+  if (!chance) return { band: null, chance: 0, oneIn: Infinity };
+  const oneIn = 1 / chance;
+  return { band: ROOT_RARITY_BANDS.find(b => oneIn >= b.minOneIn), chance, oneIn };
+}
+
 // [key, display, blurb, bodyMult, qiMult, soulMult, luckBonus, weight]
+// bodyMult / soulMult strengthen Constitution / Soul Sense at birth (on the birth
+// ladder — see engine.physiqueBirthValue); qiMult multiplies cultivation speed
+// through the spiritual root; luckBonus adds to Fortune; weight is birth rarity.
 export const PHYSIQUES = [
   ["ordinary", "Ordinary Body (凡体)", "An unremarkable mortal frame.", 1.0, 1.0, 1.0, 0, 820],
   ["sturdy", "Iron-Boned Body (铁骨体)", "Born with unusually dense bones and tendons.", 1.35, 1.0, 1.0, 0, 70],
@@ -79,10 +107,25 @@ export const PHYSIQUES = [
   ["gale", "Gale-Spirit Body (罡风之体)", "Quicksilver flesh, light as wind and twice as hard to pin.", 1.1, 1.2, 1.2, 1, 12],
   ["swordheart", "Sword-Heart Body (剑心通明体)", "A body and mind honed for the blade; killing intent comes as easily as breath.", 1.2, 1.2, 1.4, 1, 11],
   ["titan", "Earth-Titan Body (后土巨灵体)", "Flesh like living mountain-rock — slow to gather qi, but all but unbreakable.", 1.9, 0.9, 1.0, 0, 9],
-  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.5, 1.2, 3, 4],
+  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.6, 1.3, 3, 3],
   ["dragon", "True Dragon Body (真龙之躯)", "The blood of dragons runs in you — overwhelming in body and qi alike.", 1.7, 1.5, 1.2, 3, 4],
   ["immortal", "Undying Golden Body (不灭金身)", "Legends say such flesh cannot truly die while a single drop of blood remains.", 2.2, 1.3, 1.2, 5, 2],
 ];
+
+// A physique's rarity tier and specialty, derived from its row (so new physiques
+// classify themselves): rarity from the birth weight, specialty from whichever of
+// its body / qi / soul multipliers stand out.
+export const PHYSIQUE_RARITY = [[400, "Common"], [40, "Uncommon"], [9, "Rare"], [3, "Legendary"], [0, "Mythic"]];
+export function physiqueProfile(key) {
+  const row = PHYSIQUES.find(p => p[0] === key) || PHYSIQUES[0];
+  const [, , , body, qi, soul, luck, weight] = row;
+  const tierIdx = PHYSIQUE_RARITY.findIndex(([min]) => weight >= min);
+  const top = Math.max(body, qi, soul);
+  const focus = top <= 1 ? [] : [["Body", body], ["Qi", qi], ["Soul", soul]]
+    .filter(([, m]) => m > 1 && m >= top - 0.15).map(([n]) => n);
+  return { key: row[0], rarity: PHYSIQUE_RARITY[tierIdx][1], rarityRank: PHYSIQUE_RARITY.length - 1 - tierIdx,
+    focus: focus.length ? focus.join(" & ") : "None", body, qi, soul, luck, weight };
+}
 
 // [key, display, blurb, reputation, spiritStones, items, weight]
 export const BACKGROUNDS = [
@@ -289,7 +332,16 @@ export function relationshipLabel(a) {
   return "Inseparable";
 }
 
-export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Sworn Friend", companion:"Dao Companion", enemy:"Enemy" };
+/* Kin unions (近亲联姻). Noble and imperial houses may keep the blood within the
+ * family, as great dynasties have: siblings and collateral kin, never a parent,
+ * child or any lineal ancestor or descendant. Commoners may not. A child of such a
+ * union concentrates the house's bloodline — and risks the cost of it. */
+export const KIN_UNION_KIN = /^(Brother|Sister|Half-(Brother|Sister)|Cousin|Uncle|Aunt|Niece|Nephew|Relative)$/;
+export const KIN_UNION_BACKGROUNDS = ["noble", "royal", "imperial_heir"];
+export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // siblings · collateral · per inbred parent
+export const KIN_UNION_DEFECT_MULT = 0.8;   // constitution & soul of a child who bears the cost
+export const KIN_UNION_PURITY_KEEP = 0.9;   // share of bloodline purity an heir keeps (an outside match keeps 0.6)
+export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Friend", companion:"Dao Companion", enemy:"Enemy", mentor:"Mentor", sworn:"Sworn Sibling" };
 // A married companion's kin label, by their sex.
 export const spouseLabel = n => n.sex === "female" ? "Wife" : n.sex === "male" ? "Husband" : "Dao Partner";
 // Whom your heart turns toward: governs the sex of every suitor & dao companion.
@@ -688,6 +740,8 @@ export const AGE_MIN = {
   arena: 12, duel: 12, quest: 12, mingle: 12, travel: 14, tournament: 14,
   romance: COMING_OF_AGE, boss: 16, secret: 16, abode: COMING_OF_AGE, disciple: 18, child: PARENTHOOD_AGE,
   showdown: COMING_OF_AGE,   // a duel to the death with a sworn nemesis — no child's affair
+  carouse: COMING_OF_AGE,    // wine, drinking contests and gambling dens
+  apprentice: AWAKENING_AGE, // formal discipleship (拜师) — once the root has been tested
 };
 // The minimum age for an endeavour (0 if ungated).
 export const ageMin = key => AGE_MIN[key] || 0;
@@ -2139,12 +2193,13 @@ export const techWeaponReq = techKey => (techKey && TECH_WEAPON_REQ[techKey]) ||
 export const SOCIAL_ACTION_AGE_MIN = {
   talk: 0,
   guidance: 5, mguidance: 5,
-  spar: 6, seekteaching: 6,
+  spar: 6, seekteaching: 6, askdisciple: 6,
   gift: 8, askmaster: 8,
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,
-  duel: 12, challenge: 12,
+  duel: 12, challenge: 12, swear: 12,
   teach: 16, guide: 16, breakceiling: 16, mission: 16, bestow: 16, invite: 16, sendaway: 16, expel: 16,
   court: 16, propose: 16, dual: 16, breakup: 16, teachmethod: 16,
+  leavemaster: 12, sever: 8, divorce: 16,
   trychild: 18,
 };
 export const socialAgeMin = action => SOCIAL_ACTION_AGE_MIN[action] || 0;
@@ -2176,6 +2231,8 @@ const CM = (key, name, cn, tier, speedMult, affinities, opts = {}) => ({
   sectKey: opts.sectKey || null, buyPrice: opts.buyPrice ?? [0, 14, 90, 520, 2100, 7200][tier],
   minRealm: opts.minRealm ?? [0, 0, 0, 2, 3, 4][tier], maxRealmHint: opts.maxRealmHint ?? [0, 3, 5, 7, 9, 10][tier],
   perk: opts.perk || "", blurb: opts.blurb || "", imperial: !!opts.imperial,
+  // Devil-path (魔道) canon: guarded by a demonic sect, or flagged outright.
+  devil: !!opts.devil || SECT_BY_KEY[opts.sectKey]?.[2] === "demonic",
 });
 export const CULTIVATION_METHODS = [
   // ---- Tier 1 · Mortal (凡阶) ----
@@ -2278,6 +2335,13 @@ export const CULTIVATION_METHODS = [
     perk: "Universal; resonates with Imperial Blood.", blurb: "Kept in the Forbidden Archive and granted only to peers of the Dragon Throne. Those of Imperial Blood feel the dynasty's Dragon Qi coil in answer to every breath." }),
 ];
 export const CULTIVATION_METHOD_BY_KEY = Object.fromEntries(CULTIVATION_METHODS.map(m => [m.key, m]));
+// Method alignment: devil-path canons are taught only within devil-path houses,
+// cults and those whose karma has already sunk into the demonic. Orthodox and
+// imperial families never pass them to a child (E.methodAlignmentOk applies this
+// rule to the player and the NPC simulation alike).
+export const DEVIL_PATH_BACKGROUNDS = ["demon"];
+export const DEVIL_PATH_KARMA = -40;
+export const methodIsDevilPath = key => !!CULTIVATION_METHOD_BY_KEY[key]?.devil;
 
 // Each sect grants a starter breathing style on joining, and keeps higher-rank
 // scriptures in its pavilion for contribution. [methodKey, minRank, contribution]
