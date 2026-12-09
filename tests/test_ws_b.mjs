@@ -24,8 +24,8 @@ function test(name, fn) {
 }
 const ev = id => EVENTS.find(e => e.id === id);
 const labelOf = (c, ch) => typeof ch.label === "function" ? ch.label(c) : ch.label;
-const ALWAYS = { random: () => 0, randint: a => a, uniform: a => a, choice: arr => arr[0], choices: arr => arr[0] };
-const NEVER = { random: () => 0.999999, randint: (a, b) => b, uniform: (a, b) => b, choice: arr => arr[arr.length - 1] };
+const ALWAYS = { random: () => 0, randint: a => a, uniform: a => a, choice: arr => arr[0], choices: arr => arr[0], sample: (arr, n) => arr.slice(0, n) };
+const NEVER = { random: () => 0.999999, randint: (a, b) => b, uniform: (a, b) => b, choice: arr => arr[arr.length - 1], sample: (arr, n) => arr.slice(-n) };
 
 function kid(seed, bg, age) {
   const c = L.bornCharacter(new E.RNG(seed), "Test Child", "female", { backgroundKey: bg });
