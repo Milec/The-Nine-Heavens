@@ -485,9 +485,14 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
   if (!legacy && namer) {
     const open = l => l && l.type === "wild" && l.backcountry && !l.seatOf && !l.sectKey && !l.relic &&
       !l.isIsland && !l.disputed && l.terrain !== "wetlands" && l.ring < R && !eventSites.has(l.id);
+    // A raised settlement takes settled-land fortunes, not the wilderness's.
+    const SETTLED_BASE = { hamlet: [46, 16], garrison: [42, 12], stronghold: [62, 10] };
     const convert = (l, type, extra) => {
       const { name, cn } = namer(type, rng);
+      const [prosper, unrest] = SETTLED_BASE[type], band = bandOf(l);
       Object.assign(l, { type, name, cn, trait: CONVERTED_TRAIT[type] }, extra);
+      l.prosperity = clamp(Math.max(l.prosperity, prosper - band * 5 + rng.randint(-6, 6)), 0, 100);
+      l.unrest = clamp(Math.min(l.unrest, unrest + band * 6 + rng.randint(-4, 4)), 0, 100);
       delete l.backcountry;
     };
     const pick = (list, score) => list.filter(open).sort((x, y) => score(y) - score(x) || x.id - y.id)[0];
@@ -497,8 +502,6 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
       const site = pick(seat.links.map(i => land[i]), l => l.vein + noise(l.id, "hold"));
       if (!site) continue;
       convert(site, "stronghold", { strongholdOf: f.key, domain: f.key, independent: false });
-      site.prosperity = clamp(site.prosperity + 10, 0, 100);
-      site.unrest = clamp(site.unrest - 6, 0, 100);
     }
     for (const f of Object.values(a.factions)) {
       if (f.kind !== "Great sect") continue;
@@ -506,7 +509,7 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
       const site = pick(seat.links.map(i => land[i]), l => -l.vein + noise(l.id, "sect-town"));
       if (!site || site.independent) continue;
       convert(site, "hamlet", { sectSettlement: f.key, controlSect: f.key });
-      site.prosperity = clamp(site.prosperity + 12, 0, 100);
+      site.prosperity = clamp(site.prosperity + 6, 0, 100);
     }
     const garrisons = [];
     const borderland = land.filter(l => open(l) && !l.independent && l.links.some(i => land[i].independent))
@@ -515,7 +518,6 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
       if (garrisons.length >= Math.ceil(R / 2) + 1) break;
       if (garrisons.some(g => hexDistance(g, l) < 3)) continue;
       convert(l, "garrison", { garrisonOf: "throne" });
-      l.unrest = clamp(l.unrest - 10, 0, 100);
       garrisons.push(l);
     }
     let hamlets = 0;
@@ -523,7 +525,6 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
       if (hamlets >= R || !open(l) || l.independent || bandOf(l) > 3) continue;
       if (!l.links.some(i => ["village", "town", "city"].includes(land[i].type)) || noise(l.id, "hamlet") > 0.4) continue;
       convert(l, "hamlet", {});
-      l.prosperity = clamp(l.prosperity + 8, 0, 100);
       hamlets++;
     }
   }

@@ -27,13 +27,19 @@ test("Phase 2 worlds are deterministic for every size and differ by seed", () =>
 
 test("vast ten-thousand-year continents still generate quickly", () => {
   W.generateWorld(new E.RNG(1), { size: "vast", years: 10000 });
-  let best = Infinity;
-  for (const seed of [11, 12, 13]) {
-    const start = performance.now();
-    W.generateWorld(new E.RNG(seed), { size: "vast", years: 10000 });
-    best = Math.min(best, performance.now() - start);
+  // Best of five per seed filters out scheduling stalls on a busy shared machine;
+  // uncontended, a vast ten-thousand-year world takes roughly 50-150ms.
+  let worst = 0;
+  for (const seed of [11, 12, 13, 14, 15]) {
+    let best = Infinity;
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now();
+      W.generateWorld(new E.RNG(seed), { size: "vast", years: 10000 });
+      best = Math.min(best, performance.now() - start);
+    }
+    worst = Math.max(worst, best);
   }
-  assert.ok(best < 400, "generation took " + best.toFixed(1) + "ms");
+  assert.ok(worst < 400, "generation took " + worst.toFixed(1) + "ms");
 });
 
 test("provinces, regions, ranges, valleys, climate and natural borders cover the mainland", () => {
