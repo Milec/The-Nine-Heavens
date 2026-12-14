@@ -1540,7 +1540,13 @@ export const EVENTS = [
     cond: c => c.relationships.some(n => isComp(n) && n.married && n.alive) && c.relationships.filter(n => n.kin === "Son" || n.kin === "Daughter").length < 10,
     text: c => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); return `Your ${sp ? sp.kin.toLowerCase() : "spouse"} ${sp ? sp.name : ""} shares joyful news: a child is coming.`; },
     choices: [
-      { label: "Welcome the child", result: withEventRolls([ eventOutcomes(["Son", "Daughter"], () => [0.5]) ], (c, rng, A, roll) => { const sp = c.relationships.find(n => isComp(n) && n.married && n.alive); const child = A.meet("family", { kin: roll() === 0 ? "Son" : "Daughter", affinity: 70, born: c.age, parent: sp ? sp.name : null }); if (sp) { if (!sp.geno) sp.geno = E.rollGenome(rng); child.geno = E.inheritGenome(E.playerGenome(c), sp.geno, rng); } A.happy(15); return `A child is born to your line — ${child.name}${sp ? `, ${sp.name}'s ${child.kin.toLowerCase()}` : ""}. A spark of your blood to carry the dao onward.`; }) },
+      { label: "Welcome the child", result: withEventRolls([eventOutcomes(["Son", "Daughter"], () => [0.5])], (c, rng, A, roll) => {
+        const sp = c.relationships.find(n => isComp(n) && n.married && n.alive);
+        if (!sp) return "The household has changed since the news arrived.";
+        const child = A.meet("family", { kin: roll() === 0 ? "Son" : "Daughter", affinity: 70, born: c.age, coParent: sp });
+        A.happy(15);
+        return `A child is born to your line — ${child.name}, ${sp.name}'s ${child.kin.toLowerCase()}. A spark of your blood to carry the dao onward.`;
+      }) },
     ],
   },
   {
@@ -11837,12 +11843,12 @@ export const EVENTS = [
   {
     id: "w8_clan_marriage_envoy", weight: 6, minAge: 20, minRealm: 2, awakened: true, cooldown: 16,
     cond: c => (c.clan?.standing || 0) >= 40,
-    text: c => `Crimson-lacquered carriages bearing the crest of ${D.RIVAL_CLANS[(c.age || 0) % D.RIVAL_CLANS.length].name} halt before ${ensureClanSafe(c).name}'s gate. Their elders propose a formal covenant of trade and marriage ties.`,
+    text: c => `Crimson-lacquered carriages bearing the crest of ${envoyHouse(c).name} halt before ${ensureClanSafe(c).name}'s gate. Their elders propose a formal covenant of trade and marriage ties.`,
     choices: [
       { label: "Host a lavish banquet (80 💎) and warm diplomatic ties", cond: c => c.spiritStones >= 80, result: (c, rng, A) => {
         A.stones(-80);
         const clan = ensureClanSafe(c);
-        const h = D.RIVAL_CLANS[(c.age || 0) % D.RIVAL_CLANS.length];
+        const h = envoyHouse(c);
         const st = (clan.rivalClans ||= {})[h.key] ||= { rel: 0, status: "neutral" };
         st.rel = Math.min(100, st.rel + 28);
         clan.standing += 15;
@@ -13786,3 +13792,8 @@ export function resolvedSagas(c) {
   return Object.keys(arcs).filter(id => ARC_META[id] && arcs[id].stage === 99).map(id => ({ id, name: ARC_META[id].name, cn: ARC_META[id].cn }));
 }
 
+
+function envoyHouse(c) {
+  const houses = D.RIVAL_CLANS.filter(h=>h.key!==c.clan?.houseKey);
+  return houses[(c.age || 0) % houses.length];
+}

@@ -1,13 +1,10 @@
-/* The Nine Heavens -- a randomly generated world map of travelable locations.
- *
- * The realm is a scatter of named places, each sitting in one of the five
- * REGIONS (its "biome", which drives danger and yields exactly as before) and
- * of a TYPE (city, town, sect seat, wilds, ruins, frontier...) that decides
- * what you can DO there: trade, seek a sect, hunt, delve. The player travels
- * the map a year at a time, and the rest of the game reads their current
- * location through `c.region` (kept in sync) so every old system still works.
+/* The Nine Heavens — seeded hex continents and legacy road maps.
+ * Each location's biome determines danger and yields. Its type controls
+ * available activities. Both map formats share the same travel graph.
  */
 import * as D from "./data.js";
+import { continent } from "./continent.js";
+export { SIZES, AGES, hexDistance } from "./continent.js";
 import * as Meta from "./meta.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
@@ -43,7 +40,7 @@ const NAME_SUF = {
   academy: ["Academy", "Athenaeum", "Archive", "Seminary"],
   sanctum: ["Sanctum", "Retreat", "Grotto", "Shrine"],
   sect: ["Peak", "Palace", "Court", "Pavilion", "Monastery", "Spire"],
-  wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor", "Thicket"],
+  wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor", "Thicket", "Pass", "Gorge", "Hollow", "Basin", "Heights", "Canyon", "Bluffs", "Glen", "Ridge", "Dale"],
   ruin: ["Ruins", "Tombs", "Remnant", "Barrows", "Wreck", "Necropolis"],
   frontier: ["Frontier", "Reach", "Verge", "Wastes", "Edge", "Borderlands"],
 };
@@ -51,16 +48,16 @@ const CN_PRE = ["青", "云", "玄", "雷", "赤", "寒", "金", "幽", "九", "
 const CN_SUF = {
   city: ["城", "都", "府"], town: ["镇", "坊", "市", "渡"], village: ["村", "乡", "庄"],
   academy: ["书院", "学宫", "藏经楼"], sanctum: ["灵境", "洞府", "幽谷"],
-  sect: ["峰", "宫", "殿", "阁", "观"], wild: ["林", "泽", "原", "野", "岭"],
+  sect: ["峰", "宫", "殿", "阁", "观"], wild: ["林", "泽", "原", "野", "岭", "谷", "川", "坡", "岗", "林海", "山", "原野", "峡", "涧", "湾", "滩"],
   ruin: ["墟", "陵", "冢", "遗址"], frontier: ["关", "界", "荒", "塞"],
 };
 
 // Biomes grow more dangerous with distance from the central city.
 const biomeIndex = key => Math.max(0, D.REGIONS.findIndex(r => r[0] === key));
-const BAND_EDGES = [0, 20, 33, 47, 60, 67];
+
 
 // A seated academy and sanctum serve two roles, as does Starfall's wild frontier.
-const SECT_BIOME = { cloudmist: 0, fiveelem: 1, spiritbeast: 2, azure: 0, heavensword: 2, bloodcult: 3, pillpavilion: 1, frostpalace: 2, starforge: 4 };
+const SECT_BIOME = { cloudmist: 0, fiveelem: 1, spiritbeast: 2, azure: 0, heavensword: 2, bloodcult: 3, pillpavilion: 1, frostpalace: 2, starforge: 4, stonebell: 2, tidecourt: 1, stormspire: 3 };
 const SEAT_TYPES = { pillpavilion: "academy", frostpalace: "sanctum" };
 const PLACE_TYPES = [
   ["town", "village", "academy"],
@@ -75,16 +72,6 @@ const TYPE_TRAITS = {
   frontier: "forbidden_mist", village: "spirit_vein", academy: "scholar_haven", sanctum: "spirit_vein",
 };
 
-// Offsets from the central city, used if random packing cannot fill a band.
-// Reflections and quarter turns keep these positions in their original biomes.
-const FALLBACK_POINTS = [
-  [[-10, -14], [-8, 17], [-12, 1], [8, 10], [11, -7]],
-  [[-28, -3], [7, 24], [10, -19], [-22, 11], [20, 20], [22, 0]],
-  [[-20, 31], [-37, -11], [-38, 22], [41, -8], [-23, -30], [26, -33], [34, 18], [-43, -1]],
-  [[45, 30], [-34, -35], [37, -35], [-19, 46], [29, 43], [-20, -46]],
-  [[46, -46], [44, 45], [-44, 46], [-45, -45]],
-];
-
 function uniqueName(rng, prefixes, suffixes, separator, used) {
   const size = prefixes.length * suffixes.length;
   const start = rng.randint(0, size - 1);
@@ -96,39 +83,14 @@ function uniqueName(rng, prefixes, suffixes, separator, used) {
   throw new Error("Location name pool exhausted");
 }
 
-function placeCoordinates(rng, bands) {
-  const placed = [{ x: 50, y: 50 }];
-  const points = bands.map(() => []);
-  for (let band = bands.length - 1; band >= 0; band--) {
-    for (let tries = 0; tries < 1500 && points[band].length < bands[band].length; tries++) {
-      const point = { x: rng.randint(4, 96), y: rng.randint(4, 96) };
-      const radius = Math.hypot(point.x - 50, point.y - 50);
-      if (radius < BAND_EDGES[band] || radius >= BAND_EDGES[band + 1]) continue;
-      if (placed.some(other => dist2(point, other) < 7.8 ** 2)) continue;
-      points[band].push(point);
-      placed.push(point);
-    }
-    if (points[band].length < bands[band].length) {
-      const sx = rng.choice([-1, 1]), sy = rng.choice([-1, 1]), swap = rng.random() < 0.5;
-      return FALLBACK_POINTS.map(row => row.map(([x, y]) => ({ x: 50 + sx * (swap ? y : x), y: 50 + sy * (swap ? x : y) })));
-    }
-  }
-  return points;
-}
-
-export function generateWorld(rng) {
-  const bands = PLACE_TYPES.map((types, band) => [
-    ...types.map(type => ({ type })),
-    ...D.SECTS.filter(([key]) => SECT_BIOME[key] === band)
-      .map(([sectKey]) => ({ type: SEAT_TYPES[sectKey] || "sect", sectKey })),
-  ]);
-  const points = placeCoordinates(rng, bands);
-  const locs = [], names = new Set(), cnNames = new Set();
+export function generateWorld(rng, config = {}) {
+  let id = 0;
+  const names = new Set(), cnNames = new Set();
   const addPlace = ({ type, sectKey = null }, point, band) => {
     const wildFrontier = type === "frontier" && band === 4;
     const trait = SEAT_TRAITS[sectKey] || TYPE_TRAITS[type] || "spirit_vein";
-    locs.push({
-      id: locs.length, ...point, biome: D.REGIONS[band][0], type, sectKey, trait,
+    return {
+      id: id++, ...point, biome: D.REGIONS[band][0], type, sectKey, trait,
       ...(wildFrontier ? { secondaryType: "wild" } : {}),
       name: uniqueName(rng, NAME_PRE, NAME_SUF[type], " ", names),
       cn: uniqueName(rng, CN_PRE, CN_SUF[type], "", cnNames),
@@ -136,19 +98,9 @@ export function generateWorld(rng) {
       prosperity: initialProsperity(type, band, rng),
       unrest: initialUnrest(type, band, rng),
       controlSect: sectKey || null, landmark: null, sentiment: 0, invested: 0,
-    });
+    };
   };
-  addPlace({ type: "city" }, { x: 50, y: 50 }, 0);
-  for (let band = 0; band < bands.length; band++) {
-    const available = points[band].slice();
-    for (const place of bands[band]) {
-      const [point] = available.splice(rng.randint(0, available.length - 1), 1);
-      addPlace(place, point, band);
-    }
-  }
-  buildLinks(locs);
-  seedSpheresOfInfluence(locs);
-  return ensureLivingWorld({ locations: locs, start: 0 });
+  return ensureLivingWorld(continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES));
 }
 
 // The settled order a place drifts back toward once nothing presses on it
@@ -191,7 +143,7 @@ const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
 // Lay the roads: every place links to its three nearest neighbours (symmetric),
 // then a union-find pass joins any stragglers so the whole realm is reachable.
-// One road hop = one travel deed, so distance becomes the cost of the journey.
+// Used to backfill legacy road maps. New continents have axial neighbours.
 export function buildLinks(locs) {
   for (const a of locs) {
     const nearest = [], distances = [];
@@ -223,26 +175,41 @@ export function buildLinks(locs) {
   }
 }
 
-// Shortest road (fewest hops) from one place to another. Returns the list of
-// location ids [from, ..., to], or null if somehow unreachable.
+// Build one shortest-path tree for all the map quotes. A single itinerary
+// can stop early. Both use the same roads and linked teleport arrays.
+function routes(locs, fromId, target, roadsOnly) {
+  const prev = [], steps = [], queue = [fromId];
+  prev[fromId] = -1;
+  steps[fromId] = 0;
+  let arrays = roadsOnly ? [] : locs.filter(hasTeleportArray).map(l => l.id);
+  for (let i = 0; i < queue.length && steps[target] === undefined; i++) {
+    const cur = queue[i];
+    let neighbors = locs[cur]?.links || [];
+    if (arrays.length && hasTeleportArray(locs[cur])) {
+      neighbors = neighbors.concat(arrays);
+      arrays = [];
+    }
+    for (const nb of neighbors) {
+      if (steps[nb] !== undefined) continue;
+      prev[nb] = cur;
+      steps[nb] = steps[cur] + 1;
+      queue.push(nb);
+    }
+  }
+  return { prev, steps };
+}
+export function travelDistances(c) {
+  return routes(c.world.locations, c.location, null, false).steps;
+}
 export function path(c, fromId, toId, { roadsOnly = false } = {}) {
   const locs = c.world?.locations;
   if (!locs?.[fromId] || !locs[toId]) return null;
-  const arrays = roadsOnly ? [] : locs.filter(hasTeleportArray).map(l => l.id);
   if (fromId === toId) return [fromId];
-  const prev = { [fromId]: -1 }, q = [fromId];
-  while (q.length) {
-    const cur = q.shift();
-    const links = locs[cur]?.links || [];
-    const neighbors = hasTeleportArray(locs[cur]) ? links.concat(arrays) : links;
-    for (const nb of neighbors) {
-      if (prev[nb] !== undefined) continue;
-      prev[nb] = cur;
-      if (nb === toId) { const p = [toId]; let x = cur; while (x !== -1) { p.unshift(x); x = prev[x]; } return p; }
-      q.push(nb);
-    }
-  }
-  return null;
+  const { prev } = routes(locs, fromId, toId, roadsOnly);
+  if (prev[toId] === undefined) return null;
+  const itinerary = [];
+  for (let id = toId; id !== -1; id = prev[id]) itinerary.push(id);
+  return itinerary.reverse();
 }
 // Raw road distance (hops) of a journey to `toId` from where you stand now.
 // How many travel *deeds* that costs depends on your speed (see engine).
@@ -401,7 +368,7 @@ export function placeAtBirthplace(c, rng) {
 
 // Set the known starting location immediately and draw the map on its first
 // read. Creating a lineage profile alone does not need to allocate roads.
-export function seedWorld(c, rng) {
+export function seedWorld(c, rng, config) {
   const prof = D.BACKGROUND_PROFILES?.[c.backgroundKey];
   const startBiome = prof?.biome || D.REGIONS[0][0];
   const start = { biome: startBiome, trait: TYPE_TRAITS.city };
@@ -415,7 +382,7 @@ export function seedWorld(c, rng) {
   Object.defineProperty(c, "world", {
     configurable: true, enumerable: true,
     get() {
-      const world = ensureCelestialWorld(generateWorld(rng), c.age);
+      const world = ensureCelestialWorld(generateWorld(rng, config), c.age);
       setWorld(world);
       if (c.birthLocId == null && c.age === 0) placeAtBirthplace(c, rng);
       return world;

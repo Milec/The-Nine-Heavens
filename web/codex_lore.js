@@ -21,7 +21,7 @@ export const CODEX_CATEGORIES = [
   { id: "methods",     name: "Cultivation Methods",  cn: "功法吐纳", blurb: "Breathing styles across five tiers, elemental root affinity, and acquisition routes." },
   { id: "combat",      name: "Arts & Arms",          cn: "武技兵器", blurb: "Martial techniques, weapon-gated forms, movement arts, and tactical grid combat." },
   { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The twelve Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
-  { id: "sects",       name: "Great Sects",          cn: "宗门道统", blurb: "The nine great orthodox, neutral, and demonic mountain gates across the realm." },
+  { id: "sects",       name: "Great Sects",          cn: "宗门道统", blurb: "The twelve great orthodox, neutral, and demonic mountain gates across the realm." },
   { id: "clans",       name: "Clans & Imperial Court", cn: "世家朝堂", blurb: "Ancestral clan ranks, rival houses, noble peerage, Dragon Qi, and imperial decrees." },
   { id: "world",       name: "World & Mortals",      cn: "山海凡尘", blurb: "Regions, world eras, mortal trades, landmarks, calamities, and NPC society." },
   { id: "crafting",    name: "Alchemy & Formations", cn: "丹器阵符", blurb: "Pills, artifacts, weapons, talismans, formations, and cave abode grottos." },
@@ -333,6 +333,9 @@ export const CODEX_ARTICLES = [
     category: "birth",
     summary: "Eighteen starting origins shaping your wealth, reputation, clan rank, nobility status, and whether you begin with a Cultivation Method.",
     body: [
+      "**Birth family.** In Create Your Soul choose Noble Cultivation Clan to select a great house or a lesser house. Martial Clan can choose a local family or an independent faction. Nomad and Sea-Raider families live on the frontier. Fallen nobles descend from the founders of ruined orders and live in exile near their old seat.",
+      "**House fortunes.** A family’s territory, spirit veins, prosperity, unrest, strength, parents and role in unification shape its standing and treasury. Each year, lands the family still controls pay into the treasury. Prosperity and rich veins raise that income, while unrest reduces it. Lesser houses start allied with their patron. Rivals can inherit old feuds. Follow House history from your Family Tree to see the founding records.",
+      "**Inheritance.** The world seed fixes a house’s parents. Each child draws a [[guide_genetics|genome]] from both parents. Siblings can inherit different spiritual roots, physiques, looks and talents. Selecting a specific trait in the creator overrides its inherited roll.",
       "Where you are born sets your opening chapter in the Nine Heavens. Institutional and lineage births — [[bg:imperial_heir|Imperial Heir]], [[bg:royal|Imperial Bloodline]], [[bg:noble|Noble Clan]], [[bg:sect|Sect Disciple]], [[bg:demon|Demonic Scion]], [[bg:hermit|Hidden Master's Heir]], [[bg:temple|Temple Foundling]], [[bg:scholar|Scholar House]], [[bg:fallen|Fallen Noble]], and [[bg:physician|Physician's Child]] — begin with a fitting [[guide_methods|Cultivation Method]].",
       "Humble and unaffiliated births — [[bg:peasant|Peasant]], [[bg:beggar|Orphan]], [[bg:slave|Bond-Slave]], [[bg:hunter|Hunter]], [[bg:nomad|Nomad]], [[bg:corsair|Corsair]], [[bg:merchant|Merchant]], and [[bg:martial|Martial Clan]] — start with **no qi method** and must earn or buy their first breathing scripture after Awakening.",
       "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] and [[guide_nobility|Nobility & Imperial Blood]]: [[bg:royal|Imperial Bloodline]] begins as Viscount with a Jade-Tile Compound, while the ultra-rare [[bg:imperial_heir|Imperial Heir]] holds the **Grand Duke or Grand Duchess** peerage atop a **Max-Tier Sovereign Dynasty Clan** (Immortal Dynasty Citadel) with the dynasty's vaulted heirlooms and the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] awaiting Realm 2."
@@ -505,11 +508,12 @@ export const CODEX_ARTICLES = [
   {
     id: "guide_sects",
     title: "Great Sects & Mountain Gates",
-    cn: "九大宗门",
+    cn: "十二大宗门",
     category: "sects",
-    summary: "Joining one of the nine sects, earning contribution, learning sect breathing methods and signature arts, or founding your own sect.",
+    summary: "Joining one of the twelve sects, earning contribution, learning sect breathing methods and signature arts, or founding your own sect.",
     body: [
-      "Nine **Great Sects** dominate the cultivation landscape — spanning righteous, neutral, and demonic alignments from the humble [[sect:cloudmist|Cloud Mist Sect]] to elite bastions like [[sect:heavensword|Heavenly Sword Sect]] and [[sect:starforge|Starfall Observatory]].",
+      "Twelve **Great Sects** dominate the cultivation landscape — spanning righteous, neutral, and demonic alignments from the humble [[sect:cloudmist|Cloud Mist Sect]] to elite bastions like [[sect:heavensword|Heavenly Sword Sect]] and [[sect:starforge|Starfall Observatory]].",
+      "On a generated continent, founding traditions shape the first roster. **Open Gates** schools draw more outer disciples, **Inner Lineage** schools train more core disciples, and a **Council of Elders** seats two extra elders. New schools include the [[sect:tidecourt|Returning Tide Court]], [[sect:stonebell|Stone Bell Monastery]] and [[sect:stormspire|Storm Lantern Spire]].",
       "Joining any sect immediately imparts its entry [[guide_methods|Cultivation Method]], grants a cultivation speed bonus and yearly stipend, and opens the **Scripture Pavilion** where contribution buys higher-tier breathing canons and sect-exclusive combat [[guide_techniques|Techniques]].",
       "Sects are living institutions that form alliances, wage wars, raid rivals, and rise or shatter over decades. High-realm experts may even break away and found their own Sovereign Sect.",
       "No sect is beyond reach: any strong cultivator may lay siege to one, alone or with allies and the Imperial Banners, and a broken sect can be eradicated outright — see [[guide_sect_campaigns|Sect Campaigns & Eradication]]."
@@ -532,6 +536,8 @@ export const CODEX_ARTICLES = [
     ],
     tips: [
       "Enshrining a high-tier Cultivation Method in the Clan Hall lets both your kinsmen and your future heirs claim it.",
+      "**People → Family → Clan members** lists the same retainers as the Clan Hall. Open a member to see their kinship, affection, spiritual root, innate destiny and natal star. Imperial relatives also appear among the peers at Court. Holding office or becoming a disciple keeps their original identity and training.",
+      "Each child draws traits from both parents. Retainers without recorded parents receive their own birth rolls. Selecting a Heavenly Jade Root for yourself leaves your relatives’ roots unchanged.",
       "Your clan's kinsmen and rival-house NPCs actively cultivate, earn contribution, and climb clan ranks alongside you."
     ],
     related: ["guide_clan_ranks", "guide_nobility", "guide_genetics", "guide_methods", "guide_npc_world"]
@@ -579,9 +585,13 @@ export const CODEX_ARTICLES = [
     title: "The Living Realm, Biomes & World Eras",
     cn: "山海天时",
     category: "world",
-    summary: "Thirty unique locations across five biomes, regional prosperity & unrest, spirit veins, calamities, and turning World Eras.",
+    summary: "Hex travel across five biomes, faction histories, regional prosperity & unrest, spirit veins, calamities, and turning World Eras.",
     body: [
-      "The Nine Heavens spans **30 locations across 5 biomes** — from the orthodox [[region:azuredomain|Azure Heartlands]] and herb-rich [[region:cloudmarsh|Misty Cloud Marsh]] to the [[region:frostpeaks|Ten-Thousand Frost Peaks]], deadly [[region:demonwastes|Demon-Haunted Wastes]], and ancient [[region:starfall|Starfall Frontier]]. Each settlement tracks live **Spirit Vein** grade, **Prosperity**, **Unrest**, **Regional Sentiment**, and buildable **World Landmarks**.",
+      "The Nine Heavens spans **one continent across five biomes** — from the orthodox [[region:azuredomain|Azure Heartlands]] and herb-rich [[region:cloudmarsh|Misty Cloud Marsh]] to the [[region:frostpeaks|Ten-Thousand Frost Peaks]], deadly [[region:demonwastes|Demon-Haunted Wastes]], and ancient [[region:starfall|Starfall Frontier]]. Each settlement tracks live **Spirit Vein** grade, **Prosperity**, **Unrest**, **Regional Sentiment**, and buildable **World Landmarks**.",
+      "**Travel by hex.** Choose Map & Travel in Pursuits. Tap a hex to preview the route, then Inspect to set out. Each adjacent hex costs one step. Your realm, body and best trained movement art set your steps per Pursuit deed. Trade roads and linked teleport arrays provide shortcuts. Continue a long journey after aging up. Older worlds keep their road maps.",
+      "**The founding wars.** In Annals, open World history and choose a faction. The God Emperor united the interior, while four factions kept their independence along the coast. Lesser houses and sects swear to greater patrons. The Dominions layer shows local control, and Spirit veins reveals rich ground for cultivation.",
+      "**Sealed ruins.** Four ancient orders fell during unification. Follow a ruin from the records or find the 封 seal on the map. Visit with Foundation Establishment or Body Realm 3 and spend one Pursuit deed to recover the keeper’s treasure. Each vault opens once across generations.",
+      "**Return to a continent.** On the title screen, expand World. Use the same seed, size and history length for the same terrain and founding wars. The people of your lifetime roll separately.",
       "Across the centuries, the cosmos turns through five **World Eras (天时)** — [[era:abundance|Age of Abundance]], [[era:warring|Warring Era]], [[era:demontide|Demon Tide]], [[era:drought|Spiritual Drought]], and [[era:dawn|Dawn of Ascension]] — reshaping qi flow, market prices, calamity tides, and breakthrough odds."
     ],
     tips: [
@@ -612,7 +622,7 @@ export const CODEX_ARTICLES = [
     category: "world",
     summary: "How every major system — cultivation methods, peerage, clan ranks, weapon gates, marriage, genetics, and destinies — runs for NPCs too.",
     body: [
-      "The Nine Heavens does not revolve around the player alone. Hundreds of named NPCs across all thirty locations obey the **same rules as you**:",
+      "The Nine Heavens does not revolve around the player alone. Hundreds of named NPCs across the realm obey the **same rules as you**:",
       "• **Cultivation Methods & Qi Gate**: Cultivating NPCs practice real breathing styles, scale by root compatibility and tier ceilings, and acquire or upgrade methods through sects, markets, ruins, auctions, and masters.\n• **Nobility & Clan Ranks**: Real NPC Barons through Dukes and a sitting Imperial Sovereign climb the court, draw Dragon Qi, and enter the World Chronicle; rival-house NPCs and your own clan kinsmen earn contribution and rise from Clansman to Patriarch/Matriarch.\n• **Weapons & Combat**: NPC combatants equip real weapons and obey [[guide_weapons|Weapon-Gated Techniques]] in both classic and grid battles.\n• **Families & Genetics**: Married world NPCs bear children using [[guide_genetics|inheritGenome]] who age, awaken at six, and carry forward bloodlines, destinies, and methods; rootless body-physique NPCs advance Body Realms."
     ],
     tips: [

@@ -210,6 +210,9 @@ export const TECHNIQUES = {
   bloodcult_sea: ["Boundless Blood Sea (血海无边)", 3, 0.45, 22, "Drown the world in a sea of blood that feeds your every wound. The heavens recoil."],
   pillpavilion_flame: ["Nine-Cauldron Spirit Fire", 3, 0.44, 22, "Open nine alchemical furnaces at once and loose their refining flames."],
   frostpalace_domain: ["Ten-Thousand Mile Frost", 3, 0.48, 20, "Draw down the stillness of the glacial moon, freezing every foe in reach."],
+  tidecourt_return: ["Tide Turns at Dusk", 3, 0.38, 20, "Turn a rolling wave into a current that saps a foe's strength."],
+  stonebell_echo: ["Echo of the Stone Bell", 3, 0.45, 22, "A resonant pulse breaks the guard of those nearby."],
+  stormspire_lamp: ["Thousand Lantern Storm", 3, 0.48, 24, "Bolts dance between the lamps above a battlefield."],
   starforge_descent: ["Astral Starfall Array", 3, 0.58, 28, "Anchor an array to distant stars and call their force through armor and wards."],
 };
 
@@ -257,6 +260,12 @@ export const SECTS = [
     "Its alchemists hold open lessons in the Cloud Marsh and guard the secret of nine spirit furnaces."],
   ["frostpalace", "Glacial Moon Palace (寒月宫)", "righteous", "Ice", 3, 2, 3, 0.44, 18,
     "Wardens of a spring beneath the Frost Peaks, whose disciples study the silence of the winter moon."],
+  ["tidecourt", "Returning Tide Court (回潮庭)", "neutral", "Water", 2, 1, 1, 0.32, 9,
+    "Marsh pilots who chart the currents of qi and shelter the ferries of the southern waterways."],
+  ["stonebell", "Stone Bell Monastery (石钟寺)", "righteous", "Earth", 3, 1, 2, 0.40, 16,
+    "At each dawn the mountain answers their great bell. The monks train breath and body together."],
+  ["stormspire", "Storm Lantern Spire (雷灯塔)", "neutral", "Lightning", 3, 1, 2, 0.46, 14,
+    "Keepers of the beacon fires on the waste roads. They bind the summer lightning in jade lamps."],
   ["starforge", "Starfall Observatory (摘星楼)", "neutral", "Void", 4, 2, 4, 0.56, 23,
     "Star-readers track the rifts over Starfall and bind the force of falling stars into formations."],
 ];
@@ -293,6 +302,9 @@ export const SECT_ARTS = {
   bloodcult:   [["blood_refine", 0, 45], ["spirit_bind", 1, 120], ["soul_reap", 2, 260], ["samsara_palm", 3, 440], ["bloodcult_sea", 3, 480]],
   pillpavilion: [["nine_yang", 0, 60], ["vajra_body", 1, 140], ["pillpavilion_flame", 3, 550]],
   frostpalace: [["frost_lotus", 0, 50], ["moon_mirror", 1, 130], ["spirit_bind", 2, 250], ["frostpalace_domain", 3, 590]],
+  tidecourt: [["tide_palm", 0, 50], ["moon_mirror", 1, 140], ["tidecourt_return", 3, 500]],
+  stonebell: [["mountain_seal", 0, 50], ["vajra_body", 1, 130], ["stonebell_echo", 3, 570]],
+  stormspire: [["thunder_step", 0, 60], ["spirit_bind", 1, 140], ["stormspire_lamp", 3, 610]],
   starforge: [["spirit_bind", 0, 60], ["thunder_step", 1, 155], ["great_void", 2, 320], ["starforge_descent", 4, 900]],
 };
 
@@ -2356,6 +2368,9 @@ export const CULTIVATION_METHODS = [
     perk: "Strict Fire; rebirth in flame.", blurb: "Burn your qi to ash each night and rise from it fuller each dawn." }),
   CM("yin_absolute", "Absolute Yin Frozen Heaven Canon", "太阴冰天经", 4, 2.25, ["Ice", "Water"], { sectKey: "frostpalace", strict: true, rootBonus: { iceroot: 0.22 },
     perk: "Strict Ice/Water.", blurb: "Freezes heaven and earth qi into still crystal you may drink at leisure." }),
+  CM("tide_moon", "Moon on the Returning Tide", "潮月诀", 4, 1.99, ["Water"], { sectKey: "tidecourt", blurb: "Match each breath to the ebb and surge of a moonlit estuary." }),
+  CM("bell_breath", "Stone Bell Resonance", "石钟共鸣", 4, 2.05, ["Earth", "Metal"], { sectKey: "stonebell", blurb: "Hold the deep note of the monastery bell within the bones." }),
+  CM("storm_wick", "Thunderwick Canon", "雷芯经", 4, 2.10, ["Lightning", "Fire"], { sectKey: "stormspire", blurb: "Draw lightning into a single unwavering point of light." }),
   CM("great_void_sutra", "Great Void Mirror Sutra", "太虚镜心经", 4, 2.20, ["Void"], { sectKey: "starforge", rootBonus: { voidroot: 0.22 },
     perk: "Void; the empty mirror.", blurb: "Polish the mind to an empty mirror; the Void pours into what is not there." }),
   CM("heavenly_tribulation", "Heavenly Tribulation Thunder Canon", "九霄神雷经", 4, 2.30, ["Lightning", "Thunder"], { strict: true, rootBonus: { thunderroot: 0.25 },
@@ -2395,6 +2410,9 @@ export const SECT_METHODS = {
   bloodcult:    { starter: "blood_sea",              scriptures: [["shadow_devour", 2, 380]] },
   pillpavilion: { starter: "ember_heart",            scriptures: [["pill_fire", 1, 130], ["vermilion_cauldron", 2, 380], ["phoenix_nirvana", 4, 1700]] },
   frostpalace:  { starter: "still_water",            scriptures: [["frost_moon", 1, 140], ["glacial_moon", 2, 400], ["yin_absolute", 4, 1700]] },
+  tidecourt:    { starter: "still_water",           scriptures: [["cloud_sea", 2, 330], ["tide_moon", 4, 1380]] },
+  stonebell:    { starter: "stone_root",            scriptures: [["nine_revolutions", 2, 360], ["bell_breath", 4, 1480]] },
+  stormspire:   { starter: "lotus_breath",          scriptures: [["star_river", 2, 390], ["storm_wick", 4, 1560]] },
   starforge:    { starter: "star_gazing",            scriptures: [["star_river", 2, 420], ["great_void_sutra", 4, 1600]] },
 };
 

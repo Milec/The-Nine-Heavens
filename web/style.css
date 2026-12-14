@@ -2924,3 +2924,31 @@ body::after {
   border-radius: 4px;
   color: var(--gold);
 }
+
+/* Continental atlas */
+.atlas-settings { margin: 10px 0 0; text-align: left; }
+.atlas-settings summary { color: var(--gold); padding: 9px 0; cursor: pointer; font-size: 14px; }
+.atlas-tools { display: flex; align-items: center; gap: 5px; margin: 8px 0; }
+.atlas-tools .txtfield, .atlas-tools .cr-select { min-width: 0; margin: 0; flex: 1; }
+.atlas-tools .cr-select { font-size: 14px; padding: 9px 5px; }
+.atlas-btn { font: 600 14px var(--font-body, Georgia), serif; border: 1px solid var(--line2); background: var(--panel2); color: var(--gold); padding: 8px 10px; border-radius: 4px; min-width: 34px; min-height: 36px; cursor: pointer; }
+.atlas-btn:active, .atlas-event:active { background: #493e2c; }
+.atlas-viewport { position: relative; height: clamp(240px, 39vh, 435px); overflow: auto; overscroll-behavior: contain; border: 1px solid #665436; border-radius: 5px 5px 0 0; background: radial-gradient(ellipse, #19334b, #0d1a2a 75%); scrollbar-width: thin; scrollbar-color: #88704b #121a2a; }
+.atlas-viewport > svg { display: block; max-width: none; margin: auto; }
+.atlas-tile { cursor: pointer; color: #f1dfb3; }
+.atlas-tile > polygon { stroke: #0e1a24; stroke-width: 1.4; }
+.atlas-tile > path { color: #c6d7d2; opacity: .58; stroke-width: 1.35; }
+.atlas-tile.wm-dim { opacity: .3; }
+.atlas-tile.wm-match polygon { stroke: var(--jade); }
+.atlas-tile:is(:hover,:focus,.chosen) polygon { stroke: #ffdc87; stroke-width: 3; }
+.atlas-tile text { text-anchor: middle; fill: #ffdd90; font-weight: 700; font-size: 17px; paint-order: stroke; stroke: #18160f; stroke-width: 2px; }
+.atlas-tile .atlas-mark { font-size: 13px; fill: #ffa18f; }
+.atlas-rivers { pointer-events: none; fill: none; stroke: #7bc8ef; stroke-width: 2; opacity: .72; }
+.atlas-route { stroke: #ffda81; stroke-width: 3; stroke-dasharray: 4 6; fill: none; pointer-events: none; }
+.atlas-veins .atlas-tile > :is(path,g,.atlas-symbol), .atlas-viewport svg:not(.atlas-veins) .vein-grade { display: none; }
+.atlas-preview { display:flex; gap: 8px; align-items:center; justify-content:space-between; border:1px solid #665436; border-top:0; padding:10px; background:linear-gradient(120deg,#272637,var(--panel)); }
+.atlas-info { display:grid; gap: 3px; color:var(--ink2); font-size:13px; flex:1; }
+.atlas-info strong { color:var(--gold); font-size:16px; }
+.atlas-legend { font-size:13px; line-height:1.5; margin: 7px 0 10px; color:var(--ink2); }
+.atlas-event { width:100%; display:grid; text-align:left; gap:5px; margin-top:8px; padding:12px; color:var(--ink); background:var(--panel); border:1px solid var(--line2); border-left:2px solid var(--gold2); line-height:1.4; cursor:pointer; }
+.atlas-event small { color:var(--gold); font-size:12px; }

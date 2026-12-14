@@ -1,5 +1,5 @@
 /* The Nine Heavens -- service worker for offline, installable play. */
-const CACHE = "nineheavens-v112";
+const CACHE = "nineheavens-v115";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,9 @@ const ASSETS = [
   "./assets.js",
   "./icons.js",
   "./world.js",
+  "./continent.js",
+  "./lineage.js",
+  "./atlas-ui.js",
   "./engine.js",
   "./data.js",
   "./events.js",

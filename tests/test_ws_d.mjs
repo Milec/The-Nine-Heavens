@@ -56,7 +56,7 @@ test("retirement: the abdicating father is Grand Retired Sovereign everywhere; t
   assert(E.resolveTitle(c, c) === "Imperial Sovereign" && E.clanPatriarch(c).isPlayer, "the player is Sovereign and head of the house");
   assert(livingSovereigns(c).length === 0 && E.getSittingSovereign(c).isPlayer, "no NPC still holds rank 7");
   const heir = holder(c, "heir");
-  assert(heir && heir.kin === "Sister" && heirIsValid(c), "the heir is the player's sibling, not a court official");
+  assert(heir && ["Sister","Brother"].includes(heir.kin) && heir.parentNids.includes(father.nid) && heirIsValid(c), "the heir is the player's sibling, not a court official");
   assert(!["chancellor", "marshal", "preceptor", "censor"].some(o => holder(c, o) === heir), "the heir holds no ministry");
 });
 
@@ -86,12 +86,9 @@ test("death (NPC sovereign): a child of the blood succeeds, never an official; t
   const empire = E.ensureEmpire(c, rng);
   const ruler = E.getSittingSovereign(c).person;
   const world = c.world;
-  const queen = E.uniquePeople(world.npcs).find(n => n.alive && n !== ruler && !n.courtOffice && n.sex === "female" && !n.sectKey && (n.age || 0) > 20);
-  queen.bonds = [...(queen.bonds || []), { nid: ruler.nid, kind: "spouse" }];
-  ruler.bonds = [...(ruler.bonds || []), { nid: queen.nid, kind: "spouse" }];
-  const prince = { nid: world._nid++, name: "Wei Changle", sex: "male", alive: true, age: 18, realm: 2, role: "heir", parentNids: [ruler.nid, queen.nid], imperialBlood: true, nobilityRank: 0 };
-  E.setNpcSurname(prince, world.imperialSurname);
-  world.npcs.push(prince);
+  const queen = E.npcByNid(c, ruler.bonds.find(b=>b.kind==="spouse").nid);
+  const prince = world.npcs.find(n=>n.parentNids?.includes(ruler.nid) && n.parentNids.includes(queen.nid));
+  assert(prince && queen && queen.bonds.some(b=>b.kind==="spouse" && b.nid===ruler.nid), "the imperial family is already related at world creation");
   E.ensureEmpire(c, rng);
   assert(E.resolveTitle(c, queen) === "Empress Consort", "a world spouse bond seats the NPC Sovereign's consort");
   assert(holder(c, "heir") === prince && heirIsValid(c), "the Sovereign's son is Imperial Heir");
@@ -108,6 +105,7 @@ test("no descendants: the heir seat stays vacant and a crisis founds a new dynas
   const c = L.bornCharacter(rng, "Qian Lu", "female", { backgroundKey: "scholar" });
   E.ensureEmpire(c, rng);
   const ruler = E.getSittingSovereign(c).person;
+  for (const n of c.world.npcs) if (n.parentNids?.includes(ruler.nid)) n.alive=false;
   for (const n of c.world.npcs) if (n !== ruler && (n.imperialBlood || n.geno?.imperialBlood)) { n.imperialBlood = false; if (n.geno) n.geno.imperialBlood = false; }
   E.ensureEmpire(c, rng);
   assert(c.world.empire.offices.heir === null && E.imperialHeirCandidates(c).length === 0, "with no one of the house, the Heir seat is vacant");

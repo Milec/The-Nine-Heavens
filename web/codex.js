@@ -375,10 +375,10 @@ for (const [key, display, blurb, rep, stones, items, weight] of D.BACKGROUNDS) {
   const syns = synergiesWith(`bg:${key}`);
   const body = [blurb,
     `Drawn in ${((weight / BG_TOTAL) * 100).toFixed(1)}% of births. Starts with ${num(stones)} spirit stones, ${rep >= 0 ? "+" : ""}${rep} Fame${items.length ? ` and ${items.join(", ")}` : ""}.`];
-  if (prof.originSummary) body.push(`**Origin profile:** ${prof.originSummary}${prof.biome ? ` Born in the ${L(`region:${prof.biome}`, REGION_NAME[prof.biome] || prof.biome)}.` : ""}`);
+  if (prof.originSummary) body.push(`**Origin profile:** ${prof.originSummary}${prof.biome && !["noble","royal","imperial_heir","fallen","martial","nomad","corsair"].includes(key) ? ` Born in the ${L(`region:${prof.biome}`, REGION_NAME[prof.biome] || prof.biome)}.` : ""}`);
   body.push(sm ? `Inherits the starter ${L("guide_methods", "Cultivation Method")} ${L(`method:${sm.key}`, sm.name)}${D.BACKGROUND_STARTER_ADAPTS.includes(key) ? " (refined to suit the child's root)" : ""}.`
     : `Knows no breathing method at birth — a ${L("guide_methods", "Cultivation Method")} must be found, bought or taught before qi will gather.`);
-  if (clan) body.push(`Born into an ancestral ${L("guide_clans", "clan")} (standing ${clan.standing}, hall tier ${clan.hallTier}) as ${heir ? `**${D.CROWN_HEIR_STANDING.name}** (${D.CROWN_HEIR_STANDING.cn}) of the house your Sovereign father heads as ${L("clanrank:4", D.CLAN_RANKS[4].name)}, with ${clanRankLink} privileges` : clanRankLink}${clanRank ? " once of age" : ""}.`);
+  if (clan) body.push(`Born into an ancestral ${L("guide_clans", "clan")} as ${heir ? `**${D.CROWN_HEIR_STANDING.name}** (${D.CROWN_HEIR_STANDING.cn}) of the house your Sovereign father heads as ${L("clanrank:4", D.CLAN_RANKS[4].name)}, with ${clanRankLink} privileges` : clanRankLink}${clanRank ? " once of age" : ""}.`);
   if (heir) body.push(`Holds the rank of ${peerLink} at birth with **Imperial Blood** and awakened ${L("bloodline:azure_dragon", "Azure Dragon Blood")}. The dynasty grants the ${L(`method:${D.IMPERIAL_METHOD_KEY}`, "Imperial Dragon Sovereign Canon")} at birth, ready to circulate at ${L("realm:2", D.REALMS[2][0])}. Court access opens at age ${D.COURT_MIN_AGE}.`);
   else if (key === "royal") body.push(`Carries **Imperial Blood** and enters the court as ${peerLink} — the ${L(`method:${D.IMPERIAL_METHOD_KEY}`, "Imperial Dragon Canon")} resonates with it (${L("guide_nobility", "Nobility")}).`);
   else if (key === "noble") body.push(`Enters the peerage as ${peerLink} (${L("guide_nobility", "Nobility")}).`);
@@ -509,8 +509,8 @@ for (const [key, [display, tier, qiB, atkB, blurb]] of Object.entries(D.TECHNIQU
 }
 for (const [key, name, cn, tier, speed, blurb] of D.MOVEMENT_ARTS) {
   add({ id: `move:${key}`, title: name, cn, category: "combat", summary: blurb,
-    body: [blurb, `A tier-${tier} light-body art (轻功). Fully practised it adds up to ${speed} extra road-stage${speed === 1 ? "" : "s"} per travel deed across the ${L("guide_world", "realm")}. Bought at the market and drilled with Pursuit deeds (${L("guide_deeds", "Deeds")}).`],
-    facts: [["Tier", tier], ["Max speed", `+${speed} stages/deed`]], related: ["guide_techniques", "guide_world"], tags: ["movement", "footwork", "travel"], order: tier });
+    body: [blurb, `A tier-${tier} light-body art (轻功). Fully practised it adds up to ${speed} extra step${speed === 1 ? "" : "s"} per travel deed across the ${L("guide_world", "realm")}. Bought at the market and drilled with Pursuit deeds (${L("guide_deeds", "Deeds")}).`],
+    facts: [["Tier", tier], ["Max speed", `+${speed} steps/deed`]], related: ["guide_techniques", "guide_world"], tags: ["movement", "footwork", "travel"], order: tier });
 }
 
 /* ============================ 6. artifacts ================================ */
@@ -947,7 +947,10 @@ export function codexPlayerBadges(id, c) {
       case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
       case "pill": if (D.PILL_BY_KEY[key]) out.push(b("Market · " + E.pricePill(c, key) + " stones")); break;
       case "guide":
-        if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
+        if (key === "guide_world" && c.world?.atlas) {
+          const a = c.world.atlas;
+          out.push(b(c.world.locations.length + " hexes"), b("Seed " + a.seed), b("Year " + (a.years + (c.world.year || 0))));
+        } else if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
           out.push(b(D.DYNASTIC_TRAIT.name + " · −80% risk", "good"));
         } else if (key === "guide_martial") {
           const s = E.martialStats(c);

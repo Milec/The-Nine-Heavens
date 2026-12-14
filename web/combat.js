@@ -66,6 +66,9 @@ export const SKILLS = {
   bloodcult_sea: { id: "blood_sea", tech: "bloodcult_sea", name: "Boundless Blood Sea", qi: 30, dmg: 0.66, element: "Dark", lifesteal: 0.6, karma: -2, desc: "A tide of blood that drowns the foe and heals you deeply. It stains the soul." },
   pillpavilion_flame: { id: "pillpavilion_flame", tech: "pillpavilion_flame", name: "Nine-Cauldron Spirit Fire", qi: 29, dmg: 0.62, element: "Fire", range: 4, shape: "blast", radius: 1, target: { type: "burn", turns: 3, value: 0.06 }, desc: "Refining flames engulf an area and burn for 3 turns." },
   frostpalace_domain: { id: "frostpalace_domain", tech: "frostpalace_domain", name: "Ten-Thousand Mile Frost", qi: 34, dmg: 0.55, element: "Ice", range: 3, shape: "blast", radius: 2, target: { type: "stun", turns: 1, value: 0 }, desc: "Flash-freeze a wide area, stunning enemies for one turn." },
+  tidecourt_return: { id: "tidecourt_return", tech: "tidecourt_return", name: "Tide Turns at Dusk", qi: 28, dmg: 0.64, element: "Water", range: 4, shape: "blast", radius: 1, target: { type: "weaken", turns: 2, value: 0.25 }, desc: "The ebbing tide weakens foes for two turns." },
+  stonebell_echo: { id: "stonebell_echo", tech: "stonebell_echo", name: "Echo of the Stone Bell", qi: 32, dmg: 0.74, element: "Earth", range: 3, shape: "blast", radius: 1, pierce: 0.4, desc: "The bell's echo pierces 40% of defense." },
+  stormspire_lamp: { id: "stormspire_lamp", tech: "stormspire_lamp", name: "Thousand Lantern Storm", qi: 34, dmg: 0.36, hits: 2, element: "Lightning", range: 4, shape: "blast", radius: 2, desc: "A storm of light strikes twice." },
   starforge_descent: { id: "starforge_descent", tech: "starforge_descent", name: "Astral Starfall Array", qi: 38, dmg: 0.88, element: "Void", range: 5, shape: "blast", radius: 2, pierce: 0.45, desc: "Bring down distant stars in a blast that pierces 45% of defense." },
 };
 const SKILL_BY_TECH = {};
