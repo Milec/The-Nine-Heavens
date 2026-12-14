@@ -781,12 +781,6 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
     waterSet.add(edgeKey(isle.port, isle.tiles[0]));
     return { id: "sl" + i, island: isle.id, civ: isle.civ, from: isle.port, to: isle.tiles[0], path: [isle.port, isle.tiles[0]] };
   });
-  const asEdges = set => [...set].map(k => k.split(",").map(Number)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
-  const roads = asEdges(roadSet), waterways = asEdges(waterSet);
-  for (const l of land) { l.roadLinks = []; l.waterwayLinks = []; }
-  for (const [x, y] of roads) { land[x].roadLinks.push(y); land[y].roadLinks.push(x); }
-  for (const [x, y] of waterways) { land[x].waterwayLinks.push(y); land[y].waterwayLinks.push(x); }
-  for (const l of land) { l.roadLinks.sort((x, y) => x - y); l.waterwayLinks.sort((x, y) => x - y); }
   const tradeRoutes = [];
   for (const prov of provinces) {
     if (!prov.id || prov.seat == null) continue;
@@ -802,6 +796,19 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
     tradeRoutes.push({ id: "tr" + tradeRoutes.length, kind: "maritime", name: isle.name + " Sea Lane",
       from: capital.id, to: isle.tiles[0], civ: isle.civ, path: [...path, isle.tiles[0]] });
   }
+  // Every trade corridor must travel on published roads or waterways: caravan legs and the
+  // overland approach to a port are roads (unless already a waterway); the crossing is a sea lane.
+  for (const r of tradeRoutes)
+    for (let k = 1; k < r.path.length; k++) {
+      const key = edgeKey(r.path[k - 1], r.path[k]);
+      if (!waterSet.has(key)) roadSet.add(key);
+    }
+  const asEdges = set => [...set].map(k => k.split(",").map(Number)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const roads = asEdges(roadSet), waterways = asEdges(waterSet);
+  for (const l of land) { l.roadLinks = []; l.waterwayLinks = []; }
+  for (const [x, y] of roads) { land[x].roadLinks.push(y); land[y].roadLinks.push(x); }
+  for (const [x, y] of waterways) { land[x].waterwayLinks.push(y); land[y].waterwayLinks.push(x); }
+  for (const l of land) { l.roadLinks.sort((x, y) => x - y); l.waterwayLinks.sort((x, y) => x - y); }
   for (const r of tradeRoutes) for (const id of r.path) land[id].tradeRoutes = [...(land[id].tradeRoutes || []), r.id];
 
   /* ---- Population and development ---- */
