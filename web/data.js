@@ -107,7 +107,7 @@ export const PHYSIQUES = [
   ["gale", "Gale-Spirit Body (罡风之体)", "Quicksilver flesh, light as wind and twice as hard to pin.", 1.1, 1.2, 1.2, 1, 12],
   ["swordheart", "Sword-Heart Body (剑心通明体)", "A body and mind honed for the blade; killing intent comes as easily as breath.", 1.2, 1.2, 1.4, 1, 11],
   ["titan", "Earth-Titan Body (后土巨灵体)", "Flesh like living mountain-rock — slow to gather qi, but all but unbreakable.", 1.9, 0.9, 1.0, 0, 9],
-  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "A true dragon’s constitution naturally attuned to every element.", 1.7, 1.6, 1.3, 3, 3],
+  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "The jade sovereign of dragons draws all elements into its scales. A Heavenly Jade Root quickens its renewal.", 1.7, 1.6, 1.3, 3, 2],
   ["dragon", "True Dragon Body (真龙之躯)", "The blood of dragons runs in you — overwhelming in body and qi alike.", 1.7, 1.5, 1.2, 3, 4],
   ["immortal", "Undying Golden Body (不灭金身)", "Legends say such flesh cannot truly die while a single drop of blood remains.", 2.2, 1.3, 1.2, 5, 2],
 ];
@@ -186,6 +186,8 @@ export const TECHNIQUES = {
   nine_yang: ["Nine-Yang Profound Art", 2, 0.30, 12, "A blazing yang scripture that pairs perfectly with a yang body."],
   moon_mirror: ["Moon-Mirror Heart Sutra", 2, 0.28, 8, "Stills the mind to a silver pool, sharpening the soul."],
   great_void: ["Great Void Immortal Canon", 3, 0.55, 22, "A near-mythical immortal canon said to lead all the way to ascension."],
+  vajra_fist: ["Vajra Fist", 1, 0, 10, "A close strike that breaks through guard. Requires gauntlets."],
+  heaven_palm: ["Heaven-Engulfing Palm", 3, 0, 20, "A sweeping physical blow that sunders armour. Requires gauntlets."],
   sword_rain: ["Myriad Sword Rain Art", 2, 0.20, 14, "A storm of flying swords that strikes again and again."],
   mirror_parry: ["Mirror-Light Body Art", 2, 0.18, 8, "A defensive art that turns a foe's own force back upon them."],
   spirit_bind: ["Spirit-Binding Seal", 2, 0.16, 6, "Soul-script that shackles an enemy's qi and will."],
@@ -332,13 +334,14 @@ export function relationshipLabel(a) {
   return "Inseparable";
 }
 
-/* Kin unions (近亲联姻). Noble and imperial houses may keep the blood within the
- * family, as great dynasties have: siblings and collateral kin, never a parent,
- * child or any lineal ancestor or descendant. Commoners may not. A child of such a
- * union concentrates the house's bloodline — and risks the cost of it. */
-export const KIN_UNION_KIN = /^(Brother|Sister|Half-(Brother|Sister)|Cousin|Uncle|Aunt|Niece|Nephew|Relative)$/;
+// Blood relationships are independent of public offices and marital status.
+export const KIN_UNION_KIN = /^(?:(?:Great[- ]?)*(?:Grand)?(?:Mother|Father|Parent|Son|Daughter|Child|Uncle|Aunt|Nephew|Niece)|(?:Half[- ])?(?:Brother|Sister|Sibling)|(?:Honoured )?Ancestor|Descendant|Cousin|Relative)$/i;
+export const CLOSE_KIN = /^(?:Mother|Father|Parent|Son|Daughter|Child|(?:Half[- ])?(?:Brother|Sister|Sibling))$/i;
+export const DYNASTIC_TRAIT = { name: "Dragon Vein Concord", protection: 0.80 };
+export const NPC_FAMILY = { birth: 0.12, heirlessBirth: 0.36, birthInterval: 4, extraMatch: 0.30 };
+export const HOUSE_MATCH_CHANCE = { imperial: 0.45, noble: 0.15 };
 export const KIN_UNION_BACKGROUNDS = ["noble", "royal", "imperial_heir"];
-export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // siblings · collateral · per inbred parent
+export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // first degree · extended · per affected parent
 export const KIN_UNION_DEFECT_MULT = 0.8;   // constitution & soul of a child who bears the cost
 export const KIN_UNION_PURITY_KEEP = 0.9;   // share of bloodline purity an heir keeps (an outside match keeps 0.6)
 export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Friend", companion:"Dao Companion", enemy:"Enemy", mentor:"Mentor", sworn:"Sworn Sibling" };
@@ -394,6 +397,8 @@ export const ARTIFACTS = [
   ["iron_sword",      "Chipped Iron Sword",        "weapon", "Mortal",   { atk: 0.06, crit: 0.02 },                     "A mortal-forged blade, barely a cut above a farmer's tool."],
   ["bronze_saber",    "Bronze Ringed Saber",       "weapon", "Mortal",   { atk: 0.07 },                                 "A heavy ring-pommel saber; ungainly, but it bites."],
   ["green_spear",     "Greenwood Spirit Spear",    "weapon", "Spirit",   { atk: 0.15, crit: 0.03 },                     "A spear grown from a thousand-year spirit-bamboo; light, swift and keen."],
+  ["jade_gauntlets", "Jade Thread Gauntlets", "weapon", "Spirit", { atk: 0.16, hp: 0.06 }, "Jade threads draw tight with each clenched fist."],
+  ["vajra_gauntlets", "Vajra Gauntlets", "weapon", "Heaven", { atk: 0.52, hp: 0.12 }, "The pressure of a mountain held in the palm."],
   ["azure_sword",     "Azure Flying Sword",        "weapon", "Spirit",   { atk: 0.16, qi: 0.02, crit: 0.04 },           "A true flying sword that hums and circles at its master's will."],
   ["python_whip",     "Coiling Python Whip",       "weapon", "Spirit",   { atk: 0.14, dodge: 0.04 },                    "A barbed spirit-whip that lashes and recoils, hard to corner against."],
   ["moonfrost_sabre", "Moon-Frost Sabre",          "weapon", "Earth",    { atk: 0.30, crit: 0.06 },                     "A curved sabre wreathed in cold light that bites deeper with every draw."],
@@ -491,7 +496,7 @@ export const ARTIFACT_BY_KEY = Object.fromEntries(ARTIFACTS.map(a => [a[0], a]))
 // one attunement (Five-Thunder → Lightning, Vermilion Blood Path → Dark, …).
 export const ARTIFACT_ELEMENT = {
   // weapons
-  green_spear: "Wood", azure_sword: "Metal", python_whip: "Wood", moonfrost_sabre: "Ice",
+  jade_gauntlets: "Earth", vajra_gauntlets: "Metal", green_spear: "Wood", azure_sword: "Metal", python_whip: "Wood", moonfrost_sabre: "Ice",
   vermilion_blade: "Dark", thunder_halberd: "Lightning", seven_star_sword: "Metal",
   heaven_cleaver: "Metal", dragonbone_spear: "Earth", glacial_sword: "Ice", thunderbolt_spear: "Lightning",
   taibai_sword: "Metal", mountain_axe: "Earth", blood_scythe: "Dark",
@@ -584,6 +589,7 @@ export const TALISMAN_ORDER = ["flame", "frost", "thunder", "sword", "shield", "
 
 // [key, name, powerBonus, breakthroughBonus, blurb]
 export const DAOS = [
+  ["body", "Dao of the Body (肉身道)", 0.25, 0, "Flesh is the foundation of the Way. Great power, but no aid in a qi breakthrough."],
   ["sword", "Dao of the Sword (剑道)", 0.18, 0.03, "All things may be cut; your every strike sharpens toward the one true edge."],
   ["flame", "Dao of Flame (火道)", 0.16, 0.03, "The burning law of transformation and ruin."],
   ["space", "Dao of Space (空间)", 0.14, 0.05, "Fold distance; step a thousand li, and let blows find only afterimages."],
@@ -620,6 +626,7 @@ export const daoTierName = lvl => DAO_TIERS[daoTierClamp(lvl)][0];
  * Consummation (tier 4). The label shows on a Dao's card; the numbers live in
  * one place, engine.daoBattleMods, so combat just reads the aggregate. */
 export const DAO_MANIFEST = {
+  body: "Tempered sinews grant extra battle health and armour penetration.",
   sword:     "Sword-heart increases critical chance and critical damage.",
   flame:     "Burning law can ignite foes on a landed attack and deals more damage to burning foes.",
   thunder:   "Heaven's wrath increases critical chance and armour penetration. Landed attacks can sunder armour.",
@@ -812,7 +819,13 @@ const ATTR_TIER_NAMES = {
   charm:         ["Plain", "Modest", "Pleasing", "Comely", "Alluring", "Captivating", "Peerless", "Nation-Toppling"],
 };
 // `attr` is the character field key: comprehension|constitution|soul|luck|charm.
-export function attrTier(attr, v) {
+// For children, describe potential relative to their age. Mechanical cutoffs stay absolute.
+export function attrTier(attr, v, age = 18) {
+  if (age != null && age < 18) {
+    const relative = attrTierIndex(v / (0.35 + 0.65 * Math.max(0, age) / 18));
+    const label = ["Developing", "Steady", "Promising", "Gifted", "Exceptional", "Brilliant", "Prodigious", "Peerless"][relative];
+    return { idx: relative, name: label + " for age", of: ATTR_TIER_CUTS.length + 1 };
+  }
   const i = attrTierIndex(v);
   const names = ATTR_TIER_NAMES[attr] || ATTR_TIER_NAMES.comprehension;
   return { idx: i, name: names[i], of: ATTR_TIER_CUTS.length + 1 };
@@ -979,26 +992,28 @@ export function beastElement(species) {
  * the salvation of the rootless and the waste-rooted — and stacks atop qi
  * cultivation for those who would walk both roads. Driven by constitution and
  * physique, not your root. */
-// [name, cn, temperReq(cumulative), martialBase, hpFrac, lifespanBonus, mitig]
-// Note: martialBase is deliberately kept well below the comparable qi realm's
-// power — a body cultivator's strength is survivability, not raw offense. Even a
-// maxed God-Body (~5500) sits below Nascent Soul/Spirit-Severing qi power and far
-// under the true immortal realms; their edge is monstrous HP and damage-reduction.
+export const BODY_MANUALS = [
+  { name: "Iron Marrow Forms", realm: 1, cost: 400, bonus: 0.30 },
+  { name: "Jade Furnace Scripture", realm: 3, cost: 1800, bonus: 0.65 },
+  { name: "Ninefold Diamond Sutra", realm: 5, cost: 6000, bonus: 1.20 },
+];
+// [name, cn, cumulative tempering, martial base, HP bonus, lifespan, mitigation]
 export const BODY_REALMS = [
   ["Mortal Body",            "凡体",     0,     0,    0.00,    0, 0.00],
   ["Tempered Flesh",         "淬体境",   50,    5,    0.10,   30, 0.02],
   ["Iron Body",              "铁皮境",   180,   30,   0.22,   80, 0.05],
   ["Steel Bone",             "钢骨境",   500,   120,  0.36,  200, 0.08],
   ["Silver Marrow",          "银髓境",   1300,  400,  0.50,  500, 0.11],
-  ["Golden Body",            "金身境",   3200,  1100, 0.68, 1300, 0.14],
-  ["Diamond Sun-Body",       "琉璃金身", 8000,  2600, 0.90, 3500, 0.18],
-  ["Indestructible God-Body","不灭神体", 20000, 5500, 1.20, 9000, 0.24],
+  ["Golden Body",            "金身境",   3200,  1700, 0.68, 1300, 0.14],
+  ["Diamond Sun-Body",       "琉璃金身", 8000,  5200, 0.90, 3500, 0.18],
+  ["Indestructible God-Body","不灭神体", 20000, 12500, 1.20, 9000, 0.24],
+  ["Immortal Sovereign Flesh","仙皇圣躯", 40000, 28000, 1.60, 18000, 0.30],
 ];
 export const bodyRealmAt = i => BODY_REALMS[Math.max(0, Math.min(BODY_REALMS.length - 1, i || 0))];
 export const bodyRealmName = i => bodyRealmAt(i)[0];
 // Your physique is your destiny on the body axis: it caps how far you may temper.
-// Only the Undying Golden, Earth-Titan and True Dragon physiques can reach God-Body.
-export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7, jade_dragon: 7 };
+// Mythic frames can reach Sovereign Flesh naturally. Others can reforge their limits.
+export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 8, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7, jade_dragon: 8 };
 
 /* Ongoing physique (体质) effects, beyond the birth-stat multipliers. These bite
  * throughout life — cultivation speed, breakthroughs, Dao insight, and combat. */
@@ -1014,9 +1029,9 @@ export const PHYSIQUE_EFFECTS = {
   gale:     { dodge: 0.16, qiPool: 0.20, element: "Wind", desc: "Gale-Spirit body: +16% dodge, +20% combat qi, innate Wind." },
   swordheart: { dodge: 0.06, crit: 0.10, dao: 0.20, element: "Metal", desc: "Sword-Heart body: +10% crit, +6% dodge, faster Dao insight, innate Metal." },
   titan:    { mitig: 0.20, hp: 0.55, element: "Earth", desc: "Earth-Titan body: heavy damage-reduction, +55% battle stamina, innate Earth." },
-  jade_dragon: { ...dragonPhysique, elements: ALL_ELEMENTS, desc: "True Dragon vitality and mitigation, with innate attunement to every element." },
-  dragon:   { ...dragonPhysique, element: "Water", desc: "True Dragon body: +12% cultivation, strong mitigation, +30% battle stamina, innate Water." },
-  immortal: { mitig: 0.18, hp: 0.50, deathSave: 0.25, desc: "Undying Golden Body: heavy damage-reduction, +50% battle stamina, and a chance to cheat death." },
+  jade_dragon: { ...dragonPhysique, temperSpeed: 0.40, elements: ALL_ELEMENTS, desc: "All elements temper the Jade Dragon’s scales (+40% tempering speed)." },
+  dragon:   { ...dragonPhysique, temperSpeed: 0.15, element: "Water", desc: "True Dragon body: +15% tempering speed, +12% cultivation, strong mitigation, +30% battle stamina, innate Water." },
+  immortal: { temperSpeed: 0.25, mitig: 0.18, hp: 0.50, deathSave: 0.25, desc: "Undying Golden Body: +25% tempering speed, heavy damage-reduction, +50% battle stamina, and a chance to cheat death." },
 };
 export const physEffect = c => PHYSIQUE_EFFECTS[c.physiqueKey] || PHYSIQUE_EFFECTS.ordinary;
 export function physiqueElements(c) {
@@ -1300,6 +1315,7 @@ export const TRIBULATION_STANCE_BY_KEY = Object.fromEntries(TRIBULATION_STANCES.
 
 // 18. Dao Domains for Tactical Grid Combat (道域 — Nascent Soul+ & Dao Tier 3+, 1-to-1 with D.DAOS)
 export const DAO_DOMAINS = {
+  body: { key: "body", name: "Vajra Body Domain", cn: "金刚法域", element: "Earth", duration: 3, qiCost: 32, desc: "Each round, recover 5% of your maximum health and harden a shield up to 8% of it." },
   sword:     { key: "sword",     name: "Myriad-Sword Domain",  cn: "万剑道域", element: "Metal",     duration: 3, qiCost: 32, desc: "Razor sword-qi fills the field (+22% ally atk, piercing follow-ups each round)." },
   flame:     { key: "flame",     name: "Scorching Heaven Domain", cn: "焚天道域", element: "Fire",   duration: 3, qiCost: 32, desc: "Sea of immortal fire sears every foe on the grid each turn." },
   space:     { key: "space",     name: "Folded Space Domain",  cn: "缩地虚空域", element: "Void",    duration: 3, qiCost: 30, desc: "Folds distance — slows enemies (−1 move) while weaving spatial wards (+10% shield) around allies." },
@@ -1323,6 +1339,28 @@ export const STELE_BY_KEY = Object.fromEntries(ANCIENT_STELES.map(s => [s.key, s
 
 // 20. Active Epithet Boons (称号加持 — makes earned epithets mechanically meaningful!)
 export const EPITHET_BOONS = {
+  lone_blade: { atk: 0.04, desc: "+4% combat power." },
+  sword_imm: { atk: 0.08, crit: 0.02, desc: "+8% combat power and +2% critical chance." },
+  sword_fiend: { atk: 0.06, crit: 0.04, desc: "+6% combat power and +4% critical chance." },
+  gold_edict: { marketDisc: 0.05, cult: 0.02, desc: "−5% market prices and +2% cultivation." },
+  flame_lord: { atk: 0.07, desc: "+7% combat power." },
+  tide_sov: { cult: 0.05, mitig: 0.02, desc: "+5% cultivation and +2% mitigation." },
+  frostsoul: { mitig: 0.05, desc: "+5% mitigation." },
+  verdant: { alchemy: 0.08, toxMult: 0.9, desc: "+8% alchemy and −10% toxicity." },
+  mountain: { mitig: 0.06, desc: "+6% mitigation." },
+  thunderscourge: { crit: 0.06, tribSoften: 0.04, desc: "+6% critical chance and −4% tribulation fury." },
+  grand_sov: { marketDisc: 0.08, atk: 0.05, desc: "−8% market prices and +5% combat power." },
+  merciful: { tribSoften: 0.06, desc: "−6% tribulation fury." },
+  rising_star: { cult: 0.04, desc: "+4% cultivation." },
+  void_walker: { crit: 0.04, mitig: 0.03, desc: "+4% critical chance and +3% mitigation." },
+  hourkeeper: { cult: 0.10, desc: "+10% cultivation." },
+  dreamweaver: { cult: 0.06, crit: 0.03, desc: "+6% cultivation and +3% critical chance." },
+  karma_arbiter: { tribSoften: 0.12, desc: "−12% tribulation fury." },
+  evergreen: { cult: 0.05, toxMult: 0.8, desc: "+5% cultivation and −20% toxicity." },
+  all_devourer: { atk: 0.09, desc: "+9% combat power." },
+  bloodhand: { crit: 0.05, desc: "+5% critical chance." },
+  infamous: { atk: 0.06, desc: "+6% combat power." },
+  old_monster: { cult: 0.04, mitig: 0.05, desc: "+4% cultivation and +5% mitigation." },
   pill_adept:      { toxMult: 0.85, desc: "−15% pill toxicity from pills." },
   pill_sage:       { toxMult: 0.70, alchemy: 0.06, desc: "−30% pill toxicity & +6% alchemy precision." },
   beastmaster:     { beastPower: 0.12, desc: "+12% spirit beast battle power." },
@@ -1816,7 +1854,7 @@ export const BACKGROUND_PROFILES = {
   imperial_heir: {
     biome: "azuredomain", locTypes: ["city"], karma: 12, daoHeart: 8,
     skills: { weaponIntent: 8, weaponStyle: "sword" },
-    resources: { breakthroughPills: 2, pills: 3, healingPills: 2, herbs: 12, artifact: "azure_sword", movementArt: "cloudstep", technique: "azure_cloud" },
+    resources: { breakthroughPills: 2, pills: 3, healingPills: 2, herbs: 12, artifact: "azure_sword", movementArt: "cloudstride", technique: "azure_cloud" },
     passive: { clanStandBonus: 0.25, fameBonus: 0.22, bloodlineTemperBonus: 0.20, socialBonus: 0.12, cultBonus: 0.06 },
     destinyBias: ["noble", "clan", "celestial"],
     originSummary: "Crown Heir of the Sovereign Dynasty Clan, raised in the Immortal Dynasty Citadel. Inherits awakened Azure Dragon Blood and the dynasty's sovereign canon.",
@@ -1922,8 +1960,8 @@ export const BIRTH_SYNERGIES = [
   {
     key: "jade_dragon_foundation", name: "Jade Dragon Foundation", cn: "玉龙道基",
     test: c => c.root?.key === "heavenly_jade" && c.physiqueKey === "jade_dragon",
-    effects: { cultBonus: 0.08, bodyTemperBonus: 0.12, breakBonus: 0.04 },
-    desc: "Jade root and dragon flesh strengthen each other: +8% cultivation, +12% body tempering, and +4 percentage points to breakthrough odds.",
+    effects: { cultBonus: 0.08, bodyTemperBonus: 0.30, breakBonus: 0.04 },
+    desc: "Jade root and dragon flesh strengthen each other: +8% cultivation, +30% body tempering, and +4 percentage points to breakthrough odds.",
   },
   {
     key: "body_sovereign", name: "Heaven-Defying Body Sovereign", cn: "逆天体尊",
@@ -2061,7 +2099,7 @@ export const NOBILITY_RANKS = [
   { rank: 3, key: "earl",      name: "Earl",               cn: "伯爵", favorCost: 60,  minRealm: 3, minAge: 16, stipend: 85,  dragonQi: 0.06, blurb: "Holds a county and may raise levies in the Emperor's name." },
   { rank: 4, key: "marquis",   name: "Marquis",            cn: "侯爵", favorCost: 75,  minRealm: 4, minAge: 18, stipend: 120, dragonQi: 0.08, blurb: "A border-lord whose seal can command garrisons." },
   { rank: 5, key: "duke",      name: "Duke",               cn: "公爵", favorCost: 90,  minRealm: 5, minAge: 18, stipend: 170, dragonQi: 0.11, blurb: "A pillar of the dynasty — the realm's Dragon Qi courses through your fief." },
-  { rank: 6, key: "prince",    name: "Prince-Regent",      cn: "摄政王", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Second only to the Dragon Throne; whispers of succession follow you." },
+  { rank: 6, key: "grand_duke", name: "Grand Duke",        cn: "大公", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Grand Duke or Grand Duchess, the highest peerage. Succession belongs to the reigning dynasty." },
   { rank: 7, key: "sovereign", name: "Imperial Sovereign", cn: "天子", favorCost: 0,   minRealm: 6, minAge: 20, stipend: 320, dragonQi: 0.18, blurb: "Seated on the Dragon Throne, the dynasty's Dragon Qi is yours to command." },
 ];
 export const NOBILITY_BY_RANK = Object.fromEntries(NOBILITY_RANKS.map(r => [r.rank, r]));
@@ -2149,6 +2187,7 @@ export const MORTAL_OCCUPATION_BY_KEY = Object.fromEntries(MORTAL_OCCUPATIONS.ma
 // 5. Weapon-gated techniques. Every weapon belongs to a family; a sword art
 // cannot be wielded with a saber (or bare hands).
 export const WEAPON_TYPES = {
+  fist: { key: "fist", name: "Fist", cn: "拳" },
   sword:  { key: "sword",  name: "Sword",  cn: "剑" },
   saber:  { key: "saber",  name: "Saber",  cn: "刀" },
   spear:  { key: "spear",  name: "Spear",  cn: "枪" },
@@ -2157,6 +2196,7 @@ export const WEAPON_TYPES = {
   scythe: { key: "scythe", name: "Scythe", cn: "镰" },
 };
 export const ARTIFACT_WEAPON_TYPE = {
+  jade_gauntlets: "fist", vajra_gauntlets: "fist",
   iron_sword: "sword", azure_sword: "sword", seven_star_sword: "sword", heaven_cleaver: "sword",
   glacial_sword: "sword", taibai_sword: "sword",
   bronze_saber: "saber", moonfrost_sabre: "saber", vermilion_blade: "saber",
@@ -2184,6 +2224,7 @@ export function weaponTypeOf(key, meta = null) {
   return "sword";   // a forged blade of no stated form is cast as a straight sword
 }
 export const TECH_WEAPON_REQ = {
+  vajra_fist: "fist", heaven_palm: "fist",
   sword_rain: "sword", flowing_light: "sword", azure_formation: "sword", heavensword_myriad: "sword",
   heaven_slash: "saber", soul_reap: "scythe",
 };
@@ -2192,7 +2233,7 @@ export const techWeaponReq = techKey => (techKey && TECH_WEAPON_REQ[techKey]) ||
 // 6. Social actions by minimum age.
 export const SOCIAL_ACTION_AGE_MIN = {
   talk: 0,
-  guidance: 5, mguidance: 5,
+  guidance: 5, bodylesson: 5, mguidance: 5,
   spar: 6, seekteaching: 6, askdisciple: 6,
   gift: 8, askmaster: 8,
   askhelp: 10, harsh: 10, taunt: 10, insult: 10, reconcile: 10,

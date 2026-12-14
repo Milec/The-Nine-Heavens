@@ -114,6 +114,16 @@ const livingParent = c => c.relationships.find(n => n.alive && (n.kin === "Fathe
 const invitationRank = c => c.realm >= 3 ? 2 : c.realm >= 2 ? 1 : 0;
 const rankName = rank => D.SECT_RANKS[rank][0].split(" (")[0];
 // Standing (not eradicated) great sects — every random sect pick goes through this.
+const highBorn = c => ["noble", "royal", "imperial_heir"].includes(c.backgroundKey);
+const captorOf = (c, n) => n && (c.world?.npcs || []).find(foe =>
+  foe.alive && !rels(c).includes(foe) && !foe.married && foe.home === n.home &&
+  (!foe.sectKey || (foe.sectKey !== c.sectKey && !c.sectTreaties?.[foe.sectKey] && E.sectActive(c, foe.sectKey))) &&
+  (foe.demonic || foe.sectKey === "bloodcult") && foe.power > (n.power || E.npcPower(n)));
+const endangeredCompanion = c => rels(c).find(n => n.alive && isComp(n) &&
+  !n.resides && !n.married && n.home != null && n.home !== c.clan?.seatLoc && captorOf(c, n));
+const hunters = c => (c.world?.npcs || []).filter(n => n.alive && n.sectKey !== c.sectKey &&
+  D.SECT_BY_KEY[n.sectKey]?.[2] === "demonic" && n.sectRank >= 3 && n.sectRank < 5 && !rels(c).includes(n) &&
+  E.sectActive(c, n.sectKey) && !E.sectStanding(c, n.sectKey).broken && !c.sectTreaties?.[n.sectKey]);
 const liveSectKeys = c => (E.activeSectKeys ? E.activeSectKeys(c) : (D.SECTS || []).map(s => s[0])).filter(Boolean);
 const sectLive = (c, key) => !E.sectActive || E.sectActive(c, key);
 const scoutSect = c => {
@@ -406,18 +416,7 @@ const grantBrewSafe = (c, key) => {
   if (b.toxPurge) purgeToxSafe(c, b.toxPurge);
   return b;
 };
-const addBodyTemperSafe = (c, amt) => {
-  const n = Math.max(0, amt || 0);
-  if (!n) return;
-  c.temper = (c.temper || 0) + n;
-  const capIdx = E.bodyRealmCap ? (() => { try { return E.bodyRealmCap(c); } catch (_) { return 4; } })() : Math.min((D.BODY_REALMS?.length || 1) - 1, 4);
-  while ((c.bodyRealm || 0) < capIdx && D.BODY_REALMS?.[(c.bodyRealm || 0) + 1] && c.temper >= D.BODY_REALMS[(c.bodyRealm || 0) + 1][2]) {
-    c.bodyRealm = (c.bodyRealm || 0) + 1;
-    try { E.recomputeMaxHp?.(c); } catch (_) { /* bare state */ }
-    try { E.recomputeMaxAge?.(c); } catch (_) { /* bare state */ }
-  }
-  E.awakenTrueFiveRoot(c);
-};
+const addBodyTemperSafe = (c, amt) => E.advanceBodyTempering(c, Math.max(0, amt || 0));
 const setStanceSafe = (c, key) => {
   if (!D.TRIBULATION_STANCE_BY_KEY?.[key]) return;
   if (E.setTribulationStance) {
@@ -1500,7 +1499,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: "youth_chores", weight: 6, minAge: 6, maxAge: 15,
+    id: "youth_chores", cond: c => !highBorn(c), weight: 6, minAge: 6, maxAge: 15,
     text: () => "There is water to haul, gear to mend, and a long list of chores waiting for you.",
     choices: [
       { label: "Finish the chores", result: (c, rng, A) => { A.stones(rng.randint(1, 4)); c.constitution = Math.min(160, c.constitution + 1); A.kinAdjust("father", 3); A.kinAdjust("mother", 3); return "By sundown, your arms ache and the last task is done. Someone presses a few stones into your palm."; } },
@@ -1705,7 +1704,7 @@ export const EVENTS = [
   {
     id: "parent_pride", weight: 4, minAge: 8, maxAge: 50, awakened: true,
     cond: c => c.realm >= 2 && !!livingParent(c),
-    auto: (c, rng, A) => { A.happy(8); A.kinAdjust("father", 4); A.kinAdjust("mother", 4); return "You return home in fine robes, your cultivation plain to see. Your family weeps with pride; neighbours and old acquaintances gather in awe."; },
+    auto: (c, rng, A) => { A.happy(8); A.kinAdjust("father", 4); A.kinAdjust("mother", 4); if (highBorn(c) || c.nobility?.rank >= 1) return "Your family opens the ancestral hall to celebrate your progress. The elders add your latest achievement to the house records."; return "You return home in fine robes, your cultivation plain to see. Your family weeps with pride; neighbours and old acquaintances gather in awe."; },
   },
 
   /* ----------------------------- high realm ----------------------------- */
@@ -2137,11 +2136,11 @@ export const EVENTS = [
   },
   {
     id: "companion_peril", weight: 4, awakened: true,
-    cond: c => c.relationships.some(n => isComp(n) && n.alive),
-    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
+    cond: c => !!endangeredCompanion(c),
+    text: c => { const n = endangeredCompanion(c); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
     choices: [
-      { label: "Storm the enemy stronghold", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
-      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
+      { label: "Storm the enemy stronghold", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => { const n = endangeredCompanion(c); const foe = captorOf(c, n); if (!foe) return ["The captors have fled."]; const res = A.fight(["Captor " + foe.name, foe.power, (foe.realm + 1) * 7, "rogue"], foe); if (c.alive && !foe.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
+      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = endangeredCompanion(c); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
     ],
   },
   {
@@ -3326,10 +3325,10 @@ export const EVENTS = [
       { label: "Force the awakening through in one burning push", result: withEventRolls([
         eventRoll("Success", "Constitution", c => 0.35 + c.constitution / 250)
       ], (c, rng, A, roll) => {
-        if (roll()) { arcSet(c, "bloodline", 2, { path: "forced" }); c.temper = (c.temper || 0) + 60; cap(c, "constitution", 4); A.note("Forced the bloodline awakening."); return ["You drive the awakening through in a single screaming season, flesh and bone remaking in fire. You come out the far side monstrous and magnificent — and far stronger of body than you went in."]; }
+        if (roll()) { arcSet(c, "bloodline", 2, { path: "forced" }); addBodyTemperSafe(c, 60); cap(c, "constitution", 4); A.note("Forced the bloodline awakening."); return ["You drive the awakening through in a single screaming season, flesh and bone remaking in fire. You come out the far side monstrous and magnificent — and far stronger of body than you went in."]; }
         A.heal(-18); if (A.wound) A.wound(0.3); c.constitution = Math.max(1, c.constitution - 2); arcSet(c, "bloodline", 2, { path: "scarred" }); return ["You push too hard, too fast; the reforging cracks where it should have flowed, and you barely hold yourself together. The awakening continues — but it will not be the clean ascension it could have been."];
       }) },
-      { label: "Endure the reforging patiently, season by season", result: (c, rng, A) => { arcSet(c, "bloodline", 2, { path: "patient" }); c.temper = (c.temper || 0) + 30; cap(c, "constitution", 2); c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 3); return ["You let the blood reforge you at its own pace, breathing through the agony one day at a time. Slow, sure, and whole."]; } },
+      { label: "Endure the reforging patiently, season by season", result: (c, rng, A) => { arcSet(c, "bloodline", 2, { path: "patient" }); addBodyTemperSafe(c, 30); cap(c, "constitution", 2); c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 3); return ["You let the blood reforge you at its own pace, breathing through the agony one day at a time. Slow, sure, and whole."]; } },
     ],
   },
   {
@@ -3342,7 +3341,7 @@ export const EVENTS = [
         arcSet(c, "bloodline", 99);
         if (strong) {
           cap(c, "constitution", 8);
-          c.temper = (c.temper || 0) + 80;
+          addBodyTemperSafe(c, 80);
           c.titles = c.titles || [];
           if (!c.titles.includes("Awakened Bloodline")) c.titles.push("Awakened Bloodline");
           if (c.physiqueKey === "ordinary") {
@@ -3358,7 +3357,7 @@ export const EVENTS = [
           return [`Your bones ring like tempered steel. An inherited memory rises with the sound, guiding your limbs through the forms of ${D.TECHNIQUES[art][0]}. You bear the title Awakened Bloodline.`]
             .concat(E.maybeAwardEpithet(c, rng, { base: 0.5 }));
         }
-        cap(c, "constitution", 3); c.temper = (c.temper || 0) + 30; E.recomputeMaxHp(c);
+        cap(c, "constitution", 3); addBodyTemperSafe(c, 30); E.recomputeMaxHp(c);
         return ["The awakening completes, but imperfectly — your too-frail foundation could not hold the full inheritance, and much of the ancestral might slips away as it settles. You are stronger of body than you were, if less than you might have been."];
       } },
     ],
@@ -3840,7 +3839,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: "dlg_heavenly_envoy", weight: 5, minRealm: 8, awakened: true, cooldown: 40,
+    id: "dlg_heavenly_envoy", upperRealmVisit: true, weight: 1, minRealm: 9, awakened: true, once: true,
+    cond: c => !arcStage(c, "immortal_court"),
     speaker: () => "A Golden-Robed Envoy of the Upper Realm",
     text: () => "A pillar of gold light splits the clouds above your peak. Down it walks a figure in robes woven from sunrise, face serene and ageless, eyes like twin suns. \"Cultivator of the lower realm. The ladder will soon lower for you. Before it does, the Upper Realm asks one question — answer truthfully, for the heavens will know if you lie. Why do you ascend?\"",
     choices: [
@@ -4775,9 +4775,9 @@ export const EVENTS = [
   //   clan; shield them, seize their vault, or broker a blood-oath peace.
   {
     id: "ancientclan_start", saga: "ancientclan", arc: true, weight: 6, minRealm: 4, minAge: 20, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "ancientclan") === 0,
+    cond: c => arcStage(c, "ancientclan") === 0 && hunters(c).length > 0,
     speaker: () => "The Last Heir",
-    text: () => "A bloodied youth staggers onto your path with three great sects' hunting-hounds baying behind. Their blood steams gold in the cold air — the blood of the Xuanhuang, a primordial clan the great sects exterminated two centuries ago for a vault they never found. \"I am the last,\" they gasp. \"They will kill me for what is in my veins.\"",
+    text: () => "A bloodied youth staggers onto your path with a demonic sect's hunting-hounds baying behind. Their blood steams gold in the cold air — the blood of the Xuanhuang, a primordial clan the great sects exterminated two centuries ago for a vault they never found. \"I am the last,\" they gasp. \"They will kill me for what is in my veins.\"",
     choices: [
       { label: "Shield the heir", result: (c, rng, A) => { const n = A.meet("friend", { affinity: 45, realm: Math.max(0, c.realm - 2) }); if (n) { n.kin = "Clan Heir"; n.arcTag = "ancientclan"; } A.karma(5); arcSet(c, "ancientclan", 1, { path: "shield" }); return [`You step between the youth and the hounds. The hunters arrive, see who is standing in the road, and decide — for today — to report back instead. ${n ? n.name : "The heir"} stays at your side. (The Fallen Clan Heirloom begins.)`]; } },
       { label: "Follow them secretly to the hidden vault", result: (c, rng, A) => { A.karma(-3); arcSet(c, "ancientclan", 1, { path: "vault" }); return ["You let the heir run past and follow, wrapped in shadow. Their golden blood leaves a trail any patient cultivator can read — toward a valley where the ley-lines bend strangely. (The Fallen Clan Heirloom begins.)"]; } },
@@ -4788,11 +4788,16 @@ export const EVENTS = [
   {
     id: "ancientclan_trial", saga: "ancientclan", arc: true, weight: 20, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "ancientclan") === 1 && arcYears(c, "ancientclan") >= 2,
-    text: c => { const p = arcOf(c, "ancientclan")?.path; return p === "vault" ? "You stand before the Xuanhuang vault: a door of bronze set into a cliff, sealed with nine blood-locks that only clan blood should open. Hunting-horns sound in the valley behind you — the great sects have followed your trail as you followed the heir's." : p === "broker" ? "Two years of parley in a mountain pavilion. The sect elders want the vault; the heir wants their clan's name restored; everyone wants the other side dead. Tonight, one elder has stopped pretending, and his disciples ring the pavilion with drawn swords." : "Two years hiding the heir. Tonight the great sects come in earnest — a hunting elder of the Golden Core and above, flanked by his disciples, at your very door."; },
+    text: c => { if (!hunters(c).length) return "The hunting party has scattered. Only a fading ward bars the heir from the Xuanhuang vault."; const p = arcOf(c, "ancientclan")?.path; return p === "vault" ? "You stand before the Xuanhuang vault: a door of bronze set into a cliff, sealed with nine blood-locks that only clan blood should open. Hunting-horns sound in the valley behind you — the great sects have followed your trail as you followed the heir's." : p === "broker" ? "Two years of parley in a mountain pavilion. The sect elders want the vault; the heir wants their clan's name restored; everyone wants the other side dead. Tonight, one elder has stopped pretending, and his disciples ring the pavilion with drawn swords." : "Two years hiding the heir. Tonight the great sects come in earnest — a hunting elder of the Golden Core and above, flanked by his disciples, at your very door."; },
     choices: [
-      { label: "Stand and fight the sect hunters", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight(["Great-Sect Hunting Elder", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 12, "rogue"]);
-        const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+      { label: c => hunters(c).length ? "Stand and fight the sect hunters" : "Escort the heir past the ward", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const elder = hunters(c)[0];
+        if (!elder) {
+          arcSet(c, "ancientclan", 2, { merit: "defended" });
+          return ["No hunters remain to challenge the heir. You escort them safely past the ward."];
+        }
+        const res = A.fight([sectShortName(elder.sectKey) + " Hunting Elder " + elder.name, elder.power || E.npcPower(elder), (elder.realm + 1) * 12, "rogue"], elder);
+        const won = c.alive && !elder.alive;
         if (won) { arcSet(c, "ancientclan", 2, { merit: "defended" }); c.reputation += 6; res.push("The hunting elder falls, and his disciples flee down the mountain carrying his name and yours."); }
         else if (c.alive) { arcSet(c, "ancientclan", 2, { merit: "fled" }); A.heal(-12); res.push("You cannot win this, so you run — and take the heir's secret with you, which was the point."); }
         return ["You draw and stand your ground."].concat(res);
@@ -4803,7 +4808,7 @@ export const EVENTS = [
         if (roll()) { arcSet(c, "ancientclan", 2, { merit: "opened" }); cap(c, "comprehension", 2); return ["The blood-locks are formations, and formations are only arguments made of stone. You out-argue all nine. The bronze door swings inward on a hall of gold-veined jade — and an ancestral tablet that opens its eyes."]; }
         A.heal(-10); arcSet(c, "ancientclan", 2, { merit: "cracked" }); return ["The seventh lock bites back, flaying your palm to the bone with golden fire. You force the door by brute qi. Something deep inside the vault wakes up angry."];
       }) },
-      { label: "Bribe the sect envoys to the table (300 stones)", cond: c => (c.spiritStones || 0) >= 300, result: (c, rng, A) => { A.stones(-300); c.reputation += 5; arcSet(c, "ancientclan", 2, { merit: "table" }); return ["You spread three hundred spirit stones across the parley table like tea-cups. Greed is a language every sect elder speaks fluently. The swords go back into their scabbards — for now — and the talk turns, finally, to terms."]; } },
+      { label: "Bribe the sect envoys to the table (300 stones)", cond: c => hunters(c).length > 0 && (c.spiritStones || 0) >= 300, result: (c, rng, A) => { A.stones(-300); c.reputation += 5; arcSet(c, "ancientclan", 2, { merit: "table" }); return ["You spread three hundred spirit stones across the parley table like tea-cups. Greed is a language every sect elder speaks fluently. The swords go back into their scabbards — for now — and the talk turns, finally, to terms."]; } },
     ],
   },
   {
@@ -5114,7 +5119,9 @@ export const EVENTS = [
   },
   {
     id: "w3_sect_border_patrol", weight: 6, minRealm: 1, awakened: true, cooldown: 14,
-    cond: c => { const l = curLoc(c); return !!(l && l.controlSect && l.controlSect !== "own" && l.controlSect !== c.sectKey); },
+    cond: c => { const l = curLoc(c); return !!(l && l.controlSect && l.controlSect !== "own" && l.controlSect !== c.sectKey &&
+      sectLive(c, l.controlSect) && !E.sectStanding(c, l.controlSect).broken && c.nobility?.rank !== 7 &&
+      !c.sectTreaties?.[l.controlSect] && !rels(c).some(n => n.alive && n.married && n.sectKey === l.controlSect && n.sectRank >= 5)); },
     speaker: c => `Patrol Captain of the ${sectShortName(curLoc(c)?.controlSect)}`,
     text: c => {
       const sect = sectShortName(curLoc(c)?.controlSect);
@@ -5729,30 +5736,30 @@ export const EVENTS = [
   {
     id: "w3_upper_realm_envoy_suppression", weight: 9, minRealm: 8, awakened: true, cooldown: 14,
     cond: c => !!c.ascended && (c.heavenlySuppression || 0) >= 25,
-    speaker: () => "Silver-Armored Envoy of the Upper Realm",
-    text: c => `The sky above ${locName(c)} fractures like thin winter ice. Down a seam of blinding silver descends an armored Envoy of the Upper Realm (上界使者), a celestial decree unrolling like thunder in his fist. Around your boots, flagstones crack under the growing weight of Heavenly Suppression (天道压制, ${Math.round(c.heavenlySuppression || 0)}%). "True Immortal," the Envoy intones without warmth. "You have lingered below the Nine Heavens too long. Every breath you draw bends the lower cosmos's ley-lines. Fold your domain and ascend — or endure Heaven's weight."`,
+    speaker: () => "Strained Earth Veins",
+    text: c => `Flagstones crack under your feet in ${locName(c)}. The weight of your presence bends the local ley lines. Heavenly Suppression has reached ${Math.round(c.heavenlySuppression || 0)}%.`,
     choices: [
-      { label: "Compress your immortal aura inward to ease the lower realm's strain", result: (c, rng, A) => {
+      { label: "Seal your aura (−16 suppression, −6 health, +14 karma, +5 Dao Heart)", result: (c, rng, A) => {
         c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 16, 0, 100);
         A.heal(-6); A.karma(14); dh(c, 5);
-        return [`You lock seven-tenths of your immortal cultivation behind self-carved meridian seals until the trembling hills settle still. Blood beads at the corner of your mouth, yet the Envoy inclines his armored helm in grudging respect before the sky-seam closes. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+        return [`You lock seven-tenths of your immortal cultivation behind self-carved meridian seals until the trembling hills settle still. The cracks at your feet slowly close. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
       } },
-      { label: "Draw steel — no clerk of Heaven dictates when you leave", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight ? A.fight(["Silver-Armored Upper-Realm Envoy", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 18, "rogue"]) : ["Immortal lightning tears the clouds."];
+      { label: "Pit your Dao against the fracture (+6 suppression on victory)", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Ley-Line Tempest", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 18, "rogue"]) : ["Lightning tears the clouds."];
         if (fightWon(c, res)) {
           c.reputation += 22; A.qi(0.8);
           c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 6, 0, 100);
-          res.push("His silver decree burns to bright ash; the Envoy retreats through the closing rift with a cracked pauldron. The lower realm trembles at your defiance — and Heaven's gaze grows heavier still.");
-          return ["\"Tell the Upper Realm I will climb the stairs when I choose.\""].concat(res, A.giveArtifact ? A.giveArtifact("Heaven") : []);
+          res.push("The last bolt strikes your outstretched palm. Among the shards of stone a relic gleams.");
+          return res.concat(A.giveArtifact ? A.giveArtifact("Heaven") : []);
         }
-        if (c.alive) { A.heal(-14); res.push("A pillar of celestial lightning drives you to one knee before the rift seals shut, leaving the smell of ozone in your hair."); }
-        return ["You meet celestial authority with your own Dao."].concat(res);
+        if (c.alive) { A.heal(-14); res.push("A pillar of lightning drives you to one knee before the rift seals shut."); }
+        return res;
       } },
-      { label: "Offer a tribute of five hundred spirit stones to purchase a grace-decade", cond: c => (c.spiritStones || 0) >= 500, result: (c, rng, A) => {
+      { label: "Anchor the local ley lines (500 stones, −22 suppression)", cond: c => (c.spiritStones || 0) >= 500, result: (c, rng, A) => {
         A.stones(-500);
         c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 22, 0, 100);
         cap(c, "charm", 2);
-        return [`Even heavenly clerks respect an orderly settlement. Five hundred refined spirit stones dissolve into a golden seal stabilizing the local ley-lines; the Envoy stamps a ten-year respite onto the clouds and departs. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+        return [`Five hundred spirit stones dissolve into a golden seal. The earth falls still. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
       } },
     ],
   },
@@ -7302,7 +7309,7 @@ export const EVENTS = [
 
   // 3. Standing before a white-robed Heavenly Merit Arbiter weighing Karma & Epithets (功德天秤)
   {
-    id: "dlg_w4_merit_arbiter", weight: 6, minRealm: 4, awakened: true, cooldown: 22,
+    id: "dlg_w4_merit_arbiter", upperRealmVisit: true, weight: 6, minRealm: 4, awakened: true, cooldown: 22,
     speaker: () => "The White-Robed Heavenly Merit Arbiter",
     text: c => {
       const k = c.karma || 0;
@@ -7600,9 +7607,9 @@ export const EVENTS = [
   // — Trial of the Nine Tribulations (九劫仙庭) — high-realm (Realm 6+) celestial envoys
   //   weighing your Golden Merit Halo against Karmic Fire & Crimson Lightning.
   {
-    id: "immortal_court_start", saga: "immortal_court", arc: true, weight: 8, minRealm: 6, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "immortal_court") === 0,
-    speaker: () => "Herald of the Nine-Tribulations Immortal Court",
+    id: "immortal_court_start", saga: "immortal_court", arc: true, weight: 2, minRealm: 9, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "immortal_court") === 0 && !c.ascended,
+    speaker: () => "The Cloud-Mirror Terrace",
     text: c => {
       const k = c.karma || 0;
       const verdictHint = k >= 60
@@ -7610,25 +7617,25 @@ export const EVENTS = [
         : k <= -40
           ? "the roaring ledger of your Karmic Fire & Crimson Lightning (业火红雷)"
           : "the weighty ripples your name has carved across mortal and immortal realms";
-      return `Noon sunlight turns solemn silver as nine cloud-chariots drawn by frost-antlered cranes part the upper sky. Three white-robed envoys of the Nine-Tribulations Immortal Court (九劫仙庭) descend halfway down the clouds, unrolling a jade edict sealed in starlight: "Cultivator of the ${realmName(c.realm)} — ${verdictHint} has crossed the threshold of the Lower Heavens. The Cloud-Mirror Terrace summons you to answer for every life spared, every law broken, and every Dao you claim."`;
+      return `A pool of rainwater lies on the stone terrace. In it you see ${verdictHint}. When you step back, your reflection stays behind. A jade tablet glints beneath the surface, engraved with your own name.`;
     },
     choices: [
-      { label: "Accept the jade edict calmly and prepare to ascend the Cloud-Mirror Terrace", result: (c, rng, A) => {
+      { label: "Lift the jade tablet and read the first inscription", result: (c, rng, A) => {
         dh(c, 4); c.reputation += 8;
         arcSet(c, "immortal_court", 1, { stance: "dignified" });
-        return ["You lift the warm jade edict with steady hands. Above you, the nine crane-chariots wheel back into the stratosphere, leaving a shimmering silver stair hanging faintly behind the northern constellations. (Trial of the Nine Tribulations begins: prepare for the celestial reckoning.)"];
+        return ["One by one, the names of those you have helped and harmed rise through the jade. You resolve to return when the last name appears."];
       } },
-      { label: "Challenge the envoys' authority right on the mountain ridge", result: (c, rng, A) => {
+      { label: "Carve your own account into the stone", result: (c, rng, A) => {
         dh(c, 5); c.reputation += 12; A.karma(-4);
         arcSet(c, "immortal_court", 1, { stance: "defiant" });
-        return ["\"Since when does a free Daoist kneel to cloud-clerks?\" Your voice shakes pine-needles from ten peaks. The lead herald's eyes flash cold gold: \"Then bring that proud tongue to the Terrace, rebel — the Thunder-Marshal awaits!\" (Trial of the Nine Tribulations begins: defy the Immortal Court.)"];
+        return ["Your chisel bites deep. By dawn a second account runs beside the first, written in your own hand."];
       } },
-      { label: "Send a discreet spirit-projection upward to study the Court's laws first", result: (c, rng, A) => {
+      { label: "Trace the formation beneath the water", result: (c, rng, A) => {
         cap(c, "soul", 2); bumpDaoInsight(c, 16);
         arcSet(c, "immortal_court", 1, { stance: "wise" });
-        return ["You bow courteously while threading a hair-fine wisp of spiritual sense behind the retreating chariots, reading the ancient merit-arrays woven into the celestial gate before your own feet ever touch it. (Trial of the Nine Tribulations begins: weigh the Court before it weighs you.)"];
+        return ["Nine grooves gather runoff from the mountain. You trace them to a mirror buried under the terrace."];
       } },
-      { label: "Snap the jade edict in half — you answer to no court above or below", result: (c, rng, A) => {
+      { label: "Break the tablet and walk away", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99); dh(c, 5); A.karma(-10); c.reputation += 6;
         return ["Jade dust scatters across the ridge. Distant thunder rolls three times behind clear blue skies, then falls eerily silent — whatever judgment awaits you will come only at your final ascension."];
       } },
@@ -7637,7 +7644,7 @@ export const EVENTS = [
   {
     id: "immortal_court_trial", saga: "immortal_court", arc: true, weight: 24, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "immortal_court") === 1 && arcYears(c, "immortal_court") >= 2,
-    speaker: () => "Thunder-Marshal Lei of the Immortal Court",
+    speaker: () => "The Mirror of Reckoning",
     text: c => {
       const k = c.karma || 0;
       const mirrorScene = k >= 60
@@ -7645,18 +7652,18 @@ export const EVENTS = [
         : k <= -40
           ? "shattered sects, blood-debts, and roaring coils of Karmic Fire & Crimson Lightning (业火红雷)"
           : "a tangled tapestry of mercies granted and rivals felled along an unforgiving climb";
-      return `Two years later, the silver stair opens above the cloud-sea. Halfway across the Mist-Bridge of Reckoning stands a towering Celestial Mirror showing ${mirrorScene} — while Thunder-Marshal Lei bars the far arch, nine violet lightning-lances hovering behind his gilded pauldrons. "Before the Grand Arbiter hears your voice," the Marshal booms, "prove your foundation survives Heaven's scrutiny!"`;
+      return `Two years have passed. The pool is frozen and its surface shows ${mirrorScene}. Then lightning crosses the ice. Your reflection steps out, matching every breath and every shift of your feet.`;
     },
     choices: [
-      { label: "Face Thunder-Marshal Lei in single combat atop the Mist-Bridge", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight ? A.fight(["Thunder-Marshal Lei (Celestial Projection)", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 14, "rogue"]) : ["Violet lightning and Dao-domain brilliance split the cloud-sea."];
+      { label: "Duel your reflection on the ice", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Mirror of Reckoning", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 14, "rogue"]) : ["Violet lightning and Dao-domain brilliance split the cloud-sea."];
         if (fightWon(c, res)) {
           arcSet(c, "immortal_court", 2, { trial: "valor" });
           c.reputation += 14; bumpDaoInsight(c, 24);
-          res.push("The Marshal's nine thunder-lances shatter into harmless silver sparks. He salutes you with grim admiration and steps aside from the Cloud-Mirror Gate.");
+          res.push("The reflection shatters. Beneath the ice, a narrow flight of stairs winds into the mountain.");
         } else if (c.alive) {
           arcSet(c, "immortal_court", 2, { trial: "scarred" }); A.heal(-12);
-          res.push("Scorched by celestial lightning yet refusing to fall off the bridge, you force the Marshal to concede your right to enter the Terrace.");
+          res.push("The ice gives way. You tumble down a flight of stone steps, bruised but alive.");
         }
         return ["\"If Heaven wants to weigh my Dao, let it weigh my edge first!\""].concat(res);
       } },
@@ -7664,7 +7671,7 @@ export const EVENTS = [
         A.heal(-10); addBodyTemperSafe(c, 220); cap(c, "constitution", 3); dh(c, 5);
         setStanceSafe(c, "lightning_body");
         arcSet(c, "immortal_court", 2, { trial: "temper" });
-        return ["Violet arcs slam straight through your shoulders — and instead of crumbling, your marrow rings like struck gold! Even Thunder-Marshal Lei blinks in disbelief as you step past him steaming with newly forged Lightning Body Tempering (雷劫淬体)."];
+        return ["Lightning courses through your bones. Your reflection dissolves into steam as you master Lightning Body Tempering."];
       } },
       { label: "Step before the Celestial Mirror with unclouded eyes and claim every deed as your own", result: (c, rng, A) => {
         dh(c, 7); cap(c, "soul", 3); bumpDaoInsight(c, 22);
@@ -7677,39 +7684,39 @@ export const EVENTS = [
   {
     id: "immortal_court_climax", saga: "immortal_court", arc: true, weight: 32, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "immortal_court") === 2 && arcYears(c, "immortal_court") >= 2,
-    speaker: () => "Grand Arbiter of the Nine-Tribulations Court",
+    speaker: () => "The Scales Beneath the Mountain",
     text: c => {
       const k = c.karma || 0;
       const ep = activeEpithetTitle(c);
       const scaleState = k >= 60
         ? "the Golden Merit Halo (功德金轮) blazes so bright that every white pillar on the Cloud-Mirror Terrace hums in chorus"
         : k <= -40
-          ? "Karmic Fire & Crimson Lightning (业火红雷) lashes fiercely against the marble balustrade as celestial clerks step back in dread"
+          ? "Karmic Fire & Crimson Lightning (业火红雷) lashes fiercely against the marble balustrade"
           : "golden merit-dew and crimson fire-sparks orbit each other in breathless equilibrium";
-      return `At the summit of the Cloud-Mirror Terrace, nine immortal bells toll once across the endless star-sea. Before the throne of the Grand Arbiter, ${scaleState}. "Hear the Court, 「${ep}」," the Grand Arbiter proclaims, lifting a glowing jade seal in one hand and a thunder-forged gavel in the other. "Your trial of the Nine Tribulations (九劫仙庭) reaches its decree. Will you wear Heaven's Merit Seal, shatter the celestial scales for your own sovereign Dao, or weave Merit and Sin into one unbroken harmony?"`;
+      return `In the last chamber, ${scaleState}. The scales carry the name the world gave you, 「${ep}」. You alone must decide what weight that name should bear.`;
     },
     choices: [
-      { label: "Accept the Court's Golden Merit Seal and carry righteous order back to the realm", result: (c, rng, A) => {
+      { label: "Accept the Golden Merit Seal (+28 Karma, +18 fame, −25 toxicity, +7 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.karma(28); A.qi(0.95); dh(c, 7); c.reputation += 18; purgeToxSafe(c, 25);
         const w = satisfyWallSafe(c, "karmic_closure");
-        A.note("Crowned with the Golden Merit Seal of the Nine-Tribulations Court (九劫仙庭).");
-        return ["A ring of pure sunlight settles softly behind your crown — the Golden Merit Halo (功德金轮) recognized by the Upper Heavens! Immortal qi pours through your dantian like thawing spring water as the nine bells ring your descent across the realm.", ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
+        A.note("Earned the Golden Merit Seal beneath the mountain.");
+        return ["A ring of pure sunlight settles softly behind your crown — the Golden Merit Halo (功德金轮) you forged from your deeds. Immortal qi pours through your dantian like thawing spring water as the nine bells ring your descent across the realm.", ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
-      { label: "Shatter the celestial scales and proclaim your own Sovereign Dao above the clouds", result: (c, rng, A) => {
+      { label: "Shatter the scales (+42 insight, +180 tempering, +7 Dao Heart, −12 Karma, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.qi(1.25); bumpDaoInsight(c, 42); addBodyTemperSafe(c, 180); dh(c, 7); c.reputation += 22; A.karma(-12);
         const w1 = satisfyWallSafe(c, "dao_debate_epiphany");
         const w2 = satisfyWallSafe(c, "karmic_closure");
         A.note("Shattered the scales of the Nine-Tribulations Court to walk an unbound Sovereign Dao (九劫仙庭).");
-        return ["One unhurried strike of your palm splits the marble scales clean in two! Gasps echo down the cloud-gallery — yet not a single thunder-lance strikes you down, for even the Nine Heavens make way before a Dao Heart that cannot be weighed. Crimson lightning coils tamely around your boots as you step back down into the mortal sky.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
+        return ["One unhurried strike of your palm splits the marble scales clean in two! The last echoes fade into the stone. Crimson lightning coils tamely around your boots as you step back down into the mortal sky.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
-      { label: "Harmonize Gold Merit and Crimson Fire into a supreme Yin-Yang Dao epiphany", result: (c, rng, A) => {
+      { label: "Harmonize Merit and Fire (+48 insight, +4 comprehension and soul, +6 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.qi(0.85); bumpDaoInsight(c, 48); cap(c, "comprehension", 4); cap(c, "soul", 4); dh(c, 6);
         const w = satisfyWallSafe(c, "karmic_closure");
-        A.note("Reconciled Merit and Karmic Fire on the Cloud-Mirror Terrace (九劫仙庭).");
-        return ["You breathe in — drawing a thread of golden merit in your left palm and a spark of crimson fire in your right until both dissolve into clear, cloudless light. The Grand Arbiter rises in rare, silent salute and bestows an ancient celestial treasure before the Terrace fades into dawn.", ...(A.giveArtifact ? A.giveArtifact("Heaven") : []), ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
+        A.note("Reconciled Merit and Karmic Fire beneath the mountain.");
+        return ["You breathe in — drawing a thread of golden merit in your left palm and a spark of crimson fire in your right until both dissolve into clear, cloudless light. Inside the base of the scales you find an ancient treasure.", ...(A.giveArtifact ? A.giveArtifact("Heaven") : []), ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
       } },
     ],
   },
@@ -9025,7 +9032,7 @@ export const EVENTS = [
     speaker: () => "Beneath the Torn Firmament",
     text: c => {
       const anchor = World.locById?.(c, arcOf(c, "calamity_tide")?.calLoc) || curLoc(c);
-      return `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${anchor?.name || locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Bloodied sect masters stand breathless on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`;
+      return `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${anchor?.name || locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Wardens hold the evacuation routes on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`;
     },
     choices: [
       { label: "Unite the rival sects (合纵连横) and raise a Demon-Sealing Pagoda (镇魔宝塔) to seal the rift", result: (c, rng, A) => {
@@ -9076,7 +9083,7 @@ export const EVENTS = [
           summary: `Stood alone atop ${locName(c)} to cleave the core of the Falling Sky Calamity (末法天灾).`,
         });
         A.note(`Cleaved the Falling Sky Calamity alone atop ${locName(c)} (末法天灾).`);
-        return ["You step past the stunned sect masters without a single word and drive your Dao straight into the screaming crimson eye! Lightning sears your shoulders, yet the rift collapses inward like shattered glass — leaving a silent, breathless sky and a legend whispered across ten prefectures.", ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.4 })];
+        return ["While the wardens clear the valley, you drive your Dao straight into the screaming crimson eye! Lightning sears your shoulders, yet the rift collapses inward like shattered glass — leaving a silent, breathless sky and a legend whispered across ten prefectures.", ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.4 })];
       } },
       { label: "Exploit the Falling Sky — drink the calamity's black tide into your own foundation", result: (c, rng, A) => {
         const loc = curLoc(c);
@@ -9912,7 +9919,7 @@ export const EVENTS = [
 
   // --- F40 Upper Nine Heavens & Immortal Envoys (九天飞升·仙使降诏) ---
   {
-    id: "w6_celestial_envoy_scroll", weight: 6, minRealm: 5, awakened: true, cooldown: 18,
+    id: "w6_celestial_envoy_scroll", upperRealmVisit: true, weight: 6, minRealm: 5, awakened: true, cooldown: 18,
     speaker: () => "Golden Edict of the Southern Heavenly Gate",
     text: c => `Golden clouds part cleanly above ${locName(c)} without a whisper of wind. Floating downward upon a single shaft of starlight comes an embroidered celestial scroll sealed with the blazing crest of the Southern Heavenly Gate (南天门) — an Upper-Realm Envoy's summons measuring whether your foundation is ready to glimpse the Upper Nine Heavens (九天飞升)!`,
     choices: [
@@ -10130,7 +10137,7 @@ export const EVENTS = [
 
   // 3. Upper-Realm Golden-Armored Envoy testing your Ascension resolve (九天飞升)
   {
-    id: "dlg_w6_celestial_envoy", weight: 6, minRealm: 4, awakened: true, cooldown: 20,
+    id: "dlg_w6_celestial_envoy", upperRealmVisit: true, weight: 6, minRealm: 4, awakened: true, cooldown: 20,
     speaker: () => "Envoy Jin — Golden-Armored Herald of the Nine Heavens",
     text: c => {
       const ap = ensureAscensionSafe(c);
@@ -10431,12 +10438,12 @@ export const EVENTS = [
   {
     id: "nine_heavens_ascension_climax", saga: "nine_heavens_ascension", arc: true, weight: 32, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "nine_heavens_ascension") === 2 && arcYears(c, "nine_heavens_ascension") >= 2,
-    speaker: () => "The Golden-Armored Arbiter Before the Empyrean Gate",
-    text: c => `The clouds part beneath your sandals as golden thunder crowns the sky above ${locName(c)}. Before you tower the blazing pillars of the Upper Heavenly Gate (九天仙门), guarded by the Golden-Armored Celestial Arbiter! Behind the opening leaves of pure starlight shines the Upper Nine Heavens Immortal Hall (九天飞升仙录), while far below stretch the green valleys, sects, and mortal towns you walked across a lifetime. How do you answer the Gate of the Nine Heavens?`,
+    speaker: () => "The Last Seal of the Empyrean Gate",
+    text: c => `Above ${locName(c)}, golden thunder sketches a gate across the sky. A seal in the shape of your own shadow bars the way. Below, the river winds past every town you once called home. What will you carry across the threshold?`,
     choices: [
-      { label: "Shatter the Arbiter's final seal in glorious combat and claim your place in the Immortal Hall!", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+      { label: "Challenge the last seal in battle", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
         arcSet(c, "nine_heavens_ascension", 99);
-        const res = A.fight ? A.fight(["Empyrean Gate Celestial Arbiter", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 15, "rogue"]) : ["Golden lightning and supreme mortal Dao shatter the Empyrean Gate."];
+        const res = A.fight ? A.fight(["Shadow of the Empyrean Gate", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 15, "rogue"]) : ["Golden lightning and supreme mortal Dao shatter the Empyrean Gate."];
         const ap = ensureAscensionSafe(c);
         if (fightWon(c, res)) {
           shiftHazeSafe(c, -40, "Empyrean Gate triumph");
@@ -10448,13 +10455,13 @@ export const EVENTS = [
             res.push("The Empyrean Gate swings wide in blinding gold! Your name blazes permanently across the Upper Nine Heavens Immortal Hall (九天飞升仙录) as two Celestial Star-Cores and boundless immortal qi crown your triumph!");
           } else {
             if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
-            A.note(`Besting the Arbiter's projection, earned the Empyrean Seal of the Nine Heavens (九天仙印).`);
-            res.push("The Arbiter's phantom bows amidst shattering thunder, bestowing two Celestial Star-Cores and a gleaming Empyrean Seal: \"Reach Mahayana and clear the three layers of the Upper Gate in full — the Immortal Hall awaits your true ascent!\"");
+            A.note(`Broke the shadow seal and earned the Empyrean Seal of the Nine Heavens (九天仙印).`);
+            res.push("The seal breaks into two Celestial Star-Cores. A final inscription remains. Reach Mahayana and clear all three layers to enter the Immortal Hall.");
           }
         } else if (c.alive) {
           A.heal(-12);
           bumpDaoInsight(c, 30); dh(c, 6); c.reputation = (c.reputation || 0) + 18;
-          res.push("The Arbiter's golden halberd drives you back through the cloud-deck with aching bones, yet his ringing praise follows you down: \"One step from immortality — temper that final inch and return!\"");
+          res.push("The seal flares. Lightning casts you back onto the mountainside, a single step short of the gate.");
         }
         return ["\"Open the Nine Heavens — a sovereign of the lower realm has arrived!\""].concat(res, maybeEpithetSafe(c, rng, { base: 0.5 }));
       } },
@@ -10469,11 +10476,11 @@ export const EVENTS = [
         if (gateReady && ap.sensed && ap.layersCleared >= 2) {
           if (typeof E.resolveAscensionLayer === "function") E.resolveAscensionLayer(c, 3, true, rng);
           A.note(`Harmonized Dao, Bloodline, and Inner World to enter the Upper Nine Heavens Immortal Hall (九天飞升).`);
-          return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! The Golden-Armored Arbiter bows low and steps aside — inscribing your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+          return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! Your own hand inscribes your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
         }
         if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
         A.note(`Harmonized Dao, Bloodline, and Inner World beneath the Empyrean Gate (九天感应).`);
-        return ["Your comprehended Dao, ancestral bloodline, and inner cosmos ring in serene chord before the cloudy pillars! The Arbiter nods with quiet respect — blessing your foundation with immortal clarity until you stand at Mahayana to challenge the Gate's three layers in person.", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+        return ["Your comprehended Dao, ancestral bloodline, and inner cosmos ring in serene chord before the cloudy pillars! The seal remains until you reach Mahayana and clear the three layers.", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
       } },
       { label: "Touch the Empyrean Gate, leave a starlight blessing for future heirs, and remain below to finish your mortal legend", result: (c, rng, A) => {
         const loc = curLoc(c);
@@ -10484,7 +10491,7 @@ export const EVENTS = [
         A.karma(32); shiftSentimentSafe(c, 26, loc); c.reputation = (c.reputation || 0) + 26;
         const w = satisfyWallSafe(c, "karmic_closure");
         A.note(`Stood at the Upper Heavenly Gate and chose to remain as an Earthbound Sovereign over the Nine Heavens (九天飞升).`);
-        return ["You lay one quiet palm against the blazing golden pillars, absorbing two condensed Celestial Star-Cores (+2 Star-Cores) and immense Dao clarity before turning smiling back toward the green valleys below. Even the Celestial Arbiter salutes the rare sovereign who holds the key to Heaven yet chooses to stay beside the mortal earth.", ...w, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+        return ["You lay one quiet palm against the blazing golden pillars, absorbing two condensed Celestial Star-Cores (+2 Star-Cores) and immense Dao clarity before turning smiling back toward the green valleys below. A ribbon of starlight traces the road home.", ...w, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
       } },
     ],
   },
@@ -12042,6 +12049,7 @@ export const EVENTS = [
     speaker: () => "Word From Your Birthplace",
     text: c => {
       const place = c.birthplace || "your native province";
+      if (highBorn(c)) return `A courier bearing the seal of your house brings word from ${place}. Your elders request your presence in the ancestral hall.`;
       return `A rain-streaked courier delivers a waxed parcel from ${place}, stamped with a humble seal of your upbringing as ${c.backgroundName}. The voices of your earliest years reach across ten thousand li of road.`;
     },
     choices: [
@@ -12698,7 +12706,7 @@ export const EVENTS = [
   // ── Branching Dialogues: Imperial Court & Clan Council ──
   {
     id: "dlg_noble_grand_chancellor", weight: 5, minAge: 16, awakened: true, cooldown: 30,
-    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    cond: c => c.nobility?.rank !== 7 && (c.nobility?.rank >= 1 || c.nobility?.imperialBlood || highBorn(c)),
     speaker: () => "Grand Chancellor of the Imperial Court",
     text: c => {
       const imperialNote = c.nobility?.imperialBlood || c.backgroundKey === "royal"
@@ -13098,15 +13106,16 @@ export const EVENTS = [
       const clan = ensureClanSafe(c);
       const rk = E.clanRankOf ? E.clanRankOf(c) : (clan.memberRank || 0);
       const rkName = D.clanRankName ? D.clanRankName(rk, c.sex) : "Deacon";
+      if (c.nobility?.rank === 7) return `The court falls silent as you approach the ancestral tablets of ${clan.name}. Tonight you lead the dynasty in remembrance.`;
       return `Red lanterns sway beneath the carved eaves of ${clan.name}. As a ${rkName} of the house, you are invited to light the chief incense cauldron — an honor watched closely by younger clansmen and visiting prefecture stewards alike.`;
     },
     choices: [
-      { label: "Dedicate the incense to lifting the house's standing in court and prefecture", result: (c, rng, A) => {
+      { label: "Dedicate the incense to the prosperity of your house", result: (c, rng, A) => {
         const clan = ensureClanSafe(c);
         clan.standing += 16; clan.contribution = (clan.contribution || 0) + 22;
         if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 10; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
         E.gainFame(c, 12);
-        return ["Warm applause ripples through the courtyard as visiting court clerks note your house's growing prestige (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
+        return ["The gathered families bow as the last incense burns down (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
       } },
       { label: "Hold a quiet night vigil beside the ancestral tablets to steady your breath", result: (c, rng, A) => {
         dh(c, 7); shiftHazeSafe(c, -10, "ancestral hall vigil"); bumpDaoInsight(c, 18); A.qi(0.30);
@@ -13264,7 +13273,7 @@ export const EVENTS = [
       const sovNote = sov?.person && sov.kin === "Father"
         ? `With your father, Imperial Sovereign ${sov.person.name}, seated at the head of the hall, the`
         : "The";
-      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
+      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel as the declared Imperial Heir," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
     },
     choices: [
       { label: "\"The Dragon Throne rests on Immortal Strength — I shall reach Soul Transformation and beyond.\"", result: (c, rng, A) => {
@@ -13520,7 +13529,8 @@ export const visibleChoices = (c, node) => (node?.choices || []).filter(ch => ch
 export { eligible as eventEligible };
 
 function eligible(c, e) {
-  if (!c.alive) return false;
+  // Keep the authored encounters available to tools, outside mortal play.
+  if (e.upperRealmVisit || !c.alive) return false;
   if (!ageFits(c, e.minAge, e.maxAge)) return false;
   if (e.minRealm != null && c.realm < e.minRealm) return false;
   if (e.maxRealm != null && c.realm > e.maxRealm) return false;
@@ -13755,11 +13765,11 @@ export const ARC_META = {
   pastwill:      { name: "Echo of a Former Heaven", cn: "前世道统", stages: { 1: "Karmic ripples guide you toward a past self's buried cave-abode.", 2: "Within the sealed sanctum, a Former Heaven's Spirit-Will awaits your answer." } },
   heavenly_fire: { name: "The Flame Beneath the Mountain", cn: "异火之争", stages: { 1: "A sentient Heavenly Flame wakes beneath the smoking caldera; rival elders converge.", 2: "The volcanic heart lies open — claim or calm the flame before rival seals close." } },
   puppet_legacy: { name: "The Thousand-Mechanism Tomb", cn: "千机傀儡录", stages: { 1: "A bronze gear-lotus guides you toward an ancient puppet master's buried tomb.", 2: "Past the Hall of a Hundred Sentries, the Core Sanctum awaits its inheritor." } },
-  immortal_court: { name: "Trial of the Nine Tribulations", cn: "九劫仙庭", stages: { 1: "Celestial envoys of the Nine-Tribulations Court have summoned your ledger.", 2: "Atop the Cloud-Mirror Terrace, Merit and Karmic Fire hang in final balance." } },
+  immortal_court: { name: "Trial of the Nine Tribulations", cn: "九劫仙庭", stages: { 1: "Your reflection waits beneath the frozen pool at the Cloud-Mirror Terrace.", 2: "Atop the Cloud-Mirror Terrace, Merit and Karmic Fire hang in final balance." } },
   world_shaper:  { name: "Architect of Heaven and Earth", cn: "改天换地", stages: { 1: "Fractured regional spirit veins hum beneath your boots; you are charting the grand ley-line convergence.", 2: "The Nine-Peak Ley-Line Anchor stands poised — raise a lasting wonder or seize the dragon vein for ascension." } },
   calamity_tide: { name: "The Falling Sky Calamity", cn: "末法天灾", stages: { 1: "A crimson sky-rift widens over the borderlands; great sects hesitate while mortal valleys burn.", 2: "The Falling Sky Rift roars overhead — unite rival banners, sacrifice treasure to mend the sky, or harvest its ruin." } },
   starfall_destiny: { name: "Starfall of Destiny", cn: "星陨天命", stages: { 1: "A primordial nine-tailed Fallen Star has crossed the firmament; you are tracking its blazing wake across the realm.", 2: "Past the Star-Hunter ambush, the intact Heart of the Fallen Star awaits your hand inside the glowing crater." } },
-  nine_heavens_ascension: { name: "Gate of the Nine Heavens", cn: "九天飞升", stages: { 1: "The Southern Heavenly Gate has chimed above the clouds; your Ascension Sense is awake and drawing toward the Star-River Bridge.", 2: "Having weathered the Heart-Demon Crucible on the Star-River, the Golden-Armored Arbiter awaits you before the Upper Heavenly Gate." } },
+  nine_heavens_ascension: { name: "Gate of the Nine Heavens", cn: "九天飞升", stages: { 1: "The Southern Heavenly Gate has chimed above the clouds; your Ascension Sense is awake and drawing toward the Star-River Bridge.", 2: "Having weathered the Heart-Demon Crucible on the Star-River, the last seal of the Upper Heavenly Gate stands before you." } },
   abyssal_descent: { name: "Expedition of Nine Nethers", cn: "幽冥远征", stages: { 1: "The stone archway of the Nine-Nether Chasm has opened; lantern-beacons guide your descent into the frozen abyss.", 2: "Past the Shattered-Soul Bridge, the obsidian Nine-Nether Altar and its Abyssal Remnant await your final stroke." } },
   avatar_dao: { name: "Dao of Two Bodies", cn: "身外化身", stages: { 1: "Under twin autumn moons your shadow split awake; you are forging the vessel of a second sovereign body.", 2: "Having weathered the Soul-Split Tribulation, your twin vessel stands poised to crown a living External Soul Avatar." } },
 };

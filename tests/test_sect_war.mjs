@@ -31,7 +31,7 @@ function sovereign(seed = 777) {
   Object.assign(c.nobility, { courtFavor: 200, mandate: 100 });
   assert(E.claimDragonThrone(c).ok, "the heir claims the throne");
   const empire = E.ensureEmpire(c, rng);
-  empire.treasury = 3000; empire.stability = 70;
+  empire.treasury = 300000; empire.stability = 70;
   return { c, rng, empire };
 }
 const goTo = (c, key) => { const seat = W.sectSeat(c, key); c.location = seat.id; W.syncLocation?.(c); return seat; };

@@ -35,7 +35,7 @@ const EFFECT_LABELS = {
   atk: "attack", qi: "qi speed", def: "mitigation", hp: "max HP", dodge: "dodge", crit: "crit", life: "lifesteal", qiMax: "max qi",
   cultBonus: "cultivation", cultivate: "cultivation", breakBonus: "breakthrough odds", breakthrough: "breakthrough odds", atkBonus: "attack",
   alchemyBonus: "alchemy", forgeBonus: "forging", mitigBonus: "mitigation", mitig: "mitigation", dodgeBonus: "dodge", critBonus: "crit",
-  bodyTemperBonus: "body tempering", lifespanBonus: "lifespan (years)", daoInsightBonus: "Dao insight", dao: "Dao insight",
+  bodyTemperBonus: "body tempering", temperSpeed: "tempering speed", lifespanBonus: "lifespan (years)", daoInsightBonus: "Dao insight", dao: "Dao insight",
   socialBonus: "social warmth", fameBonus: "fame", clanStandBonus: "clan standing", bloodlineTemperBonus: "bloodline tempering",
   travelBonus: "travel swiftness", lootBonus: "spoils", abyssBonus: "abyssal spoils", toxMult: "toxicity ×", gardenBonus: "garden yield",
   weaponIntentBonus: "weapon intent growth", deathSaveBonus: "survival grit", deathSave: "cheat-death chance", qiPool: "combat qi",
@@ -182,6 +182,16 @@ function extendGuide(id, paragraphs) {
   if (e) e.body = [...e.body, ...paragraphs];
 }
 {
+  extendGuide("guide_body", D.BODY_MANUALS.map(m => "**" + m.name + "** · " + L("bodyrealm:" + m.realm, D.bodyRealmName(m.realm)) +
+    " · " + num(m.cost) + " stones · " + pct(m.bonus) + " tempering speed."));
+  const family = D.NPC_FAMILY;
+  extendGuide("guide_genetics", [
+    `**NPC families.** When both spouses are at least ${D.socialAgeMin("trychild")}, their usual chance of a child is ${pct(family.birth, false)} each year. Both parents wait ${family.birthInterval} years between births. Population size never blocks a birth.`,
+    `**Seeking an heir.** A noble house without a living descendant other than its head has a ${pct(family.heirlessBirth, false)} annual chance per eligible couple. A house seeking an heir has first claim on a child born to two houses. The usual odds return as soon as a child joins the line. If the last heir dies or becomes head, the bonus returns.`,
+    `Titled nobles outside the imperial line who have no house get the same boost until they have a living child. Each year the realm has a ${pct(family.extraMatch, false)} chance of an extra introduction or wedding for one eligible adult seeking an heir.`,
+  ]);
+  extendGuide("guide_treasury", ["Relief costs " + num(E.RELIEF_COST) + " stones. Raising the Imperial Banners costs " +
+    [...new Set(D.SECTS.map(s => E.imperialBannerCost(s[0]).treasury))].sort((a,b) => a-b).map(num).join(" / ") + " stones by sect tier."]);
   const rows = D.ROOT_TYPES.slice().sort((a, b) => b[4] - a[4]).map(([key, display, mult]) => {
     const r = D.rootRarity(key);
     return `• ${L(`root:${key}`, splitCn(display)[0])} — ×${mult}, ${r.band.label}: ${fmtChanceG(r.chance)} (about 1 in ${Math.round(r.oneIn).toLocaleString("en-US")})`;
@@ -231,7 +241,7 @@ D.BODY_REALMS.forEach(([name, cn, req, martial, hpFrac, lifeBonus, mitig], i) =>
     `grants ${num(martial)} martial power, ${pct(hpFrac)} battle HP, ${pct(mitig)} damage mitigation and +${num(lifeBonus)} years of lifespan.`,
     `${prev ? `It follows ${prev}` : "Every mortal frame starts here"}${next ? ` and leads to ${next}.` : " — the summit of the body path."} No spiritual root is needed: ${L("root:none", "Mortal Veins")} temper fastest of all.`,
   ];
-  if (i >= 5) body.push(`Only some physiques can reach it: ${capped.map(p => L(`physique:${p[0]}`, splitCn(p[1])[0])).join(", ")}.`);
+  if (i >= 5) body.push(`These physiques can reach it naturally. Other frames can reforge their limits. ${capped.map(p => L(`physique:${p[0]}`, splitCn(p[1])[0])).join(", ")}.`);
   add({ id: `bodyrealm:${i}`, title: name, cn, category: "realms",
     summary: `Body Realm ${i} — ${num(req)} tempering, ${pct(mitig)} mitigation, +${num(lifeBonus)} yrs.`,
     body, facts: [["Body Realm", `${i} / ${D.BODY_REALMS.length - 1}`], ["Tempering required", num(req)], ["Martial power", num(martial)],
@@ -240,15 +250,6 @@ D.BODY_REALMS.forEach(([name, cn, req, martial, hpFrac, lifeBonus, mitig], i) =>
     related: ["guide_body", "guide_physiques", i > 0 ? `bodyrealm:${i - 1}` : null, next ? `bodyrealm:${i + 1}` : null],
     tags: ["body", "realm", "tempering"], order: i });
 });
-
-// The guide names a ninth stage beyond the eight implemented body realms.
-if (D.BODY_REALMS.length === 8) {
-  const summit = L("bodyrealm:7");
-  add({ id: "bodyrealm:8", title: "Immortal Sovereign Flesh", category: "realms",
-    summary: "A body cultivation stage described in lore.",
-    body: [`The ${L("guide_body", "Body Cultivation guide")} describes this ninth stage. The playable body path culminates in ${summit}.`],
-    facts: [["Availability", "Lore"]], related: ["guide_body", "bodyrealm:7"], tags: ["body", "realm", "lore"] });
-}
 
 /* ======================= 3. birth & destiny =============================== */
 // Every number a root's article shows comes from here, read straight from the
@@ -350,7 +351,7 @@ for (const [key, display, blurb, bodyM, qiM, soulM, luck, weight] of D.PHYSIQUES
     `${L("guide_body", "Body Cultivation")} cap: ${L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])}${D.BODY_PHYSIQUES.includes(key) ? " — a natural body-cultivation frame." : "."}`];
   if (syns.length) body.push(`Unlocks the ${L("guide_birth", "Birth Resonances")} ${syns.map(s => L(s, D.BIRTH_SYNERGY_BY_KEY[s.slice(8)].name)).join(", ")}.`);
   add({ id: `physique:${key}`, title, cn, category: "birth", summary: `${(p * 100).toFixed(2)}% roll · body cap ${D.BODY_REALMS[bcap][0]}.`,
-    body, facts: [["Constitution ×", bodyM], ["Qi ×", qiM], ["Soul Sense ×", soulM], ["Fortune", `+${luck}`], ["Body cap", L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])],
+    body, facts: [["Rarity", D.physiqueProfile(key).rarity], ["Constitution ×", bodyM], ["Qi ×", qiM], ["Soul Sense ×", soulM], ["Fortune", `+${luck}`], ["Natural body cap", L(`bodyrealm:${bcap}`, D.BODY_REALMS[bcap][0])],
       ["Roll chance", `${(p * 100).toFixed(2)}% (${weight} / ${PHYS_TOTAL})`], ...(elements.length ? [["Innate elements", elements.join(", ")]] : []),
       ...(effectsText(fx) ? [["Effect", effectsText(fx)]] : [])],
     related: ["guide_physiques", "guide_body", `bodyrealm:${bcap}`, ...syns], tags: ["physique", "birth", ...elements.map(element => element.toLowerCase())] });
@@ -580,7 +581,7 @@ for (const [key, display, power, brk, blurb] of D.DAOS) {
   const [title, cn] = splitCn(display);
   const dom = D.DAO_DOMAINS?.[key];
   const dests = D.BIRTH_DESTINIES.filter(d => (d.daoBias || []).includes(key));
-  const body = [blurb, `One of the ${L("guide_daos", "Eleven Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.filter(Boolean).map(t => t[0]).join(" → ")}.`];
+  const body = [blurb, `One of the ${L("guide_daos", "Twelve Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.filter(Boolean).map(t => t[0]).join(" → ")}.`];
   if (dom) body.push(`At its height it manifests the **${dom.name} (${dom.cn})**: ${dom.desc}`);
   if (dests.length) body.push(`Destinies drawn to it: ${dests.map(d => L(`destiny:${d.key}`, d.name)).join(", ")}.`);
   add({ id: `dao:${key}`, title, cn, category: "daos", summary: blurb, body,
@@ -708,7 +709,7 @@ for (const sp of D.IMPERIAL_SUPPLIES) {
 }
 const OFFICE_LORE = {
   sovereign:  { cn: "天子", text: "Seated upon the Dragon Throne, the Sovereign commands the dynasty's Dragon Qi, holds court, keeps the Imperial Treasury and bestows peerages.",
-    path: () => `Held by whoever sits the throne — ${L(`noble:7`, D.NOBILITY_RANKS[7].name)} is the peak of the peerage. A player may ascend through succession or a claim pressed by an ${L("noble:6", D.NOBILITY_RANKS[6].name)}.`, related: ["noble:7", "office:heir"] },
+    path: () => `Held by whoever sits the throne — ${L(`noble:7`, D.NOBILITY_RANKS[7].name)} is the peak of the peerage. A dynast may claim the seat. Outsiders must win a [[guide_throne|war for the capital]] as a ${L("noble:6", D.NOBILITY_RANKS[6].name)}.`, related: ["noble:7", "office:heir"] },
   heir:       { cn: "储君", text: "The acknowledged successor, schooled in statecraft and shadowed by every faction at court.",
     path: () => `Drawn only from the reigning house — never an unrelated courtier. The line runs children → grandchildren → siblings → nephews & nieces → other dynasts of the imperial blood (consorts, retired sovereigns and demonic cultivators are excluded), and is recalculated after every birth, death, marriage and abdication. The Sovereign may designate any eligible dynast; if no one is eligible the seat stays vacant, and an empty throne without an heir opens a succession crisis. Born the ${L("bg:imperial_heir", "Imperial Heir")}, you hold it from the cradle.`, related: ["noble:6", "bg:imperial_heir", "office:sovereign"] },
   chancellor: { cn: "丞相", text: "Head of the ministries, the Grand Chancellor balances revenue, tribute and the endless petitions of the provinces.",
@@ -738,6 +739,7 @@ Object.entries(E.ROYAL_HOUSEHOLD || {}).forEach(([key, h], i) => {
   const title = h.female === h.male ? h.female : `${h.female} / ${h.male}`;
   add({ id: `household:${key}`, title, cn: h.cn, category: "clans", summary: h.blurb,
     body: [h.blurb,
+      ...(key === "consort" ? ["The reigning player may designate a [[guide_proposals|primary consort]] from among their living spouses."] : []),
       `A seat of the **Royal Household (皇室)**, shown beside the Court Offices. It is held by marriage, birth or retirement — never by appointment — and is re-derived from the throne itself, so every screen (People, Imperial Court, Clan Hall, profiles) reads the same title. When a reign ends by death or abdication the consort becomes Empress Dowager if mother of the new Sovereign or Heir, otherwise Dowager Consort; an abdicating Sovereign becomes ${E.RETIRED_SOVEREIGN_TITLE}. There is only ever one sitting Sovereign.`,
       `Household: ${Object.entries(E.ROYAL_HOUSEHOLD).map(([k, x]) => (k === key ? `**${x.female}**` : L(`household:${k}`, x.female))).join(" · ")}.`],
     facts: [["Seat", title], ["Held by", "Marriage, birth or retirement"]],
@@ -752,7 +754,7 @@ for (const r of D.NOBILITY_RANKS) {
   if (r.rank === 0) extra.push(`Commoners reach the court through Imperial Service: run ${L(`commission:${D.IMPERIAL_COMMISSIONS[0].key}`, "Imperial Commissions")} and draw on the ${L(`supply:${D.IMPERIAL_SUPPLIES[0].key}`, "Imperial Armory")}.`);
   if (r.rank === 2) extra.push(`From this rank the ${L(`supply:${D.IMPERIAL_SUPPLIES[0].key}`, "Imperial Armory")} sends supplies by imperial courier.`);
   if (r.rank >= 4 && r.rank <= 5) extra.push(`Eligible for appointment to the ${L("office:chancellor", "Grand Chancellor")}, ${L("office:marshal", "Imperial Marshal")}, ${L("office:preceptor", "State Preceptor")} or ${L("office:censor", "Imperial Censor")} seats.`);
-  if (r.rank === 6) extra.push(`The traditional rank of the ${L("office:heir", "Imperial Heir")}.`);
+  if (r.rank === 6) extra.push(`The highest petitionable rank. See [[guide_throne|Claims and Conquest]] for the separate powers of the ${L("office:heir", "Imperial Heir")}.`);
   if (r.rank === 7) extra.push(`Holds the ${L("office:sovereign", "Imperial Sovereign")} office; a dynasty's ${L(`clanhall:${D.CLAN_HALLS.length - 1}`, D.CLAN_HALLS[D.CLAN_HALLS.length - 1].name)} becomes a second seat of power.`);
   e.body.push(...extra);
   e.related = [...new Set([...e.related,
@@ -808,7 +810,7 @@ for (const species of D.SPIRIT_BEASTS) {
 for (const [key, name, herbs, success, blurb] of D.PILL_RECIPES) {
   add({ id: `pill:${key}`, title: name, cn: "丹药", category: "crafting", summary: blurb,
     body: [blurb, `Refined from ${herbs} spirit herbs with a ${pct(success, false)} base success rate, improved by Soul Sense, furnace and ${L("guide_crafting", "alchemy")} skill.`],
-    facts: [["Herbs", herbs], ["Base success", pct(success, false)]], related: ["guide_crafting"], tags: ["pill", "alchemy"] });
+    facts: [["Base price", herbs * 8 + 15], ["Herbs", herbs], ["Base success", pct(success, false)]], related: ["guide_crafting", "guide_treasury"], tags: ["pill", "alchemy"] });
 }
 for (const key of D.TALISMAN_ORDER) {
   const t = D.TALISMANS[key];
@@ -943,11 +945,19 @@ export function codexPlayerBadges(id, c) {
         break;
       }
       case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
+      case "pill": if (D.PILL_BY_KEY[key]) out.push(b("Market · " + E.pricePill(c, key) + " stones")); break;
       case "guide":
-        if (key === "guide_nobility") {
+        if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
+          out.push(b(D.DYNASTIC_TRAIT.name + " · −80% risk", "good"));
+        } else if (key === "guide_martial") {
+          const s = E.martialStats(c);
+          out.push(b("Strength " + s.strength), b("Agility " + s.agility), b("Endurance " + s.endurance));
+        } else if (key === "guide_treasury" && c.world?.empire) {
+          out.push(b("Treasury · " + num(c.world.empire.treasury)), b("Target · " + num(E.imperialReserveTarget(c))));
+        } else if (key === "guide_nobility") {
           const n = c.nobility || {};
           if (n.rank === 7) out.push(b("Sitting Sovereign"));
-          else if (n.rank >= 1) out.push(b(`Peerage · ${D.NOBILITY_RANKS[n.rank]?.name || n.rank}`));
+          else if (n.rank >= 1) out.push(b(`Peerage · ${E.peerName(n.rank, c) || n.rank}`));
           if (n.courtService && n.rank !== 7) out.push(b("Imperial Retainer", "done"));
           if (c.courtOffice && c.courtOffice !== "sovereign") out.push(b(E.COURT_OFFICES?.[c.courtOffice] || "Court Office", "good"));
         } else if (key === "guide_romance") {

@@ -1,6 +1,4 @@
-/* Kin unions (近亲联姻) — permitted only to noble and imperial houses, only
- * between adults, never with a parent, child or lineal ancestor/descendant.
- *
+/* Adult family unions, lineage and dynastic matchmaking.
  * Run with:  node tests/test_kin_union.mjs
  */
 import * as E from "../web/engine.js";
@@ -29,26 +27,29 @@ const canCourt = (c, n) => L.relationActions(c, n).some(a => a.id === "court");
 
 console.log("Kin unions\n");
 
-test("noble, royal and imperial houses may court siblings and collateral kin; commoners may not", () => {
-  for (const bg of D.KIN_UNION_BACKGROUNDS) {
+test("all houses permit adult relatives, including direct and extended family", () => {
+  for (const bg of [...D.KIN_UNION_BACKGROUNDS, "peasant", "merchant", "martial"]) {
     const c = house(bg);
-    for (const kin of ["Sister", "Relative"]) assert(canCourt(c, kinsman(c, kin)), `${bg} may court a ${kin}`);
+    for (const kin of ["Mother", "Father", "Son", "Daughter", "Grandson", "Granddaughter", "Ancestor",
+      "Honoured Ancestor", "Sister", "Half-Brother", "Great-Grandmother", "Relative", "Cousin", "Aunt", "Uncle", "Nephew", "Niece"])
+      assert(canCourt(c, kinsman(c, kin)), bg + " may court a grown " + kin);
+    assert(!canCourt(c, kinsman(c, "Self")), "no self match");
+    assert(!canCourt(c, kinsman(c, "Father", { alive: false })), "no deceased match");
+    assert(!canCourt(c, kinsman(c, "Brother", { affinity: 49 })), "affinity still required");
   }
-  for (const bg of ["peasant", "merchant", "martial"]) {
-    const c = house(bg);
-    const sis = kinsman(c, "Sister");
-    assert(!canCourt(c, sis) && /Only noble and imperial houses/.test(L.courtshipBlock(c, sis)), `${bg} may not`);
-  }
-  const raised = house("peasant", 3); raised.nobility.rank = 1;
-  assert(canCourt(raised, kinsman(raised, "Sister")), "a commoner raised to the peerage founds a noble house");
 });
 
-test("never a parent, child or lineal ancestor/descendant — whatever the house", () => {
-  const c = house("imperial_heir");
-  for (const kin of ["Mother", "Father", "Son", "Daughter", "Grandson", "Granddaughter", "Ancestor", "Honoured Ancestor"]) {
-    const n = kinsman(c, kin);
-    assert(!canCourt(c, n) && /no house permits/.test(L.courtshipBlock(c, n)), `${kin} is never courted`);
+test("the age check holds at the action and marriage boundaries", () => {
+  const c = house("peasant");
+  for (const n of [kinsman(c, "Daughter", { born: c.age - 17, age: 30 }), kinsman(c, "Relative", {age: 17})]) {
+    assert(!canCourt(c, n), "both must have reached 18");
+    L.doRelationAction(c, n, "court", stub(0));
+    L.doRelationAction(c, n, "propose", stub(0));
+    L.marry(c, n, stub(0));
+    assert(!n.married && !E.isCompanion(n), "direct calls respect the age gate");
   }
+  c.age = 17;
+  assert(!canCourt(c, kinsman(c, "Mother")), "player must be at least 18");
 });
 
 test("both must be adults; a kinsman of unknown age is never assumed grown; preference still applies", () => {
@@ -92,7 +93,7 @@ test("children: purer bloodline and imperial blood kept — at a real, compoundi
     assert(E.inheritedTraits(g).some(t => /Inbred|Pure-Blooded/.test(t)), "the trait is shown");
   }
   const rate = inbred / total;
-  assert(rate > 0.15 && rate < 0.35, `siblings: defect rate near 25% (${(rate * 100).toFixed(1)}%)`);
+  assert(rate > 0.02 && rate < 0.09, `Concord: defect rate near 5% (${(rate * 100).toFixed(1)}%)`);
   assert(blood / total > 0.9, `the house bloodline runs true (${blood}/${total})`);
   // compounding: a parent who was themselves inbred raises the odds
   let inbred2 = 0;
@@ -114,6 +115,62 @@ test("an heir of a kin union keeps more of the bloodline's purity and bears any 
   const heir = L.succeedAsHeir(c, child, new E.RNG(3));
   assert(heir.bloodline?.purity === Math.floor(80 * D.KIN_UNION_PURITY_KEEP), `purity concentrated: ${heir.bloodline?.purity}`);
   assert(heir.inbred, "the defect carries into the heir");
+});
+
+test("Concord works from either parent, applies only once and leaves ordinary risk unchanged", () => {
+  const royal = { imperialBlood: true }, ordinary = {};
+  const percent = (a, b, close) => Math.round(E.kinRisk(a, b, close) * 100);
+  assert(percent(ordinary, ordinary, true) === 25 && percent(ordinary, ordinary, false) === 10, "ordinary risk");
+  assert(percent(royal, ordinary, true) === 5 && percent(ordinary, royal, true) === 5, "either parent");
+  assert(percent(royal, royal, false) === 2 && percent(royal, {inbred:true}, true) === 8, "no double reduction");
+  const child = E.inheritGenome(E.rollGenome(new E.RNG(3)), E.playerGenome(house("royal")), new E.RNG(2));
+  assert(E.inheritedTraits(child).includes(D.DYNASTIC_TRAIT.name), "trait inherited outside a kin match");
+});
+
+test("a married adult descendant remains a child and heir, without a self-parent link", () => {
+  let c = house("peasant");
+  c.age = 51;
+  let d = kinsman(c, "Daughter", { born: 25, age: 26, _awakened: true });
+  L.doRelationAction(c, d, "court", stub(0));
+  L.doRelationAction(c, d, "propose", stub(0));
+  assert(d.married && L.eligibleHeirs(c).includes(d), "heir after marriage");
+  L.tryForChild(c, d, stub(0));
+  c = E.migrateSave(JSON.parse(JSON.stringify(c)), new E.RNG(3));
+  d = L.livingSpouses(c)[0];
+  const tree = E.syncFamilyTree(c);
+  const self = tree.nodes.find(n => n.isPlayer), daughter = tree.nodes.find(n => n.id === d.familyId);
+  assert(daughter.fatherId === self.id && !daughter.motherId && daughter.kin === "Daughter", "original parentage");
+  const baby = L.childrenOf(c).find(n => n !== d);
+  assert(baby.geno.consanguine && baby.coParentFamilyId === daughter.id, "both parents recorded");
+  const next = L.succeedAsHeir(c, d, new E.RNG(7));
+  assert(next.relationships.find(n => n.familyId === baby.familyId)?.kin === "Son", "new perspective after succession");
+  L.severTies(c, d, "divorce", stub(0));
+  assert(!self.spouseIds.includes(d.familyId) && daughter.fatherId === self.id && L.childrenOf(c).includes(d), "divorce removes only the spouse link");
+});
+
+test("imperial and noble recommendations are optional, reproducible and weighted", () => {
+  const counts = [];
+  for (const bg of ["imperial_heir", "noble", "peasant"]) {
+    const c = house(bg);
+    c.relationships = [];
+    const n = kinsman(c, "Cousin");
+    let matches = 0;
+    for (c.age = 18; c.age < 518; c.age++) {
+      if (L.houseRecommendation(c)) matches++;
+    }
+    assert(!n.married && !E.isCompanion(n), "the player decides");
+    counts.push(matches);
+  }
+  assert(counts[0] > counts[1] * 2 && counts[1] > 30 && counts[2] === 0, "relative house priorities");
+  const people = [1,2,3,4,5].map(nid => ({ name: "Qi " + nid, nid, age: nid === 5 ? 17 : 30, alive: true,
+    imperialBlood: nid <= 2, clanKey: nid > 2 ? "x" : null }));
+  assert(E.preferredHousePair(people, stub(0.2)).every(n => n.imperialBlood), "imperial preference");
+  assert(E.preferredHousePair(people, stub(0.5)).every(n => n.clanKey === "x" && n.age >= 18), "noble preference");
+  assert(!E.preferredHousePair(people, stub(0.8)), "normal matchmaking still available");
+  people[3].parentNids = [3];
+  assert(E.npcKinDegree(people[2], people[3], new Map()) === "close", "direct NPC parentage");
+  people[0].married = true;
+  assert(!E.preferredHousePair(people, stub(0.1)), "existing marriages protected");
 });
 
 console.log(`\n${failed ? `${failed} failed, ` : ""}${passed} passed.`);

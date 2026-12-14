@@ -16,11 +16,11 @@
 
 export const CODEX_CATEGORIES = [
   { id: "guides",      name: "Core Guides",          cn: "入门总纲", blurb: "How cultivation, breakthroughs, stats, deeds, and the living cosmos fit together." },
-  { id: "realms",      name: "Realms & Body",        cn: "境界炼体", blurb: "The eleven Qi Realms to Immortal Ascension and the nine Body-Tempering stages." },
+  { id: "realms",      name: "Realms & Body",        cn: "境界炼体", blurb: "The eleven Qi Realms to Immortal Ascension and the eight playable Body-Tempering stages." },
   { id: "birth",       name: "Birth & Destiny",      cn: "天命根骨", blurb: "Spiritual roots, physiques, origins, innate destinies, omens, natal stars, and genetics." },
   { id: "methods",     name: "Cultivation Methods",  cn: "功法吐纳", blurb: "Breathing styles across five tiers, elemental root affinity, and acquisition routes." },
   { id: "combat",      name: "Arts & Arms",          cn: "武技兵器", blurb: "Martial techniques, weapon-gated forms, movement arts, and tactical grid combat." },
-  { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The eleven Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
+  { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The twelve Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
   { id: "sects",       name: "Great Sects",          cn: "宗门道统", blurb: "The nine great orthodox, neutral, and demonic mountain gates across the realm." },
   { id: "clans",       name: "Clans & Imperial Court", cn: "世家朝堂", blurb: "Ancestral clan ranks, rival houses, noble peerage, Dragon Qi, and imperial decrees." },
   { id: "world",       name: "World & Mortals",      cn: "山海凡尘", blurb: "Regions, world eras, mortal trades, landmarks, calamities, and NPC society." },
@@ -29,6 +29,56 @@ export const CODEX_CATEGORIES = [
 ];
 
 export const CODEX_ARTICLES = [
+  {
+    id: "guide_martial", title: "Strength, Agility & Endurance", cn: "武道根基", category: "combat",
+    summary: "Open Character Sheet → Attributes to see how growth and tempering affect combat.",
+    body: [
+      "Each of these values is rounded to a whole point. Players and NPCs use the same formulas.",
+      "**Strength** adds its value as a percentage of the combined base might of your qi and body realms. It equals 80% of Constitution plus 50% of Soul Sense plus 6 per body realm.",
+      "**Agility** equals 60% of Fortune plus 40% of Soul Sense plus 2 per body realm. Divide by 3.6 for your base dodge percentage. Movement arts and equipment can raise it in battle.",
+      "**Endurance** equals Constitution plus 10 per body realm. Every 10 points add 1% to battle HP, multiplying the benefit of a tempered body."
+    ],
+    related: ["guide_stats", "guide_body", "guide_grid_combat", "guide_heaven_board"]
+  },
+  {
+    id: "guide_heaven_board", title: "Heaven Board & House Champions", cn: "天骄榜", category: "world",
+    summary: "Find the strongest living cultivators in The Wider World → Heaven Board.",
+    body: [
+      "Sect masters, senior nobles and the imperial family can begin with decades of body tempering and advanced qi training. The board orders every living cultivator by power. No house owns a place in the top 25.",
+      "Open Noble Houses to inspect each roster. The strongest living member represents the house in a duel. A death or ascension can change both the roster and the next champion."
+    ],
+    related: ["guide_npc_world", "guide_martial", "guide_clans"]
+  },
+  {
+    id: "guide_throne", title: "Dragon Throne • Succession & Conquest", cn: "皇位继承", category: "clans",
+    summary: "Grand Duke and Grand Duchess are peerages. Imperial Heir is a separate office.",
+    body: [
+      "A dynast shares the reigning house’s surname and imperial blood. Claim the throne at the capital at peerage rank 6, age 20, qi realm 6, 80 favour and 70 mandate. A succession opening lowers the requirements to age 16, realm 2, 40 favour and 50 mandate.",
+      "Outside the reigning house, reach rank 6, age 20, realm 6, 80 favour and 95 mandate. Open Imperial Court → War for the Dragon Throne to inspect the ruler and defenders. You can spend one Pursuit deed to lead a campaign once a year.",
+      "Victory founds your dynasty, costs 20 stability and adds 15 capital unrest. Retreat or defeat costs 20 mandate. You can die in battle. An abdicated ruler cannot reclaim the throne."
+    ],
+    related: ["guide_nobility", "noble:6", "office:heir", "office:sovereign", "guide_treasury"]
+  },
+  {
+    id: "guide_treasury", title: "Imperial Treasury & Pill Prices", cn: "国库", category: "clans",
+    summary: "Tax income and upkeep depend on the settlements of the realm.",
+    body: [
+      "Each settlement contributes its prosperity reduced by local unrest. Each year the treasury moves a tenth of the way toward sustainable reserves based on average output and stability. The most prosperous, peaceful realm can support a million spirit stones.",
+      "Court relief restores 12 stability and removes 10 capital unrest. The Imperial Banners draw on the treasury and their power grows with reserves and stability. Your annual stipend is 120 stones. The clan treasury and your purse are separate.",
+      "Market pills cost 1.5 times their base price at Mortal, rising by 0.15 per qi realm up to 3 times at Immortal Ascension. Era, local conditions and discounts still apply. Refining your own pills uses herbs."
+    ],
+    related: ["guide_nobility", "guide_world", "guide_crafting", "guide_throne"]
+  },
+  {
+    id: "guide_proposals", title: "Political Marriage & Primary Consorts", cn: "联姻", category: "clans",
+    summary: "Review offers in People, Imperial Court or Clan Hall → Noble Houses.",
+    body: [
+      "From age 18 a reigning sovereign or member of the imperial house may receive a marriage proposal every five years. A house at peace with you may offer an eligible unmarried adult who matches your preference, even when you already have a spouse.",
+      "Inspect the candidate before answering. You have three years. Declining carries no penalty. Accepting creates a real marriage and a house alliance with 18 standing, 15 stones per year and a local market discount. Divorce breaks this pact. A separate pact arranged by the clan head does not marry your character.",
+      "All spouses of the Sovereign are consorts. Choose who holds the primary seal at the capital under Imperial Court. The first living spouse takes over if that position opens. The heir is chosen separately."
+    ],
+    related: ["guide_romance", "guide_clans", "household:consort", "office:heir"]
+  },
   /* ============================== Core Guides ============================== */
   {
     id: "guide_cultivation",
@@ -54,8 +104,9 @@ export const CODEX_ARTICLES = [
     category: "realms",
     summary: "The complete ladder from Mortal dust through Qi Condensation, Golden Core, and Nascent Soul up to Immortal Ascension.",
     body: [
+      "If you linger after ascension, Heavenly Suppression rises by 2 points each year, slowing qi cultivation. At 25 or more, an encounter with strained earth veins can let you seal your aura or spend 500 spirit stones for relief.",
       "Every qi cultivator climbs eleven monumental realms — from [[realm:0|Mortal]] and [[realm:1|Qi Condensation]] through [[realm:2|Foundation Establishment]], [[realm:3|Core Formation]], [[realm:4|Golden Core]], [[realm:5|Nascent Soul]], [[realm:6|Soul Transformation]], [[realm:7|Void Refinement]], [[realm:8|Body Integration]], and [[realm:9|Mahayana]] to [[realm:10|Immortal Ascension]].",
-      "Each realm multiplies combat power, extends your natural lifespan, and unlocks new horizons: [[guide_sects|Great Sects]] open at Realm 1, [[guide_nobility|Court Access for Commoners]] and [[guide_avatars|Soul Avatars]] at Realm 4, [[guide_daos|Eleven Great Daos]] at Realm 5, and [[guide_legacy|Spirit-Will Inheritance]] at Realm 6+."
+      "Each realm multiplies combat power, extends your natural lifespan, and unlocks new horizons: [[guide_sects|Great Sects]] open at Realm 1, [[guide_nobility|Court Access for Commoners]] and [[guide_avatars|Soul Avatars]] at Realm 4, [[guide_daos|Twelve Great Daos]] at Realm 5, and [[guide_legacy|Spirit-Will Inheritance]] at Realm 6+."
     ],
     tips: [
       "Tap any individual Realm entry in the Realms & Body category to inspect its exact lifespan ceiling, stage count, and breakthrough threshold."
@@ -102,7 +153,7 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "The five innate pillars (Comprehension, Constitution, Soul Sense, Fortune, Charm), vitals, currency, and renown.",
     body: [
-      "Every cultivator is measured by five core attributes — all born humbly in tiers 1–3 of an 8-tier ladder and honed over decades of discipline:",
+      "Five attributes shape growth. Your current scores and body realm also determine [[guide_martial|Strength, Agility and Endurance]].",
       "**Comprehension (悟性)** accelerates [[guide_cultivation|qi cultivation]], [[guide_breakthrough|breakthroughs]], and [[guide_daos|Dao insight]] (raised by Studying Scriptures). **Constitution (根骨)** drives [[guide_body|Body Cultivation]], battle stamina, and survival (raised by Training the Body). **Soul Sense (神识)** fuels combat qi pools, mental ward, [[guide_crafting|alchemy, forging, and talismans]] (raised by Tempering the Soul).",
       "**Fortune (气运)** sweetens crits, lucky finds, pill quality, and narrow escapes — rising with righteous [[guide_karma|Karma]] and darkening under sin. **Charm (魅力)** amplifies [[guide_karma|Fame]], ally command, sect recruitment, and [[guide_nobility|Imperial Court]] favor (raised via Refine Your Presence).",
       "**Vitals & Resources**: **Health** reaching zero is fatal; **Happiness** steadies breakthroughs and wards off heart-demons; **Spirit Stones (灵石)** and **Spirit Herbs (灵草)** power trade, alchemy, and estate growth."
@@ -136,8 +187,9 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "A parallel martial road needing no spiritual root or breathing manual — the salvation of the rootless.",
     body: [
-      "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself across nine realms — from [[bodyrealm:1|Skin-Tempering]] up to [[bodyrealm:8|Immortal Sovereign Flesh]].",
-      "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your maximum body realm), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
+      "Eight breakthroughs take you from [[bodyrealm:1|Tempered Flesh]] through [[bodyrealm:7|Indestructible God-Body]] to [[bodyrealm:8|Immortal Sovereign Flesh]]. Each raises [[guide_martial|martial attributes]] alongside the realm’s own bonuses.",
+      "Learn manuals in order under Cultivate → Body Cultivation. Each replaces the previous speed bonus. At your natural limit, reforge one step for 200 spirit stones times the square of your current body realm. Reforging raises the ceiling. You still need to train.",
+      "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your natural body limit), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
       "Mortal Veins awaken into a [[root:true_five|True Five Root]] upon reaching Indestructible God-Body. Rootless [[guide_npc_world|NPCs]] who reach that realm can earn it too."
     ],
     tips: [
@@ -178,13 +230,26 @@ export const CODEX_ARTICLES = [
     related: ["guide_awakening", "guide_deeds", "guide_romance", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
   },
   {
+    id: "guide_kin_unions", title: "Family Unions & Dragon Vein Concord", cn: "近亲联姻 · 龙脉同契", category: "guides",
+    summary: "Review a relative in People → Family to see your chances of passing on an inherited penalty.",
+    body: [
+      "Any two living adult relatives can form a union, including direct ancestors and descendants. Both must be at least 18. Your romance preference, the companion limit and existing marriages still apply. Reach 50 affinity to begin courtship and 55 to propose. A relative can decline.",
+      "Each year, imperial elders have a 45% chance to recommend an eligible relative in People. Noble elders have a 15% chance. Following a recommendation is optional. NPC houses also favor internal matches, especially in the imperial line. [[guide_proposals|Political proposals]] from other houses continue separately.",
+      "A child of a family union has a 95% chance to receive the available house bloodline. An heir who carries your line retains 90% of its purity. The [[guide_family_tree|family tree]] preserves parentage through marriage and divorce.",
+      "The inherited penalty starts at 25% for parent and adult child or siblings, including half siblings. Other relatives start at 10%. Each affected parent adds 15 percentage points. The penalty reduces Constitution and Soul Sense by 20% and Genetic Potential by 12 points.",
+      "**Dragon Vein Concord** travels with Imperial Blood. If either parent carries it, multiply the final risk by 0.2. The usual 25% becomes 5%, and 10% becomes 2%. Two carriers give the same protection as one. Existing traits stay with their bearers."
+    ],
+    related: ["guide_romance", "guide_genetics", "guide_family_tree", "guide_nobility", "guide_proposals"]
+  },
+  {
     id: "guide_romance",
     title: "Romance, Orientation & Courting Friends",
     cn: "情缘道侣",
     category: "guides",
     summary: "Choosing your romance preference, courting friends and peers into Dao Companions, wedding, dual cultivation, and raising heirs.",
     body: [
-      "**Unions within the house (近亲联姻).** Noble and imperial houses — those born noble, royal or as the imperial heir, or raised to any peerage — may, like great dynasties of old, keep the blood within the family: a sibling or collateral kinsman of age who is warm enough toward you (bond 50+) may be courted and wed. A parent, child, grandparent, grandchild or ancestor never may, and commoners may not at all. A child of such a union carries the house's [[guide_genetics|bloodline]] truer (an heir keeps 90% of its purity rather than 60%) and keeps any Imperial Blood — but risks the **Inbred (近亲之殇)** defect (25% between siblings, 10% between distant kin, +15% for each parent who was themselves inbred), which weakens constitution, soul and genetic potential. Parting from a kinsman spouse returns them to the family.",
+      "All backgrounds can enter [[guide_kin_unions|family unions]] from age 18. The family tree keeps the original relationship alongside marriage.",
+      "An imperial household may receive [[guide_proposals|marriage proposals]] from noble houses. Choose a primary consort at the Imperial Capital.",
       "Matters of the heart open once you come of age (16+). You control your **Romance Preference (情缘取向)** — **Opposite Sex (异性)**, **Same Sex (同性)**, or **Any (不限)** — from birth and may update it anytime on your Character Sheet. Every random romance encounter, social mingle, and reborn bond honours your preference.",
       "You never have to rely on random chance to find love: befriend any cultivator or court official, build rapport, and choose **Confess feelings & court (倾心相求)** to let friendship (or a warmed-up rivalry at affinity 25+) blossom into romance. Court officeholders who become your Dao Companion retain their political office, peerage, and imperial standing seamlessly.",
       "Once affinity reaches 55+, propose marriage to share **Dual Cultivation**, invite your spouse to live at your [[guide_abode|Cave Abode]], trigger **Companion Resonance**, and bear children (age 18+) whose genomes inherit from both parents on your [[guide_family_tree|Family Tree]]."
@@ -251,10 +316,10 @@ export const CODEX_ARTICLES = [
     title: "Innate Physiques (体质)",
     cn: "先天体质",
     category: "birth",
-    summary: "Twelve bodily constitutions governing body cultivation ceilings, qi/soul multipliers, healing, and special battle traits.",
+    summary: "Thirteen bodily constitutions governing body cultivation ceilings, qi/soul multipliers, healing, and special battle traits.",
     body: [
-      "Most mortals are born with an [[physique:ordinary|Ordinary Body]], yet rare souls inherit mythical constitutions such as the [[physique:yang|Nine-Yang Divine Body]], [[physique:yin|Grand-Yin Mystic Body]], [[physique:dao|Innate Dao Embryo]], [[physique:phoenix|Vermilion Phoenix Body]], [[physique:dragon|True Dragon Body]], or [[physique:immortal|Undying Golden Body]].",
-      "Your physique multiplies body, qi, and soul growth, sets your maximum [[guide_body|Body Cultivation]] realm ceiling, and can combine with matching roots, backgrounds, and destinies to awaken rare [[guide_birth|Birth Resonances]]."
+      "The Mythic [[physique:jade_dragon|Jade Dragon Body]] and [[physique:immortal|Undying Golden Body]] can reach [[bodyrealm:8|Immortal Sovereign Flesh]] without reforging. Most mortals are born with an [[physique:ordinary|Ordinary Body]], yet rare souls inherit mythical constitutions such as the [[physique:yang|Nine-Yang Divine Body]], [[physique:yin|Grand-Yin Mystic Body]], [[physique:dao|Innate Dao Embryo]], [[physique:phoenix|Vermilion Phoenix Body]], [[physique:dragon|True Dragon Body]], or [[physique:immortal|Undying Golden Body]].",
+      "Your physique multiplies body, qi, and soul growth, sets your natural [[guide_body|Body Cultivation]] limit, and can combine with matching roots, backgrounds, and destinies to awaken rare [[guide_birth|Birth Resonances]]."
     ],
     tips: [
       "For rootless characters, a Body Physique (Iron-Boned, Earth-Titan, Nine-Yang, Phoenix, True Dragon, or Undying Golden Body) lets you climb far higher in Body Cultivation — both as a player and as an NPC."
@@ -270,7 +335,7 @@ export const CODEX_ARTICLES = [
     body: [
       "Where you are born sets your opening chapter in the Nine Heavens. Institutional and lineage births — [[bg:imperial_heir|Imperial Heir]], [[bg:royal|Imperial Bloodline]], [[bg:noble|Noble Clan]], [[bg:sect|Sect Disciple]], [[bg:demon|Demonic Scion]], [[bg:hermit|Hidden Master's Heir]], [[bg:temple|Temple Foundling]], [[bg:scholar|Scholar House]], [[bg:fallen|Fallen Noble]], and [[bg:physician|Physician's Child]] — begin with a fitting [[guide_methods|Cultivation Method]].",
       "Humble and unaffiliated births — [[bg:peasant|Peasant]], [[bg:beggar|Orphan]], [[bg:slave|Bond-Slave]], [[bg:hunter|Hunter]], [[bg:nomad|Nomad]], [[bg:corsair|Corsair]], [[bg:merchant|Merchant]], and [[bg:martial|Martial Clan]] — start with **no qi method** and must earn or buy their first breathing scripture after Awakening.",
-      "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] and [[guide_nobility|Nobility & Imperial Blood]]: [[bg:royal|Imperial Bloodline]] begins as Viscount with a Jade-Tile Compound, while the ultra-rare [[bg:imperial_heir|Imperial Heir]] begins as **Prince-Regent** atop a **Max-Tier Sovereign Dynasty Clan** (Immortal Dynasty Citadel) with the dynasty's vaulted heirlooms and the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] awaiting Realm 2."
+      "Backgrounds also anchor your starting [[guide_clan_ranks|Clan Rank]] and [[guide_nobility|Nobility & Imperial Blood]]: [[bg:royal|Imperial Bloodline]] begins as Viscount with a Jade-Tile Compound, while the ultra-rare [[bg:imperial_heir|Imperial Heir]] holds the **Grand Duke or Grand Duchess** peerage atop a **Max-Tier Sovereign Dynasty Clan** (Immortal Dynasty Citadel) with the dynasty's vaulted heirlooms and the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]] awaiting Realm 2."
     ],
     tips: [
       "Humble births can obtain a cheap Mortal Breathing Primer at any town Market, claim their clan's ancestral method, study under a Master, or seize one from a roadside bookstall event."
@@ -291,9 +356,9 @@ export const CODEX_ARTICLES = [
     ],
     tips: [
       "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
-      "World NPC couples also marry and bear children using the same genetic inheritance rules."
+      "World NPCs pass on their traits through the same inheritance rules. Check Noble Houses in your clan hall to see which families are seeking an heir."
     ],
-    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
+    related: ["guide_kin_unions", "guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
   },
   {
     id: "guide_family_tree",
@@ -302,7 +367,7 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Shared dynasty surnames, multi-generation interactive Family Trees, and how higher-realm mentors shatter an NPC's innate realm ceiling.",
     body: [
-      "Every lineage in *The Nine Heavens* shares a consistent house surname — including the **Imperial Dynasty (皇朝)** itself. All members of the ruling Imperial Family (the sitting Sovereign, Prince-Regent, imperial parents, siblings, and imperial-blooded scions) share the dynasty's surname, while Rival Noble Houses carry their ancestral house surname.",
+      "Every lineage in *The Nine Heavens* shares a consistent house surname — including the **Imperial Dynasty (皇朝)** itself. All members of the ruling Imperial Family (the sitting Sovereign, Imperial Heir, imperial parents, siblings, and imperial-blooded scions) share the dynasty's surname, while Rival Noble Houses carry their ancestral house surname.",
       "Open the interactive **Family Tree (家族世系图)** from **People → Family**, the **Clan Hall**, or your **Character Sheet** to trace ancestors, parents, siblings, spouses, children, and grandchildren across generations. When you continue as an heir via [[guide_genetics|Heir Succession]], your previous character takes their place in the parent generation while older ancestors remain recorded.",
       "**Guiding NPCs Past Their Ceiling (逆天引渡)**: Every NPC's spiritual root sets an innate realm ceiling (for example, False Five Roots normally halt at Core Formation). However, a cultivator of a **strictly higher realm** may spend spirit stones and Dao insight via **Guide Past Ceiling** on a bonded companion, kin, or disciple approaching their limit — permanently lifting their realm ceiling by +1 realm (up to the mentor's own realm) so love and mentorship can defy even humble birth."
     ],
@@ -372,9 +437,10 @@ export const CODEX_ARTICLES = [
     title: "Weapon-Gated Arts & Weapon Families",
     cn: "兵器法诀",
     category: "combat",
-    summary: "Why sword arts require an equipped Sword, saber arts require a Saber, and how all six weapon families work.",
+    summary: "Why sword arts require an equipped Sword, saber arts require a Saber, and how all seven weapon families work.",
     body: [
-      "A sword-mantra spoken with empty hands cannot cut steel. Every weapon artifact belongs to one of six families — **Sword (剑)**, **Saber (刀)**, **Spear (枪)**, **Whip (鞭)**, **Axe (斧)**, or **Scythe (镰)** — visible as a badge in your Armory and at Markets.",
+      "A sword-mantra spoken with empty hands cannot cut steel. Every weapon artifact belongs to one of seven families — **Fist (拳)**, **Sword (剑)**, **Saber (刀)**, **Spear (枪)**, **Whip (鞭)**, **Axe (斧)**, or **Scythe (镰)** — visible as a badge in your Armory and at Markets.",
+      "Equip [[artifact:jade_gauntlets|Jade Thread Gauntlets]] or [[artifact:vajra_gauntlets|Vajra Gauntlets]] to train Fist Intent and use [[tech:vajra_fist|Vajra Fist]] or [[tech:heaven_palm|Heaven-Engulfing Palm]]. An Imperial Heir can choose the fist inheritance at birth.",
       "Weapon-gated techniques (such as [[tech:sword_rain|Myriad Sword Rain]], [[tech:flowing_light|Flowing-Light Sword]], [[tech:azure_formation|Azure Sword Formation]], [[tech:heavensword_myriad|Ten-Thousand Swords Return]] requiring a **Sword**; [[tech:heaven_slash|Heaven-Splitting Sabre]] requiring a **Saber**; and [[tech:soul_reap|Soul-Reaping Scythe]] requiring a **Scythe**) are locked in both classic and tactical grid combat unless a matching weapon is equipped.",
       "This rule applies equally to [[guide_npc_world|NPC enemies]]: an opponent without a sword equipped cannot unleash sword arts against you."
     ],
@@ -404,12 +470,12 @@ export const CODEX_ARTICLES = [
   /* ============================ Daos & Arcana ============================== */
   {
     id: "guide_daos",
-    title: "The Eleven Great Daos & Bloodlines",
+    title: "The Twelve Great Daos & Bloodlines",
     cn: "大道血脉",
     category: "daos",
     summary: "Comprehending cosmic laws from Nascent Soul upward and awakening dormant Ancestral Bloodlines.",
     body: [
-      "Upon reaching [[realm:5|Nascent Soul]], the veil lifts on the **Eleven Great Daos** — Fire, Ice, Lightning, Sword, Void, Slaughter, Karma, Life, Space, Time, and Chaos. Comprehending and deepening a Dao through its mastery tiers grants unique battle modifiers, breakthrough scaling, and manifest **Dao Domains** in combat.",
+      "Upon reaching [[realm:5|Nascent Soul]], the veil lifts on the **Twelve Great Daos** — Body, Sword, Flame, Space, Time, Vitality, Slaughter, Karma, Void, Thunder, Devouring, and Dreams. Every learned law stays active. The Dao of the Body grants power without a breakthrough bonus. Comprehending and deepening a Dao through its mastery tiers grants unique battle modifiers, breakthrough scaling, and manifest **Dao Domains** in combat.",
       "Alongside Daos, ancient **Ancestral Bloodlines (血脉)** can be awakened and purified with Star-Cores or Beast Cores, granting passive cultivation and attack power, a once-per-battle Bloodline Burst, and heritable lineage power for your [[guide_genetics|children]]."
     ],
     tips: [
@@ -493,12 +559,13 @@ export const CODEX_ARTICLES = [
     category: "clans",
     summary: "Climbing the dynasty's eight-tier peerage seated at the Imperial Capital, taxing fiefs, issuing decrees, serving as State Preceptor, and ruling from the Dragon Throne.",
     body: [
-      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a physicalized, persistent world institution (`c.world.empire`) anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Prince-Regent]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Imperial Heir, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — plus the **Royal Household** (Empress Consort, Empress Dowager, Dowager Consort, Grand Retired Sovereign, Imperial Princes & Princesses) are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
-      "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as Prince-Regent atop the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
+      "Running alongside [[guide_sects|Sects]] and [[guide_clans|Clans]] stands the **Imperial Court (朝堂)** — a lasting institution anchored at the **Imperial Capital (帝都)** on the [[guide_world|World Map]]. Its eight ranks ascend from [[noble:0|Commoner]] through [[noble:1|Baron]], [[noble:2|Viscount]], [[noble:3|Earl]], [[noble:4|Marquis]], [[noble:5|Duke]], and [[noble:6|Grand Duke or Grand Duchess]] to [[noble:7|Imperial Sovereign]]. Six persistent **Court Offices** — Sovereign, Imperial Heir, Grand Chancellor, Imperial Marshal, State Preceptor, and Imperial Censor — plus the **Royal Household** (Empress Consort, Empress Dowager, Dowager Consort, Grand Retired Sovereign, Imperial Princes & Princesses) are held by real living figures stationed at the Capital in formal imperial regalia, while Reign Years, Imperial Treasury, Realm Stability, Past Sovereigns, and Imperial Edicts persist across years and [[guide_legacy|heir succession]].",
+      "There is only **one sitting Imperial Sovereign** at a time. Every member of the ruling house shares the dynasty's ancestral surname and appears across the Imperial Court, Capital City, and your [[guide_family_tree|Family Tree]]. When born as an [[bg:imperial_heir|Imperial Heir]], your own **Father is that sitting Imperial Sovereign** and you begin at the Imperial Capital as the designated heir of the Sovereign Dynasty Clan; when born to [[bg:royal|Imperial Bloodline]], your family belongs to a cadet branch of the same ruling house.",
       "**Imperial Blood (皇族血脉)** grants court access from age 14, speeds favour and mandate gain, discounts peerage petitions, lowers the Dragon Throne mandate threshold, resonates with the [[method:imperial_dragon_canon|Imperial Dragon Sovereign Canon]], and deepens **Dragon Qi (龙气)** — a single-stacked bonus to both [[guide_cultivation|cultivation speed]] and [[guide_breakthrough|breakthroughs]].",
       "Even **non-imperial prodigies** (age 14+) may be scouted by an Imperial Censor or apply at the Capital to enter **Imperial Court Service (朝廷供奉)** — unlocking the **Pavilion** for **Imperial Commissions (皇命差事)**, **Dragon-Vein Pool Cultivation (龙脉灵池)**, **Imperial Academy Lectures**, and the **Imperial Armory (内库兑换)** (Qi Pills, Breakthrough Pills, spirit supplies, techniques, and a Profound breathing canon). Titled peers also govern a **Fief** marked on the World Map, issue **Imperial Decrees**, and seek **Imperial Audience** with the Sovereign. In-person Palace actions require standing at the Imperial Capital (with a 1-click Journey button when afar). Once you ascend the **Dragon Throne**, you **Hold Court (临朝听政)**, manage the **Imperial Treasury**, elevate your Clan into the ruling dynasty, and **Bestow Peerages (封爵)** upon kin and allies."
     ],
     tips: [
+      "Read [[guide_throne|Claims and Conquest]] before marching on the capital. The [[guide_treasury|Imperial Treasury]] pays for relief and campaigns. [[guide_proposals|Marriage proposals]] can secure lasting alliances.",
       "Visit the Imperial Capital on the World Map (or People → Clan & Court) to enter the Imperial Court, inspect the sitting Sovereign, or manage your Fief.",
       "If the sitting Imperial Sovereign passes away or abdicates, the designated Imperial Heir — always a member of the reigning house — gains an immediate succession opening; with no eligible dynast the throne falls into a succession crisis. As Sovereign you appoint, replace and dismiss the Chancellor, Marshal, Preceptor and Censor, and designate your Heir, from Imperial Court → Offices.",
       "Titled peers (Earl+, or Viscount+ with Imperial Blood) can claim the dynasty's Heaven-tier Imperial Dragon Sovereign Canon at Court."
@@ -609,7 +676,8 @@ export const CODEX_ARTICLES = [
     category: "sagas",
     summary: "Storylines spanning years or decades whose choices echo across your life and the world's annals.",
     body: [
-      "Unlike one-off encounters, **Multi-Year Sagas** unfold across three or more dramatic acts spaced over years — from the *Sword-Immortal's Inheritance* and *The Foundling* to *Immortal Court*, *Abyssal Descent*, and *Nine Heavens Ascension*. Your choices in early acts reshape later climaxes, grant unique allies or treasures, and etch your legend into the **World Chronicle**."
+      "The Nine Tribulations unfold at the Cloud-Mirror Terrace. Your own reflection weighs your deeds. The upper realm remains distant until ascension, and no imperial summons from above interrupts the mortal journey.",
+      "Unlike one-off encounters, **Multi-Year Sagas** unfold across three or more dramatic acts spaced over years — from the *Sword-Immortal's Inheritance* and *The Foundling* to *Trial of the Nine Tribulations*, *Abyssal Descent*, and *Nine Heavens Ascension*. Your choices in early acts reshape later climaxes, grant unique allies or treasures, and etch your legend into the **World Chronicle**."
     ],
     tips: [
       "Check the Sagas screen inside your Character Sheet / Journal to track active multi-year storylines and see what stage each has reached."
@@ -623,6 +691,7 @@ export const CODEX_ARTICLES = [
     category: "sagas",
     summary: "Carrying Heavenly Favor, Sealed Spirit-Wills, Cultivation Methods, and Samsara Vault heirlooms into future lives.",
     body: [
+      "An heir inherits the living map, dynasty, past battles, treaties of the inherited sect and time remaining on world events. The child keeps their own training. Household members appear under their new relationship to the heir.",
       "Death or Ascension is never the end of your tale. Every completed life earns **Heavenly Favor (天道眷顾)** that sweetens future [[guide_birth|Wheel of Fate]] rolls and unlocks meta boons.",
       "High-realm cultivators (Realm 6+) may **Seal a Spirit-Will Inheritance (封印道统)**, leaving behind their Dao echoes, arts, and pinnacle [[guide_methods|Cultivation Method]] for a future incarnation to rediscover. Heirlooms placed in the **Samsara Vault** endure across cycles, while **Heir Succession** lets you continue directly inside the same living world as your [[guide_genetics|child]]."
     ],
@@ -664,6 +733,7 @@ export const GLOSSARY_TO_CODEX = {
   clanRank:          "guide_clan_ranks",
   nobility:          "guide_nobility",
   clan:              "guide_clans",
+  concord:           "guide_kin_unions",
   bloodline:         "guide_daos",
   grotto:            "guide_abode",
   avatar:            "guide_avatars",

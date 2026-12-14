@@ -387,10 +387,10 @@ function testJadeDragonFoundation() {
     "both primordial roots can circulate equally demanding methods");
   assert(D.ALL_ELEMENTS.every(element => C.playerCombatStats(body).rootElements.includes(element)),
     "Jade Dragon Body alone has every battle affinity");
-  assert(E.bodyRealmCap(body) === E.bodyRealmCap(make("none", "dragon")), "both dragon physiques can reach God-Body");
+  assert(E.bodyRealmCap(body) === 8 && E.bodyRealmCap(make("none", "dragon")) === 7, "Jade Dragon reaches Sovereign Flesh naturally, True Dragon reaches God-Body");
   assert(!root.birthSynergies.includes("jade_dragon_foundation") && !body.birthSynergies.includes("jade_dragon_foundation")
     && both.birthSynergies.includes("jade_dragon_foundation"), "the resonance requires both traits");
-  assert(E.birthModifiers(both).bodyTemperBonus - E.birthModifiers(root).bodyTemperBonus >= 0.12,
+  assert(E.birthModifiers(both).bodyTemperBonus - E.birthModifiers(root).bodyTemperBonus >= 0.29999,
     "the Jade Dragon Foundation applies its body-tempering bonus");
 }
 
@@ -1715,8 +1715,8 @@ function testTrueFiveRoot() {
   const rng = new E.RNG(703);
   const c = L.bornCharacter(rng, "Tempered", null, { rootKey: "none", physiqueKey: "titan" });
   c.awakened = true;
-  c.bodyRealm = D.BODY_REALMS.length - 2;
-  c.temper = D.BODY_REALMS.at(-1)[2] - 1;
+  c.bodyRealm = 6;
+  c.temper = D.BODY_REALMS[7][2] - 1;
   const heavenly = D.ROOT_TYPES.find(r => r[0] === "heavenly");
   const mind = c.comprehension;
   const lines = E.temperBody(c, rng);
@@ -1741,9 +1741,9 @@ function testTrueFiveRoot() {
 
   const npc = E.ensureNpcProfile({ name: "Tempered Friend", role: "friend", alive: true,
     geno: { ...E.playerGenome(c), rootKey: "none", physiqueKey: "titan" } }, rng, { realm: 0 });
-  npc.bodyRealm = D.BODY_REALMS.length - 2;
-  npc.bodyExp = D.BODY_REALMS.at(-1)[2] - 1;
-  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at the last body breakthrough");
+  npc.bodyRealm = 6;
+  npc.bodyExp = D.BODY_REALMS[7][2] - 1;
+  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at God-Body");
   assert(E.npcMethodSpeedMult(npc) > 0, "the NPC can cultivate with the acquired root");
 }
 
@@ -2837,7 +2837,7 @@ function testWave4ImmortalCosmosSystems() {
   assert(lanternLines.length === 1 && c.soulLanterns.length === 0 && c.daoInsight === insightBefore + 12,
     "checkSoulLanterns dims lantern on NPC death and grants +12 Dao Insight");
 
-  // 18. Scripture Fusion & All 11 Tactical Grid Dao Domains
+  // 18. Scripture Fusion & All 12 Tactical Grid Dao Domains
   c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
   c.customTechs = [];
   const fuseMsgs = E.fuseTechniques(c, rng, "nine_yang", "sword_rain", "Blazing Sword Lotus");
@@ -2846,7 +2846,7 @@ function testWave4ImmortalCosmosSystems() {
   assert(Array.isArray(c.customTechs[0].elements) && c.customTechs[0].elements.length === 2, "fused scripture retains both source elements");
   c.daos = D.DAOS.map(d => d[0]);
   c.daoLevels = Object.fromEntries(c.daos.map(k => [k, 3]));
-  assert(G.availableDaoDomains(c).length === 11, "all 11 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
+  assert(G.availableDaoDomains(c).length === D.DAOS.length, "all 12 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
   for (const domKey of c.daos) {
     const db = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Test Foe", factor: 0.9 })], map: "ring", noAllies: true }, new E.RNG(4400));
     db.cur = db.player; db.player.acted = false; db.player.qi = db.player.maxQi;
@@ -3001,10 +3001,10 @@ function testWave4ReviewFixes() {
   c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 80; c.abode = 4; c.abodeLocation = c.location;
   E.recomputeMaxHp(c);
 
-  // 1. All 11 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
+  // 1. All 12 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
   const canonDaos = D.DAOS.map(d => d[0]);
-  assert(canonDaos.length === 11 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
-    "all 11 canonical Daos have matching DAO_DOMAINS entries");
+  assert(canonDaos.length === 12 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
+    "all 12 canonical Daos have matching DAO_DOMAINS entries");
 
   // 2. Rival envoy truce cancels active ownSect threat and lapseOwnSectThreat honors treaties
   c.ownSect = { name: "Jade Peak", founded: 100, prestige: 200, members: 20, alignment: "righteous", threat: { key: "azure", since: 115 }, conquered: [] };
@@ -4580,8 +4580,8 @@ function testWorldSystemsOverhaul() {
   assert(uiSrc.includes("kindBadgeHtml") && uiSrc.includes('label: "Mortals"') && uiSrc.includes('label: "Cultivators"'), "ui.js badges Mortals vs Cultivators");
 
   /* ---------- 5. Weapon-gated techniques ---------- */
-  assert(Object.keys(D.WEAPON_TYPES).join() === "sword,saber,spear,whip,axe,scythe", "six weapon families");
-  const exp = { azure_sword: "sword", bronze_saber: "saber", green_spear: "spear", python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe", thunder_halberd: "spear" };
+  assert(Object.keys(D.WEAPON_TYPES).join() === "fist,sword,saber,spear,whip,axe,scythe", "seven weapon families");
+  const exp = { jade_gauntlets: "fist", azure_sword: "sword", bronze_saber: "saber", green_spear: "spear", python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe", thunder_halberd: "spear" };
   for (const [k, t] of Object.entries(exp)) assert(D.weaponTypeOf(k) === t, `${k} is a ${t}`);
   for (const row of D.ARTIFACTS.filter(a => a[2] === "weapon")) assert(D.WEAPON_TYPES[D.weaponTypeOf(row[0])], `weapon ${row[0]} has a weapon family`);
   assert(D.weaponTypeOf("jade_pendant_x", ["x", "Moon Scythe", "weapon"]) === "scythe" && D.weaponTypeOf(null, ["x", "Frost Blade", "weapon"]) === "saber"
@@ -4764,7 +4764,9 @@ function testUnifiedImperialSystem() {
   commoner.surname = newSurname;
   Object.assign(commoner, { age: 25, realm: 6, location: E.getImperialCapital(commoner).id });
   Object.assign(commoner.nobility, { rank: 6, courtFavor: 100, mandate: 100 });
-  assert(E.claimDragonThrone(commoner).ok && commoner.world.imperialSurname === newSurname &&
+  assert(!E.claimDragonThrone(commoner).ok, "rank alone cannot replace the ruling dynasty");
+  const campaign = E.beginThroneWar(commoner);
+  assert(campaign.ok && E.concludeThroneWar(commoner, campaign.war, "win").ok && commoner.world.imperialSurname === newSurname &&
     E.imperialDynastyName(commoner) === `Imperial House of ${newSurname}`, "a new ruling surname founds a new dynasty");
 }
 
@@ -4815,7 +4817,8 @@ function testPhysicalPersistentEmpireAndPortraits() {
 
   c.location = capital.id;
   c.nobility.mandate = 100;
-  assert(E.claimDragonThrone(c).ok && empire.offices.sovereign === "player" &&
+  const invasion = E.beginThroneWar(c);
+  assert(invasion.ok && E.concludeThroneWar(c, invasion.war, "win").ok && empire.offices.sovereign === "player" &&
     empire.pastSovereigns.at(-1).name === firstRuler.name && empire.pastSovereigns.at(-1).fate === "usurpation",
     "enthronement archives the former ruler and opens a new reign");
   const treasury = empire.treasury, stones = c.spiritStones;
@@ -4823,11 +4826,11 @@ function testPhysicalPersistentEmpireAndPortraits() {
     c.spiritStones === stones + 120 && empire.treasury === treasury - 120, "the ruler receives one treasury stipend a year");
   empire.stability = 60;
   capital.unrest = 25;
-  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 220 &&
+  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 120 - E.RELIEF_COST &&
     empire.stability === 72 && capital.unrest === 15, "treasury relief raises stability and cuts urban unrest");
   const regent = E.npcByNid(heir, inherited.offices.sovereign);
   E.ascendNpc(heir, regent, rng);
-  assert(inherited.pastSovereigns.at(-1)?.fate === "death", "a departed ruler is added to the chronicle");
+  assert(inherited.pastSovereigns.at(-1)?.fate === "ascension", "the chronicle distinguishes an ascended ruler from a death");
 
   const styles = ["noble", "sectmaster", "astral", "peerless", "companion"];
   for (const subject of [...c.world.npcs.filter(n => n.role === "court"),
@@ -4958,7 +4961,7 @@ function testGrandCodexWiki() {
   const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const glossary = ui.match(/const GLOSSARY = \{([\s\S]*?)\n\};/)[1];
   const glossaryKeys = [...glossary.matchAll(/^  (\w+):/gm)].map(match => match[1]);
-  assert(glossaryKeys.length === 41 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
+  assert(glossaryKeys.length === 42 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
     "the Codex maps every glossary hint");
   for (const key of glossaryKeys) {
     assert(getCodexEntry(codexIdForGlossary(key)), `glossary entry ${key} resolves`);
@@ -4977,7 +4980,7 @@ function testGrandCodexWiki() {
   const keys = rows => rows.map(row => row.key);
   const indices = rows => rows.map((_, i) => i);
   const catalogs = {
-    realm: indices(D.REALMS), bodyrealm: [...indices(D.BODY_REALMS), 8],
+    realm: indices(D.REALMS), bodyrealm: indices(D.BODY_REALMS),
     root: rowKeys(D.ROOT_TYPES), physique: rowKeys(D.PHYSIQUES), bg: rowKeys(D.BACKGROUNDS),
     destiny: keys(D.BIRTH_DESTINIES), omen: indices(D.BIRTH_OMENS), synergy: keys(D.BIRTH_SYNERGIES),
     star: Object.keys(D.CONSTELLATION_BY_KEY), grade: keys(D.BIRTH_GRADES),
@@ -6178,7 +6181,7 @@ function testSaintPortraitOrientationAndFriendCourtship() {
   const kid = { name: "Little Mei", role: "friend", sex: "female", age: 12, affinity: 80, alive: true, power: 1 };
   assert(!L.relationActions(wooer, kid).some(a => a.id === "court"), "under-age friends cannot be courted");
   const sister = { name: "Qin Yu", role: "family", kin: "Sister", sex: "female", age: 22, affinity: 90, alive: true };
-  assert(!L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("Confess")), "family cannot be courted");
+  assert(L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("union")), "adult relatives have a distinct family courtship action");
   const coldRival = { name: "Han Shu", role: "rival", sex: "female", age: 24, affinity: 10, alive: true, power: 5 };
   const warmRival = { ...coldRival, name: "Han Lu", affinity: 30 };
   assert(!L.relationActions(wooer, coldRival).some(a => a.id === "court") && L.relationActions(wooer, warmRival).some(a => a.id === "court"), "only warmed-up rivals can be courted");
@@ -6299,7 +6302,7 @@ function testNpcFullSystemsSimulation() {
   const minor = npc({ nid: 4, age: 15, realm: 5, clanKey: "house_bai", clanRank: 1, clanContrib: 1000, nobilityRank: 1, courtFavor: 200 });
   const dormant = npc({ nid: 5, methodKey: null, role: "mortal", isMortal: true, realm: 0 });
   c.world.npcs = [...parents, elder, minor, dormant];
-  c.world.npcPopulationCap = 6;
+  c.world.npcPopulationCap = 5;
   const entries = E.simulateSociety(c, guaranteed);
   const child = c.world.npcs.find(n => n.role === "heir");
   assert(child?.geno.imperialBlood && child.age === 0 && !child._awakened && child.clanKey === "house_bai"
@@ -6311,7 +6314,7 @@ function testNpcFullSystemsSimulation() {
   const ascending = npc({ nid: 6, methodKey: "mortal_breathing", realm: 6, sectKey: "cloudmist", sectRank: 2 });
   c.world.npcs[4] = ascending;
   E.simulateSociety(c, guaranteed);
-  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the cap");
+  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the four-year interval");
   child.geno.rootKey = "heavenly";
   child.rootElements = ["Water"];
   child.age = 5;
@@ -6498,7 +6501,7 @@ try {
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
   test("every event, saga, and available deed maps to an illustrated splash card cached in sw.js", testSplashCardCoverage);
   test("grid tactics: knockback hazards, flanking, ranged tribulation, previewSkill and lastEvents", testGridTacticsAndPreview);
-  test("all 11 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
+  test("all 12 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
   test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
   test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
   test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
@@ -6508,9 +6511,9 @@ try {
   test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
   test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
   test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
-  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
+  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 12 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
   test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
-  test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
+  test("wave 4 review fixes: 12 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
   test("cross-system integration polish: 7 closed qi leaks, method breakthrough & haze, imperial canon, teaching methods, denizen age gate, HUD/creator/weapon metadata", testCrossSystemIntegrationPolish);
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);
