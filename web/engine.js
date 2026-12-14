@@ -6,6 +6,7 @@ import * as D from "./data.js";
 import * as Lineage from "./lineage.js";
 import * as Meta from "./meta.js";
 import * as World from "./world.js";
+import * as Factions from "./factions.js";
 import { SKILLS } from "./combat.js";
 
 /* ----------------------------- RNG --------------------------------------- */
@@ -1124,6 +1125,7 @@ export function migrateSave(c, rng = new RNG()) {
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
   seedOverseasHouseholds(c);
+  seedFactionResidents(c);
   restoreFamilyBirths(c);
   migrateImperialBirth(c, legacyCapital);
   migrateRootMultiplier(c);
@@ -2872,6 +2874,22 @@ export function endImperialReign(c, empire, fate) {
   empire.sitting = null;
 }
 
+// Phase 3: the chronicled dynasty (reigns, cadet lines, governors, banners,
+// tributaries, protectorates, inherited arts) as the living court sees it.
+function syncDynastyChronicle(world, empire) {
+  const d = world.atlas?.dynasty;
+  if (!d) return;
+  const last = d.reigns.at(-1);
+  empire.chronicle = {
+    reigns: d.reigns.length, era: last?.eraName || null, lastChronicledSovereign: last?.name || null,
+    disputes: d.disputes.length,
+    cadetBranches: d.cadetBranches.map(b => ({ key: b.key, name: b.name, seat: b.seat, fief: b.fief })),
+    governors: d.governors.map(g => ({ province: g.province, name: g.name, title: g.title, seat: g.seat })),
+    banners: d.armies.map(b => ({ key: b.key, name: b.name, station: b.station, troops: b.troops })),
+    tributaries: d.tributaries.map(t => t.key), protectorates: d.protectorates.map(p => p.key),
+    inheritedArts: d.inheritedArts.map(x => x.key),
+  };
+}
 export function ensureEmpire(c, rng = new RNG(hashStr(`imperial-court|${c.name}`))) {
   return withNameGuard(c, () => ensureEmpireUnguarded(c, rng));
 }
@@ -2884,6 +2902,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   empire.dynastyName = world.dynastyName;
   empire.surname = world.imperialSurname;
   empire.capitalLocId = capital?.id ?? null;
+  syncDynastyChronicle(world, empire);
   empire.sovereignCount ??= 0;
   empire.reignYears ??= 0;
   empire.stability ??= 70;
@@ -3292,7 +3311,7 @@ function migrateImperialBirth(c, legacy) {
 
 function localFactionMember(rng, f, head) {
   const n = makeWorldNpc(rng, { home: f.seat, role: "world",
-    title: head ? "Head of " + f.name : f.name + " · Retainer",
+    title: Factions.isRetainerFaction(f) ? Factions.retainerTitle(f, head) : head ? "Head of " + f.name : f.name + " · Retainer",
     realm: head ? 4 + Math.floor(f.strength / 30) : rng.randint(1,3) });
   n.localFaction = f.key;
   return n;
@@ -3350,7 +3369,15 @@ function seedNpcHouses(pop, world, rng, c) {
         ? c.relationships.filter(n=>n.clanKey === f.key || n.localFaction===f.key)
         : Lineage.npcHouse(world,f);
       if (f.kind === "Overseas realm") markOverseasHousehold(world, f, members);
+      if (f.kind === Factions.DISPOSSESSED_KIND) markFactionSeeded(world, f);
       for (const n of members) if (!pop.includes(n)) pop.push(n);
+      continue;
+    }
+    if (Factions.isRetainerFaction(f)) {
+      // Phase 3 guilds and minor factions draw on their own stream, so the shared
+      // population stream (and every resident seeded after them) is unchanged.
+      for (const n of factionRetainers(world, f)) pop.push(n);
+      markFactionSeeded(world, f);
       continue;
     }
     if (!f.patron) continue;
@@ -3358,6 +3385,39 @@ function seedNpcHouses(pop, world, rng, c) {
       pop.push(localFactionMember(rng, f, i === 0));
     }
   }
+}
+// Households drawn on load take IDs from world._nid; never reuse a resident's ID.
+function reserveNids(world, npcs) {
+  const next = npcs.reduce((m, n) => Math.max(m, (n?.nid ?? -1) + 1), 0);
+  if (!(world._nid >= next)) world._nid = next;
+}
+// Retainers of a Phase 3 guild, order, cult, beast court, clan, rebel band or alliance.
+function factionRetainers(world, f) {
+  const a = world.atlas;
+  const rng = new RNG(hashStr([a.seed, a.size, a.years, f.key, "retainers"].join("|")));
+  return Array.from({ length: 2 + Math.floor(f.strength / 30) }, (_, i) => localFactionMember(rng, f, i === 0));
+}
+function markFactionSeeded(world, f) {
+  if (!world.factionsSeeded?.includes(f.key)) world.factionsSeeded = [...(world.factionsSeeded || []), f.key];
+}
+// Saves whose society predates Phase 3 gain residents for each new faction exactly
+// once, from the faction's own deterministic stream, leaving everyone else in place.
+export function seedFactionResidents(c) {
+  const world = c.world;
+  const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
+  if (!world?.npcHousesSeeded || !Array.isArray(npcs) || !npcs.length) return 0;
+  let added = 0;
+  reserveNids(world, npcs);
+  for (const f of Object.values(world.atlas?.factions || {})) {
+    const retainers = Factions.isRetainerFaction(f), exiles = f.kind === Factions.DISPOSSESSED_KIND;
+    if ((!retainers && !exiles) || world.factionsSeeded?.includes(f.key)) continue;
+    const present = npcs.some(n => n?.alive && [n.localFaction, n.clanKey].includes(f.key));
+    const members = present ? [] : retainers ? factionRetainers(world, f) : Lineage.npcHouse(world, f);
+    markFactionSeeded(world, f);
+    for (const n of members) { npcs.push(n); added++; }
+  }
+  if (added) ensureNids(world);
+  return added;
 }
 // Overseas realms are island households outside the continental houses.
 function markOverseasHousehold(world, f, members) {
@@ -3375,6 +3435,7 @@ export function seedOverseasHouseholds(c) {
   const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
   if (!world?.npcHousesSeeded || !Array.isArray(npcs) || !npcs.length) return 0;
   let added = 0;
+  reserveNids(world, npcs);
   for (const f of Object.values(world.atlas?.factions || {})) {
     if (f.kind !== "Overseas realm" || world.overseasSeeded?.includes(f.key)) continue;
     const present = npcs.filter(n => n?.localFaction === f.key);
@@ -3446,8 +3507,9 @@ function makeReplacement(rng, dead, c = null) {
     // bloodline itself is only created by birth.
     return makeWorldNpc(rng,{role:"rogue",home:dead.home,realm:1});
   }
-  if (local && (local.patron || local.kind === "Independent")) {
-    const head = dead.clanRank === 4 || dead.title === "Head of " + local.name;
+  if (local && (local.patron || local.kind === "Independent" || Factions.isRetainerFaction(local))) {
+    const head = dead.clanRank === 4 || dead.title === "Head of " + local.name ||
+      (Factions.isRetainerFaction(local) && dead.title === Factions.retainerTitle(local, true));
     return localFactionMember(rng, local, head);
   }
   if (dead.clanKey) {
@@ -5649,6 +5711,14 @@ export function ensureSectWorld(c) {
     const st = w[s[0]];
     st.rel ||= {};
     st.warYears ||= {};
+    // Phase 3: chronicled wealth, hidden elders and schisms of the sect.
+    const origin = c.world?.atlas?.factions[s[0]];
+    if (origin?.resources && !st.resources) {
+      st.resources = { ...origin.resources, veinSites: (origin.resources.veinSites || []).slice() };
+      st.schisms = (origin.schisms || []).map(x => ({ year: x.year, cause: x.cause, splinter: x.splinter?.name || null, splinterKey: x.splinter?.key || null }));
+      st.hiddenElders = (origin.hiddenElders || []).length;
+      st.disciples = { ...origin.disciples };
+    }
   }
   // Seed standing relations for any sect pair not yet initialized (both fresh
   // worlds and migrated saves gaining newly added sects).
