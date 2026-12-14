@@ -494,7 +494,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const veinBonus = (bm.veinCultBonus && World.veinGradeOf(loc) >= 3) ? bm.veinCultBonus : 0;
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
     (1 + lineageSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
-    eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
+    eraCultMult(c) * (1 + World.effectiveVeinCultBonus(loc, c) + abodeWardBonus(c)) *
     (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus + nobilityDragonQiBonus(c).cult) *
     Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250) *
     cultivationMethodSpeedMult(c);   // the active breathing method (功法), applied exactly once
@@ -3344,10 +3344,15 @@ function seedNpcHouses(pop, world, rng, c) {
     }
   }
   for (const f of Object.values(world.atlas?.factions || {})) {
-    if (f.surname || f.kind==="Independent") {
+    if (f.surname || f.kind==="Independent" || f.kind==="Overseas realm") {
       const members = c?.clan?.houseKey === f.key
         ? c.relationships.filter(n=>n.clanKey === f.key || n.localFaction===f.key)
         : Lineage.npcHouse(world,f);
+      // Overseas realms are island households outside the continental houses.
+      if (f.kind === "Overseas realm") for (const [i, n] of members.entries()) {
+        n.localFaction = f.key;
+        n.title = i === 0 ? "Head of " + f.name : f.name + " · Kin";
+      }
       for (const n of members) if (!pop.includes(n)) pop.push(n);
       continue;
     }
@@ -4331,6 +4336,10 @@ export function reincarnate(old, rng, name) {
 
 /* --------------------------- cultivation --------------------------------- */
 const atRealmWall = c => c.stage >= realmStages(c) - 1;
+// Drawing qi thins the local vein a little; deeper realms draw harder.
+export function veinDrawOf(c, intensity = 1) {
+  return Math.round((0.4 + 0.15 * (c.realm || 0)) * Math.max(0, intensity) * 100) / 100;
+}
 
 // Ageless burst of cultivation (used by the web "deed" model): gain a fraction
 // of a year's qi with no passage of time. `intensity` is in year-equivalents.
@@ -4345,6 +4354,7 @@ export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined
   let gain = cultivationSpeed(c, loc) * intensity * pillMult * rng.uniform(0.85, 1.2);
   if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
   c.qi += gain;
+  World.depleteVein(loc === undefined ? World.currentLoc(c) : loc, veinDrawOf(c, intensity));
   if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.3);
   while (c.alive && c.qi >= qiToNext(c) && !atRealmWall(c)) {
     c.qi -= qiToNext(c); c.stage += 1; recomputeMaxHp(c);
@@ -4367,6 +4377,7 @@ export function cultivate(c, rng, years = 1, usePill = false) {
     let gain = cultivationSpeed(c) * pillMult * rng.uniform(0.85, 1.2);
     if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
     c.qi += gain;
+    World.depleteVein(World.currentLoc(c), veinDrawOf(c));
     if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.55 + c.constitution * 0.5);
     if (c.sectKey) c.spiritStones += D.SECT_RANKS[c.sectRank][4];
     if (c.beast) beastGrow(c, rng);
@@ -7201,6 +7212,8 @@ function conquerTerritory(c, victor, defeated, rng) {
 }
 
 export function tickGeography(c, rng) {
+  // Drawn-down veins refill each year; richer veins refill faster.
+  for (const l of c.world?.locations || []) if (l.veinDepletion > 0) World.recoverVein(l, 1.5 + World.veinGradeOf(l) * 0.5);
   const home = c.abode && World.locById(c, c.abodeLocation ?? c.location);
   if (home && c.ownSect?.threat?.since === c.age - 1) ruptureVein(home);
   if (home && World.veinGradeOf(home) < 5) {

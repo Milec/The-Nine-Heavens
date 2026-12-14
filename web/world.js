@@ -3,8 +3,8 @@
  * available activities. Both map formats share the same travel graph.
  */
 import * as D from "./data.js";
-import { continent, settleDryGround } from "./continent.js";
-export { SIZES, AGES, hexDistance } from "./continent.js";
+import { continent, settleDryGround, shapeGeography, ensureGeoFields } from "./continent.js";
+export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, isSettlement } from "./continent.js";
 import * as Meta from "./meta.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
@@ -19,6 +19,9 @@ export const LOC_TYPES = {
   wild:     { label: "Wilds",       icon: "wild",   market: false, settle: false, npc: 0, hunt: 0.3, delve: 0, blurb: "Trackless wilderness thick with spirit-beasts and untouched herbs." },
   ruin:     { label: "Ruins",       icon: "ruin",   market: false, settle: false, npc: 0, hunt: 0.1, delve: 1, blurb: "The bones of a fallen immortal domain, its sealed depths heavy with peril and fortune." },
   frontier: { label: "Frontier",    icon: "region", market: false, settle: false, npc: 1, hunt: 0.2, delve: 0.5, blurb: "A lawless edge of the map where the strong take all and the weak feed the earth." },
+  hamlet:   { label: "Hamlet",      icon: "town",   market: false, settle: true,  npc: 1, hunt: 0.15, delve: 0, blurb: "A cluster of spirit-farming households, a well, and a shrine to the local earth god." },
+  garrison: { label: "Garrison",    icon: "blade",  market: false, settle: false, npc: 1, hunt: 0.1, delve: 0, blurb: "An imperial fort of banner-soldiers and signal fires watching the edge of the Dragon Throne's writ." },
+  stronghold: { label: "Noble Stronghold", icon: "crown", market: true, settle: true, npc: 2, hunt: 0, delve: 0, blurb: "A walled family keep where a noble house stores its grain, its heirlooms, and its grudges." },
 };
 
 export const LOC_TRAITS = {
@@ -43,6 +46,9 @@ const NAME_SUF = {
   wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor", "Thicket", "Pass", "Gorge", "Hollow", "Basin", "Heights", "Canyon", "Bluffs", "Glen", "Ridge", "Dale"],
   ruin: ["Ruins", "Tombs", "Remnant", "Barrows", "Wreck", "Necropolis"],
   frontier: ["Frontier", "Reach", "Verge", "Wastes", "Edge", "Borderlands"],
+  hamlet: ["Hamlet", "Steading", "Cottages", "Well", "Fields", "Croft"],
+  garrison: ["Garrison", "Fort", "Watch", "Bastion", "Beacon", "Barracks"],
+  stronghold: ["Stronghold", "Keep", "Manor", "Fastness", "Bastion Hall", "Estate"],
 };
 const CN_PRE = ["青", "云", "玄", "雷", "赤", "寒", "金", "幽", "九", "寂", "苍", "朱", "天", "石", "月", "日", "灵", "碧", "紫", "玉", "墨", "霜", "鹤", "松", "烛", "镜", "星", "雪", "银", "竹", "渊", "霞"];
 const CN_SUF = {
@@ -50,6 +56,7 @@ const CN_SUF = {
   academy: ["书院", "学宫", "藏经楼"], sanctum: ["灵境", "洞府", "幽谷"],
   sect: ["峰", "宫", "殿", "阁", "观"], wild: ["林", "泽", "原", "野", "岭", "谷", "川", "坡", "岗", "林海", "山", "原野", "峡", "涧", "湾", "滩"],
   ruin: ["墟", "陵", "冢", "遗址"], frontier: ["关", "界", "荒", "塞"],
+  hamlet: ["屯", "寨", "里", "舍"], garrison: ["营", "戍", "堡", "哨"], stronghold: ["坞", "庄园", "府邸", "山庄"],
 };
 
 // Biomes grow more dangerous with distance from the central city.
@@ -70,6 +77,7 @@ const SEAT_TRAITS = { pillpavilion: "pill_hub", heavensword: "sword_forge", fros
 const TYPE_TRAITS = {
   city: "trade_crossroads", town: "trade_crossroads", wild: "beast_nest", ruin: "ancient_battlefield",
   frontier: "forbidden_mist", village: "spirit_vein", academy: "scholar_haven", sanctum: "spirit_vein",
+  hamlet: "spirit_vein", garrison: "ancient_battlefield", stronghold: "sword_forge",
 };
 
 function uniqueName(rng, prefixes, suffixes, separator, used) {
@@ -100,7 +108,19 @@ export function generateWorld(rng, config = {}) {
       controlSect: sectKey || null, landmark: null, sentiment: 0, invested: 0,
     };
   };
-  return ensureLivingWorld(continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES));
+  const world = continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES);
+  shapeGeography(world, { namer: placeNamer(world, names, cnNames) });
+  return ensureLivingWorld(world);
+}
+
+// Names for settlements raised on open ground after the founding map exists.
+function placeNamer(world, names = null, cnNames = null) {
+  names ??= new Set(world.locations.map(l => l.name));
+  cnNames ??= new Set(world.locations.map(l => l.cn));
+  return (type, rng) => ({
+    name: uniqueName(rng, NAME_PRE, NAME_SUF[type] || NAME_SUF.village, " ", names),
+    cn: uniqueName(rng, CN_PRE, CN_SUF[type] || CN_SUF.village, "", cnNames),
+  });
 }
 
 // The settled order a place drifts back toward once nothing presses on it
@@ -259,6 +279,36 @@ export const veinGradeOf = l => Math.max(1, Math.min(5, Math.round((l && l.vein)
 export const veinInfoOf = l => D.spiritVeinAt(veinGradeOf(l));
 export const veinCultBonus = l => (veinInfoOf(l) ? veinInfoOf(l)[3] : 0);
 export const veinYieldMult = l => (veinInfoOf(l) ? veinInfoOf(l)[4] : 1);
+/* Phase 2 — local Qi. A drawn-down vein gives less; a vein of the cultivator's
+ * own element gives more. Depletion recovers with time (see tickGeography). */
+const THUNDER = new Set(["Lightning", "Thunder"]);
+export function cultivatorElements(c) {
+  const out = new Set([...(c?.root?.elements || []), ...(c?.element ? [c.element] : [])]);
+  for (const el of out) if (THUNDER.has(el)) { out.add("Lightning"); out.add("Thunder"); }
+  return out;
+}
+export function veinAffinityBonus(l, c) {
+  const element = l?.veinElement;
+  if (!element || !cultivatorElements(c).has(element)) return 0;
+  const depletion = Math.max(0, Math.min(100, l.veinDepletion || 0));
+  return +(0.015 * veinGradeOf(l) * (1 - depletion / 200)).toFixed(4);
+}
+export function effectiveVeinCultBonus(l, c = null) {
+  const base = veinCultBonus(l);
+  const depletion = Math.max(0, Math.min(100, l?.veinDepletion || 0)) / 100;
+  const local = base > 0 ? base * (1 - 0.8 * depletion) : base - 0.04 * depletion;
+  return +(local + veinAffinityBonus(l, c)).toFixed(4);
+}
+export function depleteVein(l, amount = 1) {
+  if (!l) return 0;
+  l.veinDepletion = Math.max(0, Math.min(100, Math.round(((l.veinDepletion || 0) + Math.max(0, amount)) * 10) / 10));
+  return l.veinDepletion;
+}
+export function recoverVein(l, amount = 1) {
+  if (!l) return 0;
+  l.veinDepletion = Math.max(0, Math.min(100, Math.round(((l.veinDepletion || 0) - Math.max(0, amount)) * 10) / 10));
+  return l.veinDepletion;
+}
 export function shiftVein(l, delta) {
   if (!l) return 2;
   l.vein = Math.max(1, Math.min(5, Math.round((l.vein || 2) + delta)));
@@ -486,6 +536,9 @@ export function ensureWorld(c, rng, fresh = false) {
     }
   }
   settleDryGround(c.world);
+  // Phase 2 geography on an atlas saved before it existed: new isles are
+  // appended, existing tiles keep their IDs, types, names and coordinates.
+  if (c.world.atlas && !c.world.atlas.geography) shapeGeography(c.world, { legacy: true, namer: placeNamer(c.world) });
   // Backfill Living Geography fields on legacy worlds
   for (const l of locs) {
     const band = biomeIndex(l.biome);
@@ -508,6 +561,7 @@ export function ensureWorld(c, rng, fresh = false) {
     if (ownSeat && !ownSeat.sectKey) ownSeat.controlSect = "own";
   }
   if (!hadControl || !locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
+  ensureGeoFields(c.world);
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;
