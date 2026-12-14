@@ -640,3 +640,7 @@ The bundled web fonts (Cinzel, Cinzel Decorative, Cormorant and Ma Shan Zheng,
 in `web/assets/fonts/`) are redistributed under the **SIL Open Font License
 1.1** — see [`web/assets/fonts/OFL.txt`](web/assets/fonts/OFL.txt) for the
 license text and each font's copyright notice.
+
+## World generation
+
+See the [world generation roadmap](WORLD_GENERATION.md) for progress and planned phases.
