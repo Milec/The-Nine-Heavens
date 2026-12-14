@@ -509,8 +509,8 @@ for (const [key, [display, tier, qiB, atkB, blurb]] of Object.entries(D.TECHNIQU
 }
 for (const [key, name, cn, tier, speed, blurb] of D.MOVEMENT_ARTS) {
   add({ id: `move:${key}`, title: name, cn, category: "combat", summary: blurb,
-    body: [blurb, `A tier-${tier} light-body art (轻功). Fully practised it adds up to ${speed} extra road-stage${speed === 1 ? "" : "s"} per travel deed across the ${L("guide_world", "realm")}. Bought at the market and drilled with Pursuit deeds (${L("guide_deeds", "Deeds")}).`],
-    facts: [["Tier", tier], ["Max speed", `+${speed} stages/deed`]], related: ["guide_techniques", "guide_world"], tags: ["movement", "footwork", "travel"], order: tier });
+    body: [blurb, `A tier-${tier} light-body art (轻功). Fully practised it adds up to ${speed} extra step${speed === 1 ? "" : "s"} per travel deed across the ${L("guide_world", "realm")}. Bought at the market and drilled with Pursuit deeds (${L("guide_deeds", "Deeds")}).`],
+    facts: [["Tier", tier], ["Max speed", `+${speed} steps/deed`]], related: ["guide_techniques", "guide_world"], tags: ["movement", "footwork", "travel"], order: tier });
 }
 
 /* ============================ 6. artifacts ================================ */
@@ -947,7 +947,10 @@ export function codexPlayerBadges(id, c) {
       case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
       case "pill": if (D.PILL_BY_KEY[key]) out.push(b("Market · " + E.pricePill(c, key) + " stones")); break;
       case "guide":
-        if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
+        if (key === "guide_world" && c.world?.atlas) {
+          const a = c.world.atlas;
+          out.push(b(c.world.locations.length + " hexes"), b("Seed " + a.seed), b("Year " + (a.years + (c.world.year || 0))));
+        } else if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
           out.push(b(D.DYNASTIC_TRAIT.name + " · −80% risk", "good"));
         } else if (key === "guide_martial") {
           const s = E.martialStats(c);

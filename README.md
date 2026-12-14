@@ -266,6 +266,16 @@ Three more systems round out a cultivator's life:
   bought), and a rare **Dawn of Ascension** (the heavens ease your breakthroughs).
   An era shifts the global pace of cultivation, the danger of the roads, and
   which fates befall you — and the world keeps turning across your reincarnations.
+- **Continental atlas** — open **World** on the web title screen to choose a
+  seed, map size and 1,000, 5,000 or 10,000 years of history. In **Pursuits →
+  Map & Travel**, select a hex to see your route and deed cost. Your movement
+  art, realm and body determine how far you travel. Switch layers to see who
+  controls each territory or where to find the richest spirit veins.
+- **World history** — follow the God Emperor's dynasty, five great houses,
+  twelve great sects, their vassals and four independent
+  factions through **Annals → World history**. Select a record to inspect its
+  location. Four fallen orders left sealed relics you can recover once per
+  world. Existing saves retain their road maps.
 - **Regions of the world (地域)** — **travel** from the gentle Azure Heartlands to
   the Demon-Haunted Wastes and the Starfall Frontier; the deeper you roam, the
   **deadlier the foes and the richer the spoils** of every wander, hunt, boss and

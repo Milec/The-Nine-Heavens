@@ -7,6 +7,7 @@ import * as GC from "./gridcombat.js";
 import * as MG from "./minigames.js";
 import * as meta from "./meta.js";
 import * as W from "./world.js";
+import { drawAtlas, locationOrigin } from "./atlas-ui.js";
 import * as Ev from "./events.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
@@ -2714,6 +2715,11 @@ function openAnnals(tab = "Chronicle") {
   const demons = ((c.world && c.world.npcs) || []).filter(n => n.alive && n.demonic);
   openOverlay("Annals of the Realm 风云录", body => {
     segments(body, "Annals of the Realm", ["Chronicle", "Heavens & Era", "Threats & Rumors"], tab, openAnnals);
+    if (c.world?.atlas) {
+      const archive = el("button","atlas-btn","World history · " + c.world.atlas.years.toLocaleString("en-US") + " years");
+      archive.onclick = () => openAtlasHistory(null, () => openAnnals(tab));
+      body.appendChild(archive);
+    }
     // Compact live realm pulse bar so urgent alerts are visible on every tab without cluttering the Chronicle
     const alerts = [];
     if (starfalls.length) alerts.push(`🌠 ${starfalls.length} Starfall${starfalls.length > 1 ? "s" : ""}`);
@@ -3047,10 +3053,12 @@ function openSectDossier(key) {
     const st = E.sectStanding(c, key), fig = E.sectFigures(key, c);
     const seat = W.sectSeat ? W.sectSeat(c, key) : null;
     const members = sectMemberCounts(c).get(key) || 0;
+    const history = c.world.atlas?.factions[key];
     body.appendChild(infoRows([
       ["Nature", SECT_ALIGN_LABEL[s[2]] || s[2]],
       ["Standing", st.destroyed ? `Eradicated (覆灭) by ${st.destroyed.by || "unknown hands"}` : st.broken ? `Defeated — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
       ["Cultivators", `${members} living`],
+      ...(history ? [["Tradition", history.tradition], ["Founder", escapeHtml(history.founder) + " · Year " + history.founded]] : []),
       ...(seat ? [["Seat", seat.name]] : []),
     ]));
     body.appendChild(el("p", "note", s[9] || s[s.length - 1]));
@@ -3304,7 +3312,7 @@ function openMarket(tab = "Market") {
     { const tech = M.tech && !c.techniques.includes(M.tech), move = M.move && !(c.movementArts || []).includes(M.move);
       collapsibleSection(body, "Manuals & Arts 功法", "market.arts", w => {
         if (tech) { const price = E.priceTech(c, D.TECHNIQUES[M.tech][1]); row(w, itemIconHtml("manual", M.tech), D.TECHNIQUES[M.tech][0] + " (manual)", `${price} stones · ${D.TECHNIQUES[M.tech][4]}`, c.spiritStones >= price, () => E.buyTech(c, M.tech, state.rng), techWeaponBadge(c, M.tech)); }
-        if (move) { const m = D.MOVEMENT_BY_KEY[M.move], price = E.priceMovement(c, M.move); row(w, techIconHtml(M.move), `${m[1]} · 轻功 (${m[2]})`, `${price} stones · +${m[4]} stages/deed · ${m[5]}`, c.spiritStones >= price, () => E.buyMovementArt(c, M.move)); }
+        if (move) { const m = D.MOVEMENT_BY_KEY[M.move], price = E.priceMovement(c, M.move); row(w, techIconHtml(M.move), `${m[1]} · 轻功 (${m[2]})`, `${price} stones · +${m[4]} steps/deed at mastery · ${m[5]}`, c.spiritStones >= price, () => E.buyMovementArt(c, M.move)); }
         if (!tech && !move) w.appendChild(el("p", "note", "Nothing in stock this year — come back another year, or in another town."));
       }, { count: (tech ? 1 : 0) + (move ? 1 : 0), startCollapsed: !tech && !move }); }
     { const treasures = M.treasures.filter(k => !M.sold[k]);
@@ -3635,10 +3643,48 @@ function openAlchemy() {
 }
 const biomeIdx = key => Math.max(0, D.REGIONS.findIndex(r => r[0] === key));
 const DANGER_TIER = d => d <= 0.9 ? "safe" : d <= 1.1 ? "moderate" : d <= 1.35 ? "dangerous" : d <= 1.7 ? "perilous" : "deadly";
-const loc2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
-// The realm map: a generated scatter of places to journey between. The visual
-// map is for orientation; the list below it does the travelling.
+function openAtlasHistory(focus = null, back = openWorldMap) {
+  const c = state.c, a = c.world.atlas;
+  openOverlay("History of the Continent", body => {
+    const year = a.years + (c.world.year || 0);
+    const dynasty = E.imperialDynastyName(c);
+    body.appendChild(infoRows([["Dynasty", escapeHtml(dynasty)],["God Emperor",escapeHtml(a.foundingSurname + " " + a.factions.throne.founder)],
+      ["Unification","Year "+a.unification],["Present","Year "+year],["World seed",a.seed+" · "+a.size+" · "+a.years+" years"]]));
+    const names = Object.values(a.factions).sort((l,r) => l.name.localeCompare(r.name));
+    const filter = crSelect("Follow a faction",[{v:"",t:"All records"},...names.map(f=>({v:f.key,t:f.name}))],focus || "",show);
+    const results = el("div","atlas-records");
+    body.append(filter,results);
+    function show(key) {
+      results.replaceChildren();
+      const f = a.factions[key];
+      if (f) {
+        const parent = a.factions[f.patron];
+        const living = c.world.npcs.filter(n=>n.alive && [n.localFaction,n.clanKey,n.sectKey].includes(key)).length;
+        const seat = W.locById(c,f.seat);
+        results.append(infoRows([["Rank",f.kind],["Founder",escapeHtml(key === "throne" ? a.foundingSurname + " " + f.founder : f.founder)],
+          ["Founded","Year "+f.founded],...(f.tradition ? [["Tradition",f.tradition]] : []),
+          ...(parent ? [["Patron",parent.name]] : []),...(f.charter ? [["At unification",f.charter]] : []),
+          ...(f.fell ? [["Fell","Year "+f.fell]] : key === "throne" ? [] : [["Living members",living]])]));
+        const visit = el("button","atlas-btn");
+        visit.textContent = "View seat · " + seat.name + "  ›";
+        visit.onclick = () => openLocationCard(f.seat,()=>openAtlasHistory(key,back));
+        results.append(visit);
+      }
+      const events = a.events.filter(e=>!key || e.key===key || e.other===key).reverse();
+      for (const event of events) {
+        const loc = W.locById(c,event.site);
+        const row = el("button","atlas-event");
+        row.append(el("small","", "YEAR " + event.year + "  ·  " + escapeHtml(loc.name) + "  ›"),el("span","",escapeHtml(event.text)));
+        row.onclick = () => openLocationCard(loc.id,()=>openAtlasHistory(key,back));
+        results.appendChild(row);
+      }
+    }
+    show(focus);
+    sheetBack(back);
+  });
+}
+
 function openWorldMap() {
   const c = state.c;
   if (!c.world) W.ensureWorld(c, state.rng);
@@ -3664,29 +3710,47 @@ function openWorldMap() {
 
     // ---- compact Realm Census banner ----
     const census = el("div", "realm-census");
-    census.innerHTML = `<div class="rc-stat"><span class="rc-val">${locs.length}</span><span class="rc-lbl">Places</span></div>`
-      + `<div class="rc-stat"><span class="rc-val">${livingNpcs.length}</span><span class="rc-lbl">Cultivators</span></div>`
+    census.innerHTML = `<div class="rc-stat"><span class="rc-val">${locs.length}</span><span class="rc-lbl">${c.world.atlas ? "Hexes" : "Places"}</span></div>`
+      + `<div class="rc-stat"><span class="rc-val">${livingNpcs.length}</span><span class="rc-lbl">Residents</span></div>`
       + `<div class="rc-stat"><span class="rc-val">${E.activeSects(c).length}</span><span class="rc-lbl">Great Sects</span></div>`
       + `<div class="rc-stat${activeWars.length ? " rc-alert" : ""}"><span class="rc-val">${activeWars.length}</span><span class="rc-lbl">Active Wars</span></div>`;
     body.appendChild(census);
 
     const art = E.bestMovementArt(c), perDeed = E.hopsPerDeed(c), bd = Math.round(E.movementDodge(c) * 100);
-    const speedTxt = `You cover <b>${perDeed} stage${perDeed > 1 ? "s" : ""}</b> of road per travel deed${art ? ` — ${escapeHtml(D.MOVEMENT_BY_KEY[art][1])} (${escapeHtml(E.moveRankName(E.moveFraction(c, art)))})` : ""}.${bd > 0 ? ` Your light-body skill also lends <b>+${bd}% dodge</b> in battle.` : ""}`;
-    body.appendChild(el("p", "note", `You stand at <b>${escapeHtml(here ? here.name : "—")}</b>${here && here.cn ? ` (${escapeHtml(here.cn)})` : ""} — ${escapeHtml(W.typeOf(here).label)}. ${speedTxt} Distant places take more than a year's travel — you rest at waystations along the road.`));
+    const speedTxt = `You cover <b>${perDeed} ${c.world.atlas ? perDeed === 1 ? "hex" : "hexes" : "road stages"}</b> per travel deed${art ? ` — ${escapeHtml(D.MOVEMENT_BY_KEY[art][1])} (${escapeHtml(E.moveRankName(E.moveFraction(c, art)))})` : ""}.${bd > 0 ? ` Your light-body skill also lends <b>+${bd}% dodge</b> in battle.` : ""}`;
+    body.appendChild(el("p", "note", `You stand at <b>${escapeHtml(here ? here.name : "—")}</b>${here && here.cn ? ` (${escapeHtml(here.cn)})` : ""} — ${escapeHtml(W.typeOf(here).label)}. ${speedTxt}`));
 
     // A journey already underway: offer to ride on toward the remembered goal.
     if (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo)) {
       const dest = W.locById(c, c.journeyTo), left = E.travelDeeds(c, c.journeyTo);
       const canTravel = c.age >= AGE_MIN.travel;
       const cont = el("button", "mbtn full" + (canTravel ? " primary" : ""));
-      cont.innerHTML = `Continue to ${escapeHtml(dest.name)}<small>${canTravel ? deedTag("act") + " · " + left + " stage" + (left > 1 ? "s" : "") + " of road remain" : "from age " + AGE_MIN.travel}</small>`;
+      cont.innerHTML = `Continue to ${escapeHtml(dest.name)}<small>${canTravel ? deedTag("act") + " · " + left + " deed" + (left > 1 ? "s" : "") + " left" : "from age " + AGE_MIN.travel}</small>`;
       applySplashBtn(cont, "deed_travel");
       if (canTravel) cont.onclick = () => travelTo(c.journeyTo);
       else cont.disabled = true;
       body.appendChild(cont);
     }
 
-    // ---- visual map: ink-wash cartography + roads + route + key pins ----
+    const nodeById = new Map();
+    const labelById = new Map();
+    const gatheringLocs = new Map();
+    for (const g of E.activeGatherings(c)) gatheringLocs.set(g.locId, g);
+    const echoLocs = new Set((c.world?.echoes || []).filter(e => !e.resolved && !e.conquered).map(e => e.locId));
+    const calamityLocs = new Set(E.activeCalamities(c).flatMap(cal => cal.locations));
+    const starfallLocs = new Set(E.activeStarfalls(c).map(s => s.locId));
+    const asmOpenLoc = (c.world?.assembly?.active && c.world.assembly.locId != null) ? c.world.assembly.locId : null;
+    if (c.world.atlas) {
+      const marks = new Map();
+      for (const l of locs) {
+        if (demonLocs.has(l.id) || calamityLocs.has(l.id) || warSects.has(l.sectKey)) marks.set(l.id,"!");
+        else if (starfallLocs.has(l.id) || gatheringLocs.has(l.id) || echoLocs.has(l.id) || asmOpenLoc === l.id) marks.set(l.id,"✦");
+        else if (l.id === c.abodeLocation) marks.set(l.id,"⌂");
+        else if (l.landmark || l.id === fiefId) marks.set(l.id,"◆");
+      }
+      drawAtlas(c,body,nodeById,marks,openLocationCard,openAtlasHistory);
+    } else {
+    // Existing road-map saves retain their original cartography.
     const map = el("div", "worldmap" + (isDense ? " dense" : ""));
     const activePath = (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo))
       ? W.path(c, c.location, c.journeyTo) : null;
@@ -3734,14 +3798,6 @@ function openWorldMap() {
 
     const labelLayer = el("div", "wm-labels");
     const labelCandidates = [];
-    const nodeById = new Map();
-    const labelById = new Map();
-    const gatheringLocs = new Map();
-    for (const g of E.activeGatherings(c)) gatheringLocs.set(g.locId, g);
-    const echoLocs = new Set((c.world?.echoes || []).filter(e => !e.resolved && !e.conquered).map(e => e.locId));
-    const calamityLocs = new Set(E.activeCalamities(c).flatMap(cal => cal.locations));
-    const starfallLocs = new Set(E.activeStarfalls(c).map(s => s.locId));
-    const asmOpenLoc = (c.world?.assembly?.active && c.world.assembly.locId != null) ? c.world.assembly.locId : null;
     const nodeIconSize = isDense ? 11 : 13;
     for (const loc of locs) {
       const isHere = loc.id === c.location;
@@ -3853,15 +3909,17 @@ function openWorldMap() {
       + `<span class="wm-leg-m"><i class="wm-mk war">⚔</i>War</span>`;
     legend.innerHTML = `<div class="wm-leg-row">${biomesHtml}</div><div class="wm-leg-row wm-leg-marks">${marksHtml}</div>`;
     body.appendChild(legend);
+    }
 
     // ---- filter pills + search above Places of the Realm ----
-    const ordered = locs.slice().sort((a, b) => (a.id === c.location ? -1 : b.id === c.location ? 1 : loc2(here, a) - loc2(here, b)));
-    const isThreatLoc = loc => demonLocs.has(loc.id) || calamityLocs.has(loc.id) || (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id) || (loc.unrest || 0) > 0;
+    const distances = W.travelDistances(c), pace = E.hopsPerDeed(c);
+    const ordered = locs.slice().sort((a,b) => distances[a.id] - distances[b.id] || a.id - b.id);
+    const isThreatLoc = loc => demonLocs.has(loc.id) || calamityLocs.has(loc.id) || (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id) || (loc.unrest || 0) >= (c.world.atlas ? 45 : 1);
     const matchesCategory = (loc, f) => {
       if (f === "all") return true;
       const t = W.typeOf(loc);
       if (f === "settlements") return !loc.sectKey && (["city", "town", "village", "academy"].includes(loc.type) || (t.settle && t.market));
-      if (f === "sects") return (!!loc.sectKey && !loc.ruinOf) || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
+      if (f === "sects") return c.world.atlas?.factions[loc.seatOf]?.kind === "Lesser sect" || (!!loc.sectKey && !loc.ruinOf) || loc.type === "sect" || (!!c.ownSect && c.abodeLocation === loc.id);
       if (f === "wilds") return ["wild", "ruin", "frontier", "sanctum"].includes(loc.type) || (!t.market && (t.hunt > 0 || t.delve > 0));
       if (f === "threats") return isThreatLoc(loc);
       return true;
@@ -3902,7 +3960,7 @@ function openWorldMap() {
       const reg = D.REGION_BY_KEY[loc.biome];
       const sectName = loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? D.SECT_BY_KEY[loc.sectKey][1] : "";
       const trait = loc.trait ? locTraitMeta(loc.trait) : null;
-      const hay = `${loc.name} ${loc.cn || ""} ${W.typeOf(loc).label} ${reg ? reg[1] : ""} ${sectName} ${trait ? trait.label : ""}`.toLowerCase();
+      const hay = `${c.world.atlas ? locationOrigin(c,loc) : ""} ${loc.name} ${loc.cn || ""} ${W.typeOf(loc).label} ${reg ? reg[1] : ""} ${sectName} ${trait ? trait.label : ""}`.toLowerCase();
       return hay.includes(searchQuery);
     };
 
@@ -3932,12 +3990,14 @@ function openWorldMap() {
       }
       for (const loc of matched) {
         const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1;
-        const cost = loc.id === c.location ? 0 : E.travelDeeds(c, loc.id);
+        const cost = Math.ceil((distances[loc.id] ?? 99) / pace);
         const hasDemon = demonLocs.has(loc.id);
         const atWar = (loc.sectKey && warSects.has(loc.sectKey)) || (ownThreat && c.abodeLocation === loc.id);
         const trait = loc.trait ? locTraitMeta(loc.trait) : null;
         const nHere = denizenCounts.get(loc.id) || 0;
+        const seat = c.world.atlas?.factions[loc.seatOf];
         const tags = [W.typeOf(loc).label,
+          seat && !seat.fell && !loc.sectKey && seat.key !== "throne" ? seat.name : null,
           loc.id === capitalId ? "Imperial Capital 帝都" : null,
           loc.id === fiefId ? "Your Fief 封地" : null,
           loc.sectKey && D.SECT_BY_KEY[loc.sectKey] ? (loc.ruinOf ? "☠ ruins of the " : "⚑ ") + D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0] : null,
@@ -3945,7 +4005,7 @@ function openWorldMap() {
           c.abodeLocation === loc.id ? (c.ownSect ? "⚑ your sect's seat" : "your abode") : null,
           hasDemon ? "☄ Demon" : null,
           atWar ? "⚔ At War" : null,
-          nHere > 0 ? `${nHere} cultivators` : null].filter(Boolean);
+          nHere > 0 ? `${nHere} residents` : null].filter(Boolean);
         const dist = loc.id === c.location ? "here" : `${cost} deed${cost > 1 ? "s" : ""} away`;
         const row = el("div", "listrow" + (loc.id === c.location ? " bound" : ""));
         row.innerHTML = `<div class="lr-ava biome-${biomeIdx(loc.biome)}">${icon(W.typeOf(loc).icon, { size: 18 })}</div><div class="lr-main"><div class="lr-title">${loc.id === c.location ? "★ " : ""}${escapeHtml(loc.name)} <span class="lr-sub" style="display:inline">· ${escapeHtml(dist)}</span></div><div class="lr-sub">${escapeHtml(tags.join(" · "))} · ${escapeHtml(reg ? reg[1] : "")} (${escapeHtml(DANGER_TIER(danger))})</div></div>`;
@@ -3957,7 +4017,7 @@ function openWorldMap() {
     sheetBack(actAdventure);
   });
 }
-function openLocationCard(id) {
+function openLocationCard(id, back = openWorldMap) {
   const c = state.c, loc = W.locById(c, id);
   if (!loc) return;
   E.ensurePopulation(c, state.rng);
@@ -3965,6 +4025,25 @@ function openLocationCard(id) {
   openOverlay(loc.name, body => {
     body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
     body.appendChild(el("p", "note", escapeHtml(t.blurb)));
+    if (c.world.atlas) {
+      const f = c.world.atlas.factions[loc.seatOf || loc.domain];
+      body.appendChild(el("p","note", escapeHtml(locationOrigin(c,loc))));
+      const past = el("button","atlas-btn");
+      past.textContent = f.name + " · History ›";
+      past.onclick = () => openAtlasHistory(f.key,()=>openLocationCard(id,back));
+      body.appendChild(past);
+      if (loc.relic) {
+        const r = loc.relic;
+        body.appendChild(el("p","note",escapeHtml(D.ARTIFACT_BY_KEY[r.key][1]+" · sealed in year "+r.buried+
+          (r.foundBy ? " · recovered by "+r.foundBy : " · requires Foundation Establishment or Body Realm 3"))));
+        if (id === c.location && !r.foundBy) {
+          const recover = el("button","mbtn primary full","Open the sealed vault <small>"+deedTag("act")+"</small>");
+          recover.disabled = !c.awakened || Math.max(c.realm,c.bodyRealm||0)<3;
+          recover.onclick = () => runTimed(()=>E.recoverRelic(c),"act",{stay:()=>openLocationCard(id,back)});
+          body.appendChild(recover);
+        }
+      }
+    }
     const capital = E.getImperialCapital(c);
     const nob = E.ensureNobility(c);
     const isCapital = loc === capital;
@@ -4281,7 +4360,7 @@ function openLocationCard(id) {
     else {
       const hops = W.travelHops(c, id), cost = E.travelDeeds(c, id), avail = deedsLeft("act"), years = Math.ceil(cost / DEEDS_PER_CAT);
       const canTravel = c.age >= AGE_MIN.travel;
-      body.appendChild(el("p", "note", canTravel ? `The road runs ${hops} stage${hops > 1 ? "s" : ""} — ${cost} travel deed${cost > 1 ? "s" : ""} at your pace (${E.hopsPerDeed(c)}/deed). ${cost <= avail ? "You can reach it this year." : `Too far for one year — you'll rest at waystations along the way (about ${years} year${years > 1 ? "s" : ""} of travel).`}` : `You are too young to venture out into the world alone — travel opens at age ${AGE_MIN.travel}. For now, study this place from a distance.`));
+      body.appendChild(el("p", "note", canTravel ? `The route takes ${hops} step${hops > 1 ? "s" : ""} — ${cost} travel deed${cost > 1 ? "s" : ""} at your pace (${E.hopsPerDeed(c)}/deed). ${cost <= avail ? "You can reach it this year." : `Too far for one year — you'll rest at waystations along the way (about ${years} year${years > 1 ? "s" : ""} of travel).`}` : `You are too young to venture out into the world alone — travel opens at age ${AGE_MIN.travel}. For now, study this place from a distance.`));
       const go = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       go.innerHTML = `Set out for ${escapeHtml(loc.name)}<small>${!canTravel ? "from age " + AGE_MIN.travel : cost <= avail ? `${deedTag("act")} ×${cost} · arrive this year` : `${avail > 0 ? deedTag("act") + " ×" + Math.min(avail, cost) + " · travel now, rest, continue" : "no Activity deeds left — age up first"}`}</small>`;
       applySplashBtn(go, "deed_travel");
@@ -4289,7 +4368,7 @@ function openLocationCard(id) {
       else go.disabled = true;
       body.appendChild(go);
     }
-    sheetBack(openWorldMap);
+    sheetBack(back);
   });
 }
 // Travel is a journey by road, one hop per deed. A far place can't be reached
@@ -4298,8 +4377,6 @@ function openLocationCard(id) {
 function travelTo(id) {
   const c = state.c;
   if (!ageAllows("travel")) return;
-  const p = W.path(c, c.location, id);
-  if (!p || p.length < 2) return;                  // already there, or no road
   const avail = deedsLeft("act");
   if (avail <= 0) {
     closeOverlay();
@@ -4307,11 +4384,9 @@ function travelTo(id) {
     renderProfile(); return;
   }
   const perDeed = E.hopsPerDeed(c);                // road-stages covered per deed
-  const totalHops = p.length - 1;
-  const totalDeeds = Math.ceil(totalHops / perDeed);
-  const deeds = Math.min(avail, totalDeeds, DEEDS_PER_CAT);
-  const hops = Math.min(deeds * perDeed, totalHops);
-  const arriveId = p[hops];
+  const leg = E.journeyLeg(c,id,Math.min(avail, DEEDS_PER_CAT));
+  if (!leg) return;
+  const { deeds, arriveId, left } = leg;
   spendDeeds("act", deeds);
   // Travelling is practice: your footwork art ripens with the leagues you cross.
   const art = E.bestMovementArt(c);
@@ -4326,8 +4401,7 @@ function travelTo(id) {
     logMessages([`${leap}You journey to ${dest.name}${dest.cn ? ` (${dest.cn})` : ""} — ${W.typeOf(dest).label} in the ${reg ? reg[1] : "wilds"}. ${reg && reg[3] > 1.1 ? `The dangers here run ×${reg[3]}.` : "A measure of safety, here."}`, ...caravanMsgs]);
   } else {
     c.journeyTo = id;
-    const left = totalHops - hops;
-    logMessages([`The road to ${dest.name} is long. You break your journey at ${at.name} (${reg ? reg[1] : "the wilds"}) — ${left} stage${left > 1 ? "s" : ""} of road still ahead. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
+    logMessages([`The road to ${dest.name} is long. You break your journey at ${at.name} (${reg ? reg[1] : "the wilds"}) — ${left} step${left > 1 ? "s" : ""} still ahead. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
   }
   endActivityYear();
 }
@@ -5421,7 +5495,7 @@ function openSheet(backFn) {
         } }
       if ((c.heartDemonHaze || 0) > 0) rows.push(["Heart-Demon Haze 心魔", `${Math.round(c.heartDemonHaze)}%`, "haze"]);
       if ((c.abyssDepth || 0) > 0) rows.push(["Abyssal Chasm 幽冥渊", `Floor ${c.abyssDepth}/${D.ABYSSAL_FLOORS.length} cleared`, "abyss"]);
-      { const art = E.bestMovementArt(c), bd = Math.round(E.movementDodge(c) * 100); rows.push(["Movement 轻功", `${art ? `${D.MOVEMENT_BY_KEY[art][1]} (${E.moveRankName(E.moveFraction(c, art))})` : "—"} · ${E.hopsPerDeed(c)} stage${E.hopsPerDeed(c) > 1 ? "s" : ""}/deed${bd > 0 ? ` · +${bd}% battle dodge` : ""}`]); }
+      { const art = E.bestMovementArt(c), bd = Math.round(E.movementDodge(c) * 100); rows.push(["Movement 轻功", `${art ? `${D.MOVEMENT_BY_KEY[art][1]} (${E.moveRankName(E.moveFraction(c, art))})` : "—"} · ${E.hopsPerDeed(c)} ${c.world.atlas ? "hex" + (E.hopsPerDeed(c) > 1 ? "es" : "") : "steps"}/deed${bd > 0 ? ` · +${bd}% battle dodge` : ""}`]); }
       if ((c.epithets || []).length) rows.push(["Monikers 名号", c.epithets.map(e => `「${e.text}」`).join(" "), "monikers"]);
       if (c.titles.length) rows.push(["Titles", c.titles.join(", ")]);
       w.appendChild(infoRows(rows));
@@ -5774,6 +5848,27 @@ async function startScreen() {
     };
     drawOri();
     card.appendChild(oriSlot);
+    const config = state.worldConfig = { size: "standard", years: 5000, seed: newFateSeed() };
+    const settings = el("details", "atlas-settings");
+    const summary = el("summary");
+    const update = () => {
+      summary.textContent = "World · " + config.size + " · " + config.years.toLocaleString("en-US") + " years";
+    };
+    update();
+    const seed = el("input","txtfield");
+    seed.type = "number"; seed.min = 0; seed.max = 4294967295;
+    seed.value = config.seed;
+    seed.setAttribute("aria-label","World seed");
+    seed.oninput = () => { if (seed.value && seed.validity.valid) config.seed = Number(seed.value); };
+    seed.onchange = () => { seed.value = config.seed; };
+    const shuffle = el("button","atlas-btn","Reroll");
+    shuffle.onclick = () => { seed.value = config.seed = newFateSeed(); };
+    const seedBar = el("div","atlas-tools");
+    seedBar.append(seed,shuffle);
+    settings.append(summary,crSelect("Continent",Object.keys(W.SIZES).map((v,i)=>({v,t:["Small","Standard","Vast"][i]})),config.size,v=>{ config.size=v;update(); }),
+      crSelect("Years before birth",W.AGES.map(v=>({v,t:v.toLocaleString("en-US")})),config.years,v=>{ config.years=Number(v);update(); }),
+      el("div","cr-label","World seed"),seedBar,el("p","note","Reuse all three settings to revisit the same geography and ancient history. Your character and living residents roll separately."));
+    card.appendChild(settings);
     const begin = el("button", "mbtn full primary");
     begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>turn the Wheel of Fate · destinies, natal star &amp; omen</small>`;
     begin.onclick = () => openFateRoll(input.value.trim(), chosenSex, chosenOrientation);
@@ -5819,7 +5914,7 @@ function rollFateCandidate() {
   const prev = fr.candidate;
   const name = fr.lockName ? (fr.name || prev?.name || null) : null;
   const sex = fr.lockSex ? (fr.sex || prev?.sex || null) : null;
-  fr.candidate = L.bornCharacter(new E.RNG(), name, sex, { favor: meta.favor(), orientation: fr.orientation });
+  fr.candidate = L.bornCharacter(new E.RNG(), name, sex, { favor: meta.favor(), orientation: fr.orientation, worldConfig: state.worldConfig });
 }
 function renderFateRoll() {
   const fr = state.fateRoll;
@@ -5889,7 +5984,7 @@ function npcCeilingText(n) {
 
 /* ------------------------- character creator ----------------------------- */
 function creatorOpts() {
-  const cr = state.creator, o = { favor: meta.favor() };
+  const cr = state.creator, o = { favor: meta.favor(), worldConfig: state.worldConfig };
   if (cr.rootKey) o.rootKey = cr.rootKey;
   if (cr.physiqueKey) o.physiqueKey = cr.physiqueKey;
   if (cr.appearanceKey) o.appearanceKey = cr.appearanceKey;

@@ -1371,7 +1371,8 @@ export function generateCharacter(rng, name, opts = {}) {
   recomputeMaxAge(c);
   recomputeMaxHp(c);
   // The map's sampling budget must not shift the player's later fate rolls.
-  World.seedWorld(c, new RNG(rng.randint(0, 0xffffffff)));
+  const worldSeed = rng.randint(0, 0xffffffff);
+  World.seedWorld(c, new RNG(opts.worldConfig?.seed ?? worldSeed), opts.worldConfig);
   const seeded = Object.getOwnPropertyDescriptor(c, "world");
   Object.defineProperty(c, "world", {
     ...seeded,
@@ -2111,11 +2112,17 @@ function generatePopulationUnguarded(rng, world = {}, character = null) {
     const masterRealm = Math.min(D.REALMS.length - 1, 6 + tier);
     pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: 5, role: "sectmaster",
       title: "Sect Master", realm: masterRealm, age: rng.randint(260, 520) }));
-    const elders = 4 + (tier >= 3 ? 2 : 0);
+    const history = world.atlas?.factions[key];
+    const elders = 4 + (tier >= 3 ? 2 : 0) + (history?.tradition === "Council of Elders" ? 2 : 0);
     for (let i = 0; i < elders; i++)
       pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: i === 0 ? 4 : 3, role: "elder",
         title: i === 0 ? "Grand Elder" : "Elder", realm: Math.max(4, masterRealm - rng.randint(1, 3)) }));
     const disciples = [20 + tier * 4, 10 + tier * 3, 4 + tier];
+    if (history) {
+      disciples[0] += Math.floor(history.strength / 8) - 8 + (history.tradition === "Open Gates" ? 10 : 0);
+      disciples[1] += Math.floor(seat.prosperity / 15) - 3;
+      if (history.tradition === "Inner Lineage") disciples[2] += 4;
+    }
     for (const [rank, count] of disciples.entries()) {
       for (let i = 0; i < count; i++)
         pop.push(makeWorldNpc(rng, { home: seat.id, sectKey: key, sectRank: rank, role: "disciple",
@@ -2127,12 +2134,13 @@ function generatePopulationUnguarded(rng, world = {}, character = null) {
   // a scattering of recluses and rogues.
   for (const loc of locs) {
     const type = World.LOC_TYPES[loc.type];
-    if (!type || loc.type === "sect") continue;
+    if (!type || loc.type === "sect" || (loc.backcountry && rng.random() < 0.92)) continue;
     const di = dangerIdx(loc);
     let cultivators, mortals = 0;
     if (type.settle) {
-      const residents = 12 + type.npc * 12 + rng.randint(0, 4);
-      const share = rng.uniform(0.15, 0.25);
+      const residents = (world.atlas ? 8 + type.npc * 9 : 12 + type.npc * 12) + rng.randint(0, 4);
+      // Continental towns also house nobles and local retainers, seeded separately.
+      const share = world.atlas ? rng.uniform(0.10, 0.17) : rng.uniform(0.15, 0.25);
       cultivators = Math.max(2, Math.round(residents * share));
       mortals = residents - cultivators;
     } else cultivators = rng.randint(2, 4);
@@ -2269,6 +2277,7 @@ function ensureImperialDynasty(world, rng, c) {
   world.imperialSurname ||= world.empire?.surname || (["imperial_heir", "royal"].includes(c?.backgroundKey)
     ? surnameOf(c) : rng.choice(D.SURNAMES));
   world.dynastyName = `Imperial House of ${world.imperialSurname}`;
+  if (world.atlas) world.atlas.foundingSurname ??= world.imperialSurname;
 }
 
 export function imperialDynastyName(c) {
@@ -2787,11 +2796,17 @@ export function courtOfficeCandidates(c, office, opts = {}) {
   return top;
 }
 
+function recordHistory(c, key, site, text, other = null) {
+  const atlas = c.world?.atlas;
+  if (atlas && site != null) atlas.events.push({ year: atlas.years + (c.world.year || 0), key, site, text, other });
+}
+
 export function endImperialReign(c, empire, fate) {
   const sitting = empire.sitting;
   if (!sitting) return;
   const { name, surname, title } = sitting;
   empire.pastSovereigns.push({ name, surname, title, years: empire.reignYears, fate, endAge: c.age });
+  recordHistory(c, "throne", empire.capitalLocId, name + " left the throne after " + empire.reignYears + " years (" + fate + ").");
   // The reigning consort becomes a dowager; an abdicating Sovereign retires.
   const hh = ensureHousehold(empire);
   const consort = imperialPersonByKey(c, hh.consort);
@@ -2857,6 +2872,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   if (ruler && !empire.sitting) {
     if (empire.sovereignCount) empire.reignYears = 0;
     empire.sovereignCount++;
+    recordHistory(c, "throne", empire.capitalLocId, ruler.name + (empire.sovereignCount === 1 ? " held the Dragon Throne at the opening of this life." : " took the Dragon Throne."));
     empire.sitting = { id: rulerId, name: ruler.name, surname: surnameOf(ruler), title: COURT_OFFICES.sovereign };
   }
   offices.sovereign = rulerId;
@@ -3125,7 +3141,7 @@ function tickNpcCourtAdministration(c, empire, rng) {
 
 // Income from inhabited territory pays for the court, garrisons and relief.
 export function imperialReserveTarget(c, stability = c.world?.empire?.stability ?? 70) {
-  const towns = (c.world?.locations || []).filter(l => World.LOC_TYPES[l.type]?.settle);
+  const towns = (c.world?.locations || []).filter(l => !l.independent && World.LOC_TYPES[l.type]?.settle);
   const output = towns.reduce((sum, l) => sum + (l.prosperity ?? 50) * (1 - (l.unrest || 0) / 100), 0);
   const prosperity = towns.length ? output / towns.length : 50;
   return Math.round(100000 + 6500 * prosperity + 2500 * stability);
@@ -3221,6 +3237,22 @@ function migrateImperialBirth(c, legacy) {
   if (c.nobility && c.nobility.rank < 7) c.nobility.fiefLocId = capital.id;
 }
 
+function localFactionMember(rng, f, head) {
+  const n = makeWorldNpc(rng, { home: f.seat, role: f.surname ? "clan" : "world",
+    title: head ? "Head of " + f.name : f.name + " · Retainer",
+    realm: head ? 4 + Math.floor(f.strength / 30) : rng.randint(1,3) });
+  n.localFaction = f.key;
+  if (f.surname) {
+    setNpcSurname(n, f.surname);
+    n.clanKey = f.key;
+    n.clanName = f.name;
+    n.clanRank = head ? 4 : 0;
+    n.clanContrib = D.CLAN_RANKS[n.clanRank].minContrib;
+    if (head) n.nobilityRank = 1;
+  }
+  return n;
+}
+
 function seedNpcHouses(pop, world, rng, c) {
   world.npcHousesSeeded = true;
   const locs = world.locations || [];
@@ -3244,8 +3276,11 @@ function seedNpcHouses(pop, world, rng, c) {
     pop.push(peer);
   }
   for (const house of D.RIVAL_CLANS) {
-    const home = locs.find(l => l.biome === house.biome && World.LOC_TYPES[l.type]?.settle);
-    for (const row of D.CLAN_RANKS.slice(0, 4)) {
+    const line = world.atlas?.factions[house.key];
+    const home = locs[line?.seat] || locs.find(l => l.biome === house.biome && World.LOC_TYPES[l.type]?.settle);
+    const ranks = D.CLAN_RANKS.slice(0, 4);
+    if (line) for (let i = 0; i < Math.floor(line.strength / 20); i++) ranks.push(D.CLAN_RANKS[i % 3]);
+    for (const row of ranks) {
       const senior = row.rank === 3;
       const kin = makeWorldNpc(rng, { role: "clan", leader: senior, realm: senior ? rng.randint(8, 9) : Math.max(1, row.minRealm + 1),
         home: home?.id, age: senior ? rng.randint(200, 450) : 18 + row.rank * 9 });
@@ -3254,6 +3289,12 @@ function seedNpcHouses(pop, world, rng, c) {
       kin.clanRank = row.rank;
       kin.clanContrib = row.minContrib;
       pop.push(kin);
+    }
+  }
+  for (const f of Object.values(world.atlas?.factions || {})) {
+    if (!f.patron && f.kind !== "Independent") continue;
+    for (let i = 0; i < 2 + Math.floor(f.strength / 30); i++) {
+      pop.push(localFactionMember(rng, f, i === 0));
     }
   }
 }
@@ -3300,6 +3341,13 @@ export function ensurePopulation(c, rng) {
 // free cultivator gives way to a rising young star.
 function makeReplacement(rng, dead, c = null) {
   if (isMortalNpc(dead) || (dead.role === "heir" && dead.geno?.rootKey === "none")) return makeMortalNpc(rng, dead.home);
+  // Keep local offices and cadet families at their seats. A small house
+  // does not inherit the strength of a great house on the death of its head.
+  const local = c?.world?.atlas?.factions[dead.clanKey || dead.localFaction];
+  if (local && (local.patron || local.kind === "Independent")) {
+    const head = dead.clanRank === 4 || dead.title === "Head of " + local.name;
+    return localFactionMember(rng, local, head);
+  }
   if (dead.clanKey) {
     const senior = dead.clanRank >= 3;
     const successor = makeWorldNpc(rng, { role: "clan", home: dead.home, leader: senior,
@@ -3682,6 +3730,7 @@ function tickWorldSociety(c, rng, record) {
       courtFavor: Math.min(30, Math.max(npc.nobilityRank || 0, spouse.nobilityRank || 0) * 5),
       parentNids: [npc.nid, spouse.nid], inheritedMethods: [npc.methodKey, spouse.methodKey].filter(Boolean),
     };
+    if (world.atlas?.factions[line.clanKey]?.surname) child.clanName = world.atlas.factions[line.clanKey].name;
     if (isDevilAligned(npc) || isDevilAligned(spouse)) child.devilLineage = true;   // born into a devil-path house
     setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(line));
     rollNpcBirthTraits(child, rng);
@@ -3689,7 +3738,7 @@ function tickWorldSociety(c, rng, record) {
     world.npcs.push(child);
     npc.lastBirthYear = spouse.lastBirthYear = world.year;
     succession.register(child);
-    const house = D.RIVAL_CLAN_BY_KEY[seeking?.clanKey]?.name;
+    const house = D.RIVAL_CLAN_BY_KEY[seeking?.clanKey]?.name || world.atlas?.factions[seeking?.clanKey]?.name;
     const news = seeking ? " " + (house || seeking.name) + " now has a living heir." : "";
     record("birth", `${npc.name} and ${spouse.name} welcomed ${child.name} into their family.` + news, "heart");
   }
@@ -4990,6 +5039,27 @@ export function travelSpeed(c) {
   return (s + art) * (1 + (birthModifiers(c).travelBonus || 0));
 }
 export const hopsPerDeed = c => Math.max(1, Math.floor(travelSpeed(c)));
+
+// Resolve a single leg against the very same route and mastery as the map.
+export function journeyLeg(c, id, available) {
+  const route = World.path(c, c.location, id);
+  if (!route || route.length < 2 || available < 1) return null;
+  const pace = hopsPerDeed(c);
+  const deeds = Math.min(Math.floor(available), Math.ceil((route.length-1) / pace));
+  const hops = Math.min(route.length-1, deeds * pace);
+  return { deeds, hops, arriveId: route[hops], left: route.length-1-hops };
+}
+
+export function recoverRelic(c) {
+  const site = World.currentLoc(c), relic = site?.relic;
+  if (!c.alive || !relic || relic.foundBy || !c.awakened || Math.max(c.realm, c.bodyRealm || 0) < 3)
+    return ["The seal remains closed. You need Foundation Establishment or Body Realm 3."];
+  relic.foundBy = c.name;
+  const text = c.name + " recovered the " + D.ARTIFACT_BY_KEY[relic.key][1] + " from " + site.name + ".";
+  recordHistory(c, relic.owner, site.id, text);
+  appendAnnal(c, { y: c.age, kind: "fortune", text, glyph: "scroll" });
+  return [text, ...acquireArtifact(c, relic.key)];
+}
 // Travel deeds (rounded up) to reach a place, given your speed.
 export function travelDeeds(c, toId) { return Math.max(1, Math.ceil(World.travelHops(c, toId) / hopsPerDeed(c))); }
 // The art you lean on most — the one giving the greatest effective speed now.
@@ -5457,7 +5527,12 @@ export function ensureSectWorld(c) {
   if (!c.sectWorld) c.sectWorld = {};
   const w = c.sectWorld;
   for (const s of D.SECTS) {
-    const st = w[s[0]] ||= { strength: sectBaseMight(s), broken: 0 };
+    if (!w[s[0]]) {
+      const origin = c.world?.atlas?.factions[s[0]];
+      const factor = origin ? 0.75 + origin.strength / 200 : 1;
+      w[s[0]] = { strength: Math.round(sectBaseMight(s) * factor), broken: 0 };
+    }
+    const st = w[s[0]];
     st.rel ||= {};
     st.warYears ||= {};
   }
@@ -5979,6 +6054,7 @@ function eradicateSectUnguarded(c, key, opts) {
   const sup = c.world?.empire?.suppression;
   if (sup && sup.key === key) { sup.fulfilled = c.world.year || 0; c.world.empire.suppression = null; }
   const text = `☠ The ${sect[1].split(" (")[0]} is no more. ${by} razed ${seat ? seat.name : "its mountain seat"}; ${slain} of its cultivators were slain and ${scattered} scattered to the winds.`;
+  recordHistory(c, key, seat?.id, text, victor);
   if (opts.record) opts.record("sectwar", text, "blade");
   else if (c.world) appendAnnal(c, { y: c.age, kind: "sectwar", glyph: "blade", text });
   return { slain, scattered, seat, text };
@@ -5993,6 +6069,7 @@ export function refoundSect(c, key, rng, record = null) {
     st.broken = 10; st.strength = sectBaseMight(sect) * 0.3; st.rel = {}; st.warYears = {};
     if (seat) {
       seat.type = seat.formerType || "sect"; delete seat.formerType; delete seat.ruinOf;
+      recordHistory(c, key, seat.id, sectShort(key) + " reopened its gates at " + seat.name + ".");
       World.setControlSect(seat, key);
     }
     if (seat && c.world && Array.isArray(c.world.npcs)) {
@@ -7036,6 +7113,8 @@ function conquerTerritory(c, victor, defeated, rng) {
     .sort((a, b) => seat ? Math.hypot(a.x - seat.x, a.y - seat.y) - Math.hypot(b.x - seat.x, b.y - seat.y) : a.id - b.id);
   for (const loc of candidates.slice(0, rng.randint(1, 2))) {
     World.setControlSect(loc, victor);
+    if (D.SECT_BY_KEY[victor]) recordHistory(c, victor, loc.id,
+      sectShort(victor) + " took " + loc.name + " from " + (sectShort(defeated) || "the local defenders") + ".", defeated);
     ruptureVein(loc);
   }
 }

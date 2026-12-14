@@ -2092,9 +2092,9 @@ function testExpandedWorldAndLivingSociety() {
     const rng = new E.RNG(seed);
     const c = L.bornCharacter(rng, "Explorer", null, { rootKey: "heavenly" });
     const locs = c.world.locations;
-    assert(locs.length === 30, `seed ${seed}: expected 30 locations, got ${locs.length}`);
+    assert(locs.length >= 200, `seed ${seed}: expected at least 200 hexes, got ${locs.length}`);
     const names = new Set(locs.map(l => l.name));
-    assert(names.size === locs.length, `seed ${seed}: all 30 location names are unique`);
+    assert(names.size === locs.length, `seed ${seed}: all location names are unique`);
     const biomes = new Set(locs.map(l => l.biome));
     for (const [bKey] of D.REGIONS) {
       assert(biomes.has(bKey), `seed ${seed}: biome ${bKey} is populated`);
@@ -2103,7 +2103,7 @@ function testExpandedWorldAndLivingSociety() {
     for (const [sKey] of D.SECTS) {
       assert(locs.some(l => l.sectKey === sKey), `seed ${seed}: sect ${sKey} has a seat`);
     }
-    assert(D.SECTS.length >= 9, `expected >= 9 Great Sects, got ${D.SECTS.length}`);
+    assert(D.SECTS.length >= 12, `expected >= 12 Great Sects, got ${D.SECTS.length}`);
     const living = c.world.npcs.filter(n => n && n.alive);
     assert(living.length >= 750, `seed ${seed}: expected >= 750 living NPCs, got ${living.length}`);
   }
@@ -4552,7 +4552,7 @@ function testWorldSystemsOverhaul() {
   assert(D.MORTAL_OCCUPATIONS.length >= 10 && D.MORTAL_OCCUPATIONS.every(o => o.key && o.name && o.weight > 0), "mortal occupations are well-formed");
   const wc = L.bornCharacter(new E.RNG(204000), "Watcher", null);
   const pop = wc.world.npcs, locs = wc.world.locations;
-  assert(locs.length === 30 && pop.length >= 750, `30 locations with a population of ${pop.length} (>= 750)`);
+  assert(locs.length >= 200 && pop.length >= 750, `${locs.length} hexes with a population of ${pop.length} (>= 750)`);
   const mortals = pop.filter(n => E.isMortalNpc(n));
   assert(mortals.every(n => n.role === "mortal" && n.isMortal && n.realm === 0 && n.maxAge >= 60 && n.maxAge <= 85 && n.occupation), "mortals: role mortal, realm 0, lifespan 60-85, an occupation");
   const settleIds = new Set(locs.filter(l => W.LOC_TYPES[l.type]?.settle && l.type !== "sect").map(l => l.id));
@@ -5970,7 +5970,8 @@ function testBirthDeepWiring(uiSrc) {
   const bPlain = twin(), bKid = twin(["gilded_abacus"]);
   const offP = E.barterOffers(bPlain), offK = E.barterOffers(bKid);
   if (offP.length) assert(offK.every((o, i) => o.giveAmount <= offP[i].giveAmount), "barterOffers ask no more goods of a shrewd-born trader");
-  const artKey = Object.keys(D.ARTIFACT_BY_KEY).find(k => !base.artifacts.includes(k));
+  // Use an Earth-grade spare so the bonus survives rounding to whole stones.
+  const artKey = D.ARTIFACTS.find(a => a[3] === "Earth" && !base.artifacts.includes(a[0]))[0];
   const consign = destinies => {
     const t = twin(destinies);
     t.artifacts.push(artKey);
@@ -6504,7 +6505,7 @@ try {
   test("all 12 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
   test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
   test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
-  test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
+  test("expanded living world: 200+ unique hexes across 5 biomes, 12 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
   test("wave 2 narrative: 270+ events, 18 sagas, 15+ dialogues, and 4 new sagas resolve cleanly", testWave2SagasEventsAndDialogues);
   test("wave 2 review fixes: legacy 9-sect migration, live queued conds, demon home unrest, mediation truce, elder ascension, refugee cap", testWave2ReviewFixes);
   test("dynamic portraits respond to lifespan ratio, alignment, beauty/charm, realm, element, wounds, and NPC traits", testDynamicPortraits);
