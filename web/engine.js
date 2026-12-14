@@ -1120,8 +1120,10 @@ export function migrateSave(c, rng = new RNG()) {
   ensureMarketDemand(c);
   ensureCosmos(c.world);
   const legacyCapital = c.world.capitalLocId == null;
+  ensureClan(c);
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
+  restoreFamilyBirths(c);
   migrateImperialBirth(c, legacyCapital);
   migrateRootMultiplier(c);
   awakenTrueFiveRoot(c);
@@ -1406,7 +1408,11 @@ export function generateCharacter(rng, name, opts = {}) {
   }
   c.cultivationMethods = null; ensureCultivationMethods(c);   // background starter breathing method (or none)
   c.clan = null; ensureClan(c);
-  if (line) Lineage.settle(c,line);
+  if (line) {
+    Lineage.settle(c,line);
+    bindClanRoster(c);
+    syncFamilyTree(c);
+  }
   if (clanStandingBonus > 0 && c.clan) c.clan.standing += clanStandingBonus;
   c.nobility = birthNobility(c);
   const gradeObj = D.computeBirthGrade(c);
@@ -2235,7 +2241,7 @@ export function syncFamilyTree(c, additionalRelative = null) {
     return node;
   };
   const player = upsert(c, 0);
-  const family = (c.relationships || []).filter(n => effectiveRole(n) === "family" || n.bloodKin || n.married);
+  const family = (c.relationships || []).filter(n => effectiveRole(n) === "family" || n.bloodKin || n.married || n.clanRole);
   if (additionalRelative && !family.includes(additionalRelative)) family.push(additionalRelative);
   const parents = family.filter(n => ["Father", "Mother", "Honoured Ancestor"].includes(familyRelation(n)));
   const spouses = family.filter(n => n.married && isCompanion(n));
@@ -2248,20 +2254,19 @@ export function syncFamilyTree(c, additionalRelative = null) {
     if (child[slot] === parent.id && !parent.childIds.includes(child.id)) parent.childIds.push(child.id);
   };
   for (const relative of family) {
-    const generation = parents.includes(relative) ? -1 : relative.familyParentId ? 2
+    const generation = parents.includes(relative) || ["Uncle","Aunt by marriage"].includes(relative.bloodKin) ? -1 : relative.familyParentId ? 2
       : isChildOfPlayer(relative) || relative.familySpouseId ? 1 : 0;
-    upsert(relative, generation);
+    upsert(relative, relative.branchGeneration ?? generation);
   }
   const branch = (c.clan?.kinsmen || []).filter(k => k.familyId?.startsWith("branch-"));
   for (const k of branch) upsert(k, k.bloodKin === "Cousin" ? 0 : -1);
-  for (const p of [...parents,...branch]) {
+  for (const p of new Set([...family, ...branch])) {
     if (!p.ancestorIds) continue;
     const [fa,mo] = p.ancestorIds.map(id=>nodes.get(id));
-    if (!fa || !mo) continue;
     const child = nodes.get(p.familyId);
-    attachParent(child, fa, "fatherId");
-    attachParent(child, mo, "motherId");
-    attachSpouses(fa,mo);
+    if (fa) attachParent(child, fa, "fatherId");
+    if (mo) attachParent(child, mo, "motherId");
+    if (fa && mo) attachSpouses(fa,mo);
   }
   const father = parents.find(n => familyRelation(n) === "Father" || (n.kin === "Honoured Ancestor" && n.sex !== "female"));
   const mother = parents.find(n => familyRelation(n) === "Mother" || (n.kin === "Honoured Ancestor" && n.sex === "female"));
@@ -2280,8 +2285,11 @@ export function syncFamilyTree(c, additionalRelative = null) {
     const node = nodes.get(relative.familyId);
     if (node.fatherId || node.motherId) continue;
     if (["Brother", "Sister"].includes(familyRelation(relative))) {
-      if (father) attachParent(node, nodes.get(father.familyId), "fatherId");
-      if (mother) attachParent(node, nodes.get(mother.familyId), "motherId");
+      const recorded = relative.parentNids;
+      if (father && (!recorded?.length || recorded.includes(father.nid)))
+        attachParent(node, nodes.get(father.familyId), "fatherId");
+      if (mother && (!recorded?.length || recorded.includes(mother.nid)))
+        attachParent(node, nodes.get(mother.familyId), "motherId");
     } else if (relative.familyParentId && nodes.has(relative.familyParentId)) {
       const parent = nodes.get(relative.familyParentId);
       attachParent(node, parent, parent.sex === "female" ? "motherId" : "fatherId");
@@ -2502,7 +2510,7 @@ function imperialKinGraph(c, extra = []) {
     let ps = (p.parentNids || []).map(id => byNid.get(id)).filter(Boolean);
     if (relSet.has(p)) {
       const kin = familyRelation(p);
-      if (kin === "Brother" || kin === "Sister") ps = [...ps, ...household];
+      if ((kin === "Brother" || kin === "Sister") && !p.parentNids?.length) ps = household;
       else if (isChildOfPlayer(p)) {
         // A later marriage must never make a child their own parent.
         const other = rel.find(n => n !== p && (p.coParentFamilyId ? n.familyId === p.coParentFamilyId : p.parent && n.name === p.parent));
@@ -3368,6 +3376,7 @@ export function ensurePopulation(c, rng) {
       configurable: true, enumerable: true,
       get() {
         const npcs = generatePopulation(new RNG(seed), world, c);
+        for (const k of c.clan?.kinsmen || []) if (k.alive && !npcs.includes(k)) npcs.push(k);
         setPopulation(npcs);
         ensureNids(world);
         normalizeSovereign(c, npcs, world.throneVacant);
@@ -3801,10 +3810,8 @@ function tickWorldSociety(c, rng, record) {
     setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(line));
     rollNpcBirthTraits(child, rng);
     ensureNpcProfile(child, rng);
-    if (c.parentNids?.includes(npc.nid) && c.parentNids.includes(spouse.nid)) {
-      Object.assign(child,{ role:"family", kin:child.sex==="male" ? "Brother" : "Sister", affinity:55 });
+    if (recognizeFamilyBirth(c, child, [npc,spouse])) {
       applyImperialBirthKin(c,child);
-      c.relationships.push(child);
       syncFamilyTree(c);
     }
     world.npcs.push(child);
@@ -7560,7 +7567,10 @@ function rejoinFamilyDenizens(c, pop) {
   if (!remap.size) return out;
   const people = new Set([...out, ...c.relationships]);
   for (const [from, to] of remap) {
-    for (const n of people) for (const b of n.bonds || []) if (b.nid === from) b.nid = to;
+    for (const n of [c, ...people]) {
+      for (const b of n.bonds || []) if (b.nid === from) b.nid = to;
+      if (n.parentNids?.includes(from)) n.parentNids = n.parentNids.map(id => id === from ? to : id);
+    }
     const empire = c.world.empire;
     if (empire?.offices) for (const k of Object.keys(empire.offices)) if (empire.offices[k] === from) empire.offices[k] = to;
     if (empire?.sitting?.id === from) empire.sitting.id = to;
@@ -7570,7 +7580,140 @@ function rejoinFamilyDenizens(c, pop) {
   return out;
 }
 
+// A retainer is one person with a clan job, a social record and a place in
+// the census. Keep the clan ID for old court appointments and the nid for
+// world references. Names are never keys.
+function bindClanRoster(c) {
+  const clan = c.clan, world = c.world;
+  if (!clan?.kinsmen?.length || !world) return;
+  const relations = c.relationships ||= [];
+  const pop = Object.getOwnPropertyDescriptor(world, "npcs")?.value;
+  const slots = new Map((pop || []).map(n => [n.nid, n]));
+  const ids = new Set(), family = new Set();
+  if (world._nid == null) world._nid = (pop || []).reduce((next,n) => Math.max(next,(n.nid ?? -1)+1),0);
+  for (let i = 0; i < clan.kinsmen.length; i++) {
+    let k = clan.kinsmen[i];
+    // Some old saves have two roster slots with the same copied identifiers.
+    if (ids.has(k.nid)) delete k.nid;
+    if (family.has(k.familyId)) delete k.familyId;
+    const existing = relations.find(n => n === k || (n.id === k.id && k.id &&
+      (n.fromClan === clan.name || n.clanName === clan.name || n.nid === k.nid)));
+    if (existing && existing !== k) {
+      mergeNpcRecord(existing, k);
+      k = clan.kinsmen[i] = existing;
+    }
+    const denizen = slots.get(k.nid);
+    if (denizen && denizen !== k && denizen.id !== k.id) delete k.nid;
+    if (k.nid == null) {
+      while (slots.has(world._nid) || ids.has(world._nid) || relations.some(n => n.nid === world._nid)) world._nid++;
+      k.nid = world._nid++;
+    }
+    ids.add(k.nid);
+    k.familyId ??= "retainer-" + k.id;
+    family.add(k.familyId);
+    k.clanRole ??= k.recruited ? "prodigy" : effectiveRole(k);
+    k.surname ??= surnameOf(k);
+    k.home ??= clan.seatLoc;
+    k.clanName ??= clan.name;
+    k.favor ??= 0;
+    k.kin ??= k.bloodKin || "Clan retainer";
+    if (!Number.isFinite(k.affinity)) k.affinity = clamp(Math.round((k.loyalty ?? 50) / 2), 0, 50);
+    const seed = [world.atlas?.seed ?? clan.name, clan.houseKey || c.backgroundKey, k.id].join("|");
+    const rng = new RNG(hashStr(seed));
+    k.tmpr ??= D.TEMPERAMENT_KEYS[hashStr("temperament|" + seed) % D.TEMPERAMENT_KEYS.length];
+    k.sex ??= rng.choice(["male","female"]);
+    // Old prepareKinsman copied the player's root onto a bare rollGenome
+    // record. A real inherited genome carries potential or ancestry. Leave
+    // those, independently rolled traits and every already repaired save alone.
+    const copied = !k.clanProfile && k.geno?.rootKey === c.root?.key &&
+      !k.ancestorIds && !k.parentNids && k.inheritanceSeed == null &&
+      k.geno?.potential == null && !k.geno?.destinyKey && !k.natalConstellation;
+    if (copied) {
+      k.geno.rootKey = rollBirthRoot(rng)[0];
+      delete k.rootElements;
+      delete k.element;
+      delete k.power;
+    }
+    if (k.geno?.imperialBlood || (c.backgroundKey === "imperial_heir" && k.id?.startsWith("k_dynasty_"))) {
+      k.imperialBlood = true;
+      if (k.geno) k.geno.imperialBlood = true;
+      if (k.bloodKin === "Aunt by marriage") k.marriedIn = true;
+    }
+    if (!k.clanProfile || !k.geno) {
+      prepareKinsman(c, clan, k, rng);
+      k.clanProfile = true;
+    }
+    if (!existing) relations.push(k);
+  }
+  // Map the existing pedigree onto the same parent and marriage keys used by
+  // the simulation. Do not infer kinship from surnames or shared membership.
+  const branch = new Map(clan.kinsmen.map(k => [k.familyId,k]));
+  for (const child of clan.kinsmen) {
+    const pair = child.ancestorIds?.map(id => branch.get(id));
+    if (pair?.length !== 2 || !pair.every(Boolean)) continue;
+    child.parentNids ??= pair.map(p => p.nid);
+    for (const [i,p] of pair.entries()) {
+      const other = pair[1-i];
+      if (!p.bonds?.some(b => b.kind === "spouse"))
+        (p.bonds ||= []).push({nid: other.nid, kind:"spouse", since:0});
+    }
+  }
+}
+
+// Derive the relationship from a recorded parent. Neither a surname nor a
+// court title proves that two people are related.
+function recognizeFamilyBirth(c, child, parents) {
+  if (!child.alive || child.familyId || !parents.length) return false;
+  const female = child.sex === "female";
+  const sibling = parents.some(p => c.parentNids?.includes(p.nid) && c.relationships.includes(p));
+  let kin;
+  if (sibling) kin = female ? "Sister" : "Brother";
+  else {
+    const relative = parents.find(p => p.familyId &&
+      ["Brother","Sister","Uncle","Aunt by marriage","Cousin"].includes(familyRelation(p)));
+    if (!relative) return false;
+    const relation = familyRelation(relative);
+    kin = ["Brother","Sister"].includes(relation) ? (female ? "Niece" : "Nephew")
+      : relation === "Cousin" ? "First cousin once removed" : "Cousin";
+    child.branchGeneration = kin === "Cousin" ? 0 : 1;
+    child.ancestorIds = ["male","female"].map(sex => parents.find(p => p.sex === sex)?.familyId ?? null);
+  }
+  child.bloodKin = kin;
+  if (!isCompanion(child)) {
+    child.kin = kin;
+    if (child.beforeCourt) child.beforeCourt.role = "family";
+    else child.role = "family";
+  }
+  child.affinity ??= sibling ? 55 : 40;
+  if (!c.relationships.includes(child)) c.relationships.push(child);
+  return true;
+}
+
+function restoreFamilyBirths(c) {
+  const parents = c.relationships.filter(n => ["Father","Mother"].includes(familyRelation(n)) && n.nid != null);
+  if (!c.parentNids && parents.length) c.parentNids = parents.map(n => n.nid);
+  // The old imperial background sometimes saved a sibling in People alone.
+  // Reuse that exact record after family-ID reconciliation with the census.
+  if (c.parentNids?.length && (c.generation || 1) === 1) {
+    for (const n of c.relationships) {
+      if (!n.alive || !["Brother","Sister"].includes(familyRelation(n))) continue;
+      n.parentNids ??= c.parentNids.slice();
+      if (n.nid == null) {
+        n.nid = c.world._nid++;
+        n.favor ??= 0;
+        c.world.npcs.push(n);
+      }
+    }
+  }
+  const known = new Map(c.relationships.filter(n => n.nid != null).map(n => [n.nid,n]));
+  for (const n of c.world.npcs) {
+    if (n.parentNids?.length && !n.familyId)
+      recognizeFamilyBirth(c, n, n.parentNids.map(id => known.get(id)).filter(Boolean));
+  }
+}
+
 export function syncUnifiedNpcs(c) {
+  if (c.clan?.kinsmen?.some(k => !k.clanProfile || !c.relationships?.includes(k))) bindClanRoster(c);
   const world = c.world;
   if (Array.isArray(c.relationships) && c.relationships.some(n => n?.nid != null)) {
     const deduped = dedupeByNid(c.relationships, n => !!(n.familyId || n.kin));
@@ -7581,15 +7724,6 @@ export function syncUnifiedNpcs(c) {
     let deduped = dedupeByNid(loaded, n => c.relationships?.includes(n));
     deduped = rejoinFamilyDenizens(c, deduped);
     if (deduped !== loaded) world.npcs = deduped;
-  }
-  // JSON separates a recruited prodigy into clan, disciple and population
-  // copies. The bond record owns their progress and death, even after expulsion.
-  if (c.clan?.kinsmen?.some(k => k.recruited)) {
-    c.clan.kinsmen = c.clan.kinsmen.map(k => {
-      if (!k.recruited) return k;
-      const sameRecruit = n => n.id === k.id && n.fromClan === c.clan.name;
-      return c.relationships?.find(sameRecruit) || world?.npcs?.find(sameRecruit) || k;
-    });
   }
   if (!world || !c.relationships?.some(n => n.nid != null || (n.role === "nemesis" && n.alive))) return;
   ensureNids(world);
@@ -7739,9 +7873,9 @@ function freeClanName(taken, surname, start = 0) {
 function distinctKinsmenNames(c, clan) {
   const living = (clan.kinsmen || []).filter(k => k?.alive && k.name);
   if (!living.length) return;
-  const taken = new Set([c.name, ...(c.relationships || []).filter(n => n?.alive && n.name).map(n => n.name)]);
+  const taken = new Set([c.name, ...(c.relationships || []).filter(n => n?.alive && n.name && !living.includes(n)).map(n => n.name)]);
   for (const k of living) {
-    if (k.recruited && c.relationships?.includes(k)) continue;
+
     if (taken.has(k.name)) {
       const [surname, ...given] = k.name.trim().split(/\s+/);
       k.name = freeClanName(taken, surname, CLAN_GIVEN_NAMES.indexOf(given.join(" ")) + 1);
@@ -8661,7 +8795,7 @@ export function tickNobility(c) {
 // retainer slots or receive a second yearly advancement from the clan loop.
 export function householdMembers(c) {
   return uniquePeople((c.relationships || []).filter(n => n.alive &&
-    (effectiveRole(n) === "family" || (n.married && isCompanion(n)))));
+    !c.clan?.kinsmen?.includes(n) && (effectiveRole(n) === "family" || (n.married && isCompanion(n)))));
 }
 export function syncHousehold(c) {
   if (!c.clan) return;
@@ -8817,8 +8951,13 @@ export function claimClanHeirloom(c, itemId) {
 }
 
 function prepareKinsman(c, clan, kin, rng) {
-  const rootKey = c.root?.key;
-  kin.geno ??= { ...rollGenome(rng), rootKey: rootKey !== "none" && Object.hasOwn(D.ROOT_TIER, rootKey) ? rootKey : "waste" };
+  if (!kin.geno) kin.geno = rollGenome(rng);
+  if (kin.imperialBlood) kin.geno.imperialBlood = true;
+  rollNpcBirthTraits(kin, rng);
+  if (!kin.clanProfile && !kin.ancestorIds && !kin.parentNids && kin.realm > npcRealmCap(kin)) {
+    fitNpcRootToRealm(kin, kin.realm, rng, CULTIVATOR_ROOTS.filter(row => D.ROOT_TIER[row[0]] < 6));
+    if (kin.realm > npcRealmCap(kin)) grantNpcCeilingException(kin, kin.realm - npcRealmCap(kin), "Prior clan training");
+  }
   kin.methodKey ??= null;
   ensureNpcProfile(kin, rng, { age: kin.role === "prodigy" ? 12 : 25 });
   const method = selectNpcMethod(kin, [clan.ancestralMethod, ...clan.methods], [c]);
@@ -8867,7 +9006,7 @@ export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
 
 export function recruitClanProdigy(c, kinsmanId) {
   const clan = ensureClan(c);
-  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive && x.role === "prodigy" && !x.recruited);
+  const k = clan.kinsmen.find(x => x.id === kinsmanId && x.alive && (x.clanRole || x.role) === "prodigy" && !x.recruited);
   if (!c.alive || !k) return celestialResult(false, "Choose an unrecruited Clan Prodigy.");
   if (!canClanAction(c, "recruitClanProdigy")) return clanRankRefusal(c, "recruitClanProdigy");
   if (k.realm < 2) return celestialResult(false, `${k.name} must reach at least ${D.REALMS[2][0]} before taking formal discipleship.`);
@@ -8878,7 +9017,7 @@ export function recruitClanProdigy(c, kinsmanId) {
     role: "disciple", recruited: true, affinity: 75, resides: !!c.abode,
     home: clan.seatLoc, fromClan: clan.name,
   });
-  (c.relationships ||= []).push(npc);
+  if (!c.relationships.includes(npc)) c.relationships.push(npc);
   linkWorldNpc(c, npc);
   clan.standing += 10;
   return celestialResult(true, `✦ ${k.name} bows three times before the ancestral tablets and enters your personal lineage as a Direct Disciple!`, { disciple: npc });
@@ -8944,7 +9083,8 @@ export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
     };
     Lineage.awakenCousin(c, prodigy, rng);
     clan.kinsmen.push(prodigy);
-    if (prodigy.familyId) syncFamilyTree(c);
+    syncUnifiedNpcs(c);
+    syncFamilyTree(c);
   }
   return celestialResult(true, prodigy
     ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${sg} standing)`
@@ -9037,7 +9177,7 @@ export function tickClan(c, rng = new RNG()) {
   const clan = ensureClan(c), tier = D.clanTierOf(clan.standing);
   if (clan.lastIncome === c.age) return [];
   clan.lastIncome = c.age;
-  const hasSteward = clan.kinsmen.some(k => k.alive && k.role === "steward");
+  const hasSteward = clan.kinsmen.some(k => k.alive && (k.clanRole || k.role) === "steward");
   const pactCount = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length;
   const hall = D.CLAN_HALL_BY_TIER[clan.hallTier] || D.CLAN_HALLS[0];
   const baseStones = Math.round(tier[4] * (hasSteward ? 1.15 : 1)) + pactCount * 15;
@@ -9054,6 +9194,12 @@ export function tickClan(c, rng = new RNG()) {
     if (!k.alive || k.recruited) continue; // recruited disciples advance with the population or relationships
     const pace = prepareKinsman(c, clan, k, rng);
     k.age++;
+    if (k.age > k.maxAge) {
+      k.alive = false;
+      msgs.push(k.name + " has died of old age at " + k.age + ".");
+      if (k.nobilityRank === 7) resolveImperialSuccession(c, k, rng);
+      continue;
+    }
     tickNpcClanRank(k, false);
     if (!pace) advanceNpc(k, rng, c.world);
     k.qiExp = (k.qiExp || 0) + Math.round(cultRate * (0.6 + (k.talent || 50) / 100) * pace);
@@ -9065,7 +9211,7 @@ export function tickClan(c, rng = new RNG()) {
       equipNpcWeapon(k);
       k.power = npcPower(k);
       clan.standing += 8;
-      msgs.push(`✦ Clan ${D.CLAN_ROLE_BY_KEY[k.role]?.name || "Kinsman"} ${k.name} broke through to ${D.REALMS[k.realm][0]}! (+8 clan standing)`);
+      msgs.push(`✦ Clan ${D.CLAN_ROLE_BY_KEY[k.clanRole || k.role]?.name || "Kinsman"} ${k.name} broke through to ${D.REALMS[k.realm][0]}! (+8 clan standing)`);
     }
   }
   const foes = Object.keys(clan.rivalClans).filter(key => {

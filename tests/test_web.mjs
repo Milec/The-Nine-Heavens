@@ -4331,7 +4331,10 @@ function testAncestralClanSystem() {
 
   // 7. Codex Clan review regressions: distinct same-year recruit nids, duplicate vault guard, duel 1/yr guard, patrol preserves crisis, envoy house match
   const cRec = structuredClone(royal);
+  // Clear the previously recruited disciple from every view of this fixture.
   cRec.relationships = [];
+  cRec.world.npcs = cRec.world.npcs.filter(n => !n.recruited);
+  cRec.clan.kinsmen = cRec.clan.kinsmen.filter(k => !k.recruited);
   cRec.clan.kinsmen.push(
     { id: "kp_a", name: "Long A", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },
     { id: "kp_b", name: "Long B", role: "prodigy", realm: 2, talent: 80, loyalty: 85, qiExp: 0, recruited: false, alive: true, lastNurturedAge: -99 },

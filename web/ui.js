@@ -1593,10 +1593,11 @@ function openPeople(filter = "All") {
     all.forEach(n => {
       if (!E.isChildOfPlayer(n) && (!L.isKinUnionKin(n) || n.age != null)) E.ensureNpcProfile(n, state.rng);
     });
-    const family = all.filter(n => E.effectiveRole(n) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
+    const family = all.filter(n => E.effectiveRole(n) === "family" && !n.clanRole && !E.isChildOfPlayer(n));
+    const clanMembers = all.filter(n => n.clanRole && !E.isCompanion(n));
     const loves = all.filter(n => E.isCompanion(n)).sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
     const kids = all.filter(n => E.isChildOfPlayer(n) && !E.isCompanion(n));
-    const bonds = all.filter(n => !E.isCompanion(n) && E.effectiveRole(n) !== "family");
+    const bonds = all.filter(n => !n.clanRole && !E.isCompanion(n) && E.effectiveRole(n) !== "family");
     deedMeter(body, ["social"]);
     // Blood-feud alert strip (only shown when avengers are actively hunting you)
     const openFeuds = (c.feuds || []).filter(f => !f.resolved && !f.settled);
@@ -1645,8 +1646,8 @@ function openPeople(filter = "All") {
         }
       }, { count: clan.crisis ? "⚠ Crisis" : tier[1], startCollapsed: filter === "All" && !clan.crisis });
     }
-    for (const [label, list] of [["Family", E.uniquePeople([...family, ...kids, ...(filter === "Family" ? loves.filter(n => n.married || n.bloodKin) : [])])], ["Loves", loves], ["Bonds", bonds]]) {
-      if (filter !== "All" && filter !== label) continue;
+    for (const [label, list] of [["Family", E.uniquePeople([...family, ...kids, ...(filter === "Family" ? loves.filter(n => n.married || n.bloodKin) : [])])], ["Clan members", clanMembers], ["Loves", loves], ["Bonds", bonds]]) {
+      if (filter !== "All" && filter !== (label === "Clan members" ? "Family" : label)) continue;
       if (list.length) {
         const section = menuSection(body, label);
         list.forEach(n => section.appendChild(personRow(n)));
@@ -1705,6 +1706,7 @@ function relLabel(n) {
   }
   if (n.kin && state.c && E.isClanPatriarch(state.c, n))
     return `${n.kin} · ${pos ? `${pos.title} · ` : ""}${D.clanRankName(4, n.sex)} of the House`;
+  if (n.clanRole) return [n.bloodKin, D.CLAN_ROLE_BY_KEY[n.clanRole]?.name || n.kin, n.recruited ? "Disciple" : null, pos?.title].filter(Boolean).join(" · ");
   if (n.kin && pos) return `${n.kin} · ${pos.title}`;
   return n.kin || (pos ? pos.title : E.npcRoleLabel(n));
 }
@@ -7775,7 +7777,7 @@ function openClanHall(tab = "Overview") {
       }
       body.appendChild(el("div", "section-h", "Retainers"));
       for (const k of clan.kinsmen.filter(x => x.alive)) {
-        const rm = D.CLAN_ROLE_BY_KEY[k.recruited ? "prodigy" : k.role] || D.CLAN_ROLES[0];
+        const rm = D.CLAN_ROLE_BY_KEY[k.clanRole || k.role] || D.CLAN_ROLES[0];
         const cost = 40 + k.realm * 25;
         const nurtureLock = lock("nurtureKinsman");
         const canNurture = !nurtureLock && k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
@@ -7790,7 +7792,7 @@ function openClanHall(tab = "Overview") {
         nb.disabled = !canNurture;
         nb.onclick = () => { const r = E.nurtureKinsman(c, k.id, state.rng); logMessages(r); toast(r); renderProfile(); save(); openClanHall("Kinsmen & Hall"); };
         actions.appendChild(nb);
-        if (k.role === "prodigy" && !k.recruited) {
+        if ((k.clanRole || k.role) === "prodigy" && !k.recruited) {
           const recLock = lock("recruitClanProdigy");
           const canRec = !recLock && k.realm >= 2 && (c.relationships || []).filter(n => n.alive && n.role === "disciple").length < 3;
           const rb = el("button", "pill-btn" + (canRec ? " active" : ""), recLock ? `🔒 ${recLock}` : k.realm < 2 ? "Needs Foundation" : "Recruit as Disciple");

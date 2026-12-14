@@ -701,6 +701,13 @@ export function succeedAsHeir(old, child, rng) {
   const parentIds = [heirNode.fatherId, heirNode.motherId];
   c.relationships = old.relationships.filter(n => n !== child && n.familyId).map(n => {
     const kin = structuredClone(n);
+    if (kin.clanRole && !kin.married) {
+      kin.lastNurturedAge = -99;
+      if (kin.bloodKin) {
+        kin.bloodKin = kin.kin = ({ "Uncle":"Great-uncle", "Aunt by marriage":"Great-aunt by marriage", "Cousin":"First cousin once removed" })[kin.bloodKin] || "Extended family";
+      }
+      return kin;
+    }
     kin.married = false;
     delete kin.bloodKin;
     delete kin.householdOrigin;
@@ -1100,9 +1107,10 @@ export function ageUp(c, rng) {
   // (capped by their talent) and age toward their own lifespan.
   let worldUp = null;
   for (const npc of c.relationships) {
-    if (!npc.alive || npc.role === "nemesis") continue;        // the nemesis grows separately
+    if (!npc.alive || npc.role === "nemesis") continue;
+    if (!npc.recruited && c.clan?.kinsmen.includes(npc)) continue; // already aged and trained by tickClan
     const isKid = (npc.born != null && npc.role === "family") || ["Son", "Daughter", "Grandson", "Granddaughter"].includes(E.familyRelation(npc));
-    if (!isKid && npc._awakened===false && ["Brother","Sister"].includes(E.familyRelation(npc))) {
+    if (!isKid && npc._awakened === false && (npc.parentNids?.length || ["Brother","Sister"].includes(E.familyRelation(npc)))) {
       npc.age=(npc.age||0)+1;
       if (npc.age>=D.AWAKENING_AGE) E.awakenWorldNpc(c, npc, rng);
       continue;

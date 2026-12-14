@@ -536,6 +536,8 @@ export const CODEX_ARTICLES = [
     ],
     tips: [
       "Enshrining a high-tier Cultivation Method in the Clan Hall lets both your kinsmen and your future heirs claim it.",
+      "**People → Family → Clan members** lists the same retainers as the Clan Hall. Open a member to see their kinship, affection, spiritual root, innate destiny and natal star. Imperial relatives also appear among the peers at Court. Holding office or becoming a disciple keeps their original identity and training.",
+      "Each child draws traits from both parents. Retainers without recorded parents receive their own birth rolls. Selecting a Heavenly Jade Root for yourself leaves your relatives’ roots unchanged.",
       "Your clan's kinsmen and rival-house NPCs actively cultivate, earn contribution, and climb clan ranks alongside you."
     ],
     related: ["guide_clan_ranks", "guide_nobility", "guide_genetics", "guide_methods", "guide_npc_world"]

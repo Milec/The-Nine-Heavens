@@ -71,6 +71,8 @@ function inheritor(rng, pair, minRealm) {
   let best, cap = -1;
   for (let i = 0; i < 24; i++) {
     const geno = E.inheritGenome(pair[0].geno, pair[1].geno, rng);
+    // Selecting a successor for aptitude must not multiply mythic birth odds.
+    if (i > 0 && D.ROOT_TIER[geno.rootKey] === 6) continue;
     const reach = E.npcRealmCap({ geno });
     if (reach > cap) { best = geno; cap = reach; }
     if (cap >= minRealm) break;
