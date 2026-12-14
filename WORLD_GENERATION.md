@@ -13,9 +13,9 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 2 — Geography and civilization
 
-- [ ] Expand the mainland with named regions, mountain ranges, valleys, climate, rainfall, natural borders, forbidden wilderness, islands and independent overseas civilizations.
-- [ ] Connect spiritual veins. Model grades, depletion, elemental affinity and local Qi effects on cultivation. Place blessed lands, treasures, secret realms and migrating beasts accordingly.
-- [ ] Generate capital districts, provinces, cities, towns, villages, hamlets, garrisons, sect settlements and noble strongholds. Link them by roads, waterways and trade. Track population, development and prosperity.
+- [x] Expand the mainland with named regions, mountain ranges, valleys, climate, rainfall, natural borders, forbidden wilderness, islands and independent overseas civilizations.
+- [x] Connect spiritual veins. Model grades, depletion, elemental affinity and local Qi effects on cultivation. Place blessed lands, treasures, secret realms and migrating beasts accordingly.
+- [x] Generate capital districts, provinces, cities, towns, villages, hamlets, garrisons, sect settlements and noble strongholds. Link them by roads, waterways and trade. Track population, development and prosperity.
 
 ## Phase 3 — Factions
 
