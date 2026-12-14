@@ -4961,7 +4961,7 @@ function testGrandCodexWiki() {
   const ui = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
   const glossary = ui.match(/const GLOSSARY = \{([\s\S]*?)\n\};/)[1];
   const glossaryKeys = [...glossary.matchAll(/^  (\w+):/gm)].map(match => match[1]);
-  assert(glossaryKeys.length === 41 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
+  assert(glossaryKeys.length === 42 && Object.keys(GLOSSARY_TO_CODEX).length === glossaryKeys.length,
     "the Codex maps every glossary hint");
   for (const key of glossaryKeys) {
     assert(getCodexEntry(codexIdForGlossary(key)), `glossary entry ${key} resolves`);
@@ -6181,7 +6181,7 @@ function testSaintPortraitOrientationAndFriendCourtship() {
   const kid = { name: "Little Mei", role: "friend", sex: "female", age: 12, affinity: 80, alive: true, power: 1 };
   assert(!L.relationActions(wooer, kid).some(a => a.id === "court"), "under-age friends cannot be courted");
   const sister = { name: "Qin Yu", role: "family", kin: "Sister", sex: "female", age: 22, affinity: 90, alive: true };
-  assert(!L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("Confess")), "family cannot be courted");
+  assert(L.relationActions(wooer, sister).some(a => a.id === "court" && a.label.includes("union")), "adult relatives have a distinct family courtship action");
   const coldRival = { name: "Han Shu", role: "rival", sex: "female", age: 24, affinity: 10, alive: true, power: 5 };
   const warmRival = { ...coldRival, name: "Han Lu", affinity: 30 };
   assert(!L.relationActions(wooer, coldRival).some(a => a.id === "court") && L.relationActions(wooer, warmRival).some(a => a.id === "court"), "only warmed-up rivals can be courted");

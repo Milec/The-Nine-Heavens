@@ -386,60 +386,63 @@ export function setBondRole(npc, role) {
   if (npc.beforeCourt) npc.beforeCourt.role = role;
   if (!npc.courtOffice || npc.role !== "court") npc.role = role;
 }
-const BLOOD_KIN = /^(Mother|Father|Sister|Brother|Son|Daughter|Grand|Uncle|Aunt|Cousin|Niece|Nephew|Ancestor|Honoured Ancestor|Self)/;
-// Why a friend (or a warmed-up rival) cannot be courted into a dao companion — "" when they can.
-// A house of noble or imperial standing: born to it, or raised to a peerage.
+const BLOOD_KIN = D.KIN_UNION_KIN;
 export const nobleHouse = c => D.KIN_UNION_BACKGROUNDS.includes(c.backgroundKey) || (c.nobility?.rank || 0) >= 1;
-// The blood relation a person bears you, kept even after marriage relabels them.
-export const bloodKinOf = npc => npc?.bloodKin || (BLOOD_KIN.test(npc?.kin || "") || D.KIN_UNION_KIN.test(npc?.kin || "") ? npc.kin : null);
-export const isKinUnionKin = npc => D.KIN_UNION_KIN.test(bloodKinOf(npc) || "");
-export const kinUnionAllowed = (c, npc) => nobleHouse(c) && isKinUnionKin(npc);
+export const bloodKinOf = n => BLOOD_KIN.test(E.familyRelation(n) || "") ? E.familyRelation(n) : null;
+export const isKinUnionKin = n => !!bloodKinOf(n);
+export const childAge = (c, k) => k.born != null ? c.age - k.born : k.age ?? 0;
+export const kinUnionAllowed = (c, n) => !!(c.alive && n?.alive && n !== c &&
+  (!c.familyId || c.familyId !== n.familyId) && isKinUnionKin(n) &&
+  c.age >= D.PARENTHOOD_AGE && childAge(c, n) >= D.PARENTHOOD_AGE);
+export const kinUnionRisk = (c, n) => E.kinRisk(c, n, D.CLOSE_KIN.test(bloodKinOf(n)));
+function kinAgeBlock(c, n) {
+  return isKinUnionKin(n) && !kinUnionAllowed(c, n) ? "A family union requires two living adults of known age, both at least 18." : "";
+}
 export function courtshipBlock(c, npc) {
   const role = E.effectiveRole(npc);
   if (!npc.alive) return `${npc.name} has passed beyond the reach of any confession.`;
-  const kin = role === "family" || BLOOD_KIN.test(npc.kin || "") || D.KIN_UNION_KIN.test(npc.kin || "");
-  if (kin && !isKinUnionKin(npc)) return `${npc.name} is your ${String(npc.kin || "kin").toLowerCase()} — that is a bond no house permits.`;
-  if (kin && !nobleHouse(c)) return `${npc.name} is your kin. Only noble and imperial houses keep the blood within the family.`;
+  const kin = isKinUnionKin(npc);
+  if (!c.alive || c === npc || npc.kin === "Self" || (role === "family" && !kin)) return "This bond is unavailable.";
+  if (kinAgeBlock(c, npc)) return kinAgeBlock(c, npc);
   if (npc.married || npc.bonds?.some(b => b.kind === "spouse" && E.npcByNid(c, b.nid)?.alive)) return `${npc.name} is already wed.`;
   if (kin ? (npc.affinity || 0) < 50 : role !== "friend" && !(role === "rival" && (npc.affinity || 0) >= 25))
     return `There is not enough warmth between you and ${npc.name} to confess.`;
   // Kin are never assumed grown: their age must be known (or derivable from their birth).
-  const theirAge = npc.age ?? (npc.born != null ? (c.age || 0) - npc.born : kin ? -1 : 18);
+  const theirAge = kin ? childAge(c, npc) : npc.age ?? 18;
   if (theirAge < D.ageMin("romance")) return `${npc.name} is too young for matters of the heart.`;
   if ((c.age || 0) < D.ageMin("romance")) return "You are too young yet for matters of the heart.";
   if (!E.matchesOrientation(c, npc)) return `${npc.name} does not stir your heart that way (Romance Preference).`;
   if (livingLovers(c).length >= D.HAREM_CAP) return "Your heart already holds as many dao companions as it can.";
   return "";
 }
-// A child of a kin union: the house's bloodline runs truer, imperial blood is
-// kept — and with some odds (higher between siblings, compounding when a parent
-// was themselves so born) the child bears the cost in body and spirit.
+// House elders recommend a match. The player still has to court the person.
+export function houseRecommendation(c) {
+  if (c.age < D.PARENTHOOD_AGE || !nobleHouse(c)) return null;
+  const rate = E.hasDragonConcord(c) ? D.HOUSE_MATCH_CHANCE.imperial : D.HOUSE_MATCH_CHANCE.noble;
+  // Stable through save/load and opening a menu never consumes gameplay RNG.
+  const year = new E.RNG(E.hashStr("match|" + c.name + "|" + c.age));
+  if (year.random() >= rate) return null;
+  const eligible = c.relationships.filter(n => E.effectiveRole(n) === "family" && kinUnionAllowed(c, n) && !courtshipBlock(c, n));
+  return eligible.length ? year.choice(eligible) : null;
+}
 export function kinUnionGenome(c, npc, geno, rng) {
-  geno.consanguine = true;
-  const own = E.playerGenome(c), bl = c.bloodline?.key || own.bloodlineKey || npc.geno?.bloodlineKey;
-  if (bl && Object.hasOwn(D.BLOODLINE_BY_KEY, bl) && rng.random() < 0.95) geno.bloodlineKey = bl;
-  if (own.imperialBlood || npc.geno?.imperialBlood || npc.imperialBlood || c.nobility?.imperialBlood) geno.imperialBlood = true;
-  const close = /^(Brother|Sister|Half-)/.test(bloodKinOf(npc) || "");
-  const risk = (close ? D.KIN_UNION_DEFECT.close : D.KIN_UNION_DEFECT.distant)
-    + D.KIN_UNION_DEFECT.compounding * ((c.inbred || own.inbred ? 1 : 0) + (npc.geno?.inbred ? 1 : 0));
-  if (rng.random() < risk) {
-    geno.inbred = true;
-    for (const k of ["constitution", "soul"]) geno[k] = Math.max(6, Math.round((geno[k] || 18) * D.KIN_UNION_DEFECT_MULT));
-    geno.potential = Math.max(0, (geno.potential || 0) - 12);
-  }
-  return geno;
+  const other = { ...npc.geno, imperialBlood: E.hasDragonConcord(npc) };
+  return E.applyKinInheritance(E.playerGenome(c), other, geno, D.CLOSE_KIN.test(bloodKinOf(npc)), rng);
 }
 export const livingSpouses = c => c.relationships.filter(n => E.isCompanion(n) && n.married && n.alive);
-export const childrenOf = c => c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive);
+export const childrenOf = c => c.relationships.filter(n => E.isChildOfPlayer(n) && n.alive);
 
 // Take a courted companion as your wedded dao companion. Harems welcome.
 export function marry(c, npc, rng) {
+  if (kinAgeBlock(c, npc)) return [kinAgeBlock(c, npc)];
+  if (isKinUnionKin(npc) && !E.isCompanion(npc)) return ["Begin a courtship before proposing marriage."];
   if (npc.married) return [`You and ${npc.name} are already wed.`];
+  if (isKinUnionKin(npc)) npc.bloodKin = bloodKinOf(npc);
   E.linkWorldNpc(c, npc);
   npc.married = true;
   npc.kin = D.spouseLabel(npc);
   E.syncHousehold(c);
-  if (c.nobility?.rank === 7) E.ensureEmpire(c);
+  if (c.nobility?.rank === 7 || npc.bloodKin) E.ensureEmpire(c);
   E.syncFamilyTree(c);
   npc.affinity = clampN(npc.affinity + 15, -100, 100);
   c.happiness = clampN(c.happiness + 18, 0, 100);
@@ -517,8 +520,7 @@ export function answerProposal(c, nid, accept, rng) {
 }
 
 // Grown children who could carry on the bloodline if you die.
-export const childAge = (c, k) => c.age - (k.born != null ? k.born : c.age);
-export const eligibleHeirs = c => c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive && childAge(c, n) >= 16);
+export const eligibleHeirs = c => c.relationships.filter(n => E.isChildOfPlayer(n) && n.alive && childAge(c, n) >= 16);
 
 // Continue your bloodline: play on as a grown child, inheriting the family's
 // estate, fortune and the sect your forebear founded. Distinct from rebirth —
@@ -704,7 +706,7 @@ export function succeedAsHeir(old, child, rng) {
   }
   // Keep the old pedigree and move the point of view to the heir.
   // Older callers can supply an heir record independently of the relationship list.
-  const heirRecord = child.kin === "Son" || child.kin === "Daughter"
+  const heirRecord = E.isChildOfPlayer(child)
     ? child : { ...child, kin: child.sex === "female" ? "Daughter" : "Son" };
   const tree = E.syncFamilyTree(old, heirRecord);
   const heirNode = tree.nodes.find(n => n.id === heirRecord.familyId);
@@ -723,6 +725,7 @@ export function succeedAsHeir(old, child, rng) {
   c.relationships = old.relationships.filter(n => n !== child && n.familyId).map(n => {
     const kin = structuredClone(n);
     kin.married = false;
+    delete kin.bloodKin;
     delete kin.householdOrigin;
     if (kin.beforeCourt) kin.beforeCourt.role = "family";
     else kin.role = "family";
@@ -778,6 +781,8 @@ const ordinal = n => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n
 
 // Try for a child with a wedded spouse; bears them into your line.
 export function tryForChild(c, npc, rng) {
+  if (kinAgeBlock(c, npc)) return [kinAgeBlock(c, npc)];
+  if (isKinUnionKin(npc) && !npc.married) return ["This requires a marriage."];
   if (childrenOf(c).length >= 10) return ["Your line is already vast — ten children is legacy enough for any cultivator."];
   if (c.age < D.ageMin("child")) return ["You are not yet of an age to raise children."];
   if (rng.random() < 0.55 + c.luck / 400) {
@@ -1109,7 +1114,7 @@ export function ageUp(c, rng) {
   let worldUp = null;
   for (const npc of c.relationships) {
     if (!npc.alive || npc.role === "nemesis") continue;        // the nemesis grows separately
-    const isKid = (npc.born != null && npc.role === "family") || ["Son", "Daughter", "Grandson", "Granddaughter"].includes(npc.kin);
+    const isKid = (npc.born != null && npc.role === "family") || ["Son", "Daughter", "Grandson", "Granddaughter"].includes(E.familyRelation(npc));
     if (isKid && !npc._awakened) {
       if (childAge(c, npc) >= D.AWAKENING_AGE) {
         const lines = awakenChild(c, npc, rng);
@@ -1474,7 +1479,7 @@ export function bondMethodFor(c, npc) {
 export const TEACH_METHOD_CHILD_MIN_AGE = 6;
 export function methodTeachTarget(c, npc) {
   if (!npc || !npc.alive) return { ok: false, reason: "They are beyond any teaching now." };
-  const isChild = npc.kin === "Son" || npc.kin === "Daughter";
+  const isChild = E.isChildOfPlayer(npc);
   if (!isChild && npc.role !== "disciple") return { ok: false, reason: "Only your own children and disciples receive your breathing method." };
   const gate = E.canCultivateQi(c);
   if (!gate.ok) return { ok: false, reason: "You circulate no usable breathing method to impart." };
@@ -1878,6 +1883,7 @@ export function severTies(c, npc, action, rng) {
     note(c, `Dissolved the marriage with ${npc.name}.`);
     if (c.world?.empire) E.ensureEmpire(c);   // a consort's seat follows the marriage
     if (npc.bloodKin) { setBondRole(npc, "family"); npc.kin = npc.bloodKin; delete npc.bloodKin;
+      E.syncFamilyTree(c);
       return [`You and ${npc.name} sign the letter of parting (和离书). The union is undone, but blood is blood: ${npc.name} is your ${npc.kin.toLowerCase()} once more${gentle ? "" : ", and a cold one"}.`]; }
     if (gentle) { setBondRole(npc, "friend"); return [`You and ${npc.name} sign the letter of parting (和离书) and divide the household without rancour. What was a marriage becomes a careful friendship.`]; }
     setBondRole(npc, "enemy");
@@ -1910,7 +1916,7 @@ export const getDisciples = c => c.relationships.filter(n => n.role === "discipl
 // Every bond action carries a minimum age (D.SOCIAL_ACTION_AGE_MIN): a toddler can
 // babble at their mother, but cannot rebuke a disciple, court, or duel.
 export function relationActions(c, npc) {
-  const actions = rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id));
+  const actions = rawRelationActions(c, npc).filter(a => (c.age || 0) >= D.socialAgeMin(a.id) && (!ROMANCE_ACTIONS[a.id] || !kinAgeBlock(c, npc)));
   if (E.canSeekImperialAudience(c, npc)) actions.push({ id: "audience", label: "Seek Imperial Audience 面圣" });
   if (E.canBestowPeerage(c, npc)) actions.push({ id: "enfeoff", label: "Bestow Peerage 封爵" });
   const guidance = E.canGuidePastCeiling(c, npc);
@@ -2013,8 +2019,8 @@ function confessToBond(c, npc, rng) {
   const chance = clampN(0.28 + Math.max(0, npc.affinity || 0) / 110 + (c.charm || 0) / 220 + appBonus, 0.15, 0.96);
   if (rng.random() < chance) {
     const was = E.effectiveRole(npc);
-    if (was === "family") {
-      npc.bloodKin = npc.kin;   // the blood relation outlives any relabelling by marriage
+    if (isKinUnionKin(npc)) {
+      npc.bloodKin = bloodKinOf(npc);   // the blood relation outlives any relabelling by marriage
       setBondRole(npc, "companion");
       npc.affinity = clampN((npc.affinity || 0) + 8, -100, 100);
       c.happiness = clampN(c.happiness + 6, 0, 100);
@@ -2189,6 +2195,7 @@ function moodPool(c, npc, action) {
 const voiced = (c, npc, action, rng, base) => rng.choice(base.concat(moodPool(c, npc, action)));
 
 export function doRelationAction(c, npc, action, rng) {
+  if (ROMANCE_ACTIONS[action] && kinAgeBlock(c, npc)) return [kinAgeBlock(c, npc)];
   if (ROMANCE_ACTIONS[action] && c.age < D.ageMin("romance"))
     return ["You are too young yet for matters of the heart — such bonds must wait until you come of age."];
   const ageBlock = socialAgeBlock(c, action);

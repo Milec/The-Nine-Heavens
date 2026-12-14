@@ -334,13 +334,13 @@ export function relationshipLabel(a) {
   return "Inseparable";
 }
 
-/* Kin unions (近亲联姻). Noble and imperial houses may keep the blood within the
- * family, as great dynasties have: siblings and collateral kin, never a parent,
- * child or any lineal ancestor or descendant. Commoners may not. A child of such a
- * union concentrates the house's bloodline — and risks the cost of it. */
-export const KIN_UNION_KIN = /^(Brother|Sister|Half-(Brother|Sister)|Cousin|Uncle|Aunt|Niece|Nephew|Relative)$/;
+// Blood relationships are independent of public offices and marital status.
+export const KIN_UNION_KIN = /^(?:(?:Great[- ]?)*(?:Grand)?(?:Mother|Father|Parent|Son|Daughter|Child|Uncle|Aunt|Nephew|Niece)|(?:Half[- ])?(?:Brother|Sister|Sibling)|(?:Honoured )?Ancestor|Descendant|Cousin|Relative)$/i;
+export const CLOSE_KIN = /^(?:Mother|Father|Parent|Son|Daughter|Child|(?:Half[- ])?(?:Brother|Sister|Sibling))$/i;
+export const DYNASTIC_TRAIT = { name: "Dragon Vein Concord", protection: 0.80 };
+export const HOUSE_MATCH_CHANCE = { imperial: 0.45, noble: 0.15 };
 export const KIN_UNION_BACKGROUNDS = ["noble", "royal", "imperial_heir"];
-export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // siblings · collateral · per inbred parent
+export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // first degree · extended · per affected parent
 export const KIN_UNION_DEFECT_MULT = 0.8;   // constitution & soul of a child who bears the cost
 export const KIN_UNION_PURITY_KEEP = 0.9;   // share of bloodline purity an heir keeps (an outside match keeps 0.6)
 export const ROLE_LABEL = { master:"Master", rival:"Rival", friend:"Friend", companion:"Dao Companion", enemy:"Enemy", mentor:"Mentor", sworn:"Sworn Sibling" };

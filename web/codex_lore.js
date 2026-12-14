@@ -230,13 +230,25 @@ export const CODEX_ARTICLES = [
     related: ["guide_awakening", "guide_deeds", "guide_romance", "guide_clan_ranks", "guide_nobility", "guide_npc_world"]
   },
   {
+    id: "guide_kin_unions", title: "Family Unions & Dragon Vein Concord", cn: "近亲联姻 · 龙脉同契", category: "guides",
+    summary: "Review a relative in People → Family to see your chances of passing on an inherited penalty.",
+    body: [
+      "Any two living adult relatives can form a union, including direct ancestors and descendants. Both must be at least 18. Your romance preference, the companion limit and existing marriages still apply. Reach 50 affinity to begin courtship and 55 to propose. A relative can decline.",
+      "Each year, imperial elders have a 45% chance to recommend an eligible relative in People. Noble elders have a 15% chance. Following a recommendation is optional. NPC houses also favor internal matches, especially in the imperial line. [[guide_proposals|Political proposals]] from other houses continue separately.",
+      "A child of a family union has a 95% chance to receive the available house bloodline. An heir who carries your line retains 90% of its purity. The [[guide_family_tree|family tree]] preserves parentage through marriage and divorce.",
+      "The inherited penalty starts at 25% for parent and adult child or siblings, including half siblings. Other relatives start at 10%. Each affected parent adds 15 percentage points. The penalty reduces Constitution and Soul Sense by 20% and Genetic Potential by 12 points.",
+      "**Dragon Vein Concord** travels with Imperial Blood. If either parent carries it, multiply the final risk by 0.2. The usual 25% becomes 5%, and 10% becomes 2%. Two carriers give the same protection as one. Existing traits stay with their bearers."
+    ],
+    related: ["guide_romance", "guide_genetics", "guide_family_tree", "guide_nobility", "guide_proposals"]
+  },
+  {
     id: "guide_romance",
     title: "Romance, Orientation & Courting Friends",
     cn: "情缘道侣",
     category: "guides",
     summary: "Choosing your romance preference, courting friends and peers into Dao Companions, wedding, dual cultivation, and raising heirs.",
     body: [
-      "**Unions within the house (近亲联姻).** Noble and imperial houses — those born noble, royal or as the imperial heir, or raised to any peerage — may, like great dynasties of old, keep the blood within the family: a sibling or collateral kinsman of age who is warm enough toward you (bond 50+) may be courted and wed. A parent, child, grandparent, grandchild or ancestor never may, and commoners may not at all. A child of such a union carries the house's [[guide_genetics|bloodline]] truer (an heir keeps 90% of its purity rather than 60%) and keeps any Imperial Blood — but risks the **Inbred (近亲之殇)** defect (25% between siblings, 10% between distant kin, +15% for each parent who was themselves inbred), which weakens constitution, soul and genetic potential. Parting from a kinsman spouse returns them to the family.",
+      "All backgrounds can enter [[guide_kin_unions|family unions]] from age 18. The family tree keeps the original relationship alongside marriage.",
       "An imperial household may receive [[guide_proposals|marriage proposals]] from noble houses. Choose a primary consort at the Imperial Capital.",
       "Matters of the heart open once you come of age (16+). You control your **Romance Preference (情缘取向)** — **Opposite Sex (异性)**, **Same Sex (同性)**, or **Any (不限)** — from birth and may update it anytime on your Character Sheet. Every random romance encounter, social mingle, and reborn bond honours your preference.",
       "You never have to rely on random chance to find love: befriend any cultivator or court official, build rapport, and choose **Confess feelings & court (倾心相求)** to let friendship (or a warmed-up rivalry at affinity 25+) blossom into romance. Court officeholders who become your Dao Companion retain their political office, peerage, and imperial standing seamlessly.",
@@ -346,7 +358,7 @@ export const CODEX_ARTICLES = [
       "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
       "World NPC couples also marry and bear children using the same genetic inheritance rules."
     ],
-    related: ["guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
+    related: ["guide_kin_unions", "guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
   },
   {
     id: "guide_family_tree",
@@ -721,6 +733,7 @@ export const GLOSSARY_TO_CODEX = {
   clanRank:          "guide_clan_ranks",
   nobility:          "guide_nobility",
   clan:              "guide_clans",
+  concord:           "guide_kin_unions",
   bloodline:         "guide_daos",
   grotto:            "guide_abode",
   avatar:            "guide_avatars",

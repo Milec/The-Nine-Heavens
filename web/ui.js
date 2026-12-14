@@ -50,6 +50,7 @@ const GLOSSARY = {
   clanRank: ["Clan Rank 族中地位", "Your place in your own house: Clansman → Inner Clansman → Deacon → Elder → Patriarch/Matriarch. Remitting stones, worship, patrols and other deeds earn contribution; promotion also needs realm, clan standing and age. The vault opens to Inner Clansmen, the treasury and kinsmen to Deacons, hall-raising and diplomacy to Elders, and marriage pacts and the Grand Manor to the head of the house. Clan leadership (Deacon+) opens at 16."],
   nobility: ["Nobility & Imperial Court 爵位朝堂", "The mortal dynasty's peerage: Commoner → Baron → Viscount → Earl → Marquis → Duke → Grand Duke or Grand Duchess. Dynasts can claim the throne. Outsiders must conquer the capital. Attend court (from age 14) to earn favour, petition for higher titles, tax your fief and issue decrees. Every rank draws on the dynasty's Dragon Qi (龙气), lending a single bonus to cultivation speed and breakthroughs; imperial blood and a high mandate deepen it."],
   clan: ["Ancestral Clan 世家", "Your generational noble house. Upgrade your Ancestral Hall, store heirlooms in the Clan Vault, mentor Clan Prodigies, forge Marriage Alliances, and pass your dynasty down to your heirs."],
+  concord: [D.DYNASTIC_TRAIT.name, "Imperial Blood carries this trait. One carrier reduces the inherited penalty risk for family unions by 80%. The effect applies once."],
   bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened in Cultivate → Ascend & Legacy and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
   grotto: ["Pocket Grotto 洞天", "A folded inner cave-heaven inside your Cave Abode that dilates time for seclusion, accelerates spirit gardens, nurtures beasts, and suppresses foes in battle."],
   avatar: ["Soul Avatar 身外化身", "An external incarnation forged from Golden Core (Realm 4+) with spirit stones and a Star-Core or Nether-Essence. Post it to Co-Cultivate, Tend Furnace & Fields, Scout, or Fight at Your Side."],
@@ -132,7 +133,7 @@ function checkAchievements() {
   const spouses = c.relationships.filter(n => E.isCompanion(n) && n.married && n.alive).length;
   if (spouses >= 1) award("companion");
   if (spouses >= 3) award("harem");
-  if (c.relationships.filter(n => (n.kin === "Son" || n.kin === "Daughter") && n.alive).length >= 5) award("dynasty");
+  if (c.relationships.filter(n => E.isChildOfPlayer(n) && n.alive).length >= 5) award("dynasty");
   if ((c.generation || 1) > 1) award("bloodline");
   if ((c.bodyRealm || 0) >= 5) { award("bodysaint"); if (c.root?.key === "none" || c.root?.key === D.TRUE_FIVE_ROOT[0]) award("rootless_legend"); }
   if (c.reincarnationCount >= 5) award("eternal");
@@ -1536,10 +1537,12 @@ function openPeople(filter = "All") {
     // Sovereign father at the capital) is listed once, under their kinship.
     const all = E.uniquePeople(c.relationships.filter(n => n.alive));
     // Backfill cultivator profiles (root, realm, age…) so every row can show them.
-    all.forEach(n => { if (n.kin !== "Son" && n.kin !== "Daughter") E.ensureNpcProfile(n, state.rng); });
+    all.forEach(n => {
+      if (!E.isChildOfPlayer(n) && (!L.isKinUnionKin(n) || n.age != null)) E.ensureNpcProfile(n, state.rng);
+    });
     const family = all.filter(n => E.effectiveRole(n) === "family" && n.kin !== "Son" && n.kin !== "Daughter");
     const loves = all.filter(n => E.isCompanion(n)).sort((a, b) => (b.married ? 1 : 0) - (a.married ? 1 : 0) || b.affinity - a.affinity);
-    const kids = all.filter(n => n.kin === "Son" || n.kin === "Daughter");
+    const kids = all.filter(n => E.isChildOfPlayer(n) && !E.isCompanion(n));
     const bonds = all.filter(n => !E.isCompanion(n) && E.effectiveRole(n) !== "family");
     deedMeter(body, ["social"]);
     // Blood-feud alert strip (only shown when avengers are actively hunting you)
@@ -1551,6 +1554,12 @@ function openPeople(filter = "All") {
     segments(body, "People filters", ["All", "Family", "Loves", "Bonds"], filter, openPeople);
     if (filter !== "Bonds") showMarriageProposal(body, () => openPeople(filter));
     if (filter === "Family") familyTreeButton(body, () => openPeople("Family"));
+    if (filter === "All" || filter === "Family") {
+      const match = L.houseRecommendation(c);
+      if (match) leafGrid(body).mk("House recommendation · " + escapeHtml(match.name),
+        escapeHtml(L.bloodKinOf(match)) + " · age " + L.childAge(c, match) + " · review match",
+        () => openPerson(match, () => openPeople(filter)), { full: true });
+    }
     // Compact Ancestral Clan card inside All / Family with direct entry to the 4-tab Clan Hall
     if (filter === "All" || filter === "Family") {
       const clan = E.ensureClan(c);
@@ -1582,7 +1591,7 @@ function openPeople(filter = "All") {
         }
       }, { count: clan.crisis ? "⚠ Crisis" : tier[1], startCollapsed: filter === "All" && !clan.crisis });
     }
-    for (const [label, list] of [["Family", E.uniquePeople([...family, ...kids, ...(filter === "Family" ? loves.filter(n => n.married) : [])])], ["Loves", loves], ["Bonds", bonds]]) {
+    for (const [label, list] of [["Family", E.uniquePeople([...family, ...kids, ...(filter === "Family" ? loves.filter(n => n.married || n.bloodKin) : [])])], ["Loves", loves], ["Bonds", bonds]]) {
       if (filter !== "All" && filter !== label) continue;
       if (list.length) {
         const section = menuSection(body, label);
@@ -1637,7 +1646,7 @@ function openTeachPicker(npc) {
 function relLabel(n) {
   const pos = state.c ? E.imperialPosition(state.c, n) : null;
   if (E.isCompanion(n)) {
-    const bond = n.married ? (n.kin || "Spouse") : "Sweetheart";
+    const bond = [n.bloodKin, n.married ? (n.kin || "Spouse") : "Sweetheart"].filter(Boolean).join(" · ");
     return pos ? `${bond} · ${pos.title}` : bond;   // an officeholder or consort keeps their seat
   }
   if (n.kin && state.c && E.isClanPatriarch(state.c, n))
@@ -1710,7 +1719,7 @@ function openFamilyTree(backFn) {
         const badges = [E.lifeStatus(node), realm,
           node.bodyRealm ? D.bodyRealmName(node.bodyRealm) : null,
           node.nobilityRank ? D.NOBILITY_RANKS[node.nobilityRank]?.name : null,
-          node.imperialBlood ? "Imperial Blood" : null].filter(Boolean);
+          node.imperialBlood ? "Imperial Blood · " + D.DYNASTIC_TRAIT.name : null].filter(Boolean);
         const links = [node.fatherId, node.motherId].filter(Boolean)
           .map(id => tree.nodes.find(person => person.id === id)?.name).filter(Boolean);
         const card = el("button", "pedigree-person" + (node.isPlayer ? " pedigree-player" : ""));
@@ -1762,8 +1771,8 @@ function openFamilyTree(backFn) {
 
 function openPerson(n, backFn = openPeople, archived = false) {
   const c = state.c;
-  const isChild = ["Son", "Daughter", "Grandson", "Granddaughter"].includes(n.kin);
-  if (n.alive && !isChild && !archived) E.ensureNpcProfile(n, state.rng);   // normalize older-save / event NPCs
+  const isChild = ["Son", "Daughter", "Grandson", "Granddaughter"].includes(E.familyRelation(n));
+  if (n.alive && !isChild && !archived && (!L.isKinUnionKin(n) || n.age != null)) E.ensureNpcProfile(n, state.rng);   // normalize older-save / event NPCs
   openOverlay(n.name, body => {
     if (archived || !n.alive) {
       body.appendChild(infoRows([
@@ -1845,6 +1854,12 @@ function openPerson(n, backFn = openPeople, archived = false) {
     if (n.geno && !hidden && !(isChild && (n.realm == null))) {
       body.appendChild(el("div", "section-h", "Attributes"));
       body.appendChild(infoRows(npcAttrRows(n)));
+    }
+    if (L.kinUnionAllowed(c, n) && (E.isCompanion(n) || !L.courtshipBlock(c, n))) {
+      const risk = Math.round(100 * L.kinUnionRisk(c, n));
+      const trait = E.hasDragonConcord(c) || E.hasDragonConcord(n);
+      body.appendChild(infoRows([["Inherited penalty risk", risk + "% per child" +
+        (trait ? " · " + D.DYNASTIC_TRAIT.name : ""), trait ? "concord" : "bloodline", "guide_kin_unions"]]));
     }
     const mkActBtn = (act) => {
       const b = el("button", "mbtn full"); b.innerHTML = `${escapeHtml(act.label)}<small>${deedTag("social")}</small>`;
@@ -1990,6 +2005,7 @@ function openDenizen(n, backFn = closeOverlay) {
     const rows = [
       ["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"],
       ...martialRows(n, true),
+      ...(E.hasDragonConcord(n) ? [["Dynastic trait", D.DYNASTIC_TRAIT.name, "concord", "guide_kin_unions"]] : []),
       ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
       ["Standing", (n.demonic ? "☄ " : "") + (E.resolveTitle(c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
@@ -5322,6 +5338,7 @@ function openSheet(backFn) {
         ["Ancestral Clan 世家", `${clan.name} · ${clanTier[1]} (Hall T${clan.hallTier || 0} · ${clan.standing} standing)`, "clan"],
         ["Abode", ab ? `${ab[1]} (${ab[2]})${c.ownSect ? " · sect seat" : ""}` : "None", "abode"],
         ["Equipment", E.equipmentSummary(c)]];
+      if (E.hasDragonConcord(c)) rows.push(["Dynastic trait", D.DYNASTIC_TRAIT.name, "concord", "guide_kin_unions"]);
       if (c.beast) rows.push(["Beast", `${c.beast.name} the ${c.beast.species}`]);
       if (c.legacySect && !c.ownSect) rows.push(["Past Sect", `${c.legacySect.name} (awaits your return)`]);
       if (c.daos.length) rows.push(["Daos", c.daos.map(d => `${D.DAO_BY_KEY[d][1].split(" (")[0]} · ${D.daoTierName(E.daoTierOf(c, d))}`).join(", ")]);
@@ -5471,7 +5488,7 @@ function renderLifeChronicle(c, mode = "death") {
   const ep = E.activeEpithet(c);
   const moniker = ep ? `「${ep.text}」` : (c.titles && c.titles.length ? c.titles[c.titles.length - 1] : (c.awakened ? E.realmLabel(c) : "A Mortal Soul"));
   const resolved = Ev.resolvedSagas(c);
-  const livingHeirs = (c.relationships || []).filter(n => n.alive && (n.kin === "Son" || n.kin === "Daughter"));
+  const livingHeirs = (c.relationships || []).filter(n => n.alive && E.isChildOfPlayer(n));
   const totalArts = (c.techniques || []).length + (c.customTechs || []).length;
   const topDao = (c.daos || []).length && D.DAO_BY_KEY[c.daos[0]] ? D.DAO_BY_KEY[c.daos[0]][1].split(" (")[0] : (c.awakened && c.root ? c.root.display : "Unawakened");
   const sectVal = c.ownSect ? c.ownSect.name : c.sectKey ? E.sectName(c).split(" (")[0] : affiliationLabel(c);

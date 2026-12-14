@@ -1425,7 +1425,8 @@ export const playerGenome = c => {
   g.bloodlineKey = c.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, c.bloodline.key) ? c.bloodline.key
     : (c.latentBloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, c.latentBloodline) ? c.latentBloodline : null);
   g.bloodlinePurity = c.bloodline?.purity || 0;
-  g.imperialBlood = !!c.nobility?.imperialBlood;
+  g.imperialBlood = hasDragonConcord(c);
+  if (c.inbred) g.inbred = true;
   g.potential = genomeQuality(g);
   return g;
 };
@@ -1485,6 +1486,27 @@ export function inheritGenome(ga, gb, rng) {
   child.potential = clamp(Math.round(parentQ * 0.45 + own * 0.35 + rng.uniform(0, 22) + lift * 20), 0, 100);
   return child;
 }
+// Concord follows the existing Imperial Blood marker, including older saves.
+export const hasDragonConcord = p => !!(p?.nobility?.imperialBlood || p?.imperialBlood || p?.geno?.imperialBlood);
+export const familyRelation = n => n?.bloodKin || n?.kin;
+export const isChildOfPlayer = n => ["Son", "Daughter"].includes(familyRelation(n));
+export function kinRisk(a, b, close) {
+  const affected = Number(!!(a.inbred || a.geno?.inbred)) + Number(!!(b.inbred || b.geno?.inbred));
+  const risk = (close ? D.KIN_UNION_DEFECT.close : D.KIN_UNION_DEFECT.distant) + affected * D.KIN_UNION_DEFECT.compounding;
+  return risk * (hasDragonConcord(a) || hasDragonConcord(b) ? 1 - D.DYNASTIC_TRAIT.protection : 1);
+}
+export function applyKinInheritance(a, b, child, close, rng) {
+  child.consanguine = true;
+  const line = a.bloodlineKey || b.bloodlineKey;
+  if (line && Object.hasOwn(D.BLOODLINE_BY_KEY, line) && rng.random() < 0.95) child.bloodlineKey = line;
+  if (hasDragonConcord(a) || hasDragonConcord(b)) child.imperialBlood = true;
+  if (rng.random() < kinRisk(a, b, close)) {
+    child.inbred = true;
+    for (const key of ["constitution", "soul"]) child[key] = Math.max(6, Math.round((child[key] || 18) * D.KIN_UNION_DEFECT_MULT));
+    child.potential = Math.max(0, (child.potential || 0) - 12);
+  }
+  return child;
+}
 // The heritable traits a child carries, as readable labels.
 export function inheritedTraits(geno) {
   if (!geno) return [];
@@ -1495,7 +1517,7 @@ export function inheritedTraits(geno) {
   if (phys && geno.physiqueKey !== "ordinary") out.push(phys[1]);
   if (geno.bloodlineKey && D.BLOODLINE_BY_KEY[geno.bloodlineKey]) out.push(D.BLOODLINE_BY_KEY[geno.bloodlineKey].name);
   if (geno.destinyKey && D.DESTINY_BY_KEY[geno.destinyKey]) out.push(D.DESTINY_BY_KEY[geno.destinyKey].name);
-  if (geno.imperialBlood) out.push("Imperial Blood");
+  if (geno.imperialBlood) out.push("Imperial Blood", D.DYNASTIC_TRAIT.name);
   if (geno.inbred) out.push("Inbred (近亲之殇)");
   else if (geno.consanguine) out.push("Pure-Blooded (血统纯正)");
   return out;
@@ -2162,7 +2184,7 @@ export function syncFamilyTree(c, additionalRelative = null) {
     const isPlayer = person === c;
     Object.assign(node, {
       name: person.name, surname: surnameOf(person), maidenSurname: person.maidenSurname,
-      sex: person.sex ?? null, kin: isPlayer ? "You" : person.kin || "Family", role: isPlayer ? "player" : person.role,
+      sex: person.sex ?? null, kin: isPlayer ? "You" : familyRelation(person) || "Family", role: isPlayer ? "player" : person.role,
       alive: !!person.alive, ascended: !!person.ascended, realm: person.realm || 0, bodyRealm: person.bodyRealm || 0,
       title: person.title || person.titles?.[0] || null,
       nobilityRank: person.nobility?.rank ?? person.nobilityRank ?? 0,
@@ -2172,9 +2194,9 @@ export function syncFamilyTree(c, additionalRelative = null) {
     return node;
   };
   const player = upsert(c, 0);
-  const family = (c.relationships || []).filter(n => effectiveRole(n) === "family" || n.married);
+  const family = (c.relationships || []).filter(n => effectiveRole(n) === "family" || n.bloodKin || n.married);
   if (additionalRelative && !family.includes(additionalRelative)) family.push(additionalRelative);
-  const parents = family.filter(n => ["Father", "Mother", "Honoured Ancestor"].includes(n.kin));
+  const parents = family.filter(n => ["Father", "Mother", "Honoured Ancestor"].includes(familyRelation(n)));
   const spouses = family.filter(n => n.married && isCompanion(n));
   const attachSpouses = (a, b) => {
     if (!a.spouseIds.includes(b.id)) a.spouseIds.push(b.id);
@@ -2186,30 +2208,37 @@ export function syncFamilyTree(c, additionalRelative = null) {
   };
   for (const relative of family) {
     const generation = parents.includes(relative) ? -1 : relative.familyParentId ? 2
-      : ["Son", "Daughter"].includes(relative.kin) ? 1 : 0;
+      : isChildOfPlayer(relative) ? 1 : 0;
     upsert(relative, generation);
   }
-  const father = parents.find(n => n.kin === "Father" || (n.kin === "Honoured Ancestor" && n.sex !== "female"));
-  const mother = parents.find(n => n.kin === "Mother" || (n.kin === "Honoured Ancestor" && n.sex === "female"));
+  const father = parents.find(n => familyRelation(n) === "Father" || (n.kin === "Honoured Ancestor" && n.sex !== "female"));
+  const mother = parents.find(n => familyRelation(n) === "Mother" || (n.kin === "Honoured Ancestor" && n.sex === "female"));
   if (father) attachParent(player, nodes.get(father.familyId), "fatherId");
   if (mother) attachParent(player, nodes.get(mother.familyId), "motherId");
   if (father && mother) attachSpouses(nodes.get(father.familyId), nodes.get(mother.familyId));
+  // Keep historical links to deceased spouses, remove dissolved unions.
+  for (const relative of family) {
+    if (relative.married || !relative.alive) continue;
+    const node = nodes.get(relative.familyId);
+    player.spouseIds = player.spouseIds.filter(id => id !== node.id);
+    node.spouseIds = node.spouseIds.filter(id => id !== player.id);
+  }
   for (const spouse of spouses) attachSpouses(player, nodes.get(spouse.familyId));
   for (const relative of family) {
     const node = nodes.get(relative.familyId);
     if (node.fatherId || node.motherId) continue;
-    if (["Brother", "Sister"].includes(relative.kin)) {
+    if (["Brother", "Sister"].includes(familyRelation(relative))) {
       if (father) attachParent(node, nodes.get(father.familyId), "fatherId");
       if (mother) attachParent(node, nodes.get(mother.familyId), "motherId");
     } else if (relative.familyParentId && nodes.has(relative.familyParentId)) {
       const parent = nodes.get(relative.familyParentId);
       attachParent(node, parent, parent.sex === "female" ? "motherId" : "fatherId");
-    } else if (["Son", "Daughter"].includes(relative.kin)) {
+    } else if (isChildOfPlayer(relative)) {
       const co = nodes.get(relative.coParentFamilyId) ||
         nodes.get(spouses.find(n => n.name === relative.parent)?.familyId);
       const slot = c.sex === "female" ? "motherId" : "fatherId";
       attachParent(node, player, slot);
-      if (co) attachParent(node, co, slot === "fatherId" ? "motherId" : "fatherId");
+      if (co && co !== node) attachParent(node, co, slot === "fatherId" ? "motherId" : "fatherId");
     }
   }
   return tree;
@@ -2406,17 +2435,24 @@ function imperialKinGraph(c, extra = []) {
     return (p.nid != null && byNid.get(p.nid)) || (p.familyId && rel.find(n => n.familyId === p.familyId)) || p;
   };
   // Without parent records, the player and their siblings still share a household.
-  const ownParents = rel.filter(n => n.kin === "Father" || n.kin === "Mother");
+  const ownParents = rel.filter(n => ["Father", "Mother"].includes(familyRelation(n)));
   const household = ownParents.length ? ownParents : [{ hearth: true }];
-  const spouses = rel.filter(n => n.married && isCompanion(n));
+  const unrecordedParents = rel.filter(n => n.married && isCompanion(n) && !n.bloodKin);
   const parents = new Map([[c, household]]);
   for (const p of people) {
     if (!p.parentNids?.length && !relSet.has(p)) continue;
     let ps = (p.parentNids || []).map(id => byNid.get(id)).filter(Boolean);
     if (relSet.has(p)) {
-      if (p.kin === "Brother" || p.kin === "Sister") ps = [...ps, ...household];
-      else if (p.kin === "Son" || p.kin === "Daughter") ps = [...ps, c, ...spouses];
-      else if ((p.kin === "Grandson" || p.kin === "Granddaughter") && p.familyParentId) {
+      const kin = familyRelation(p);
+      if (kin === "Brother" || kin === "Sister") ps = [...ps, ...household];
+      else if (isChildOfPlayer(p)) {
+        // A later marriage must never make a child their own parent.
+        const other = rel.find(n => n !== p && (p.coParentFamilyId ? n.familyId === p.coParentFamilyId : p.parent && n.name === p.parent));
+        ps.push(c);
+        if (other) ps.push(other);
+        else if (!p.coParentFamilyId && !p.parent && unrecordedParents.length === 1)
+          ps.push(unrecordedParents[0]); // legacy records with a single spouse
+      } else if ((kin === "Grandson" || kin === "Granddaughter") && p.familyParentId) {
         const parent = rel.find(n => n.familyId === p.familyParentId);
         if (parent) ps = [...ps, parent];
       }
@@ -2464,8 +2500,13 @@ const hasPlayerClaim = c => isImperialHouse(c) && (c.nobility?.rank === 6 || ["i
 // grandchildren, siblings, nephews/nieces, then other members of the house.
 // Never an unrelated official. Each entry: { person, key, tier, relation }.
 export function imperialHeirCandidates(c, sovereign = getSittingSovereign(c)?.person, opts = {}) {
-  if (!c?.world || !sovereign) return [];
+  if (!c?.world) return [];
   const empire = c.world.empire || {};
+  if (!sovereign) {
+    // A claimant awaiting investiture is still the heir during an interregnum.
+    return c.world.throneVacant && empire.offices?.heir === "player" && c.alive && hasSuccessionClaim(c)
+      ? [{ person: c, key: "player", tier: 0, relation: "Claimant" }] : [];
+  }
   const g = opts.graph || imperialKinGraph(c, [sovereign]);
   const S = g.canon(sovereign);
   const kids = g.childrenOf(S);
@@ -2504,8 +2545,8 @@ function sovereignConsortOf(c, sovereign) {
   const relS = rel.find(n => n === sovereign || sameNpc(n, sovereign));
   if (relS) {
     if (relS.married && isCompanion(relS)) return c.alive ? c : null;
-    if (relS.kin === "Father") return rel.find(n => n.kin === "Mother" && n.alive) || null;
-    if (relS.kin === "Mother") return rel.find(n => n.kin === "Father" && n.alive) || null;
+    if (familyRelation(relS) === "Father") return rel.find(n => familyRelation(n) === "Mother" && !n.married && n.alive) || null;
+    if (familyRelation(relS) === "Mother") return rel.find(n => familyRelation(n) === "Father" && !n.married && n.alive) || null;
   }
   const spouse = anyBondKind(sovereign, "spouse")[0];
   return spouse ? npcByNid(c, spouse.nid) : null;
@@ -3490,6 +3531,47 @@ function tickNpcCourt(c, npc, throneOccupied, record) {
   return true;
 }
 
+// A surname on its own does not establish kinship. Founding houses have
+// incomplete pedigrees, so use their recorded house as an extended line.
+function sharedHouse(a, b) {
+  if (hasDragonConcord(a) && hasDragonConcord(b) && surnameOf(a) === surnameOf(b)) return "imperial";
+  if (a.clanKey && a.clanKey === b.clanKey) return "noble";
+  return null;
+}
+export function npcKinDegree(a, b, byNid) {
+  const parents = p => p?.parentNids || [];
+  if (parents(a).includes(b.nid) || parents(b).includes(a.nid) ||
+      parents(a).some(id => parents(b).includes(id))) return "close";
+  const ancestors = p => {
+    const ids = new Set([p.nid]);
+    for (const id of ids) for (const next of parents(byNid.get(id))) ids.add(next);
+    return ids;
+  };
+  if (sharedHouse(a, b)) return "extended";
+  if (parents(a).length || parents(b).length) {
+    const line = ancestors(a);
+    for (const id of ancestors(b)) if (line.has(id)) return "extended";
+  }
+  return null;
+}
+const availableForMatch = n => n?.alive && n.age >= D.PARENTHOOD_AGE && !isCompanion(n) &&
+  !anyBondKind(n, "spouse").length && !anyBondKind(n, "lover").length;
+
+export function preferredHousePair(pool, rng) {
+  const roll = rng.random();
+  const kind = roll < D.HOUSE_MATCH_CHANCE.imperial ? "imperial"
+    : roll < D.HOUSE_MATCH_CHANCE.imperial + D.HOUSE_MATCH_CHANCE.noble ? "noble" : null;
+  if (!kind) return null;
+  const members = pool.filter(n => (kind === "imperial" ? hasDragonConcord(n) : n.clanKey) && availableForMatch(n));
+  if (members.length < 2) return null;
+  const pairs = [];
+  for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
+    const a = members[i], b = members[j];
+    if (a.nid !== b.nid && sharedHouse(a, b) === kind && !hasBond(a, b) && !hasBond(b, a)) pairs.push([a, b]);
+  }
+  return pairs.length ? rng.choice(pairs) : null;
+}
+
 function tickWorldSociety(c, rng, record) {
   const world = c.world;
   if (!world.npcPopulationCap && world.npcs.length >= 96 && !world.npcs.some(n => n?.role === "court" || n?.clanKey)) {
@@ -3521,8 +3603,11 @@ function tickWorldSociety(c, rng, record) {
     const spouse = anyBondKind(npc, "spouse").map(b => byNid.get(b.nid))
       .find(n => n?.geno && n.nid > npc.nid && n.age >= birthAge && hasBond(n, npc, "spouse"));
     if (!spouse || world.year - Math.max(npc.lastBirthYear ?? -99, spouse.lastBirthYear ?? -99) < 4 || rng.random() >= 0.12) continue;
-    const geno = inheritGenome({ ...npc.geno, imperialBlood: npc.imperialBlood || npc.geno.imperialBlood },
-      { ...spouse.geno, imperialBlood: spouse.imperialBlood || spouse.geno.imperialBlood }, rng);
+    const ga = { ...npc.geno, imperialBlood: hasDragonConcord(npc) };
+    const gb = { ...spouse.geno, imperialBlood: hasDragonConcord(spouse) };
+    const geno = inheritGenome(ga, gb, rng);
+    const kin = npcKinDegree(npc, spouse, byNid);
+    if (kin) applyKinInheritance(ga, gb, geno, kin === "close", rng);
     const child = {
       nid: world._nid++, name: npcName(rng), role: "heir", sex: rng.random() < 0.5 ? "female" : "male",
       alive: true, home: npc.home, age: 0, realm: 0, stage: 0, geno, _awakened: false,
@@ -3783,18 +3868,21 @@ function simulateSocietyUnguarded(c, rng) {
       const lover = courting.length && rng.random() < 0.55 ? rng.choice(courting) : null;
       const partner = lover && anyBondKind(lover, "lover").map(b => byNid.get(b.nid))
         .find(n => n?.alive && !anyBondKind(n, "spouse").length);
-      const at = partner ? null : pickAt();
-      const pair = partner ? [lover, partner] : two(at?.roster);
+      const pair = partner ? [lover, partner] : preferredHousePair(pool, rng) || two(pickAt()?.roster);
       if (!pair) return false;
       const [a, b] = pair;
-      if (a.married || b.married || anyBondKind(a, "spouse").length || anyBondKind(b, "spouse").length) return false;
+      if (!(a.age >= D.PARENTHOOD_AGE && b.age >= D.PARENTHOOD_AGE) || isCompanion(a) || isCompanion(b) ||
+          anyBondKind(a, "spouse").length || anyBondKind(b, "spouse").length) return false;
       const year = c.age;
       if (hasBond(a, b, "lover")) {
         dropBond(a, b, "lover"); dropBond(b, a, "lover");
         bond(a, b, "spouse", year); bond(b, a, "spouse", year);
-        record("love", `${a.name} and ${b.name} are wed, two Daos entwined as one.`, "heart");
+        const house = sharedHouse(a, b);
+        const blessing = house === "imperial" ? " The imperial family celebrates the union." :
+          house === "noble" ? " Their house elders give their blessing." : "";
+        record("love", a.name + " and " + b.name + " are wed." + blessing, "heart");
       } else {
-        if (hasBond(a, b)) return false;
+        if (!availableForMatch(a) || !availableForMatch(b) || hasBond(a, b)) return false;
         bond(a, b, "lover", year); bond(b, a, "lover", year);
         record("love", `${a.name} and ${b.name} have become dao-companions, hearts turned to one another.`, "heart");
       }
@@ -5248,7 +5336,7 @@ export const sectDestroyed = (c, key) => !!(c && c.sectWorld && c.sectWorld[key]
 export const sectActive = (c, key) => !!key && Object.hasOwn(D.SECT_BY_KEY, key) && !sectDestroyed(c, key);
 export const activeSects = c => D.SECTS.filter(s => !sectDestroyed(c, s[0]));
 export const activeSectKeys = c => activeSects(c).map(s => s[0]);
-function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+export function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 // The stable notable figures of a named world sect — its Sect Master and Elders —
 // so a sect's leadership reads the same each time you look upon its hierarchy.
 export function sectFigures(sectKey, c) {
@@ -6519,7 +6607,7 @@ function cultivationEpitaph(c) {
 export function epitaph(c) {
   const lines = [cultivationEpitaph(c)];
   if (c.ownSect) lines.push(`At ${c.ownSect.name}, the disciples keep the founder's lamp lit.`);
-  const heirs = (c.relationships || []).filter(n => n.alive && ["Son", "Daughter"].includes(n.kin));
+  const heirs = (c.relationships || []).filter(n => n.alive && isChildOfPlayer(n));
   if (heirs.length) lines.push(`${heirs[0].name} carries the family's inheritance into another generation.`);
   return lines.join(" ");
 }
@@ -8297,7 +8385,7 @@ function takeDragonThrone(c, n, conquest) {
   creditClan(clan, 100);
   if (c.age >= 16) clan.memberRank = Math.max(clan.memberRank, 4);
   for (const npc of c.relationships || []) {
-    if (!npc.married && !["Son", "Daughter"].includes(npc.kin)) continue;
+    if (!npc.married && !isChildOfPlayer(npc)) continue;
     npc.imperialBlood = true;
     if (npc.geno) npc.geno.imperialBlood = true;
   }

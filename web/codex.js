@@ -941,7 +941,9 @@ export function codexPlayerBadges(id, c) {
       case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
       case "pill": if (D.PILL_BY_KEY[key]) out.push(b("Market · " + E.pricePill(c, key) + " stones")); break;
       case "guide":
-        if (key === "guide_martial") {
+        if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
+          out.push(b(D.DYNASTIC_TRAIT.name + " · −80% risk", "good"));
+        } else if (key === "guide_martial") {
           const s = E.martialStats(c);
           out.push(b("Strength " + s.strength), b("Agility " + s.agility), b("Endurance " + s.endurance));
         } else if (key === "guide_treasury" && c.world?.empire) {
