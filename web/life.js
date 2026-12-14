@@ -318,13 +318,13 @@ function generateFamily(c, rng) {
   if (c.backgroundKey === "imperial_heir") {
     for (const parent of c.relationships.filter(n => ["Father", "Mother"].includes(n.kin))) {
       parent.geno.rootKey = rng.choice(["heavenly", "variant", "thunderroot", "iceroot", "voidroot"]);
+      parent.physiqueKey = parent.geno.physiqueKey = rng.choice(["titan", "dragon", "yang", "phoenix"]);
       parent.geno.potential = E.genomeQuality({ ...parent.geno, potential: undefined });
       delete parent.rootElements;
       delete parent.element;
       parent.element = E.npcRootElements(parent, rng)[0] || null;
       parent.age = rng.randint(220, 480);
-      parent.maxAge = D.REALMS[parent.realm][3];
-      parent.power = E.npcPower(parent);
+      E.trainFoundingLeader(parent, true);
     }
   }
   E.syncFamilyTree(c);
@@ -456,6 +456,64 @@ export function marry(c, npc, rng) {
   if (c.realm >= 2 && E.armArc(c, "tragedy", rng, 0.25))
     out.push("As you pledge your hearts, a chill crosses the moon, and for an instant the whole world seems to hold its breath — as though something vast had taken notice of your happiness.");
   return out;
+}
+
+// Political proposals name a real adult from a friendly house. The invitation
+// stores their stable ID, and is checked again when the player answers.
+function canReceiveProposal(c) {
+  return c.alive && c.age >= 18 && (c.nobility?.rank === 7 || E.isImperialHouse(c))
+    && livingLovers(c).length < D.HAREM_CAP;
+}
+function eligibleMatch(c, n) {
+  const ties = c.clan?.rivalClans?.[n?.clanKey];
+  if (!ties || ties.status === "feud" || ties.status === "marriage_pact" || ties.rel < 0 ||
+      !n.alive || !(n.age >= 18) || n.demonic || n.married || n.courtOffice || n.familyId ||
+      n.bloodKin || n.kin || n.imperialBlood || n.geno?.imperialBlood || !n.sex ||
+      !["clan", "friend"].includes(E.effectiveRole(n)) || (n.affinity || 0) < 0) return false;
+  if (n.bonds?.some(b => ["spouse", "lover"].includes(b.kind) && E.npcByNid(c, b.nid))) return false;
+  return E.matchesOrientation(c, n);
+}
+export function pendingProposal(c) {
+  const offer = c.marriageProposal;
+  if (!offer || !canReceiveProposal(c) || c.age >= offer.expires) return null;
+  const person = E.npcByNid(c, offer.nid);
+  if (person?.clanKey !== offer.house || !eligibleMatch(c, person)) return null;
+  return { person, house: D.RIVAL_CLAN_BY_KEY[offer.house], expires: offer.expires };
+}
+export function tickProposals(c, rng) {
+  if (pendingProposal(c)) return [];
+  if (c.marriageProposal) {
+    delete c.marriageProposal;
+    return ["The noble house has withdrawn its marriage proposal."];
+  }
+  if (!canReceiveProposal(c) || c.age < (c.nextProposalAge || 0)) return [];
+  const pool = c.world.npcs.filter(n => eligibleMatch(c, n));
+  if (!pool.length) return [];
+  const n = rng.choice(pool);
+  c.marriageProposal = { nid: n.nid, house: n.clanKey, expires: c.age + 3 };
+  c.nextProposalAge = c.age + 5;
+  return [D.RIVAL_CLAN_BY_KEY[n.clanKey].name + " proposes marriage to " + n.name +
+    ". Review the proposal in People or Noble Houses before age " + c.marriageProposal.expires + "."];
+}
+export function answerProposal(c, nid, accept, rng) {
+  const offer = pendingProposal(c);
+  if (!offer || offer.person.nid !== nid) return ["This proposal is no longer open."];
+  const { person, house } = offer;
+  delete c.marriageProposal;
+  if (!accept) return ["You respectfully decline the proposal from " + house.name + "."];
+  const ties = c.clan.rivalClans[house.key];
+  setBondRole(person, "companion");
+  person.affinity = Math.max(55, person.affinity || 0);
+  person.met = true;
+  if (!c.relationships.includes(person)) c.relationships.push(person);
+  const lines = marry(c, person, rng);
+  ties.status = "marriage_pact";
+  ties.spouseNid = person.nid;
+  ties.rel = Math.min(100, ties.rel + 15);
+  c.clan.standing += 18;
+  const text = c.name + " wed " + person.name + ", sealing an alliance with " + house.name + ".";
+  E.appendAnnal(c, { y: c.age, kind: "bond", glyph: "heart", text });
+  return [...lines, text + " (+18 standing, +15 stones a year)"];
 }
 
 // Grown children who could carry on the bloodline if you die.
@@ -1175,6 +1233,7 @@ export function ageUp(c, rng) {
   E.tickRoamingNpcs(c, rng);
   E.syncHousehold(c);
   E.ensureEmpire(c);
+  if (c.alive) worldEvent("marriage_proposal", tickProposals(c, rng));
   clampVitals(c);
   E.syncFamilyTree(c);
   return { events };
@@ -1805,6 +1864,13 @@ export function severTies(c, npc, action, rng) {
     return [`${npc.name} lets you go, but coldly. The jianghu murmurs that you abandoned your master (−4 fame); what remains between you is a strained acquaintance.`];
   }
   if (action === "divorce") {
+    const alliance = c.clan?.rivalClans?.[npc.clanKey];
+    if (npc.nid != null && alliance?.spouseNid === npc.nid) {
+      delete alliance.spouseNid;
+      if (alliance.status === "marriage_pact") alliance.status = "neutral";
+      alliance.rel = Math.max(-100, alliance.rel - 15);
+      E.appendAnnal(c, { y: c.age, kind: "bond", glyph: "heart", text: "Divorce ended the alliance with " + D.RIVAL_CLAN_BY_KEY[npc.clanKey].name + "." });
+    }
     const gentle = rng.random() < clampN(0.3 + (npc.affinity || 0) / 200 - (PROUD_TEMPERS.has(temper) ? 0.2 : 0), 0.05, 0.85);
     npc.married = false; npc.resides = false; E.leaveHousehold(npc); delete npc.kin;
     npc.affinity = clampN((npc.affinity || 0) - rng.randint(20, 40), -100, 100);

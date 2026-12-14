@@ -387,10 +387,10 @@ function testJadeDragonFoundation() {
     "both primordial roots can circulate equally demanding methods");
   assert(D.ALL_ELEMENTS.every(element => C.playerCombatStats(body).rootElements.includes(element)),
     "Jade Dragon Body alone has every battle affinity");
-  assert(E.bodyRealmCap(body) === E.bodyRealmCap(make("none", "dragon")), "both dragon physiques can reach God-Body");
+  assert(E.bodyRealmCap(body) === 8 && E.bodyRealmCap(make("none", "dragon")) === 7, "Jade Dragon reaches Sovereign Flesh naturally, True Dragon reaches God-Body");
   assert(!root.birthSynergies.includes("jade_dragon_foundation") && !body.birthSynergies.includes("jade_dragon_foundation")
     && both.birthSynergies.includes("jade_dragon_foundation"), "the resonance requires both traits");
-  assert(E.birthModifiers(both).bodyTemperBonus - E.birthModifiers(root).bodyTemperBonus >= 0.12,
+  assert(E.birthModifiers(both).bodyTemperBonus - E.birthModifiers(root).bodyTemperBonus >= 0.29999,
     "the Jade Dragon Foundation applies its body-tempering bonus");
 }
 
@@ -1715,8 +1715,8 @@ function testTrueFiveRoot() {
   const rng = new E.RNG(703);
   const c = L.bornCharacter(rng, "Tempered", null, { rootKey: "none", physiqueKey: "titan" });
   c.awakened = true;
-  c.bodyRealm = D.BODY_REALMS.length - 2;
-  c.temper = D.BODY_REALMS.at(-1)[2] - 1;
+  c.bodyRealm = 6;
+  c.temper = D.BODY_REALMS[7][2] - 1;
   const heavenly = D.ROOT_TYPES.find(r => r[0] === "heavenly");
   const mind = c.comprehension;
   const lines = E.temperBody(c, rng);
@@ -1741,9 +1741,9 @@ function testTrueFiveRoot() {
 
   const npc = E.ensureNpcProfile({ name: "Tempered Friend", role: "friend", alive: true,
     geno: { ...E.playerGenome(c), rootKey: "none", physiqueKey: "titan" } }, rng, { realm: 0 });
-  npc.bodyRealm = D.BODY_REALMS.length - 2;
-  npc.bodyExp = D.BODY_REALMS.at(-1)[2] - 1;
-  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at the last body breakthrough");
+  npc.bodyRealm = 6;
+  npc.bodyExp = D.BODY_REALMS[7][2] - 1;
+  assert(E.advanceNpc(npc, rng) === "body" && npc.geno.rootKey === "true_five", "NPCs earn the same root at God-Body");
   assert(E.npcMethodSpeedMult(npc) > 0, "the NPC can cultivate with the acquired root");
 }
 
@@ -4764,7 +4764,9 @@ function testUnifiedImperialSystem() {
   commoner.surname = newSurname;
   Object.assign(commoner, { age: 25, realm: 6, location: E.getImperialCapital(commoner).id });
   Object.assign(commoner.nobility, { rank: 6, courtFavor: 100, mandate: 100 });
-  assert(E.claimDragonThrone(commoner).ok && commoner.world.imperialSurname === newSurname &&
+  assert(!E.claimDragonThrone(commoner).ok, "rank alone cannot replace the ruling dynasty");
+  const campaign = E.beginThroneWar(commoner);
+  assert(campaign.ok && E.concludeThroneWar(commoner, campaign.war, "win").ok && commoner.world.imperialSurname === newSurname &&
     E.imperialDynastyName(commoner) === `Imperial House of ${newSurname}`, "a new ruling surname founds a new dynasty");
 }
 
@@ -4815,7 +4817,8 @@ function testPhysicalPersistentEmpireAndPortraits() {
 
   c.location = capital.id;
   c.nobility.mandate = 100;
-  assert(E.claimDragonThrone(c).ok && empire.offices.sovereign === "player" &&
+  const invasion = E.beginThroneWar(c);
+  assert(invasion.ok && E.concludeThroneWar(c, invasion.war, "win").ok && empire.offices.sovereign === "player" &&
     empire.pastSovereigns.at(-1).name === firstRuler.name && empire.pastSovereigns.at(-1).fate === "usurpation",
     "enthronement archives the former ruler and opens a new reign");
   const treasury = empire.treasury, stones = c.spiritStones;
@@ -4823,7 +4826,7 @@ function testPhysicalPersistentEmpireAndPortraits() {
     c.spiritStones === stones + 120 && empire.treasury === treasury - 120, "the ruler receives one treasury stipend a year");
   empire.stability = 60;
   capital.unrest = 25;
-  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 220 &&
+  assert(E.imperialTreasuryAction(c, "stabilize").ok && empire.treasury === treasury - 120 - E.RELIEF_COST &&
     empire.stability === 72 && capital.unrest === 15, "treasury relief raises stability and cuts urban unrest");
   const regent = E.npcByNid(heir, inherited.offices.sovereign);
   E.ascendNpc(heir, regent, rng);
@@ -4977,7 +4980,7 @@ function testGrandCodexWiki() {
   const keys = rows => rows.map(row => row.key);
   const indices = rows => rows.map((_, i) => i);
   const catalogs = {
-    realm: indices(D.REALMS), bodyrealm: [...indices(D.BODY_REALMS), 8],
+    realm: indices(D.REALMS), bodyrealm: indices(D.BODY_REALMS),
     root: rowKeys(D.ROOT_TYPES), physique: rowKeys(D.PHYSIQUES), bg: rowKeys(D.BACKGROUNDS),
     destiny: keys(D.BIRTH_DESTINIES), omen: indices(D.BIRTH_OMENS), synergy: keys(D.BIRTH_SYNERGIES),
     star: Object.keys(D.CONSTELLATION_BY_KEY), grade: keys(D.BIRTH_GRADES),

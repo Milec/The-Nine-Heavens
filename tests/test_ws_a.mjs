@@ -27,7 +27,7 @@ console.log("Workstream A — generation & ceilings\n");
 test("Jade Dragon vs Golden Body: each leads in its specialty, no cap pinning (seeded)", () => {
   const r = simulatePhysiques(1500, 3, ["ordinary", "dragon", "jade_dragon", "immortal", "titan", "sturdy"]);
   const jade = r.jade_dragon, gold = r.immortal, dragon = r.dragon, ord = r.ordinary;
-  // Golden Body is the (rarer) body specialist; Jade Dragon the qi / soul / all-element one.
+  // Golden Body is the body specialist; Jade Dragon the qi / soul / all-element one.
   assert(gold.constitution.mean > jade.constitution.mean, "Golden Body leads on Constitution");
   assert(gold.constitution.mean - jade.constitution.mean < 7, `the body gap is moderate (${gold.constitution.mean.toFixed(1)} vs ${jade.constitution.mean.toFixed(1)})`);
   assert(jade.qiMult > gold.qiMult && jade.soul.mean > gold.soul.mean + 2, "Jade Dragon leads on qi and soul");
@@ -43,7 +43,7 @@ test("Jade Dragon vs Golden Body: each leads in its specialty, no cap pinning (s
   for (let i = 1; i < order.length; i++)
     assert(r[order[i]].constitution.mean > r[order[i - 1]].constitution.mean, `${order[i]} out-bodies ${order[i - 1]}`);
   // Rarity tiers read sensibly from the data.
-  assert(D.physiqueProfile("immortal").rarity === "Mythic" && D.physiqueProfile("jade_dragon").rarity === "Legendary" &&
+  assert(D.physiqueProfile("immortal").rarity === "Mythic" && D.physiqueProfile("jade_dragon").rarity === "Mythic" &&
     D.physiqueProfile("ordinary").rarity === "Common", "physique rarity tiers");
   assert(D.physiqueProfile("jade_dragon").focus.includes("Qi") && D.physiqueProfile("immortal").focus === "Body", "physique specialties");
 });

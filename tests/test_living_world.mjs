@@ -4,7 +4,8 @@ import * as E from "../web/engine.js";
 import * as L from "../web/life.js";
 import * as D from "../web/data.js";
 import * as C from "../web/combat.js";
-import { EVENTS } from "../web/events.js";
+import { codexPlayerBadges, getCodexEntry, validateCodexLinks } from "../web/codex.js";
+import { EVENTS, eventEligible } from "../web/events.js";
 import { describePlayerPortrait } from "../web/assets.js";
 
 const rng = () => new E.RNG(87531);
@@ -189,4 +190,171 @@ test("sect hunters are living elders and a vanished hunting party cannot collect
     E.ensureSectWorld(saved)[key].destroyed = { by: saved.name, age: saved.age };
   assert.equal(trial.choices[2].cond(saved), false);
   assert.match(trial.choices[0].result(saved, rng(), {}).join(), /safely past/);
+});
+
+test("the treasury migrates once, responds to unrest and charges the quoted market price", () => {
+  let c = heir();
+  delete c.world.empire.fiscalVersion;
+  c.world.empire.treasury = 14000;
+  c = reload(c);
+  assert.ok(c.world.empire.treasury > 400000);
+  c.world.empire.treasury = 0;
+  c = reload(c);
+  assert.equal(c.world.empire.treasury, 0);
+  for (const loc of c.world.locations) Object.assign(loc, { prosperity: 100, unrest: 0 });
+  assert.equal(E.imperialReserveTarget(c, 100), 1000000);
+  for (const loc of c.world.locations) loc.unrest = 80;
+  assert.ok(E.imperialReserveTarget(c, 100) < 500000);
+  E.tickEmpire(c, rng());
+  assert.equal(c.world.empire.treasury, Math.round(E.imperialReserveTarget(c) / 10));
+  const price = E.pricePill(c, "qi");
+  assert.ok(price > E.pricePill({ ...c, realm: 0 }, "qi"));
+  assert.equal(E.pillPriceFactor({ realm: 10 }), 3);
+  c.spiritStones = price;
+  E.buyPill(c, "qi", rng());
+  assert.equal(c.spiritStones, 0);
+  assert.match(codexPlayerBadges("pill:qi", c)[0].label, new RegExp(String(price)));
+  assert.equal(codexPlayerBadges("guide_treasury", c).length, 2);
+});
+
+test("a failed war costs mandate and an outsider can only take the throne by winning a new campaign", () => {
+  let c = L.bornCharacter(rng(), "Sun Dawn", "female", { backgroundKey: "noble" });
+  const capital = E.getImperialCapital(c);
+  Object.assign(c, { age: 30, realm: 7, awakened: true, location: capital.id });
+  Object.assign(c.nobility, { rank: 6, courtFavor: 120, mandate: 100 });
+  const empire = E.ensureEmpire(c);
+  assert.equal(E.peerName(6, c), "Grand Duchess");
+  assert.ok(!E.claimDragonThrone(c).ok);
+  const attempt = E.beginThroneWar(c);
+  assert.equal(attempt.defenders[0].nid, empire.offices.sovereign);
+  assert.ok(!E.concludeThroneWar(c, attempt.war, "retreat").ok);
+  assert.equal(c.nobility.mandate, 80);
+  c.nobility.mandate = 100;
+  assert.ok(!E.beginThroneWar(c).ok);
+  assert.ok(!E.concludeThroneWar(c, attempt.war, "win").ok);
+  c.age++;
+  const next = E.beginThroneWar(c);
+  capital.unrest = 0;
+  const stability = empire.stability;
+  assert.ok(E.concludeThroneWar(c, next.war, "win").ok);
+  assert.equal(empire.stability, stability - 20);
+  assert.equal(capital.unrest, 15);
+  c = reload(c);
+  assert.equal(c.world.empire.pastSovereigns.at(-1).fate, "usurpation");
+  assert.equal(c.world.empire.offices.sovereign, "player");
+});
+
+test("political offers persist, expire, and recheck the proposed spouse at acceptance", () => {
+  let c = heir();
+  c.orientation = "any";
+  L.tickProposals(c, rng());
+  c = reload(c);
+  const { person, expires } = L.pendingProposal(c);
+  assert.equal(expires, c.age + 3);
+  assert.equal(person, E.npcByNid(c, person.nid));
+  person.alive = false;
+  assert.equal(L.pendingProposal(c), null);
+  L.answerProposal(c, person.nid, true, rng());
+  assert.equal(L.livingSpouses(c).length, 0);
+  L.tickProposals(c, rng());
+  c.age += 5;
+  L.tickProposals(c, rng());
+  c.age = L.pendingProposal(c).expires;
+  assert.equal(L.pendingProposal(c), null);
+  L.tickProposals(c, rng());
+  c.age += 2;
+  L.tickProposals(c, rng());
+  const offer = L.pendingProposal(c);
+  L.answerProposal(c, offer.person.nid, false, rng());
+  assert.equal(L.pendingProposal(c), null);
+  assert.equal(L.livingSpouses(c).length, 0);
+});
+
+test("two political marriages share household identities and changing the primary consort survives reload", () => {
+  let c = heir();
+  c.orientation = "any";
+  assert.ok(E.claimDragonThrone(c).ok);
+  for (let i = 0; i < 2; i++) {
+    L.tickProposals(c, rng());
+    const { person, house } = L.pendingProposal(c);
+    L.answerProposal(c, person.nid, true, rng());
+    assert.equal(c.clan.rivalClans[house.key].status, "marriage_pact");
+    assert.equal(c.clan.rivalClans[house.key].spouseNid, person.nid);
+    assert.ok(person.married && c.relationships.includes(person));
+    c.age += 5;
+  }
+  const [first, second] = L.livingSpouses(c);
+  assert.ok(E.designateConsort(c, second).ok);
+  c = reload(c);
+  assert.equal(c.world.empire.household.consort, second.nid);
+  const principal = E.npcByNid(c, second.nid);
+  assert.ok(L.livingSpouses(c).includes(principal));
+  L.severTies(c, principal, "divorce", rng());
+  assert.equal(c.clan.rivalClans[second.clanKey].status, "neutral");
+  assert.equal(reload(c).world.empire.household.consort, first.nid);
+});
+
+test("both founding parents can rank and each appears once after loading", () => {
+  const c = reload(heir());
+  const board = E.rankboardStanding(c, 25).ranked;
+  for (const kin of ["Father", "Mother"]) {
+    const p = c.relationships.find(n => n.kin === kin);
+    assert.ok(p.age >= 200 && p.bodyRealm >= 6);
+    assert.equal(p, E.npcByNid(c, p.nid));
+    assert.equal(board.filter(x => x.ref === p).length, 1);
+  }
+  assert.ok(board.some(x => x.ref?.clanKey) && board.some(x => x.ref?.sectRank === 5));
+  assert.ok(board.every((x, i) => !i || board[i - 1].power >= x.power));
+});
+
+test("Sovereign Flesh and derived martial stats match the live Codex and combat", () => {
+  let c = heir();
+  assert.equal(D.physiqueProfile(c.physiqueKey).rarity, "Mythic");
+  assert.equal(E.bodyRealmCap(c), 8);
+  E.advanceBodyTempering(c, 20000);
+  const hp = C.playerCombatStats(c).maxHp, power = E.power(c);
+  const before = E.martialStats(c);
+  E.advanceBodyTempering(c, 20000);
+  c = reload(c);
+  const stats = E.martialStats(c);
+  assert.equal(c.bodyRealm, 8);
+  assert.equal(stats.strength, before.strength + 6);
+  assert.equal(stats.agility, before.agility + 2);
+  assert.equal(stats.endurance, before.endurance + 10);
+  assert.ok(E.power(c) > power && C.playerCombatStats(c).maxHp > hp);
+  assert.equal(codexPlayerBadges("guide_martial", c)[0].label, "Strength " + stats.strength);
+  assert.equal(getCodexEntry("bodyrealm:8").title, D.bodyRealmName(8));
+  assert.deepEqual(validateCodexLinks(), []);
+});
+
+test("old trial stages still work and ascended players can ease suppression without an envoy", () => {
+  const c = heir();
+  Object.assign(c, { realm: 10, age: 90, ascended: true, heavenlySuppression: 50, spiritStones: 600 });
+  for (const id of ["dlg_heavenly_envoy", "dlg_w4_merit_arbiter", "w6_celestial_envoy_scroll", "dlg_w6_celestial_envoy"])
+    assert.ok(!eventEligible(c, event(id)));
+  const strain = event("w3_upper_realm_envoy_suppression");
+  assert.ok(eventEligible(c, strain));
+  strain.choices[2].result(c, rng(), { stones: x => c.spiritStones += x });
+  assert.equal(c.spiritStones, 100);
+  assert.equal(c.heavenlySuppression, 28);
+  assert.doesNotMatch(strain.text(c), /envoy/i);
+  c.arcs = { immortal_court: { stage: 2, since: c.age - 2 } };
+  assert.ok(eventEligible(reload(c), event("immortal_court_climax")));
+  assert.ok(event("immortal_court_climax").choices.every(ch => ch.label.includes("+")));
+});
+
+test("pre-martial saves keep proportional injuries, NPC gains and peerages across repeated loads", () => {
+  const c = heir();
+  delete c.martialVersion;
+  Object.assign(c, { hp: 25, maxHp: 100 });
+  const peer = c.world.npcs.find(p => p.alive && p.role === "rogue" && p.realm > 0 && !p.courtOffice);
+  Object.assign(peer, { sex: "female", title: "Prince-Regent", nobilityRank: 6, bodyRealm: 4, techniques: [] });
+  const rf = peer.realm * 10 + peer.stage + 1;
+  peer.power = 2 * Math.round(rf ** 2.1 * (1 + E.npcAttr(peer, "constitution") * 0.008 +
+    E.npcAttr(peer, "soul") * 0.005) + E.bodyMartialBase(peer));
+  const saved = reload(reload(c));
+  const restored = E.npcByNid(saved, peer.nid);
+  assert.equal(restored.title, "Grand Duchess");
+  assert.equal(saved.hp / saved.maxHp, 0.25);
+  assert.equal(restored.power, 2 * E.npcPower(restored));
 });

@@ -182,11 +182,14 @@ function npcKit(npc) {
 export function makeEnemyFromNpc(c, npc, rng, opts = {}) {
   E.ensureNpcProfile(npc, rng);
   const boss = !!opts.boss;
+  const { agility, endurance } = E.martialStats(npc, true);
   return {
     name: npc.name, kind: "rogue", power: npc.power || E.npcPower(npc),
     element: npc.element != null ? npc.element : null,
     reward: opts.reward != null ? opts.reward : (c.realm + 1) * 6,
-    kit: weaponReadyKit(npcKit(npc), npc.weaponType), weaponType: npc.weaponType, boss, hpMult: boss ? 2.8 : (opts.hpMult || 2.3),
+    kit: weaponReadyKit(npcKit(npc), npc.weaponType), weaponType: npc.weaponType, boss,
+    hpMult: (boss ? 2.8 : (opts.hpMult || 2.3)) * (1 + endurance / 1000) * (1 + D.bodyRealmAt(npc.bodyRealm)[4]),
+    dodge: agility / 360,
     realm: npc.realm, demonic: npc.demonic, aggression: D.temperamentOf(E.npcTemperament(npc)).aggression,
   };
 }
@@ -381,6 +384,7 @@ export function playerCombatStats(c) {
       if (stat === "atk") extraAtk += add;
     }
   }
+  const { agility, endurance } = E.martialStats(c);
   const P = E.power(c, false) + E.basePower(c, false) * extraAtk;
 
   // Your spiritual root's element(s) (plus any from a special physique) attune you:
@@ -421,13 +425,13 @@ export function playerCombatStats(c) {
   const insectMitig = (insect?.spec.mitigBonus || 0) * insectScale;
   const insectDodge = (insect?.spec.dodgeBonus || 0) * insectScale;
   return {
-    maxHp: P * 1.9 * (1 + D.bodyRealmAt(c.bodyRealm || 0)[4] + (ph.hp || 0) + (eq.hp || 0) + (bm.hpBonus || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
+    maxHp: P * 1.9 * (1 + endurance / 1000) * (1 + D.bodyRealmAt(c.bodyRealm || 0)[4] + (ph.hp || 0) + (eq.hp || 0) + (bm.hpBonus || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
     maxQi,
     atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0) + waveAtk) * focus,
     mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig + (bm.mitigBonus || 0), 0, 0.8),
     crit: clampN(c.luck / 400 + 0.05 + (eq.crit || 0) + (ph.crit || 0) + (dm.crit || 0) + (boon?.crit || 0) + wi.crit + (bm.critBonus || 0), 0, 0.85),
     // A trained movement art (轻功) lends real evasion in battle, not just on the road.
-    dodge: clampN(c.luck / 600 + c.soul / 900 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge + (bm.dodgeBonus || 0), 0, 0.7),
+    dodge: clampN(agility / 360 + (eq.dodge || 0) + (ph.dodge || 0) + (dm.dodge || 0) + E.movementDodge(c) + insectDodge + (bm.dodgeBonus || 0), 0, 0.7),
     equipLifesteal: (eq.life || 0) + (dm.lifesteal || 0),
     daoPierce: (dm.pierce || 0) + wi.pierce,
     weaponExecBonus: wi.execBonus,
@@ -474,7 +478,7 @@ export function createBattle(c, enemyDef, rng, opts = {}) {
     maxHp: ep * hpMult, hp: ep * hpMult,
     qi: 30, maxQi: 30, spiritOwner: enemyDef.spiritOwner, daoMods: enemyDef.daoMods,
     atk: ep, mitig: 0.08 + (enemyDef.kind === "rogue" ? 0.04 : 0),
-    crit: 0.15, dodge: enemyDef.tribulation ? 0 : 0.06, element: enemyDef.element || null,
+    crit: 0.15, dodge: enemyDef.tribulation ? 0 : (enemyDef.dodge ?? 0.06), element: enemyDef.element || null,
     shield: 0, statuses: [],
     kit: weaponReadyKit(enemyDef.kit || buildKit(enemyDef.kind, enemyDef.name),
       enemyDef.weaponType || D.weaponTypeOf(enemyDef.weaponKey) || (enemyDef.spiritOwner && E.equippedWeaponType(enemyDef.spiritOwner))),

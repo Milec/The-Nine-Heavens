@@ -48,7 +48,7 @@ const GLOSSARY = {
   abode: ["Cave Abode 洞府", "A home on a spirit vein that yields herbs and stones, boosts cultivation, and unlocks seclusion. Manage it in Pursuits → Cave Abode."],
   body: ["Body Cultivation 炼体", "A path parallel to qi: temper your flesh into something monstrous. It needs no spiritual root — the salvation of the rootless — and stacks atop qi cultivation. Driven by Constitution and physique, it grants raw power, stamina, damage-reduction and long life. Temper it from the Cultivate tab."],
   clanRank: ["Clan Rank 族中地位", "Your place in your own house: Clansman → Inner Clansman → Deacon → Elder → Patriarch/Matriarch. Remitting stones, worship, patrols and other deeds earn contribution; promotion also needs realm, clan standing and age. The vault opens to Inner Clansmen, the treasury and kinsmen to Deacons, hall-raising and diplomacy to Elders, and marriage pacts and the Grand Manor to the head of the house. Clan leadership (Deacon+) opens at 16."],
-  nobility: ["Nobility & Imperial Court 爵位朝堂", "The mortal dynasty's peerage: Commoner → Baron → Viscount → Earl → Marquis → Duke → Prince-Regent → Imperial Sovereign. Attend court (from age 14) to earn favour, petition for higher titles, tax your fief and issue decrees. Every rank draws on the dynasty's Dragon Qi (龙气), lending a single bonus to cultivation speed and breakthroughs; imperial blood and a high mandate deepen it."],
+  nobility: ["Nobility & Imperial Court 爵位朝堂", "The mortal dynasty's peerage: Commoner → Baron → Viscount → Earl → Marquis → Duke → Grand Duke or Grand Duchess. Dynasts can claim the throne. Outsiders must conquer the capital. Attend court (from age 14) to earn favour, petition for higher titles, tax your fief and issue decrees. Every rank draws on the dynasty's Dragon Qi (龙气), lending a single bonus to cultivation speed and breakthroughs; imperial blood and a high mandate deepen it."],
   clan: ["Ancestral Clan 世家", "Your generational noble house. Upgrade your Ancestral Hall, store heirlooms in the Clan Vault, mentor Clan Prodigies, forge Marriage Alliances, and pass your dynasty down to your heirs."],
   bloodline: ["Ancestral Bloodline 血脉", "Dormant ancient lineage awakened in Cultivate → Ascend & Legacy and tempered with Star-Cores or Beast Cores. Grants passive cultivation & attack bonuses plus a once-per-battle Bloodline Burst."],
   grotto: ["Pocket Grotto 洞天", "A folded inner cave-heaven inside your Cave Abode that dilates time for seclusion, accelerates spirit gardens, nurtures beasts, and suppresses foes in battle."],
@@ -303,7 +303,7 @@ function profileSystemChips(c) {
   const nob = c.nobility;
   if (nob && (nob.rank >= 1 || nob.imperialBlood || nob.courtService)) {
     const row = D.NOBILITY_RANKS[nob.rank] || D.NOBILITY_RANKS[0];
-    out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : nob.rank >= 1 ? "爵" : "供", val: escapeHtml(nob.rank >= 1 ? row.name : nob.imperialBlood ? "Imperial Blood" : "Retainer"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt(nob.rank >= 1 || nob.imperialBlood ? "Court" : "Pavilion") });
+    out.push({ key: "peerage", label: nob.imperialBlood ? "🐉" : nob.rank >= 1 ? "爵" : "供", val: escapeHtml(nob.rank >= 1 ? E.resolveTitle(c, c) || row.name : nob.imperialBlood ? "Imperial Blood" : "Retainer"), cls: "hud-chip hud-peerage", open: () => openNobilityCourt(nob.rank >= 1 || nob.imperialBlood ? "Court" : "Pavilion") });
   }
   if (c.awakened && c.clan) {
     out.push({ key: "clan", label: "族", val: escapeHtml(E.clanStanding(c).name), cls: "hud-chip hud-clan", open: () => openClanHall("Overview") });
@@ -1311,6 +1311,15 @@ function locTraitMeta(key) {
   if (typeof raw === "string") return { label: raw, blurb: "", icon: "lotus" };
   return { label: fallback, blurb: "", icon: "lotus" };
 }
+function martialRows(actor, npc = false) {
+  const s = E.martialStats(actor, npc);
+  return [
+    ["Strength", s.strength + " · +" + s.strength + "% base might"],
+    ["Agility", s.agility + " · " + (s.agility / 3.6).toFixed(1) + "% base dodge"],
+    ["Endurance", s.endurance + " · +" + (s.endurance / 10).toFixed(1) + "% HP"],
+  ];
+}
+
 function openRankboard() {
   const c = state.c;
   E.ensurePopulation(c, state.rng);
@@ -1323,7 +1332,7 @@ function openRankboard() {
     const allEntries = [
       ...pop.map(g => ({
         name: g.name, power: g.power || E.npcPower(g), realm: g.realm,
-        title: g.title || DENIZEN_ROLE_LABEL[g.role] || "Cultivator",
+        title: E.resolveTitle(c, g) || DENIZEN_ROLE_LABEL[g.role] || "Cultivator",
         age: g.age, home: g.home, sectKey: g.sectKey || null, ref: g,
       })),
       { name: c.name, you: true, power: myPower, realm: c.realm, title: "you", age: c.age, home: c.location, sectKey: c.sectKey || null },
@@ -1397,7 +1406,7 @@ function openRankboard() {
           const sectName = e.sectKey && D.SECT_BY_KEY[e.sectKey] ? D.SECT_BY_KEY[e.sectKey][1] : "";
           const locName = e.home != null ? (W.locById(c, e.home)?.name || "") : "";
           const realmName = (D.REALMS[e.realm] && D.REALMS[e.realm][0]) || "";
-          const hay = `${e.name} ${e.title || ""} ${sectName} ${locName} ${realmName}`.toLowerCase();
+          const hay = `${e.name} ${e.title || ""} ${D.RIVAL_CLAN_BY_KEY[e.ref?.clanKey]?.name || ""} ${sectName} ${locName} ${realmName}`.toLowerCase();
           return hay.includes(query);
         });
       }
@@ -1423,13 +1432,13 @@ function openRankboard() {
         const canChallenge = !x.you && x.ref && challengeableRefs.has(x.ref);
         const sectShort = x.sectKey && D.SECT_BY_KEY[x.sectKey] ? D.SECT_BY_KEY[x.sectKey][1].split(" (")[0] : "";
         const placeName = x.home != null ? (W.locById(c, x.home)?.name || "") : "";
-        const wherePart = [sectShort, placeName].filter(Boolean).join(" · ");
+        const wherePart = [D.RIVAL_CLAN_BY_KEY[x.ref?.clanKey]?.name, sectShort, placeName].filter(Boolean).join(" · ");
         const sub = x.you
           ? `— you — · ${D.REALMS[x.realm][0]} · power ${Math.floor(x.power)}`
           : `${x.title} · ${D.REALMS[x.realm][0]}${x.age != null ? ` · age ${x.age}` : ""} · power ${Math.floor(x.power)}${wherePart ? ` · ${wherePart}` : ""}`;
         row.innerHTML = `<div class="lr-ava ${displayRank === 1 ? "tint-gold" : x.you ? "tint-jade" : ""}">${x.you ? portraitForPlayer(c, c.name, "", { compact: true }) : portraitForNpc(x.ref || x, x.name, "", { compact: true })}</div><div class="lr-main"><div class="lr-title">#${displayRank} ${escapeHtml(x.name)}</div><div class="lr-sub">${canChallenge ? `${deedTag("social")} · challenge · ` : ""}${escapeHtml(sub)}</div></div>`;
         if (canChallenge) { applySplashRow(row, "deed_rankboard"); row.onclick = () => challengeGenius(x.ref); }
-        else if (!x.you && x.ref) row.onclick = () => openDenizen(x.ref);
+        else if (!x.you && x.ref) row.onclick = () => c.relationships.includes(x.ref) ? openPerson(x.ref, openRankboard) : openDenizen(x.ref, openRankboard);
         listWrap.appendChild(row);
       }
 
@@ -1502,6 +1511,24 @@ function foldControl(parent, keys, rerender) {
   b.onclick = () => { for (const k of keys) sectionCollapsed[k] = anyOpen; rerender(); };
   parent.appendChild(b);
 }
+function showMarriageProposal(body, back) {
+  const c = state.c;
+  const offer = L.pendingProposal(c);
+  if (!offer) return;
+  const { person, house, expires } = offer;
+  body.appendChild(el("div", "section-h", "Marriage proposal · " + escapeHtml(house.name)));
+  body.appendChild(el("p", "note", "Respond before age " + expires + ". Marriage adds a spouse and seals a pact (+18 standing, +15 stones yearly and local trade discounts). Divorce ends this pact."));
+  const answer = accept => {
+    logMessages(L.answerProposal(c, person.nid, accept, state.rng));
+    renderProfile(); save(); back();
+  };
+  const g = leafGrid(body);
+  g.mk("Meet " + escapeHtml(person.name), "Age " + person.age + " · " + E.npcRealmName(person) + " · inspect profile",
+    () => c.relationships.includes(person) ? openPerson(person, back) : openDenizen(person, back), { full: true });
+  g.mk("Accept and marry", "Seal the alliance", () => answer(true));
+  g.mk("Decline", "No penalty", () => answer(false));
+}
+
 function openPeople(filter = "All") {
   const c = state.c;
   openOverlay("People", body => {
@@ -1522,6 +1549,7 @@ function openPeople(filter = "All") {
       body.appendChild(el("div", "w3-callout danger", `<strong>因果血仇 · Blood-Feud Active (${openFeuds.length})</strong><p>${names} swore vengeance for their fallen kin. Settle the score, fortify your abode with a Concealment Array, or call in a friend's favor to mediate.</p>`));
     }
     segments(body, "People filters", ["All", "Family", "Loves", "Bonds"], filter, openPeople);
+    if (filter !== "Bonds") showMarriageProposal(body, () => openPeople(filter));
     if (filter === "Family") familyTreeButton(body, () => openPeople("Family"));
     // Compact Ancestral Clan card inside All / Family with direct entry to the 4-tab Clan Hall
     if (filter === "All" || filter === "Family") {
@@ -1752,7 +1780,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
     const cult = [];
     if (n.geno && !hidden) {
-      cult.push(["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"]);
+      cult.push(["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"], ...martialRows(n, true));
       cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root", `root:${n.geno.rootKey}`]);
       const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique", `physique:${n.physiqueKey || n.geno.physiqueKey}`]);
       {
@@ -1793,7 +1821,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const imperial = n.imperialBlood || (!hidden && n.geno?.imperialBlood);
     const seat = E.imperialPosition(c, n);
     if (seat) cult.push(["Imperial Court", seatLabel(seat), "nobility"]);
-    if (peerage.rank || imperial) cult.push(["Peerage", peerageLabel(peerage.rank, imperial), "nobility"]);
+    if (peerage.rank || imperial) cult.push(["Peerage", peerageLabel(peerage.rank, imperial, false, false, n), "nobility"]);
     const house = n.married ? n.clanName : D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
     if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
@@ -1961,6 +1989,7 @@ function openDenizen(n, backFn = closeOverlay) {
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
       ["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"],
+      ...martialRows(n, true),
       ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
       ["Standing", (n.demonic ? "☄ " : "") + (E.resolveTitle(c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
@@ -3187,6 +3216,7 @@ function openMarket(tab = "Market") {
     if (c.herbs >= 5 || spare.length) stallKeys.push("market.sell");
     foldControl(body, stallKeys, () => openMarket("Market"));
     collapsibleSection(body, "Pills 丹药", "market.pills", w => {
+      w.appendChild(el("p", "note", "Pill potency at your realm · ×" + E.pillPriceFactor(c).toFixed(2) + " base price before local rates."));
       for (const p of D.PILL_RECIPES) { const price = E.pricePill(c, p[0]); row(w, itemIconHtml("pill", p[0]), p[1], `${price} stones · ${p[4]}`, c.spiritStones >= price, () => E.buyPill(c, p[0], state.rng)); }
     }, { count: D.PILL_RECIPES.length });
     collapsibleSection(body, "Talismans 符箓", "market.talismans", w => {
@@ -5282,6 +5312,7 @@ function openSheet(backFn) {
         attrRow("Soul Sense 神识", "soul", "soul", "soul"),
         attrRow("Fortune 气运", "luck", "luck", "fortune"),
         attrRow("Charm 魅力", "charm", "charm", "charm"),
+        ...martialRows(c),
       ]));
     });
     collapsibleSection(body, "Path", "sheet.path", w => {
@@ -6222,10 +6253,10 @@ function doSlayDemon(demon) {
 // then asks once more before committing (twice for an eradication).
 // One label for a peerage row: an untitled member of the imperial house is of the
 // Imperial Clan (宗室), never a "Commoner".
-function peerageLabel(rank, imperial, fallen = false, cn = false) {
+function peerageLabel(rank, imperial, fallen = false, cn = false, person = state.c) {
   const row = D.NOBILITY_RANKS[rank || 0] || D.NOBILITY_RANKS[0];
   if (!row.rank && imperial) return `Imperial Clan 宗室 · Imperial Blood`;
-  return `${row.name}${cn ? ` (${row.cn})` : ""}${imperial ? " · Imperial Blood 皇族血脉" : fallen ? " · Fallen House" : ""}`;
+  return `${E.peerName(row.rank, person)}${cn ? ` (${row.cn})` : ""}${imperial ? " · Imperial Blood 皇族血脉" : fallen ? " · Fallen House" : ""}`;
 }
 const fmtMight = n => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `${Math.round(n)}`;
 function sectCampaignEntry(c, body) {
@@ -7222,6 +7253,28 @@ function openCourtAppointments(office) {
   });
 }
 
+function confirmThroneWar() {
+  const c = state.c;
+  const defenders = E.throneDefenders(c);
+  openOverlay("War for the Dragon Throne", body => {
+    body.appendChild(el("p", "note", "A defeat here can end your life. Retreat or defeat costs 20 mandate. Victory founds your dynasty, costs 20 stability and adds 15 unrest in the capital."));
+    body.appendChild(infoRows(defenders.map(n => [E.resolveTitle(c, n), n.name + " · Power " + Math.round(n.power || E.npcPower(n))])));
+    leafGrid(body).mk("March on the palace", "1 Pursuit deed · once per year", () => {
+      if (!E.dragonThroneStatus(c).canInvade || !E.atImperialCapital(c) || !useAction("act")) return;
+      const result = E.beginThroneWar(c);
+      logMessages(result.messages);
+      if (!result.ok) return;
+      const enemies = result.defenders.map(n => C.makeEnemyFromNpc(c, n, state.rng, { boss: true, reward: 0 }));
+      closeOverlay();
+      startBattle(enemies[0], { enemies, title: "War for the Dragon Throne", map: "battlefield" }, outcome => {
+        logMessages(E.concludeThroneWar(c, result.war, outcome).messages);
+        endActivityYear();
+      });
+    }, { full: true });
+    sheetBack(() => openNobilityCourt());
+  });
+}
+
 function openNobilityCourt(tab = "Court") {
   if (typeof tab !== "string") tab = "Court";
   const c = state.c;
@@ -7242,7 +7295,9 @@ function openNobilityCourt(tab = "Court") {
     if (empire) body.appendChild(infoRows([
       ["Reign Year", empire.offices.sovereign != null ? empire.reignYears + 1 : "Vacant"],
       ["Stability", `${empire.stability}/100`],
-      ["Treasury", `${empire.treasury} 💎`],
+      ["Imperial treasury", empire.treasury.toLocaleString() + " 💎"],
+      ["Sustainable reserves", E.imperialReserveTarget(c).toLocaleString() + " 💎"],
+      ["Last annual balance", (empire.lastBalance || 0).toLocaleString() + " 💎"],
       ["Sovereign #", empire.sovereignCount],
     ]));
     if (!atCapital && capital) {
@@ -7351,6 +7406,16 @@ function openNobilityCourt(tab = "Court") {
       else body.appendChild(infoRows([[label, who === c ? `${c.name} (You)` : "Vacant — no member of the house stands in line"]]));
     }
 
+    showMarriageProposal(body, () => openNobilityCourt(tab));
+    if (nob.rank === 7 && L.livingSpouses(c).length > 1) {
+      body.appendChild(el("div", "section-h", "Imperial consorts"));
+      const consorts = leafGrid(body);
+      for (const spouse of L.livingSpouses(c)) {
+        const primary = E.officeOf(c, spouse) === "consort";
+        consorts.mk(escapeHtml(spouse.name), primary ? "Primary · " + E.resolveTitle(c, spouse) : "Name primary consort",
+          () => act(() => E.designateConsort(c, spouse)), { disabled: primary || !atCapital });
+      }
+    }
     const peers = E.imperialPeers(c);
     if (peers.length) {
       body.appendChild(el("div", "section-h", "Peers of the Realm"));
@@ -7366,8 +7431,8 @@ function openNobilityCourt(tab = "Court") {
     if (reigning && empire) {
       g.mk("Draw Imperial Stipend", "120 spirit stones per year", () => act(() => E.imperialTreasuryAction(c, "stipend")),
         { disabled: !atCapital || empire.treasury < 120 || nob.lastImperialStipendAge === c.age });
-      g.mk("Stabilize the Realm", "100 treasury · +12 stability · −10 capital unrest", () => act(() => E.imperialTreasuryAction(c, "stabilize")),
-        { disabled: !atCapital || empire.treasury < 100 });
+      g.mk("Stabilize the Realm", E.RELIEF_COST + " treasury · +12 stability · −10 capital unrest", () => act(() => E.imperialTreasuryAction(c, "stabilize")),
+        { disabled: !atCapital || empire.treasury < E.RELIEF_COST });
     }
     g.mk(reigning ? "Hold Imperial Court 临朝听政" : "Attend Court 上朝",
       nob.lastCourtAge === c.age ? "already held this year" : reigning ? "+mandate, stones & clan standing" : "+court favour & mandate",
@@ -7377,7 +7442,7 @@ function openNobilityCourt(tab = "Court") {
     if (next && next.rank < 7) {
       const cost = Math.round(next.favorCost / (nob.imperialBlood ? 1.15 : 1));
       const ready = atCapital && acc.ok && nob.courtFavor >= cost && c.realm >= next.minRealm && c.age >= next.minAge;
-      g.mk(`Petition: ${next.name} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready, splash: "deed_nobility" });
+      g.mk(`Petition: ${E.peerName(next.rank, c)} ${next.cn}`, `${cost} favour · ${D.REALMS[next.minRealm][0]} · age ${next.minAge}`, () => act(() => E.petitionPeerage(c)), { disabled: !ready, splash: "deed_nobility" });
     }
     // Imperial Court → Cultivation Methods: the dynasty's dragon canon, for favour.
     const ims = E.imperialMethodStatus(c);
@@ -7388,11 +7453,14 @@ function openNobilityCourt(tab = "Court") {
     }
     if (nob.rank === 6 || (nob.rank < 7 && c.world.throneVacant && (["imperial_heir", "royal"].includes(c.backgroundKey) || empire?.offices.heir === "player"))) {
       const ts = E.dragonThroneStatus(c);
-      g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: atCapital && ts.ready, disabled: !atCapital || !ts.ready });
+      if (ts.conquest) {
+        g.mk("War for the Dragon Throne", ts.canInvade ? "Review the defenders · 1 Pursuit deed" : "Needs " + ts.reqs.filter(x => !x.ok).map(x => x.label).join(", "),
+          confirmThroneWar, { full: true, disabled: !atCapital || !ts.canInvade });
+      } else g.mk("Claim the Dragon Throne 登基", ts.ready ? "ascend as Imperial Sovereign" : `needs ${ts.reqs.filter(x => !x.ok).map(x => x.label).join(", ")}`, () => act(() => E.claimDragonThrone(c)), { full: true, primary: atCapital && ts.ready, disabled: !atCapital || !ts.ready });
     }
     body.appendChild(el("div", "section-h", "Ranks of the Peerage 爵位"));
     for (const r of D.NOBILITY_RANKS) {
-      const p = el("p", "note" + (r.rank === nob.rank ? " current-rank" : ""), `${r.rank === nob.rank ? "▶ " : ""}<b>${escapeHtml(r.name)}</b> (${escapeHtml(r.cn)}) — ${escapeHtml(r.blurb)}`);
+      const p = el("p", "note" + (r.rank === nob.rank ? " current-rank" : ""), `${r.rank === nob.rank ? "▶ " : ""}<b>${escapeHtml(E.peerName(r.rank, c))}</b> (${escapeHtml(r.cn)}) — ${escapeHtml(r.blurb)}`);
       body.appendChild(p);
     }
     sheetBack(() => openPeople("Family"));
@@ -7566,6 +7634,7 @@ function openClanHall(tab = "Overview") {
     }
 
     if (tab === "Noble Houses") {
+      showMarriageProposal(body, () => openClanHall("Noble Houses"));
       body.appendChild(el("p", "note", "Arrange a pact between households (this does not marry your character) for yearly trade income (+15 💎/yr) and a −5% market discount across their home biome, or challenge their champions in tactical duels."));
       for (const h of D.RIVAL_CLANS) {
         const st = clan.rivalClans[h.key] || { rel: 0, status: "neutral" };

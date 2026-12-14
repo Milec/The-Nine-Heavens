@@ -195,7 +195,7 @@ function buildEnemyUnit(def, daoMods, tribulation) {
   const u = {
     side: "enemy", name: def.name, kind: def.kind, alive: true, statuses: [], shield: 0,
     hp, maxHp: hp, qi: 30, maxQi: 30, spiritOwner: def.spiritOwner, daoMods: def.daoMods,
-    atk: def.power, mitig: 0.08 + (def.kind === "rogue" ? 0.04 : 0), crit: 0.15, dodge: def.tribulation ? 0 : 0.06,
+    atk: def.power, mitig: 0.08 + (def.kind === "rogue" ? 0.04 : 0), crit: 0.15, dodge: def.tribulation ? 0 : (def.dodge ?? 0.06),
     element: def.element || null, rootElements: def.element ? [def.element] : [], attune: 0.08,
     move: def.kind === "beast" ? 4 : 3, ai: "enemy", boss: !!def.boss, reward: def.reward || 0,
     kit: C.weaponReadyKit(def.kit || { basic: { name: "Strike", dmg: 0.44 }, moves: [] },

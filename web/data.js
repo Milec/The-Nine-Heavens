@@ -107,7 +107,7 @@ export const PHYSIQUES = [
   ["gale", "Gale-Spirit Body (罡风之体)", "Quicksilver flesh, light as wind and twice as hard to pin.", 1.1, 1.2, 1.2, 1, 12],
   ["swordheart", "Sword-Heart Body (剑心通明体)", "A body and mind honed for the blade; killing intent comes as easily as breath.", 1.2, 1.2, 1.4, 1, 11],
   ["titan", "Earth-Titan Body (后土巨灵体)", "Flesh like living mountain-rock — slow to gather qi, but all but unbreakable.", 1.9, 0.9, 1.0, 0, 9],
-  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "The jade sovereign of dragons draws all elements into its scales. A Heavenly Jade Root quickens its renewal.", 1.7, 1.6, 1.3, 3, 3],
+  ["jade_dragon", "Jade Dragon Body (玉龙神体)", "The jade sovereign of dragons draws all elements into its scales. A Heavenly Jade Root quickens its renewal.", 1.7, 1.6, 1.3, 3, 2],
   ["dragon", "True Dragon Body (真龙之躯)", "The blood of dragons runs in you — overwhelming in body and qi alike.", 1.7, 1.5, 1.2, 3, 4],
   ["immortal", "Undying Golden Body (不灭金身)", "Legends say such flesh cannot truly die while a single drop of blood remains.", 2.2, 1.3, 1.2, 5, 2],
 ];
@@ -991,16 +991,12 @@ export function beastElement(species) {
  * the salvation of the rootless and the waste-rooted — and stacks atop qi
  * cultivation for those who would walk both roads. Driven by constitution and
  * physique, not your root. */
-// [name, cn, temperReq(cumulative), martialBase, hpFrac, lifespanBonus, mitig]
-// Note: martialBase is deliberately kept well below the comparable qi realm's
-// power — a body cultivator's strength is survivability, not raw offense. Even a
-// maxed God-Body (~5500) sits below Nascent Soul/Spirit-Severing qi power and far
-// under the true immortal realms; their edge is monstrous HP and damage-reduction.
 export const BODY_MANUALS = [
   { name: "Iron Marrow Forms", realm: 1, cost: 400, bonus: 0.30 },
   { name: "Jade Furnace Scripture", realm: 3, cost: 1800, bonus: 0.65 },
   { name: "Ninefold Diamond Sutra", realm: 5, cost: 6000, bonus: 1.20 },
 ];
+// [name, cn, cumulative tempering, martial base, HP bonus, lifespan, mitigation]
 export const BODY_REALMS = [
   ["Mortal Body",            "凡体",     0,     0,    0.00,    0, 0.00],
   ["Tempered Flesh",         "淬体境",   50,    5,    0.10,   30, 0.02],
@@ -1010,12 +1006,13 @@ export const BODY_REALMS = [
   ["Golden Body",            "金身境",   3200,  1700, 0.68, 1300, 0.14],
   ["Diamond Sun-Body",       "琉璃金身", 8000,  5200, 0.90, 3500, 0.18],
   ["Indestructible God-Body","不灭神体", 20000, 12500, 1.20, 9000, 0.24],
+  ["Immortal Sovereign Flesh","仙皇圣躯", 40000, 28000, 1.60, 18000, 0.30],
 ];
 export const bodyRealmAt = i => BODY_REALMS[Math.max(0, Math.min(BODY_REALMS.length - 1, i || 0))];
 export const bodyRealmName = i => bodyRealmAt(i)[0];
 // Your physique is your destiny on the body axis: it caps how far you may temper.
-// Only the Undying Golden, Earth-Titan and True Dragon physiques can reach God-Body.
-export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 7, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7, jade_dragon: 7 };
+// Mythic frames can reach Sovereign Flesh naturally. Others can reforge their limits.
+export const PHYSIQUE_BODY_CAP = { ordinary: 4, sturdy: 5, spirit: 5, yin: 6, yang: 6, dao: 6, immortal: 8, phoenix: 6, gale: 5, swordheart: 5, titan: 7, dragon: 7, jade_dragon: 8 };
 
 /* Ongoing physique (体质) effects, beyond the birth-stat multipliers. These bite
  * throughout life — cultivation speed, breakthroughs, Dao insight, and combat. */
@@ -2101,7 +2098,7 @@ export const NOBILITY_RANKS = [
   { rank: 3, key: "earl",      name: "Earl",               cn: "伯爵", favorCost: 60,  minRealm: 3, minAge: 16, stipend: 85,  dragonQi: 0.06, blurb: "Holds a county and may raise levies in the Emperor's name." },
   { rank: 4, key: "marquis",   name: "Marquis",            cn: "侯爵", favorCost: 75,  minRealm: 4, minAge: 18, stipend: 120, dragonQi: 0.08, blurb: "A border-lord whose seal can command garrisons." },
   { rank: 5, key: "duke",      name: "Duke",               cn: "公爵", favorCost: 90,  minRealm: 5, minAge: 18, stipend: 170, dragonQi: 0.11, blurb: "A pillar of the dynasty — the realm's Dragon Qi courses through your fief." },
-  { rank: 6, key: "prince",    name: "Prince-Regent",      cn: "摄政王", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Second only to the Dragon Throne; whispers of succession follow you." },
+  { rank: 6, key: "grand_duke", name: "Grand Duke",        cn: "大公", favorCost: 110, minRealm: 5, minAge: 20, stipend: 230, dragonQi: 0.14, blurb: "Grand Duke or Grand Duchess, the highest peerage. Succession belongs to the reigning dynasty." },
   { rank: 7, key: "sovereign", name: "Imperial Sovereign", cn: "天子", favorCost: 0,   minRealm: 6, minAge: 20, stipend: 320, dragonQi: 0.18, blurb: "Seated on the Dragon Throne, the dynasty's Dragon Qi is yours to command." },
 ];
 export const NOBILITY_BY_RANK = Object.fromEntries(NOBILITY_RANKS.map(r => [r.rank, r]));

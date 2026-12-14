@@ -3839,7 +3839,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: "dlg_heavenly_envoy", weight: 1, minRealm: 9, awakened: true, once: true,
+    id: "dlg_heavenly_envoy", upperRealmVisit: true, weight: 1, minRealm: 9, awakened: true, once: true,
     cond: c => !arcStage(c, "immortal_court"),
     speaker: () => "A Golden-Robed Envoy of the Upper Realm",
     text: () => "A pillar of gold light splits the clouds above your peak. Down it walks a figure in robes woven from sunrise, face serene and ageless, eyes like twin suns. \"Cultivator of the lower realm. The ladder will soon lower for you. Before it does, the Upper Realm asks one question — answer truthfully, for the heavens will know if you lie. Why do you ascend?\"",
@@ -5736,30 +5736,30 @@ export const EVENTS = [
   {
     id: "w3_upper_realm_envoy_suppression", weight: 9, minRealm: 8, awakened: true, cooldown: 14,
     cond: c => !!c.ascended && (c.heavenlySuppression || 0) >= 25,
-    speaker: () => "Silver-Armored Envoy of the Upper Realm",
-    text: c => `The sky above ${locName(c)} fractures like thin winter ice. Down a seam of blinding silver descends an armored Envoy of the Upper Realm (上界使者), a celestial decree unrolling like thunder in his fist. Around your boots, flagstones crack under the growing weight of Heavenly Suppression (天道压制, ${Math.round(c.heavenlySuppression || 0)}%). "True Immortal," the Envoy intones without warmth. "You have lingered below the Nine Heavens too long. Every breath you draw bends the lower cosmos's ley-lines. Fold your domain and ascend — or endure Heaven's weight."`,
+    speaker: () => "Strained Earth Veins",
+    text: c => `Flagstones crack under your feet in ${locName(c)}. The weight of your presence bends the local ley lines. Heavenly Suppression has reached ${Math.round(c.heavenlySuppression || 0)}%.`,
     choices: [
-      { label: "Compress your immortal aura inward to ease the lower realm's strain", result: (c, rng, A) => {
+      { label: "Seal your aura (−16 suppression, −6 health, +14 karma, +5 Dao Heart)", result: (c, rng, A) => {
         c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 16, 0, 100);
         A.heal(-6); A.karma(14); dh(c, 5);
-        return [`You lock seven-tenths of your immortal cultivation behind self-carved meridian seals until the trembling hills settle still. Blood beads at the corner of your mouth, yet the Envoy inclines his armored helm in grudging respect before the sky-seam closes. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+        return [`You lock seven-tenths of your immortal cultivation behind self-carved meridian seals until the trembling hills settle still. The cracks at your feet slowly close. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
       } },
-      { label: "Draw steel — no clerk of Heaven dictates when you leave", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight ? A.fight(["Silver-Armored Upper-Realm Envoy", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 18, "rogue"]) : ["Immortal lightning tears the clouds."];
+      { label: "Pit your Dao against the fracture (+6 suppression on victory)", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Ley-Line Tempest", A.power() * rng.uniform(1.0, 1.3), (c.realm + 1) * 18, "rogue"]) : ["Lightning tears the clouds."];
         if (fightWon(c, res)) {
           c.reputation += 22; A.qi(0.8);
           c.heavenlySuppression = clampN((c.heavenlySuppression || 0) + 6, 0, 100);
-          res.push("His silver decree burns to bright ash; the Envoy retreats through the closing rift with a cracked pauldron. The lower realm trembles at your defiance — and Heaven's gaze grows heavier still.");
-          return ["\"Tell the Upper Realm I will climb the stairs when I choose.\""].concat(res, A.giveArtifact ? A.giveArtifact("Heaven") : []);
+          res.push("The last bolt strikes your outstretched palm. Among the shards of stone a relic gleams.");
+          return res.concat(A.giveArtifact ? A.giveArtifact("Heaven") : []);
         }
-        if (c.alive) { A.heal(-14); res.push("A pillar of celestial lightning drives you to one knee before the rift seals shut, leaving the smell of ozone in your hair."); }
-        return ["You meet celestial authority with your own Dao."].concat(res);
+        if (c.alive) { A.heal(-14); res.push("A pillar of lightning drives you to one knee before the rift seals shut."); }
+        return res;
       } },
-      { label: "Offer a tribute of five hundred spirit stones to purchase a grace-decade", cond: c => (c.spiritStones || 0) >= 500, result: (c, rng, A) => {
+      { label: "Anchor the local ley lines (500 stones, −22 suppression)", cond: c => (c.spiritStones || 0) >= 500, result: (c, rng, A) => {
         A.stones(-500);
         c.heavenlySuppression = clampN((c.heavenlySuppression || 0) - 22, 0, 100);
         cap(c, "charm", 2);
-        return [`Even heavenly clerks respect an orderly settlement. Five hundred refined spirit stones dissolve into a golden seal stabilizing the local ley-lines; the Envoy stamps a ten-year respite onto the clouds and departs. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
+        return [`Five hundred spirit stones dissolve into a golden seal. The earth falls still. (Heavenly Suppression eases to ${Math.round(c.heavenlySuppression)}%.)`];
       } },
     ],
   },
@@ -7309,7 +7309,7 @@ export const EVENTS = [
 
   // 3. Standing before a white-robed Heavenly Merit Arbiter weighing Karma & Epithets (功德天秤)
   {
-    id: "dlg_w4_merit_arbiter", weight: 6, minRealm: 4, awakened: true, cooldown: 22,
+    id: "dlg_w4_merit_arbiter", upperRealmVisit: true, weight: 6, minRealm: 4, awakened: true, cooldown: 22,
     speaker: () => "The White-Robed Heavenly Merit Arbiter",
     text: c => {
       const k = c.karma || 0;
@@ -7608,8 +7608,8 @@ export const EVENTS = [
   //   weighing your Golden Merit Halo against Karmic Fire & Crimson Lightning.
   {
     id: "immortal_court_start", saga: "immortal_court", arc: true, weight: 2, minRealm: 9, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "immortal_court") === 0 && !(c.firedEvents || []).includes("dlg_heavenly_envoy"),
-    speaker: () => "Herald of the Nine-Tribulations Immortal Court",
+    cond: c => arcStage(c, "immortal_court") === 0 && !c.ascended,
+    speaker: () => "The Cloud-Mirror Terrace",
     text: c => {
       const k = c.karma || 0;
       const verdictHint = k >= 60
@@ -7617,25 +7617,25 @@ export const EVENTS = [
         : k <= -40
           ? "the roaring ledger of your Karmic Fire & Crimson Lightning (业火红雷)"
           : "the weighty ripples your name has carved across mortal and immortal realms";
-      return `Noon sunlight turns solemn silver as nine cloud-chariots drawn by frost-antlered cranes part the upper sky. Three white-robed envoys of the Nine-Tribulations Immortal Court (九劫仙庭) descend halfway down the clouds, unrolling a jade edict sealed in starlight: "Cultivator of the ${realmName(c.realm)} — ${verdictHint} has crossed the threshold of the Lower Heavens. The Cloud-Mirror Terrace summons you to answer for every life spared, every law broken, and every Dao you claim."`;
+      return `A pool of rainwater lies on the stone terrace. In it you see ${verdictHint}. When you step back, your reflection stays behind. A jade tablet glints beneath the surface, engraved with your own name.`;
     },
     choices: [
-      { label: "Accept the jade edict calmly and prepare to ascend the Cloud-Mirror Terrace", result: (c, rng, A) => {
+      { label: "Lift the jade tablet and read the first inscription", result: (c, rng, A) => {
         dh(c, 4); c.reputation += 8;
         arcSet(c, "immortal_court", 1, { stance: "dignified" });
-        return ["You lift the warm jade edict with steady hands. Above you, the nine crane-chariots wheel back into the stratosphere, leaving a shimmering silver stair hanging faintly behind the northern constellations. (Trial of the Nine Tribulations begins: prepare for the celestial reckoning.)"];
+        return ["One by one, the names of those you have helped and harmed rise through the jade. You resolve to return when the last name appears."];
       } },
-      { label: "Challenge the envoys' authority right on the mountain ridge", result: (c, rng, A) => {
+      { label: "Carve your own account into the stone", result: (c, rng, A) => {
         dh(c, 5); c.reputation += 12; A.karma(-4);
         arcSet(c, "immortal_court", 1, { stance: "defiant" });
-        return ["\"Since when does a free Daoist kneel to cloud-clerks?\" Your voice shakes pine-needles from ten peaks. The lead herald's eyes flash cold gold: \"Then bring that proud tongue to the Terrace, rebel — the Thunder-Marshal awaits!\" (Trial of the Nine Tribulations begins: defy the Immortal Court.)"];
+        return ["Your chisel bites deep. By dawn a second account runs beside the first, written in your own hand."];
       } },
-      { label: "Send a discreet spirit-projection upward to study the Court's laws first", result: (c, rng, A) => {
+      { label: "Trace the formation beneath the water", result: (c, rng, A) => {
         cap(c, "soul", 2); bumpDaoInsight(c, 16);
         arcSet(c, "immortal_court", 1, { stance: "wise" });
-        return ["You bow courteously while threading a hair-fine wisp of spiritual sense behind the retreating chariots, reading the ancient merit-arrays woven into the celestial gate before your own feet ever touch it. (Trial of the Nine Tribulations begins: weigh the Court before it weighs you.)"];
+        return ["Nine grooves gather runoff from the mountain. You trace them to a mirror buried under the terrace."];
       } },
-      { label: "Snap the jade edict in half — you answer to no court above or below", result: (c, rng, A) => {
+      { label: "Break the tablet and walk away", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99); dh(c, 5); A.karma(-10); c.reputation += 6;
         return ["Jade dust scatters across the ridge. Distant thunder rolls three times behind clear blue skies, then falls eerily silent — whatever judgment awaits you will come only at your final ascension."];
       } },
@@ -7644,7 +7644,7 @@ export const EVENTS = [
   {
     id: "immortal_court_trial", saga: "immortal_court", arc: true, weight: 24, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "immortal_court") === 1 && arcYears(c, "immortal_court") >= 2,
-    speaker: () => "Thunder-Marshal Lei of the Immortal Court",
+    speaker: () => "The Mirror of Reckoning",
     text: c => {
       const k = c.karma || 0;
       const mirrorScene = k >= 60
@@ -7652,18 +7652,18 @@ export const EVENTS = [
         : k <= -40
           ? "shattered sects, blood-debts, and roaring coils of Karmic Fire & Crimson Lightning (业火红雷)"
           : "a tangled tapestry of mercies granted and rivals felled along an unforgiving climb";
-      return `Two years later, the silver stair opens above the cloud-sea. Halfway across the Mist-Bridge of Reckoning stands a towering Celestial Mirror showing ${mirrorScene} — while Thunder-Marshal Lei bars the far arch, nine violet lightning-lances hovering behind his gilded pauldrons. "Before the Grand Arbiter hears your voice," the Marshal booms, "prove your foundation survives Heaven's scrutiny!"`;
+      return `Two years have passed. The pool is frozen and its surface shows ${mirrorScene}. Then lightning crosses the ice. Your reflection steps out, matching every breath and every shift of your feet.`;
     },
     choices: [
-      { label: "Face Thunder-Marshal Lei in single combat atop the Mist-Bridge", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight ? A.fight(["Thunder-Marshal Lei (Celestial Projection)", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 14, "rogue"]) : ["Violet lightning and Dao-domain brilliance split the cloud-sea."];
+      { label: "Duel your reflection on the ice", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const res = A.fight ? A.fight(["Mirror of Reckoning", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 14, "rogue"]) : ["Violet lightning and Dao-domain brilliance split the cloud-sea."];
         if (fightWon(c, res)) {
           arcSet(c, "immortal_court", 2, { trial: "valor" });
           c.reputation += 14; bumpDaoInsight(c, 24);
-          res.push("The Marshal's nine thunder-lances shatter into harmless silver sparks. He salutes you with grim admiration and steps aside from the Cloud-Mirror Gate.");
+          res.push("The reflection shatters. Beneath the ice, a narrow flight of stairs winds into the mountain.");
         } else if (c.alive) {
           arcSet(c, "immortal_court", 2, { trial: "scarred" }); A.heal(-12);
-          res.push("Scorched by celestial lightning yet refusing to fall off the bridge, you force the Marshal to concede your right to enter the Terrace.");
+          res.push("The ice gives way. You tumble down a flight of stone steps, bruised but alive.");
         }
         return ["\"If Heaven wants to weigh my Dao, let it weigh my edge first!\""].concat(res);
       } },
@@ -7671,7 +7671,7 @@ export const EVENTS = [
         A.heal(-10); addBodyTemperSafe(c, 220); cap(c, "constitution", 3); dh(c, 5);
         setStanceSafe(c, "lightning_body");
         arcSet(c, "immortal_court", 2, { trial: "temper" });
-        return ["Violet arcs slam straight through your shoulders — and instead of crumbling, your marrow rings like struck gold! Even Thunder-Marshal Lei blinks in disbelief as you step past him steaming with newly forged Lightning Body Tempering (雷劫淬体)."];
+        return ["Lightning courses through your bones. Your reflection dissolves into steam as you master Lightning Body Tempering."];
       } },
       { label: "Step before the Celestial Mirror with unclouded eyes and claim every deed as your own", result: (c, rng, A) => {
         dh(c, 7); cap(c, "soul", 3); bumpDaoInsight(c, 22);
@@ -7684,24 +7684,24 @@ export const EVENTS = [
   {
     id: "immortal_court_climax", saga: "immortal_court", arc: true, weight: 32, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "immortal_court") === 2 && arcYears(c, "immortal_court") >= 2,
-    speaker: () => "Grand Arbiter of the Nine-Tribulations Court",
+    speaker: () => "The Scales Beneath the Mountain",
     text: c => {
       const k = c.karma || 0;
       const ep = activeEpithetTitle(c);
       const scaleState = k >= 60
         ? "the Golden Merit Halo (功德金轮) blazes so bright that every white pillar on the Cloud-Mirror Terrace hums in chorus"
         : k <= -40
-          ? "Karmic Fire & Crimson Lightning (业火红雷) lashes fiercely against the marble balustrade as celestial clerks step back in dread"
+          ? "Karmic Fire & Crimson Lightning (业火红雷) lashes fiercely against the marble balustrade"
           : "golden merit-dew and crimson fire-sparks orbit each other in breathless equilibrium";
-      return `At the summit of the Cloud-Mirror Terrace, nine immortal bells toll once across the endless star-sea. Before the throne of the Grand Arbiter, ${scaleState}. "Hear the Court, 「${ep}」," the Grand Arbiter proclaims, lifting a glowing jade seal in one hand and a thunder-forged gavel in the other. "Your trial of the Nine Tribulations (九劫仙庭) reaches its decree. Will you wear Heaven's Merit Seal, shatter the celestial scales for your own sovereign Dao, or weave Merit and Sin into one unbroken harmony?"`;
+      return `In the last chamber, ${scaleState}. The scales carry the name the world gave you, 「${ep}」. You alone must decide what weight that name should bear.`;
     },
     choices: [
       { label: "Accept the Golden Merit Seal (+28 Karma, +18 fame, −25 toxicity, +7 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.karma(28); A.qi(0.95); dh(c, 7); c.reputation += 18; purgeToxSafe(c, 25);
         const w = satisfyWallSafe(c, "karmic_closure");
-        A.note("Crowned with the Golden Merit Seal of the Nine-Tribulations Court (九劫仙庭).");
-        return ["A ring of pure sunlight settles softly behind your crown — the Golden Merit Halo (功德金轮) recognized by the Upper Heavens! Immortal qi pours through your dantian like thawing spring water as the nine bells ring your descent across the realm.", ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
+        A.note("Earned the Golden Merit Seal beneath the mountain.");
+        return ["A ring of pure sunlight settles softly behind your crown — the Golden Merit Halo (功德金轮) you forged from your deeds. Immortal qi pours through your dantian like thawing spring water as the nine bells ring your descent across the realm.", ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
       { label: "Shatter the scales (+42 insight, +180 tempering, +7 Dao Heart, −12 Karma, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
@@ -7709,14 +7709,14 @@ export const EVENTS = [
         const w1 = satisfyWallSafe(c, "dao_debate_epiphany");
         const w2 = satisfyWallSafe(c, "karmic_closure");
         A.note("Shattered the scales of the Nine-Tribulations Court to walk an unbound Sovereign Dao (九劫仙庭).");
-        return ["One unhurried strike of your palm splits the marble scales clean in two! Gasps echo down the cloud-gallery — yet not a single thunder-lance strikes you down, for even the Nine Heavens make way before a Dao Heart that cannot be weighed. Crimson lightning coils tamely around your boots as you step back down into the mortal sky.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
+        return ["One unhurried strike of your palm splits the marble scales clean in two! The last echoes fade into the stone. Crimson lightning coils tamely around your boots as you step back down into the mortal sky.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
       { label: "Harmonize Merit and Fire (+48 insight, +4 comprehension and soul, +6 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.qi(0.85); bumpDaoInsight(c, 48); cap(c, "comprehension", 4); cap(c, "soul", 4); dh(c, 6);
         const w = satisfyWallSafe(c, "karmic_closure");
-        A.note("Reconciled Merit and Karmic Fire on the Cloud-Mirror Terrace (九劫仙庭).");
-        return ["You breathe in — drawing a thread of golden merit in your left palm and a spark of crimson fire in your right until both dissolve into clear, cloudless light. The Grand Arbiter rises in rare, silent salute and bestows an ancient celestial treasure before the Terrace fades into dawn.", ...(A.giveArtifact ? A.giveArtifact("Heaven") : []), ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
+        A.note("Reconciled Merit and Karmic Fire beneath the mountain.");
+        return ["You breathe in — drawing a thread of golden merit in your left palm and a spark of crimson fire in your right until both dissolve into clear, cloudless light. Inside the base of the scales you find an ancient treasure.", ...(A.giveArtifact ? A.giveArtifact("Heaven") : []), ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.4 }) : [])];
       } },
     ],
   },
@@ -9919,7 +9919,7 @@ export const EVENTS = [
 
   // --- F40 Upper Nine Heavens & Immortal Envoys (九天飞升·仙使降诏) ---
   {
-    id: "w6_celestial_envoy_scroll", weight: 6, minRealm: 5, awakened: true, cooldown: 18,
+    id: "w6_celestial_envoy_scroll", upperRealmVisit: true, weight: 6, minRealm: 5, awakened: true, cooldown: 18,
     speaker: () => "Golden Edict of the Southern Heavenly Gate",
     text: c => `Golden clouds part cleanly above ${locName(c)} without a whisper of wind. Floating downward upon a single shaft of starlight comes an embroidered celestial scroll sealed with the blazing crest of the Southern Heavenly Gate (南天门) — an Upper-Realm Envoy's summons measuring whether your foundation is ready to glimpse the Upper Nine Heavens (九天飞升)!`,
     choices: [
@@ -10137,7 +10137,7 @@ export const EVENTS = [
 
   // 3. Upper-Realm Golden-Armored Envoy testing your Ascension resolve (九天飞升)
   {
-    id: "dlg_w6_celestial_envoy", weight: 6, minRealm: 4, awakened: true, cooldown: 20,
+    id: "dlg_w6_celestial_envoy", upperRealmVisit: true, weight: 6, minRealm: 4, awakened: true, cooldown: 20,
     speaker: () => "Envoy Jin — Golden-Armored Herald of the Nine Heavens",
     text: c => {
       const ap = ensureAscensionSafe(c);
@@ -10438,12 +10438,12 @@ export const EVENTS = [
   {
     id: "nine_heavens_ascension_climax", saga: "nine_heavens_ascension", arc: true, weight: 32, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "nine_heavens_ascension") === 2 && arcYears(c, "nine_heavens_ascension") >= 2,
-    speaker: () => "The Golden-Armored Arbiter Before the Empyrean Gate",
-    text: c => `The clouds part beneath your sandals as golden thunder crowns the sky above ${locName(c)}. Before you tower the blazing pillars of the Upper Heavenly Gate (九天仙门), guarded by the Golden-Armored Celestial Arbiter! Behind the opening leaves of pure starlight shines the Upper Nine Heavens Immortal Hall (九天飞升仙录), while far below stretch the green valleys, sects, and mortal towns you walked across a lifetime. How do you answer the Gate of the Nine Heavens?`,
+    speaker: () => "The Last Seal of the Empyrean Gate",
+    text: c => `Above ${locName(c)}, golden thunder sketches a gate across the sky. A seal in the shape of your own shadow bars the way. Below, the river winds past every town you once called home. What will you carry across the threshold?`,
     choices: [
-      { label: "Shatter the Arbiter's final seal in glorious combat and claim your place in the Immortal Hall!", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+      { label: "Challenge the last seal in battle", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
         arcSet(c, "nine_heavens_ascension", 99);
-        const res = A.fight ? A.fight(["Empyrean Gate Celestial Arbiter", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 15, "rogue"]) : ["Golden lightning and supreme mortal Dao shatter the Empyrean Gate."];
+        const res = A.fight ? A.fight(["Shadow of the Empyrean Gate", A.power() * rng.uniform(0.9, 1.24), (c.realm + 1) * 15, "rogue"]) : ["Golden lightning and supreme mortal Dao shatter the Empyrean Gate."];
         const ap = ensureAscensionSafe(c);
         if (fightWon(c, res)) {
           shiftHazeSafe(c, -40, "Empyrean Gate triumph");
@@ -10455,13 +10455,13 @@ export const EVENTS = [
             res.push("The Empyrean Gate swings wide in blinding gold! Your name blazes permanently across the Upper Nine Heavens Immortal Hall (九天飞升仙录) as two Celestial Star-Cores and boundless immortal qi crown your triumph!");
           } else {
             if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
-            A.note(`Besting the Arbiter's projection, earned the Empyrean Seal of the Nine Heavens (九天仙印).`);
-            res.push("The Arbiter's phantom bows amidst shattering thunder, bestowing two Celestial Star-Cores and a gleaming Empyrean Seal: \"Reach Mahayana and clear the three layers of the Upper Gate in full — the Immortal Hall awaits your true ascent!\"");
+            A.note(`Broke the shadow seal and earned the Empyrean Seal of the Nine Heavens (九天仙印).`);
+            res.push("The seal breaks into two Celestial Star-Cores. A final inscription remains. Reach Mahayana and clear all three layers to enter the Immortal Hall.");
           }
         } else if (c.alive) {
           A.heal(-12);
           bumpDaoInsight(c, 30); dh(c, 6); c.reputation = (c.reputation || 0) + 18;
-          res.push("The Arbiter's golden halberd drives you back through the cloud-deck with aching bones, yet his ringing praise follows you down: \"One step from immortality — temper that final inch and return!\"");
+          res.push("The seal flares. Lightning casts you back onto the mountainside, a single step short of the gate.");
         }
         return ["\"Open the Nine Heavens — a sovereign of the lower realm has arrived!\""].concat(res, maybeEpithetSafe(c, rng, { base: 0.5 }));
       } },
@@ -10476,11 +10476,11 @@ export const EVENTS = [
         if (gateReady && ap.sensed && ap.layersCleared >= 2) {
           if (typeof E.resolveAscensionLayer === "function") E.resolveAscensionLayer(c, 3, true, rng);
           A.note(`Harmonized Dao, Bloodline, and Inner World to enter the Upper Nine Heavens Immortal Hall (九天飞升).`);
-          return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! The Golden-Armored Arbiter bows low and steps aside — inscribing your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+          return ["Without raising a single blade, you let your comprehended Dao, awakening bloodline, and folded inner cosmos ring in flawless chord! Your own hand inscribes your name in luminous gold upon the Upper Nine Heavens Immortal Hall (九天飞升仙录)!", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
         }
         if (gateReady && !ap.sensed) senseUpperHeavensSafe(c);
         A.note(`Harmonized Dao, Bloodline, and Inner World beneath the Empyrean Gate (九天感应).`);
-        return ["Your comprehended Dao, ancestral bloodline, and inner cosmos ring in serene chord before the cloudy pillars! The Arbiter nods with quiet respect — blessing your foundation with immortal clarity until you stand at Mahayana to challenge the Gate's three layers in person.", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
+        return ["Your comprehended Dao, ancestral bloodline, and inner cosmos ring in serene chord before the cloudy pillars! The seal remains until you reach Mahayana and clear the three layers.", ...maybeEpithetSafe(c, rng, { base: 0.5 })];
       } },
       { label: "Touch the Empyrean Gate, leave a starlight blessing for future heirs, and remain below to finish your mortal legend", result: (c, rng, A) => {
         const loc = curLoc(c);
@@ -10491,7 +10491,7 @@ export const EVENTS = [
         A.karma(32); shiftSentimentSafe(c, 26, loc); c.reputation = (c.reputation || 0) + 26;
         const w = satisfyWallSafe(c, "karmic_closure");
         A.note(`Stood at the Upper Heavenly Gate and chose to remain as an Earthbound Sovereign over the Nine Heavens (九天飞升).`);
-        return ["You lay one quiet palm against the blazing golden pillars, absorbing two condensed Celestial Star-Cores (+2 Star-Cores) and immense Dao clarity before turning smiling back toward the green valleys below. Even the Celestial Arbiter salutes the rare sovereign who holds the key to Heaven yet chooses to stay beside the mortal earth.", ...w, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
+        return ["You lay one quiet palm against the blazing golden pillars, absorbing two condensed Celestial Star-Cores (+2 Star-Cores) and immense Dao clarity before turning smiling back toward the green valleys below. A ribbon of starlight traces the road home.", ...w, ...maybeEpithetSafe(c, rng, { base: 0.45 })];
       } },
     ],
   },
@@ -13273,7 +13273,7 @@ export const EVENTS = [
       const sovNote = sov?.person && sov.kin === "Father"
         ? `With your father, Imperial Sovereign ${sov.person.name}, seated at the head of the hall, the`
         : "The";
-      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel with Prince-Regent standing," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
+      return `Inside the deepest jade sanctum of ${ensureClanSafe(c).name} in ${capitalNameOf(c)}, ${sovNote} Grand Chancellor and three silver-haired imperial elders unroll the Imperial Succession Charter of the ${dynastyNameOf(c)} before the blazing Dragon Stele. "You were born atop an Immortal Dynasty Citadel as the declared Imperial Heir," their spokesman intones. "Before the Dragon Throne can ever answer your palm, declare what pillar shall anchor your reign."`;
     },
     choices: [
       { label: "\"The Dragon Throne rests on Immortal Strength — I shall reach Soul Transformation and beyond.\"", result: (c, rng, A) => {
@@ -13529,7 +13529,8 @@ export const visibleChoices = (c, node) => (node?.choices || []).filter(ch => ch
 export { eligible as eventEligible };
 
 function eligible(c, e) {
-  if (!c.alive) return false;
+  // Keep the authored encounters available to tools, outside mortal play.
+  if (e.upperRealmVisit || !c.alive) return false;
   if (!ageFits(c, e.minAge, e.maxAge)) return false;
   if (e.minRealm != null && c.realm < e.minRealm) return false;
   if (e.maxRealm != null && c.realm > e.maxRealm) return false;
@@ -13764,11 +13765,11 @@ export const ARC_META = {
   pastwill:      { name: "Echo of a Former Heaven", cn: "前世道统", stages: { 1: "Karmic ripples guide you toward a past self's buried cave-abode.", 2: "Within the sealed sanctum, a Former Heaven's Spirit-Will awaits your answer." } },
   heavenly_fire: { name: "The Flame Beneath the Mountain", cn: "异火之争", stages: { 1: "A sentient Heavenly Flame wakes beneath the smoking caldera; rival elders converge.", 2: "The volcanic heart lies open — claim or calm the flame before rival seals close." } },
   puppet_legacy: { name: "The Thousand-Mechanism Tomb", cn: "千机傀儡录", stages: { 1: "A bronze gear-lotus guides you toward an ancient puppet master's buried tomb.", 2: "Past the Hall of a Hundred Sentries, the Core Sanctum awaits its inheritor." } },
-  immortal_court: { name: "Trial of the Nine Tribulations", cn: "九劫仙庭", stages: { 1: "Celestial envoys of the Nine-Tribulations Court have summoned your ledger.", 2: "Atop the Cloud-Mirror Terrace, Merit and Karmic Fire hang in final balance." } },
+  immortal_court: { name: "Trial of the Nine Tribulations", cn: "九劫仙庭", stages: { 1: "Your reflection waits beneath the frozen pool at the Cloud-Mirror Terrace.", 2: "Atop the Cloud-Mirror Terrace, Merit and Karmic Fire hang in final balance." } },
   world_shaper:  { name: "Architect of Heaven and Earth", cn: "改天换地", stages: { 1: "Fractured regional spirit veins hum beneath your boots; you are charting the grand ley-line convergence.", 2: "The Nine-Peak Ley-Line Anchor stands poised — raise a lasting wonder or seize the dragon vein for ascension." } },
   calamity_tide: { name: "The Falling Sky Calamity", cn: "末法天灾", stages: { 1: "A crimson sky-rift widens over the borderlands; great sects hesitate while mortal valleys burn.", 2: "The Falling Sky Rift roars overhead — unite rival banners, sacrifice treasure to mend the sky, or harvest its ruin." } },
   starfall_destiny: { name: "Starfall of Destiny", cn: "星陨天命", stages: { 1: "A primordial nine-tailed Fallen Star has crossed the firmament; you are tracking its blazing wake across the realm.", 2: "Past the Star-Hunter ambush, the intact Heart of the Fallen Star awaits your hand inside the glowing crater." } },
-  nine_heavens_ascension: { name: "Gate of the Nine Heavens", cn: "九天飞升", stages: { 1: "The Southern Heavenly Gate has chimed above the clouds; your Ascension Sense is awake and drawing toward the Star-River Bridge.", 2: "Having weathered the Heart-Demon Crucible on the Star-River, the Golden-Armored Arbiter awaits you before the Upper Heavenly Gate." } },
+  nine_heavens_ascension: { name: "Gate of the Nine Heavens", cn: "九天飞升", stages: { 1: "The Southern Heavenly Gate has chimed above the clouds; your Ascension Sense is awake and drawing toward the Star-River Bridge.", 2: "Having weathered the Heart-Demon Crucible on the Star-River, the last seal of the Upper Heavenly Gate stands before you." } },
   abyssal_descent: { name: "Expedition of Nine Nethers", cn: "幽冥远征", stages: { 1: "The stone archway of the Nine-Nether Chasm has opened; lantern-beacons guide your descent into the frozen abyss.", 2: "Past the Shattered-Soul Bridge, the obsidian Nine-Nether Altar and its Abyssal Remnant await your final stroke." } },
   avatar_dao: { name: "Dao of Two Bodies", cn: "身外化身", stages: { 1: "Under twin autumn moons your shadow split awake; you are forging the vessel of a second sovereign body.", 2: "Having weathered the Soul-Split Tribulation, your twin vessel stands poised to crown a living External Soul Avatar." } },
 };
