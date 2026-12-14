@@ -138,3 +138,43 @@ test("the full map and trip planner agree on teleport shortcuts and road distanc
   assert.equal(quotes[end.id],1);
   for (const l of sites) assert.equal(quotes[l.id], W.path(c,0,l.id).length-1);
 });
+
+function checkDrySites({ locations, atlas }) {
+  const reachable = new Set([atlas.factions.throne.seat]);
+  for (const id of reachable) {
+    const tile = locations[id];
+    assert.notEqual(tile.terrain, "wetlands");
+    for (const i of tile.links) {
+      if (locations[i].terrain !== "wetlands" && W.hexDistance(tile, locations[i]) === 1) reachable.add(i);
+    }
+  }
+  for (const tile of locations) {
+    if (tile.type !== "wild" || tile.seatOf || tile.sectKey)
+      assert.ok(reachable.has(tile.id), tile.name + " lacks a dry route to the capital");
+  }
+}
+
+test("settlements, faction seats and ruins have dry routes across all map sizes", () => {
+  for (const size of Object.keys(W.SIZES)) {
+    for (const seed of [1, 2, 3, 4, 789]) {
+      const world = W.generateWorld(new E.RNG(seed), { size, years: 1000 });
+      checkDrySites(world);
+      assert.ok(world.locations.some(l => l.terrain === "wetlands"));
+    }
+  }
+});
+
+test("loading a flooded atlas preserves sites, rivers and history and repairs isolated ground once", () => {
+  const c = heir();
+  const { locations, atlas } = c.world;
+  for (const tile of locations) tile.terrain = "wetlands";
+  const snapshot = () => JSON.stringify([atlas, locations.map(({ terrain, ...rest }) => rest)]);
+  const before = snapshot();
+  W.ensureWorld(c, new E.RNG(1));
+  checkDrySites(c.world);
+  assert.equal(snapshot(), before);
+  const repaired = locations.map(l => l.terrain);
+  assert.ok(repaired.includes("wetlands"));
+  W.ensureWorld(c, new E.RNG(2));
+  assert.deepEqual(locations.map(l => l.terrain), repaired);
+});

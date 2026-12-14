@@ -6,7 +6,7 @@ import { icon } from "./icons.js";
 const terrain = {
   plains:   ["#385646", "M-8 3q4-5 9-2t8-2M-6 6q4-3 10-1"],
   forest:   ["#1f4840", "M-9 5l4-9 4 9zM-2 5l5-13 6 13zM3 5v3M-5 5v2"],
-  wetlands: ["#224457", "M-9 0q3-3 6 0t6 0 6 0M-8 5q3-3 6 0t6 0 5 0"],
+  wetlands: ["#285454", "M-9 6q4-2 9 0t9 0M-3 5V-7m-1 0v4h2v-4zM3 6V-4m-1 0v4h2v-4zM-3 5l-5-6M3 5l5-6"],
   peaks:    ["#465062", "M-10 6l7-13 7 13zM0-2l3-4 7 12H4M-6-2l3 1 2-2"],
   badlands: ["#653e39", "M-10 5l4-9 5-1 3 10zM2 5l3-7h2l3 7z"],
 };
@@ -114,7 +114,7 @@ export function drawAtlas(c, body, nodes, marks, openPlace, openHistory) {
         "hsl("+E.hashStr(key)%360+" 33% 32%)";
       tile.firstElementChild.setAttribute("fill", [terrain[loc.terrain][0],color,veins[loc.vein-1]][mode]);
     }
-    legend.textContent = ["★ You   ·   帝 Capital   ·   封 Sealed ruin   ·   ! Danger   ·   ✦ Event   ·   Crowns mark noble seats. Blue lines trace rivers.",
+    legend.textContent = ["★ You   ·   帝 Capital   ·   封 Sealed ruin   ·   ! Danger   ·   ✦ Event   ·   Crowns mark noble seats. Reeds mark wetlands. Blue lines trace rivers.",
       "Gold marks the crown lands. Red marks independent territory. Other colors show sects and local domains.",
       "Veins run from 1 to 5. Gold marks the richest cultivation sites."][mode];
   };
