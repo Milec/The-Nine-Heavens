@@ -8,7 +8,7 @@ import * as MG from "./minigames.js";
 import * as meta from "./meta.js";
 import * as W from "./world.js";
 import { birthHouses, estate, houseRevenue } from "./lineage.js";
-import { drawAtlas, locationOrigin } from "./atlas-ui.js";
+import { drawAtlas, geographyLines, locationOrigin } from "./atlas-ui.js";
 import * as Ev from "./events.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
@@ -4083,6 +4083,12 @@ function openLocationCard(id, back = openWorldMap) {
           body.appendChild(recover);
         }
       }
+    }
+    const geo = geographyLines(c, loc);   // Phase 2: region, climate, vein line, routes, population
+    if (geo.length) {
+      const card = el("div", "note loc-geography");
+      card.innerHTML = geo.map(line => escapeHtml(line)).join("<br>");
+      body.appendChild(card);
     }
     const capital = E.getImperialCapital(c);
     const nob = E.ensureNobility(c);

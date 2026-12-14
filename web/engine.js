@@ -1123,6 +1123,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensureClan(c);
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
+  seedOverseasHouseholds(c);
   restoreFamilyBirths(c);
   migrateImperialBirth(c, legacyCapital);
   migrateRootMultiplier(c);
@@ -3348,11 +3349,7 @@ function seedNpcHouses(pop, world, rng, c) {
       const members = c?.clan?.houseKey === f.key
         ? c.relationships.filter(n=>n.clanKey === f.key || n.localFaction===f.key)
         : Lineage.npcHouse(world,f);
-      // Overseas realms are island households outside the continental houses.
-      if (f.kind === "Overseas realm") for (const [i, n] of members.entries()) {
-        n.localFaction = f.key;
-        n.title = i === 0 ? "Head of " + f.name : f.name + " · Kin";
-      }
+      if (f.kind === "Overseas realm") markOverseasHousehold(world, f, members);
       for (const n of members) if (!pop.includes(n)) pop.push(n);
       continue;
     }
@@ -3361,6 +3358,32 @@ function seedNpcHouses(pop, world, rng, c) {
       pop.push(localFactionMember(rng, f, i === 0));
     }
   }
+}
+// Overseas realms are island households outside the continental houses.
+function markOverseasHousehold(world, f, members) {
+  for (const [i, n] of members.entries()) {
+    n.localFaction = f.key;
+    n.title = i === 0 ? "Head of " + f.name : f.name + " · Kin";
+  }
+  world.overseasSeeded = [...new Set([...(world.overseasSeeded || []), f.key])];
+}
+// Saves whose society was seeded before Phase 2 gain island realms on load
+// (World.ensureWorld). People each new realm exactly once, from the realm's own
+// deterministic household stream, without touching the residents already there.
+export function seedOverseasHouseholds(c) {
+  const world = c.world;
+  const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
+  if (!world?.npcHousesSeeded || !Array.isArray(npcs) || !npcs.length) return 0;
+  let added = 0;
+  for (const f of Object.values(world.atlas?.factions || {})) {
+    if (f.kind !== "Overseas realm" || world.overseasSeeded?.includes(f.key)) continue;
+    const present = npcs.filter(n => n?.localFaction === f.key);
+    const members = present.length ? [] : Lineage.npcHouse(world, f);
+    markOverseasHousehold(world, f, members);
+    for (const n of members) { npcs.push(n); added++; }
+  }
+  if (added) ensureNids(world);
+  return added;
 }
 // Seed the population at birth, then materialize it when the world is first
 // read or serialized. Births that never enter play avoid allocating a full realm.
@@ -4377,6 +4400,7 @@ export function cultivate(c, rng, years = 1, usePill = false) {
     let gain = cultivationSpeed(c) * pillMult * rng.uniform(0.85, 1.2);
     if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
     c.qi += gain;
+    recoverVeins(c);   // a year passes everywhere, then this year's draw on the local vein
     World.depleteVein(World.currentLoc(c), veinDrawOf(c));
     if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.55 + c.constitution * 0.5);
     if (c.sectKey) c.spiritStones += D.SECT_RANKS[c.sectRank][4];
@@ -7211,9 +7235,14 @@ function conquerTerritory(c, victor, defeated, rng) {
   }
 }
 
-export function tickGeography(c, rng) {
-  // Drawn-down veins refill each year; richer veins refill faster.
+// Drawn-down veins refill each year; richer veins refill faster. Shared by every
+// path that advances the calendar (life.ageUp via tickGeography, and cultivate).
+export function recoverVeins(c) {
   for (const l of c.world?.locations || []) if (l.veinDepletion > 0) World.recoverVein(l, 1.5 + World.veinGradeOf(l) * 0.5);
+}
+
+export function tickGeography(c, rng) {
+  recoverVeins(c);
   const home = c.abode && World.locById(c, c.abodeLocation ?? c.location);
   if (home && c.ownSect?.threat?.since === c.age - 1) ruptureVein(home);
   if (home && World.veinGradeOf(home) < 5) {
