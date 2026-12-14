@@ -6302,7 +6302,7 @@ function testNpcFullSystemsSimulation() {
   const minor = npc({ nid: 4, age: 15, realm: 5, clanKey: "house_bai", clanRank: 1, clanContrib: 1000, nobilityRank: 1, courtFavor: 200 });
   const dormant = npc({ nid: 5, methodKey: null, role: "mortal", isMortal: true, realm: 0 });
   c.world.npcs = [...parents, elder, minor, dormant];
-  c.world.npcPopulationCap = 6;
+  c.world.npcPopulationCap = 5;
   const entries = E.simulateSociety(c, guaranteed);
   const child = c.world.npcs.find(n => n.role === "heir");
   assert(child?.geno.imperialBlood && child.age === 0 && !child._awakened && child.clanKey === "house_bai"
@@ -6314,7 +6314,7 @@ function testNpcFullSystemsSimulation() {
   const ascending = npc({ nid: 6, methodKey: "mortal_breathing", realm: 6, sectKey: "cloudmist", sectRank: 2 });
   c.world.npcs[4] = ascending;
   E.simulateSociety(c, guaranteed);
-  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the cap");
+  assert(E.methodOf(ascending.methodKey).tier > 1 && c.world.npcs.length === 6, "cultivators upgrade methods and births respect the four-year interval");
   child.geno.rootKey = "heavenly";
   child.rootElements = ["Water"];
   child.age = 5;

@@ -184,6 +184,12 @@ function extendGuide(id, paragraphs) {
 {
   extendGuide("guide_body", D.BODY_MANUALS.map(m => "**" + m.name + "** · " + L("bodyrealm:" + m.realm, D.bodyRealmName(m.realm)) +
     " · " + num(m.cost) + " stones · " + pct(m.bonus) + " tempering speed."));
+  const family = D.NPC_FAMILY;
+  extendGuide("guide_genetics", [
+    `**NPC families.** When both spouses are at least ${D.socialAgeMin("trychild")}, their usual chance of a child is ${pct(family.birth, false)} each year. Both parents wait ${family.birthInterval} years between births. Population size never blocks a birth.`,
+    `**Seeking an heir.** A noble house without a living descendant other than its head has a ${pct(family.heirlessBirth, false)} annual chance per eligible couple. A house seeking an heir has first claim on a child born to two houses. The usual odds return as soon as a child joins the line. If the last heir dies or becomes head, the bonus returns.`,
+    `Titled nobles outside the imperial line who have no house get the same boost until they have a living child. Each year the realm has a ${pct(family.extraMatch, false)} chance of an extra introduction or wedding for one eligible adult seeking an heir.`,
+  ]);
   extendGuide("guide_treasury", ["Relief costs " + num(E.RELIEF_COST) + " stones. Raising the Imperial Banners costs " +
     [...new Set(D.SECTS.map(s => E.imperialBannerCost(s[0]).treasury))].sort((a,b) => a-b).map(num).join(" / ") + " stones by sect tier."]);
   const rows = D.ROOT_TYPES.slice().sort((a, b) => b[4] - a[4]).map(([key, display, mult]) => {

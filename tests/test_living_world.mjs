@@ -358,3 +358,115 @@ test("pre-martial saves keep proportional injuries, NPC gains and peerages acros
   assert.equal(saved.hp / saved.maxHp, 0.25);
   assert.equal(restored.power, 2 * E.npcPower(restored));
 });
+
+// A roll of 0.20 succeeds only for the extra match and the heirless birth rate.
+function societyYear(c, roll = 0.20) {
+  const r = rng();
+  r.random = () => roll;
+  return E.simulateSociety(c, r);
+}
+function nobleFamily(count = 2) {
+  const c = heir();
+  c.world.npcs = c.world.npcs.filter(n => n.clanKey === D.RIVAL_CLANS[0].key).slice(0, count);
+  assert.equal(c.world.npcs.length, count);
+  for (const n of c.world.npcs) Object.assign(n, { age: 30, bonds: [], clanRank: 1, clanContrib: 0 });
+  return c;
+}
+function pair(a, b) {
+  a.bonds = [{ kind: "spouse", nid: b.nid }];
+  b.bonds = [{ kind: "spouse", nid: a.nid }];
+}
+
+test("heirless houses encourage courtship, protect proposals and resume seeking after loss", () => {
+  const c = nobleFamily();
+  const [a, b] = c.world.npcs;
+  c.marriageProposal = { nid: a.nid };
+  societyYear(c);
+  assert.equal(a.bonds.length, 0);
+  delete c.marriageProposal;
+  b.age = 17;
+  societyYear(c);
+  assert.equal(a.bonds.length, 0);
+  b.age = 18;
+  societyYear(c);
+  assert.equal(a.bonds[0].kind, "lover");
+  societyYear(c);
+  assert.equal(a.bonds[0].kind, "spouse");
+  assert.ok(societyYear(c).some(e => e.kind === "birth" && e.text.includes("living heir")));
+  const child = c.world.npcs[2];
+  assert.ok(E.isHouseHeir(child));
+  for (let i = 0; i < 3; i++) societyYear(c, 0);
+  societyYear(c);
+  assert.equal(c.world.npcs.length, 3);
+  child.alive = false;
+  societyYear(c);
+  assert.equal(c.world.npcs.length, 4);
+  assert.notEqual(c.world.npcs[3].nid, child.nid);
+  assert.ok(getCodexEntry("guide_genetics").body.some(p => p.includes("36%")));
+});
+
+test("a birth ends the bonus immediately and a cross-house marriage can restore the other line", () => {
+  const c = nobleFamily(4);
+  const [a,b,d,e] = c.world.npcs;
+  pair(a,b);
+  pair(d,e);
+  societyYear(c);
+  assert.equal(c.world.npcs.length, 5);
+  e.clanKey = D.RIVAL_CLANS[1].key;
+  societyYear(c);
+  assert.equal(c.world.npcs[5].clanKey, e.clanKey);
+  Object.assign(c.world.npcs[4], { age: 40, clanRank: 4 });
+  assert.equal(E.isHouseHeir(c.world.npcs[4]), false);
+  for (let i = 0; i < 3; i++) societyYear(c);
+  assert.equal(c.world.npcs[6].clanKey, a.clanKey);
+});
+
+test("ordinary families keep normal odds and a titled peer seeks a living child", () => {
+  const c = nobleFamily();
+  const [a,b] = c.world.npcs;
+  delete a.clanKey;
+  delete b.clanKey;
+  pair(a,b);
+  societyYear(c);
+  assert.equal(c.world.npcs.length, 2);
+  b.nobilityRank = 1;
+  societyYear(c);
+  assert.equal(c.world.npcs.length, 3);
+  for (let i = 0; i < 4; i++) societyYear(c);
+  assert.equal(c.world.npcs.length, 3);
+  societyYear(c, 0.11);
+  assert.equal(c.world.npcs.length, 4);
+});
+
+test("an exhausted legacy population can grow past 96 additional births and reload", () => {
+  let c = nobleFamily();
+  pair(...c.world.npcs);
+  c.world.npcPopulationCap = c.world.npcs.length;
+  delete c.world.npcHousesSeeded;
+  c = reload(c);
+  assert.equal(c.world.npcPopulationCap, undefined);
+  assert.equal(c.world.npcHousesSeeded, true);
+  const initial = c.world.npcs.length;
+  // Tick society in isolation to keep only the founding couple of age.
+  for (let year = 0; year <= 400; year++) societyYear(c, 0.05);
+  assert.equal(c.world.npcs.length, initial + 101);
+  c = reload(c);
+  assert.equal(c.world.npcs.length, initial + 101);
+  assert.equal(new Set(c.world.npcs.map(n => n.nid)).size, c.world.npcs.length);
+});
+
+test("large-house matchmaking keeps pair order and excludes prior bonds and imperial overlaps", () => {
+  const pool = Array.from({ length: 7 }, (_, nid) => ({
+    nid, name: "Lin " + nid, age: 30, alive: true, clanKey: nid < 5 ? "house_a" : "house_b",
+    imperialBlood: nid < 2 || nid === 5,
+  }));
+  pool[2].bonds = [{ nid: 0, kind: "rival" }, { nid: 3, kind: "master" }];
+  pool[3].bonds = [{ nid: 2, kind: "disciple" }];
+  const check = (roll, pairs) => pairs.forEach((pair, i) => {
+    const rolls = [roll, (i + 0.5) / pairs.length];
+    const result = E.preferredHousePair(pool, { random: () => rolls.shift() });
+    assert.deepEqual(result.map(n => n.nid), pair);
+  });
+  check(0.50, [[0,3], [0,4], [1,2], [1,3], [1,4], [2,4], [3,4], [5,6]]);
+  check(0.15, [[0,1], [0,5], [1,5]]);
+});

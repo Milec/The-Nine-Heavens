@@ -3,7 +3,9 @@
 // player would — then fail loudly on any console or page error. Complements
 // tests/test_web.mjs (logic-only) by exercising the DOM layer end to end.
 //
-//   node tools/smoke.mjs [years]
+//   node tools/smoke.mjs [years] [--large-save]
+// The optional flag leaves too little localStorage for a world and verifies
+// the IndexedDB fallback by continuing the same life after a page reload.
 //
 // Exits 0 when the run is clean, 1 if any error surfaced.
 import { chromium } from 'playwright';
@@ -80,10 +82,20 @@ async function resolveOverlay() {
 
 try {
   await page.goto(`http://localhost:${port}/web/`, { waitUntil: 'networkidle' });
+  const largeSave = process.argv.includes('--large-save');
+  if (largeSave) await page.evaluate(() => localStorage.setItem('test-filler', 'x'.repeat(5000000)));
   await click(page.getByRole('button', { name: /Roll a Soul/ }));
   const enterWorld = page.getByRole('button', { name: /Enter the Mortal World/ });
   if (await enterWorld.count()) await click(enterWorld);
   await ageChip.waitFor();
+  if (largeSave) {
+    const name = await page.locator('#pf-name').textContent();
+    await page.waitForFunction(() => localStorage.getItem('nineheavens.save.v3') === 'indexeddb:v1');
+    await page.reload({ waitUntil: 'networkidle' });
+    await click(page.getByRole('button', { name: /Continue Your Saga/ }));
+    await ageChip.waitFor();
+    if (await page.locator('#pf-name').textContent() !== name) throw new Error('Large save did not restore the same character');
+  }
 
   for (let i = 0; i < YEARS; i++) {
     if (i % 4 === 2) {

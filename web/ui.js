@@ -157,12 +157,63 @@ const clampPct = (a, b) => b <= 0 ? 0 : Math.max(0, Math.min(100, (a / b) * 100)
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /* ----------------------------- persistence ------------------------------- */
-function save() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ c: state.c, s: state.rng.s, deeds: state.deeds })); } catch (e) {
-    if (e.name === "QuotaExceededError") toast(["Storage is full. Your latest progress could not be saved."]);
+// Keep ordinary saves synchronous. Once the growing world outgrows localStorage,
+// switch to IndexedDB, replacing the old save only after the first write commits.
+const LARGE_SAVE = "indexeddb:v1";
+let saveDb, largeWorld = false, saveGeneration = 0;
+async function storedWorld(action, data) {
+  saveDb ??= new Promise((resolve, reject) => {
+    const open = indexedDB.open("nineheavens", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("sagas");
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  }).catch(error => { saveDb = null; throw error; });
+  const db = await saveDb;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("sagas", action === "get" ? "readonly" : "readwrite");
+    const store = tx.objectStore("sagas");
+    const request = action === "put" ? store.put(data, STORAGE_KEY) : store[action](STORAGE_KEY);
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+async function save() {
+  const generation = saveGeneration;
+  try {
+    const data = JSON.stringify({ c: state.c, s: state.rng.s, deeds: state.deeds });
+    if (!largeWorld) {
+      try { localStorage.setItem(STORAGE_KEY, data); return; }
+      catch (error) {
+        if (error.name !== "QuotaExceededError") throw error;
+        largeWorld = true;
+      }
+    }
+    await storedWorld("put", data);
+    if (generation === saveGeneration) localStorage.setItem(STORAGE_KEY, LARGE_SAVE);
+  } catch {
+    if (generation === saveGeneration) toast(["Your latest progress could not be saved. Check browser storage."]);
   }
 }
-function loadSave() { try { const r = localStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
-function clearSave() { try { localStorage.removeItem(STORAGE_KEY); } catch (e) {} }
+async function loadSave() {
+  try {
+    let data = localStorage.getItem(STORAGE_KEY);
+    largeWorld = data === LARGE_SAVE;
+    if (largeWorld) {
+      data = await storedWorld("get");
+      if (!data) throw new Error("Missing world");
+    }
+    return data ? JSON.parse(data) : null;
+  } catch {
+    toast(["Your saved world could not be loaded. Check browser storage before starting a new life."]);
+    return null;
+  }
+}
+function clearSave() {
+  saveGeneration++;
+  try { localStorage.removeItem(STORAGE_KEY); } catch {}
+  if (largeWorld) storedWorld("delete").catch(() => toast(["Could not clear the previous world from browser storage."]));
+  largeWorld = false;
+}
 
 /* ------------------------------ log feed --------------------------------- */
 function classify(text) {
@@ -5695,7 +5746,8 @@ function beginLife(c) {
   closeOverlay(); $("log").innerHTML = ""; renderBirth(c); renderProfile();
 }
 
-function startScreen() {
+async function startScreen() {
+  const sv = await loadSave();
   state.deadHandled = false;
   let chosenSex = null;
   let chosenOrientation = "opposite";
@@ -5728,7 +5780,6 @@ function startScreen() {
     const custom = el("button", "mbtn full");
     custom.innerHTML = `<span class="mb-line">${icon("brush", { size: 18 })}Create Your Soul</span><small>choose root, physique, destinies, natal star &amp; more</small>`;
     custom.onclick = () => openCreator(input.value.trim(), chosenSex, chosenOrientation);
-    const sv = loadSave();
     if (sv && sv.c) {
       const cont = el("button", "mbtn full");
       cont.innerHTML = `<span class="mb-line">${icon("chevron", { size: 18 })}Continue Your Saga</span><small>${escapeHtml(sv.c.name)} · age ${sv.c.age}</small>`;
@@ -7663,9 +7714,16 @@ function openClanHall(tab = "Overview") {
         body.appendChild(row);
         const pills = el("div", "w3-pills");
         const members = E.houseMembers(c, h.key);
+        const heirs = members.filter(E.isHouseHeir);
+        row.querySelector(".lr-main").appendChild(el("div", "lr-sub", !members.length ? "No living members" :
+          heirs.length ? heirs.length + (heirs.length === 1 ? " living heir" : " living heirs") :
+          "Seeking an heir · " + Math.round(D.NPC_FAMILY.heirlessBirth * 100) + "% yearly birth chance per eligible couple"));
         if (members.length) {
           const view = el("button", "pill-btn", "Members (" + members.length + ")");
           view.onclick = () => openOverlay(h.name, panel => {
+            panel.appendChild(el("p", "note", heirs.length
+              ? "Living heirs include descendants born into this house, except the current head."
+              : "The elders are arranging introductions. Married couples have a higher chance of a child until the house has an heir."));
             for (const n of members) {
               const member = denizenRow(n);
               member.onclick = () => c.relationships.includes(n) ? openPerson(n, view.onclick) : openDenizen(n, view.onclick);

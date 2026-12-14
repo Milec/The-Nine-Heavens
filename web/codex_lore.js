@@ -356,7 +356,7 @@ export const CODEX_ARTICLES = [
     ],
     tips: [
       "Courting a high-realm or high-root Dao Companion pays dividends across generations — your children inherit both genomes.",
-      "World NPC couples also marry and bear children using the same genetic inheritance rules."
+      "World NPCs pass on their traits through the same inheritance rules. Check Noble Houses in your clan hall to see which families are seeking an heir."
     ],
     related: ["guide_kin_unions", "guide_roots", "guide_awakening", "guide_clans", "guide_family_tree", "guide_legacy", "guide_npc_world"]
   },

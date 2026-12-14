@@ -338,6 +338,7 @@ export function relationshipLabel(a) {
 export const KIN_UNION_KIN = /^(?:(?:Great[- ]?)*(?:Grand)?(?:Mother|Father|Parent|Son|Daughter|Child|Uncle|Aunt|Nephew|Niece)|(?:Half[- ])?(?:Brother|Sister|Sibling)|(?:Honoured )?Ancestor|Descendant|Cousin|Relative)$/i;
 export const CLOSE_KIN = /^(?:Mother|Father|Parent|Son|Daughter|Child|(?:Half[- ])?(?:Brother|Sister|Sibling))$/i;
 export const DYNASTIC_TRAIT = { name: "Dragon Vein Concord", protection: 0.80 };
+export const NPC_FAMILY = { birth: 0.12, heirlessBirth: 0.36, birthInterval: 4, extraMatch: 0.30 };
 export const HOUSE_MATCH_CHANCE = { imperial: 0.45, noble: 0.15 };
 export const KIN_UNION_BACKGROUNDS = ["noble", "royal", "imperial_heir"];
 export const KIN_UNION_DEFECT = { close: 0.25, distant: 0.1, compounding: 0.15 };   // first degree · extended · per affected parent

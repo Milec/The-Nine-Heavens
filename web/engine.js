@@ -1111,6 +1111,11 @@ export function migrateSave(c, rng = new RNG()) {
   ensureEquipment(c);
   ensureDaos(c);
   World.ensureWorld(c, rng);
+  // In older saves the population limit also marked an initialized society.
+  if (c.world.npcPopulationCap != null) {
+    c.world.npcHousesSeeded = true;
+    delete c.world.npcPopulationCap;
+  }
   ensureMarketDemand(c);
   ensureCosmos(c.world);
   const legacyCapital = c.world.capitalLocId == null;
@@ -3217,6 +3222,7 @@ function migrateImperialBirth(c, legacy) {
 }
 
 function seedNpcHouses(pop, world, rng, c) {
+  world.npcHousesSeeded = true;
   const locs = world.locations || [];
   ensureImperialDynasty(world, rng, c);
   const sovereign = c && normalizeSovereign(c, pop, world.throneVacant);
@@ -3564,19 +3570,70 @@ export function preferredHousePair(pool, rng) {
   if (!kind) return null;
   const members = pool.filter(n => (kind === "imperial" ? hasDragonConcord(n) : n.clanKey) && availableForMatch(n));
   if (members.length < 2) return null;
-  const pairs = [];
-  for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
-    const a = members[i], b = members[j];
-    if (a.nid !== b.nid && sharedHouse(a, b) === kind && !hasBond(a, b) && !hasBond(b, a)) pairs.push([a, b]);
+  // Draw uniformly in roster order without allocating every possible couple.
+  // Count later partners by house, then skip pairs with an existing bond.
+  const index = new Map(members.map((n, i) => [n.nid, i]));
+  const counts = [], sizes = new Map(), blocked = new Map();
+  const countLater = key => {
+    const size = sizes.get(key) || 0;
+    sizes.set(key, size + 1);
+    return size;
+  };
+  for (let i = members.length - 1; i >= 0; i--) {
+    const a = members[i];
+    counts[i] = countLater(kind === "imperial" ? surnameOf(a) : a.clanKey);
+    // Two dynasts with the same surname belong in the imperial draw only.
+    if (kind === "noble" && hasDragonConcord(a)) counts[i] -= countLater(a.clanKey + ":" + surnameOf(a));
+    for (const bond of a.bonds || []) {
+      const j = index.get(bond.nid);
+      if (j == null || j === i || sharedHouse(a, members[j]) !== kind) continue;
+      const first = Math.min(i, j);
+      if (!blocked.has(first)) blocked.set(first, new Set());
+      blocked.get(first).add(Math.max(i, j));
+    }
   }
-  return pairs.length ? rng.choice(pairs) : null;
+  for (const [i, set] of blocked) counts[i] -= set.size;
+  const total = counts.reduce((sum, n) => sum + n, 0);
+  if (!total) return null;
+  let pick = Math.floor(rng.random() * total);
+  for (let i = 0; i < members.length; i++) {
+    if (pick >= counts[i]) { pick -= counts[i]; continue; }
+    for (let j = i + 1; j < members.length; j++) {
+      if (blocked.get(i)?.has(j) || sharedHouse(members[i], members[j]) !== kind) continue;
+      if (pick-- === 0) return [members[i], members[j]];
+    }
+  }
+  return null;
+}
+
+// Count descendants by birth records, even if they later change roles.
+// A house head cannot be their own successor.
+export const isHouseHeir = n => !!(n.alive && n.clanKey && n.clanRank !== 4 && n.parentNids?.length);
+
+function successionNeeds(living) {
+  const housesWithHeirs = new Set();
+  const parents = new Set();
+  function register(child) {
+    if (isHouseHeir(child)) housesWithHeirs.add(child.clanKey);
+    for (const id of child.parentNids || []) parents.add(id);
+  }
+  living.forEach(register);
+  function needsHeir(n) {
+    if (n.clanKey) return !housesWithHeirs.has(n.clanKey);
+    // Unaffiliated peers pass on a personal claim. The throne has its own line.
+    return n.nobilityRank > 0 && n.nobilityRank < 7 && !hasDragonConcord(n) && !parents.has(n.nid);
+  }
+  return { needsHeir, register };
 }
 
 function tickWorldSociety(c, rng, record) {
   const world = c.world;
-  if (!world.npcPopulationCap && world.npcs.length >= 96 && !world.npcs.some(n => n?.role === "court" || n?.clanKey)) {
-    seedNpcHouses(world.npcs, world, rng, c);
-    ensureNids(world);
+  if (!world.npcHousesSeeded && world.npcs.length >= 96) {
+    if (!world.npcs.some(n => n?.role === "court" || n?.clanKey)) {
+      seedNpcHouses(world.npcs, world, rng, c);
+      ensureNids(world);
+    }
+    world.npcHousesSeeded = true;
   }
   const sovereign = normalizeSovereign(c, world.npcs, world.throneVacant);
   const living = world.npcs.filter(n => n?.alive);
@@ -3584,8 +3641,6 @@ function tickWorldSociety(c, rng, record) {
   const heads = new Set(living.filter(n => n.clanKey && n.clanRank === 4).map(n => n.clanKey));
   let throneOccupied = !!world.throneVacant || !!sovereign || c.nobility?.rank === 7;
   ensureImperialDynasty(world, rng, c);
-  // Leave room for births in established saves and bound the growth of fresh worlds.
-  world.npcPopulationCap ??= world.npcs.length + 96;
   for (const npc of living) {
     tickNpcMethods(c, npc, byNid, rng);
     if (npc.clanKey && tickNpcClanRank(npc, heads.has(npc.clanKey)) && npc.clanRank === 4) {
@@ -3598,33 +3653,47 @@ function tickWorldSociety(c, rng, record) {
         throneOccupied = true;
       }
     }
-    const birthAge = D.socialAgeMin("trychild");
-    if (world.npcs.length >= world.npcPopulationCap || npc.age < birthAge || !npc.geno) continue;
+  }
+  // Resolve promotions first so a newly seated head no longer counts as an heir.
+  const birthAge = D.socialAgeMin("trychild");
+  const succession = successionNeeds(living);
+  for (const npc of living) {
+    if (!(npc.age >= birthAge) || !npc.geno) continue;
     const spouse = anyBondKind(npc, "spouse").map(b => byNid.get(b.nid))
       .find(n => n?.geno && n.nid > npc.nid && n.age >= birthAge && hasBond(n, npc, "spouse"));
-    if (!spouse || world.year - Math.max(npc.lastBirthYear ?? -99, spouse.lastBirthYear ?? -99) < 4 || rng.random() >= 0.12) continue;
-    const ga = { ...npc.geno, imperialBlood: hasDragonConcord(npc) };
-    const gb = { ...spouse.geno, imperialBlood: hasDragonConcord(spouse) };
+    if (!spouse || world.year - Math.max(npc.lastBirthYear ?? -99, spouse.lastBirthYear ?? -99) < D.NPC_FAMILY.birthInterval) continue;
+    const seekingHouse = [npc, spouse].find(p => p.clanKey && succession.needsHeir(p));
+    const seeking = seekingHouse || [npc, spouse].find(succession.needsHeir);
+    if (rng.random() >= (seeking ? D.NPC_FAMILY.heirlessBirth : D.NPC_FAMILY.birth)) continue;
+    // In a cross-house marriage the line without an heir gets first claim.
+    const line = seekingHouse || (npc.clanKey ? npc : spouse.clanKey ? spouse : seeking || npc);
+    const other = line === npc ? spouse : npc;
+    const ga = { ...line.geno, imperialBlood: hasDragonConcord(line) };
+    const gb = { ...other.geno, imperialBlood: hasDragonConcord(other) };
     const geno = inheritGenome(ga, gb, rng);
     const kin = npcKinDegree(npc, spouse, byNid);
     if (kin) applyKinInheritance(ga, gb, geno, kin === "close", rng);
     const child = {
       nid: world._nid++, name: npcName(rng), role: "heir", sex: rng.random() < 0.5 ? "female" : "male",
-      alive: true, home: npc.home, age: 0, realm: 0, stage: 0, geno, _awakened: false,
-      methodKey: null, techniques: [], clanKey: npc.clanKey || spouse.clanKey, clanRank: 0, clanContrib: 0,
+      alive: true, home: line.home, age: 0, realm: 0, stage: 0, geno, _awakened: false,
+      methodKey: null, techniques: [], clanKey: line.clanKey, clanRank: 0, clanContrib: 0,
       nobilityRank: 0, imperialBlood: geno.imperialBlood,
       peerageClaim: Math.min(5, Math.max(npc.nobilityRank || 0, spouse.nobilityRank || 0)),
       courtFavor: Math.min(30, Math.max(npc.nobilityRank || 0, spouse.nobilityRank || 0) * 5),
       parentNids: [npc.nid, spouse.nid], inheritedMethods: [npc.methodKey, spouse.methodKey].filter(Boolean),
     };
     if (isDevilAligned(npc) || isDevilAligned(spouse)) child.devilLineage = true;   // born into a devil-path house
-    setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(npc.clanKey || !spouse.clanKey ? npc : spouse));
+    setNpcSurname(child, geno.imperialBlood ? world.imperialSurname : surnameOf(line));
     rollNpcBirthTraits(child, rng);
     ensureNpcProfile(child, rng);
     world.npcs.push(child);
     npc.lastBirthYear = spouse.lastBirthYear = world.year;
-    record("birth", `${npc.name} and ${spouse.name} welcomed ${child.name} into their family.`, "heart");
+    succession.register(child);
+    const house = D.RIVAL_CLAN_BY_KEY[seeking?.clanKey]?.name;
+    const news = seeking ? " " + (house || seeking.name) + " now has a living heir." : "";
+    record("birth", `${npc.name} and ${spouse.name} welcomed ${child.name} into their family.` + news, "heart");
   }
+  return succession.needsHeir;
 }
 
 // One year of the living world. Returns the fresh Chronicle entries.
@@ -3645,7 +3714,7 @@ function simulateSocietyUnguarded(c, rng) {
   };
   tickSectPolitics(c, rng, record);
   ensureNids(world);
-  tickWorldSociety(c, rng, record);
+  const needsHeir = tickWorldSociety(c, rng, record);
   if (!pop.length) return fresh;
   const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
   for (let index = 0; index < pop.length; index++) {
@@ -3670,6 +3739,41 @@ function simulateSocietyUnguarded(c, rng) {
     if (!n.bonds?.length) continue;
     if (n.bonds.some(b => !byNid.has(b.nid))) n.bonds = n.bonds.filter(b => byNid.has(b.nid));
     for (const b of n.bonds) indexBond(n, b.nid);
+  }
+  const eligible = n => n.age >= D.PARENTHOOD_AGE && n.nid !== c.marriageProposal?.nid &&
+    !isCompanion(n) && !anyBondKind(n, "spouse").length;
+  function advanceMatch(a, b) {
+    if (!eligible(a) || !eligible(b)) return false;
+    const year = c.age;
+    if (hasBond(a, b, "lover")) {
+      dropBond(a, b, "lover"); dropBond(b, a, "lover");
+      bond(a, b, "spouse", year); bond(b, a, "spouse", year);
+      const house = sharedHouse(a, b);
+      const blessing = house === "imperial" ? " The imperial family celebrates the union." :
+        house === "noble" ? " Their house elders give their blessing." : "";
+      record("love", a.name + " and " + b.name + " are wed." + blessing, "heart");
+    } else {
+      if (!availableForMatch(a) || !availableForMatch(b) || hasBond(a, b)) return false;
+      bond(a, b, "lover", year); bond(b, a, "lover", year);
+      record("love", `${a.name} and ${b.name} have become dao-companions, hearts turned to one another.`, "heart");
+    }
+    return true;
+  }
+
+  // Up to one extra introduction or wedding each year. Protect pending player
+  // proposals and advance an existing courtship before looking for new suitors.
+  const seeking = pool.filter(n => needsHeir(n) && eligible(n));
+  if (seeking.length && rng.random() < D.NPC_FAMILY.extraMatch) {
+    const a = rng.choice(seeking);
+    const lover = anyBondKind(a, "lover").map(b => byNid.get(b.nid)).find(n => n && eligible(n));
+    if (lover) advanceMatch(a, lover);
+    else if (availableForMatch(a)) {
+      const matches = pool.filter(n => n !== a && eligible(n) && availableForMatch(n) && !hasBond(a, n) && !hasBond(n, a));
+      const local = matches.filter(n => n.home === a.home);
+      const family = matches.filter(n => sharedHouse(a, n));
+      const preferred = family.length && rng.random() < D.HOUSE_MATCH_CHANCE.noble ? family : local.length ? local : matches;
+      if (preferred.length) advanceMatch(a, rng.choice(preferred));
+    }
   }
   if (pool.length < 8) return fresh;
   const placeName = id => { const l = world.locations && world.locations[id]; return l ? l.name : "the wilds"; };
@@ -3870,23 +3974,7 @@ function simulateSocietyUnguarded(c, rng) {
         .find(n => n?.alive && !anyBondKind(n, "spouse").length);
       const pair = partner ? [lover, partner] : preferredHousePair(pool, rng) || two(pickAt()?.roster);
       if (!pair) return false;
-      const [a, b] = pair;
-      if (!(a.age >= D.PARENTHOOD_AGE && b.age >= D.PARENTHOOD_AGE) || isCompanion(a) || isCompanion(b) ||
-          anyBondKind(a, "spouse").length || anyBondKind(b, "spouse").length) return false;
-      const year = c.age;
-      if (hasBond(a, b, "lover")) {
-        dropBond(a, b, "lover"); dropBond(b, a, "lover");
-        bond(a, b, "spouse", year); bond(b, a, "spouse", year);
-        const house = sharedHouse(a, b);
-        const blessing = house === "imperial" ? " The imperial family celebrates the union." :
-          house === "noble" ? " Their house elders give their blessing." : "";
-        record("love", a.name + " and " + b.name + " are wed." + blessing, "heart");
-      } else {
-        if (!availableForMatch(a) || !availableForMatch(b) || hasBond(a, b)) return false;
-        bond(a, b, "lover", year); bond(b, a, "lover", year);
-        record("love", `${a.name} and ${b.name} have become dao-companions, hearts turned to one another.`, "heart");
-      }
-      return true;
+      return advanceMatch(...pair);
     } },
     // A master takes a promising disciple under their wing.
     { w: 10, go: () => {
