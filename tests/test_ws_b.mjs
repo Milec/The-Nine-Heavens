@@ -38,9 +38,9 @@ function testMethodAlignment() {
   // The devil-path flag follows the sect's alignment.
   assert(D.methodIsDevilPath("blood_sea") && D.methodIsDevilPath("shadow_devour"), "Blood Demon Cult canons are devil-path");
   assert(!D.methodIsDevilPath("azure_wood") && !D.methodIsDevilPath(D.IMPERIAL_METHOD_KEY), "orthodox and imperial canons are not");
-  // The reported case: a Dark-rooted imperial heir (seed 2572) used to be taught the Blood Sea Devouring Art.
-  const heir = L.bornCharacter(new E.RNG(2572), "Heir", "male", { backgroundKey: "imperial_heir" });
-  assert(heir.root.elements?.includes("Dark"), "seed 2572 is a Dark-rooted imperial heir");
+  // The reported case: a Dark-rooted imperial heir used to be taught the Blood Sea Devouring Art.
+  const heir = L.bornCharacter(new E.RNG(6), "Heir", "male", { backgroundKey: "imperial_heir", rootKey: "variant" });
+  assert(heir.root.elements?.includes("Dark"), "fixture is a Dark-rooted imperial heir");
   assert(E.methodEffectiveMult(heir, "blood_sea") > E.methodEffectiveMult(heir, E.backgroundStarterMethod(heir)), "blood_sea would have been the fastest raw pick");
   assert(!D.methodIsDevilPath(E.backgroundStarterMethod(heir)), "the dynasty never teaches its heir a devil-path canon");
   assert(!heir.cultivationMethods.some(D.methodIsDevilPath), "the heir knows no devil-path art");

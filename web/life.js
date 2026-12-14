@@ -132,7 +132,7 @@ function makeNemesis(c, rng, grudge) {
 }
 
 export function bornCharacter(rng, name, sex, opts) {
-  const c = augment(E.generateCharacter(rng, name, opts || {}), rng, sex);
+  const c = augment(E.generateCharacter(rng, name, { ...opts, newLife:true }), rng, sex);
   World.seedWorldLegacy(c, rng);
   // Birth previews keep the realm population lazy until the court is read or saved.
   Object.defineProperty(c.world, "empire", {
@@ -279,21 +279,8 @@ function mkNpc(role, name, affinity) {
 }
 
 function generateFamily(c, rng) {
-  const surname = c.name.split(" ")[0];
-  const prof = D.PARENT_PROFILE[c.backgroundKey] || ["a commoner", "a commoner", 0];
-  const newKin = (kin, occ, realm, aff) => {
-    const n = mkNpc("family", E.freshKinName(c, rng, surname), aff);
-    n.kin = kin; n.occupation = occ;
-    if (kin === "Father" || kin === "Brother") n.sex = "male";
-    if (kin === "Mother" || kin === "Sister") n.sex = "female";
-    if (c.backgroundKey === "imperial_heir" && ["Father", "Mother"].includes(kin)) {
-      n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
-      if (kin === "Mother") n.maidenSurname = rng.choice(D.SURNAMES.filter(name => name !== surname));
-    }
-    E.ensureNpcProfile(n, rng, { realm });
-    E.applyImperialBirthKin(c, n);
-    return n;
-  };
+  // Biological relatives were generated before the player. Only
+  // non-biological guardians and companions are added here.
   if (c.backgroundKey === "beggar") {
     // An orphan of the gutter — no known parents, but a fellow stray.
     c.relationships.push(Object.assign(E.ensureNpcProfile(mkNpc("friend", `${E.givenName(rng)}`, 30), rng, { realm: 0 }), { kin: "Fellow Orphan" }));
@@ -301,31 +288,8 @@ function generateFamily(c, rng) {
     const abbot = E.ensureNpcProfile(mkNpc("friend", E.freshNpcName(c, rng), 65), rng, { realm: 1 });
     c.relationships.push(Object.assign(abbot, { kin: "Abbot-Guardian", occupation: "a mountain temple monk" }));
   } else if (c.backgroundKey === "corsair") {
-    const father = rng.random() < 0.5;
-    c.relationships.push(newKin(father ? "Father" : "Mother", prof[father ? 0 : 1], prof[2], 70));
     const deckmate = E.ensureNpcProfile(mkNpc("friend", E.freshNpcName(c, rng), 35), rng, { realm: 0 });
     c.relationships.push(Object.assign(deckmate, { kin: "Deckmate" }));
-  } else if (c.backgroundKey === "slave") {
-    c.relationships.push(newKin("Mother", prof[1], 0, rng.randint(65, 85)));
-  } else {
-    c.relationships.push(newKin("Father", prof[0], prof[2], rng.randint(55, 80)));
-    c.relationships.push(newKin("Mother", prof[1], Math.max(0, prof[2] - 1), rng.randint(60, 85)));
-  }
-  if (c.backgroundKey !== "temple" && c.backgroundKey !== "beggar" && rng.random() < 0.45) {
-    const sib = newKin(rng.random() < 0.5 ? "Brother" : "Sister", null, 0, rng.randint(40, 70));
-    c.relationships.push(sib);
-  }
-  if (c.backgroundKey === "imperial_heir") {
-    for (const parent of c.relationships.filter(n => ["Father", "Mother"].includes(n.kin))) {
-      parent.geno.rootKey = rng.choice(["heavenly", "variant", "thunderroot", "iceroot", "voidroot"]);
-      parent.physiqueKey = parent.geno.physiqueKey = rng.choice(["titan", "dragon", "yang", "phoenix"]);
-      parent.geno.potential = E.genomeQuality({ ...parent.geno, potential: undefined });
-      delete parent.rootElements;
-      delete parent.element;
-      parent.element = E.npcRootElements(parent, rng)[0] || null;
-      parent.age = rng.randint(220, 480);
-      E.trainFoundingLeader(parent, true);
-    }
   }
   E.syncFamilyTree(c);
 }
@@ -353,7 +317,16 @@ function meetPerson(c, rng, role, opts = {}) {
   if (opts.kin) n.kin = opts.kin;
   if (opts.born != null) n.born = opts.born;
   if (opts.parent) n.parent = opts.parent;
-  if (child) n.coParentFamilyId = c.relationships.find(person => person.married && person.alive && person.name === opts.parent)?.familyId;
+  if (child && opts.coParent) {
+    const other = opts.coParent;
+    if (!other.familyId) E.syncFamilyTree(c, other);
+    other.geno ??= E.rollGenome(rng);
+    n.parent = other.name;
+    n.coParentFamilyId = other.familyId;
+    n.inheritanceSeed = rng.s >>> 0;
+    n.geno = E.inheritGenome(E.playerGenome(c), other.geno, rng);
+    if (isKinUnionKin(other)) kinUnionGenome(c, other, n.geno, rng);
+  }
   // Romantic partners always honour the character's chosen romance preference.
   if (role === "companion") n.sex = opts.sex || E.preferredPartnerSex(c, rng);
   else if (role === "friend" || role === "rival") n.sex = opts.sex || rng.choice(["female", "male"]);
@@ -375,6 +348,7 @@ function meetPerson(c, rng, role, opts = {}) {
   // place you met them. Lets the world feel peopled by locals.
   n.home = opts.home != null ? opts.home : (c.location || 0);
   c.relationships.push(n);
+  if (child) recordChild(c, n);
   return n;
 }
 
@@ -468,6 +442,7 @@ function canReceiveProposal(c) {
     && livingLovers(c).length < D.HAREM_CAP;
 }
 function eligibleMatch(c, n) {
+  if (n?.clanKey && n.clanKey === c.clan?.houseKey) return false;
   const ties = c.clan?.rivalClans?.[n?.clanKey];
   if (!ties || ties.status === "feud" || ties.status === "marriage_pact" || ties.rel < 0 ||
       !n.alive || !(n.age >= 18) || n.demonic || n.married || n.courtOffice || n.familyId ||
@@ -569,6 +544,7 @@ export function succeedAsHeir(old, child, rng) {
     : old.nobility?.imperialBlood || geno.imperialBlood ? "royal"
     : old.nobility?.rank > 0 ? "noble" : old.ownSect ? "sect" : old.backgroundKey;
   const c = E.generateCharacter(rng, child.name, opts);
+  c.birthGenome = structuredClone(geno);
   augment(c, rng, child.sex, true);
   c.age = Math.max(16, childAge(old, child));
   inheritRealm(c, old, child);
@@ -628,8 +604,9 @@ export function succeedAsHeir(old, child, rng) {
     const seat = World.locById(c, oc.seatLoc) || World.currentLoc(c);
     const tablets = (oc.ancestralTablets || []).slice(-7);
     tablets.push({ name: old.name, title: old.titles?.[0] || E.realmLabel(old), realm: old.realm || 0, generation: old.generation || 1 });
+    if (old.origin) c.origin = { ...structuredClone(old.origin), generation:old.origin.generation+1 };
     c.clan = {
-      name: oc.name,
+      name: oc.name, houseKey:oc.houseKey, territory:oc.territory?.slice(),
       seatLoc: seat?.id ?? c.location,
       standing: Math.round((oc.standing || 0) * 0.85),
       wealth: Math.round((oc.wealth || 0) * 0.70),
@@ -730,7 +707,12 @@ export function succeedAsHeir(old, child, rng) {
     if (kin.beforeCourt) kin.beforeCourt.role = "family";
     else kin.role = "family";
     const node = c.familyTree.nodes.find(entry => entry.id === n.familyId);
-    if (parentIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Mother" : "Father";
+    if (kin.familySpouseId === heirNode.id) {
+      delete kin.familySpouseId;
+      setBondRole(kin, "companion");
+      kin.married = true;
+      kin.kin = D.spouseLabel(kin);
+    } else if (parentIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Mother" : "Father";
     else if (heirNode.childIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Daughter" : "Son";
     else if ([node.fatherId, node.motherId].includes(old.familyId)) kin.kin = kin.sex === "female" ? "Sister" : "Brother";
     else if ([node.fatherId, node.motherId].some(id => heirNode.childIds.includes(id))) kin.kin = kin.sex === "female" ? "Granddaughter" : "Grandson";
@@ -787,12 +769,7 @@ export function tryForChild(c, npc, rng) {
   if (c.age < D.ageMin("child")) return ["You are not yet of an age to raise children."];
   if (rng.random() < 0.55 + c.luck / 400) {
     const son = rng.random() < 0.5;
-    const child = meetPerson(c, rng, "family", { kin: son ? "Son" : "Daughter", affinity: 70, born: c.age, parent: npc.name });
-    if (!npc.geno) npc.geno = E.rollGenome(rng);
-    child.coParentFamilyId = npc.familyId;
-    child.geno = E.inheritGenome(E.playerGenome(c), npc.geno, rng);   // inherits from both parents
-    if (isKinUnionKin(npc)) kinUnionGenome(c, npc, child.geno, rng);
-    recordChild(c, child);
+    const child = meetPerson(c, rng, "family", { kin: son ? "Son" : "Daughter", affinity: 70, born: c.age, coParent: npc });
     npc.affinity = clampN(npc.affinity + 6, -100, 100);
     c.happiness = clampN(c.happiness + 12, 0, 100);
     const birth = `You and ${npc.name} welcome a ${son ? "son" : "daughter"} — ${child.name}.`;
@@ -809,15 +786,25 @@ function recordChild(c, child) {
 }
 
 function recordGrandchild(c, rng) {
-  const parent = childrenOf(c).find(n => childAge(c, n) >= 18);
+  const parent = childrenOf(c).find(n => n.alive && childAge(c, n) >= 18);
   if (!parent) return;
   E.syncFamilyTree(c);
+  let co = c.relationships.find(n=>n.alive && n.familySpouseId===parent.familyId);
+  if (!co) {
+    co = mkNpc("family", E.freshNpcName(c,rng), 45);
+    Object.assign(co,{sex:parent.sex === "female" ? "male" : "female",familySpouseId:parent.familyId,
+      kin:parent.sex === "female" ? "Son-in-law" : "Daughter-in-law", home:parent.home ?? c.location});
+    E.ensureNpcProfile(co,rng,{realm:0,age:Math.max(18,childAge(c,parent)+rng.randint(-3,3))});
+    c.relationships.push(co);
+    E.syncFamilyTree(c);
+  }
+  parent.geno ??= E.rollGenome(rng);
   const sex = rng.random() < 0.5 ? "female" : "male";
   const n = mkNpc("family", E.freshKinName(c, rng, parent.name.split(" ")[0]), 65);
   Object.assign(n, {
     kin: sex === "female" ? "Granddaughter" : "Grandson", sex, born: c.age,
-    familyParentId: parent.familyId, parent: parent.name,
-    geno: E.inheritGenome(parent.geno || E.rollGenome(rng), E.rollGenome(rng), rng),
+    familyParentId: parent.familyId, coParentFamilyId:co.familyId, parent: parent.name,
+    inheritanceSeed: rng.s >>> 0, geno: E.inheritGenome(parent.geno, co.geno, rng),
   });
   c.relationships.push(n);
   recordChild(c, n);
@@ -1115,6 +1102,11 @@ export function ageUp(c, rng) {
   for (const npc of c.relationships) {
     if (!npc.alive || npc.role === "nemesis") continue;        // the nemesis grows separately
     const isKid = (npc.born != null && npc.role === "family") || ["Son", "Daughter", "Grandson", "Granddaughter"].includes(E.familyRelation(npc));
+    if (!isKid && npc._awakened===false && ["Brother","Sister"].includes(E.familyRelation(npc))) {
+      npc.age=(npc.age||0)+1;
+      if (npc.age>=D.AWAKENING_AGE) E.awakenWorldNpc(c, npc, rng);
+      continue;
+    }
     if (isKid && !npc._awakened) {
       if (childAge(c, npc) >= D.AWAKENING_AGE) {
         const lines = awakenChild(c, npc, rng);
@@ -1204,18 +1196,7 @@ export function ageUp(c, rng) {
   // Random life events.
   for (const ev of rollYearEvents(c, rng, A)) {
     if (ev.id === "grandchild") recordGrandchild(c, rng);
-    if (ev.id === "have_child") {
-      const choices = ev.choices.map(choice => ({
-        ...choice,
-        fn: () => {
-          const count = c.relationships.length;
-          const result = choice.fn();
-          for (const child of c.relationships.slice(count)) recordChild(c, child);
-          return result;
-        },
-      }));
-      events.push({ ...ev, choices });
-    } else events.push(ev);
+    events.push(ev);
   }
 
   // The world may settle a new moniker on you as your fame and deeds grow.

@@ -369,7 +369,9 @@ function nobleFamily(count = 2) {
   const c = heir();
   c.world.npcs = c.world.npcs.filter(n => n.clanKey === D.RIVAL_CLANS[0].key).slice(0, count);
   assert.equal(c.world.npcs.length, count);
-  for (const n of c.world.npcs) Object.assign(n, { age: 30, bonds: [], clanRank: 1, clanContrib: 0 });
+  // The generated house now contains children and titled parents. These
+  // fixtures exercise four independent adults with no existing heirs.
+  for (const n of c.world.npcs) Object.assign(n, { age: 30, bonds: [], clanRank: 1, clanContrib: 0, parentNids: [], nobilityRank: 0 });
   return c;
 }
 function pair(a, b) {
@@ -447,6 +449,8 @@ test("an exhausted legacy population can grow past 96 additional births and relo
   assert.equal(c.world.npcPopulationCap, undefined);
   assert.equal(c.world.npcHousesSeeded, true);
   const initial = c.world.npcs.length;
+  // Reload also restores the imperial family and its existing marriages.
+  for (const n of c.world.npcs.slice(2)) n.age=0;
   // Tick society in isolation to keep only the founding couple of age.
   for (let year = 0; year <= 400; year++) societyYear(c, 0.05);
   assert.equal(c.world.npcs.length, initial + 101);

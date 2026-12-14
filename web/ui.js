@@ -7,6 +7,7 @@ import * as GC from "./gridcombat.js";
 import * as MG from "./minigames.js";
 import * as meta from "./meta.js";
 import * as W from "./world.js";
+import { birthHouses, estate, houseRevenue } from "./lineage.js";
 import { drawAtlas, locationOrigin } from "./atlas-ui.js";
 import * as Ev from "./events.js";
 import {
@@ -1627,6 +1628,7 @@ function openPeople(filter = "All") {
           ["Standing", `${tier[1]} (${tier[2]}) · ${clan.standing}`],
           ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`, "region"],
           ["Treasury & Power", `${clan.wealth} 💎 treasury · Martial ${E.clanMartialPower(c)}`],
+          ...(c.clan?.territory?.length ? [["Estate income", "+" + houseRevenue(c) + " 💎 to treasury per year"]] : []),
           ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
         ]));
         const cg = leafGrid(w);
@@ -1741,7 +1743,7 @@ function familyTreeButton(body, backFn) {
   body.appendChild(button);
 }
 
-function openFamilyTree(backFn) {
+function openFamilyTree(backFn, page = 0) {
   const c = state.c;
   const tree = E.syncFamilyTree(c);
   const relatives = new Map(c.relationships.map(n => [n.familyId, n]));
@@ -1750,17 +1752,40 @@ function openFamilyTree(backFn) {
     if (!generations.has(node.generation)) generations.set(node.generation, []);
     generations.get(node.generation).push(node);
   }
-  const refresh = () => openFamilyTree(backFn);
+  const refresh = () => openFamilyTree(backFn,page);
   openOverlay("Family Tree · 家族世系图", body => {
     body.insertAdjacentHTML("beforeend", eventSplashHtml("ev_family_tree", tree.dynastyName, "ev-splash"));
     body.appendChild(el("h2", "pedigree-banner", escapeHtml(tree.dynastyName)));
+    const houseKey=c.clan?.houseKey;
+    if (c.world.atlas?.factions[houseKey]) {
+      const link=el("button","atlas-btn","House history ›");
+      link.onclick=()=>openAtlasHistory(houseKey,refresh);
+      body.appendChild(link);
+    }
+    // Keep the canvas bounded even for ten millennia of ancestors.
+    const bands = [...generations].sort((a,b)=>b[0]-a[0]);
+    const pages = Math.ceil(bands.length/6);
+    if (pages>1) {
+      const nav=el("div","atlas-tools");
+      const jump=(label,to)=>{
+        const button=el("button","atlas-btn",label);
+        button.disabled=to===page;
+        button.onclick=()=>openFamilyTree(backFn,to);
+        nav.appendChild(button);
+      };
+      jump("Founder",pages-1);
+      jump("Older",Math.min(pages-1,page+1));
+      jump("Newer",Math.max(0,page-1));
+      jump("Today",0);
+      body.appendChild(nav);
+    }
     const chart = el("div", "pedigree");
     const connectors = el("canvas", "pedigree-lines");
     connectors.setAttribute("aria-hidden", "true");
     chart.appendChild(connectors);
     const cards = new Map();
     const labels = { "-1": "Parents", 0: "Your generation", 1: "Children", 2: "Grandchildren" };
-    for (const [generation, members] of [...generations].sort((a, b) => a[0] - b[0])) {
+    for (const [generation, members] of bands.slice(page*6,page*6+6).reverse()) {
       const group = el("section", "pedigree-generation");
       const label = labels[generation] || (generation < 0 ? `Ancestors · ${-generation} generations back` : `Descendants · Generation +${generation}`);
       group.appendChild(el("h3", "", label));
@@ -1769,6 +1794,7 @@ function openFamilyTree(backFn) {
       for (const node of members) {
         const realm = D.REALMS[node.realm]?.[0];
         const badges = [E.lifeStatus(node), realm,
+          node.birthYear != null ? "Born "+node.birthYear : null,
           node.bodyRealm ? D.bodyRealmName(node.bodyRealm) : null,
           node.nobilityRank ? D.NOBILITY_RANKS[node.nobilityRank]?.name : null,
           node.imperialBlood ? "Imperial Blood · " + D.DYNASTIC_TRAIT.name : null].filter(Boolean);
@@ -1796,6 +1822,7 @@ function openFamilyTree(backFn) {
       ctx.strokeStyle = "rgba(202, 162, 87, .55)";
       ctx.lineWidth = 1.5;
       for (const node of tree.nodes) {
+        if (!cards.has(node.id)) continue;
         const child = cards.get(node.id).getBoundingClientRect();
         for (const parentId of [node.fatherId, node.motherId]) {
           if (!cards.has(parentId)) continue;
@@ -3670,6 +3697,17 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
         visit.textContent = "View seat · " + seat.name + "  ›";
         visit.onclick = () => openLocationCard(f.seat,()=>openAtlasHistory(key,back));
         results.append(visit);
+        if (f.lineage?.length) {
+          collapsibleSection(results, "Ancestral line", "history.lineage", inner => {
+            const rows = [];
+            for (let i = 0; i < f.lineage.length; i += 2) {
+              const ancestor = f.lineage[i], partner = f.lineage[i+1];
+              const title = ancestor.crowned ? " · Crowned " + ancestor.crowned : "";
+              rows.push(["Born " + ancestor.birthYear, ancestor.name + title + " & " + partner.name]);
+            }
+            inner.append(infoRows(rows));
+          }, { count: f.lineage.length / 2, startCollapsed: true });
+        }
       }
       const events = a.events.filter(e=>!key || e.key===key || e.other===key).reverse();
       for (const event of events) {
@@ -5989,6 +6027,7 @@ function creatorOpts() {
   if (cr.physiqueKey) o.physiqueKey = cr.physiqueKey;
   if (cr.appearanceKey) o.appearanceKey = cr.appearanceKey;
   if (cr.backgroundKey) o.backgroundKey = cr.backgroundKey;
+  if (cr.houseKey) o.houseKey = cr.houseKey;
   if (cr.weaponStyle) o.weaponStyle = cr.weaponStyle;
   if (cr.omenIndex !== "") o.omenIndex = Number(cr.omenIndex);
   if (cr.constellationKey) o.constellationKey = cr.constellationKey;
@@ -6005,6 +6044,7 @@ function newFateSeed() { return (Math.random() * 0x100000000) >>> 0; }
 function rebuildPreview(reroll = false) {
   const cr = state.creator;
   if (reroll || !Number.isFinite(cr.fateSeed)) cr.fateSeed = newFateSeed();
+  cr.previewName = cr.name;
   cr.preview = L.bornCharacter(new E.RNG(cr.fateSeed), cr.name || null, cr.sex || null, creatorOpts());
 }
 function crSelect(label, options, current, onChange) {
@@ -6042,11 +6082,26 @@ function renderCreator() {
     body.appendChild(orientationPills(E.normalizeOrientation(cr.orientation), key => { cr.orientation = key; if (cr.preview) cr.preview.orientation = key; renderCreator(); }));
 
     const rand = { v: "", t: "🎲 Random" };
-    const change = (key) => (v) => { cr[key] = v; rebuildPreview(); renderCreator(); };
+    const change = (key) => (v) => {
+      cr[key] = v;
+      if (key === "backgroundKey") cr.houseKey = "";
+      rebuildPreview(); renderCreator();
+    };
     body.appendChild(crSelect("Spiritual Root 灵根", [rand, ...D.ROOT_TYPES.map(r => ({ v: r[0], t: r[1] }))], cr.rootKey, change("rootKey")));
     body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => { const pr = D.physiqueProfile(p[0]); return { v: p[0], t: `${p[1]} · ${pr.rarity}${pr.focus !== "None" ? ` · ${pr.focus}` : ""}` }; })], cr.physiqueKey, change("physiqueKey")));
     body.appendChild(crSelect("Appearance 容貌", [rand, ...D.APPEARANCES.map(a => ({ v: a[0], t: a[1] }))], cr.appearanceKey, change("appearanceKey")));
     body.appendChild(crSelect("Birth Standing 出身", [rand, ...D.BACKGROUNDS.map(b => ({ v: b[0], t: b[1] }))], cr.backgroundKey, change("backgroundKey")));
+    const birthWorld = cr.preview.world;
+    const houses = birthHouses(birthWorld,cr.backgroundKey);
+    if (houses.length > 1) {
+      const options = houses.map(f => {
+        const status = estate(birthWorld,f);
+        return { v:f.key, t:f.name+" · "+(f.surname ? f.kind+" · " : "")+status.condition };
+      });
+      const first = cr.backgroundKey === "martial" ? {v:"",t:"Local martial clan"} : rand;
+      body.appendChild(crSelect("Birth family 家族", [first,...options], cr.houseKey || "", change("houseKey")));
+      body.appendChild(el("p","note","Your family supplies the surname. Leave a trait random to inherit it from your parents."));
+    }
     if (cr.preview?.backgroundKey === "imperial_heir")
       body.appendChild(crSelect("Imperial martial inheritance", [{ v: "sword", t: "Azure Flying Sword · Azure Cloud Palm" }, { v: "fist", t: "Jade Thread Gauntlets · Vajra Fist" }], cr.weaponStyle || "sword", change("weaponStyle")));
     body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: `${D.omenImprintAt(i).name} — ${o[0].length > 34 ? o[0].slice(0, 32) + "…" : o[0]}` }))], cr.omenIndex, change("omenIndex")));
@@ -6055,7 +6110,14 @@ function renderCreator() {
     body.appendChild(crSelect("World Era 降世纪元", [rand, ...D.ERAS.map(e => ({ v: e[0], t: `${e[1]} (${e[2]})` }))], cr.eraKey || "", change("eraKey")));
 
     body.appendChild(el("div", "section-h", "Preview"));
-    body.appendChild(creatorPreviewCard(cr.preview));
+    let preview = creatorPreviewCard(cr.preview);
+    body.appendChild(preview);
+    nameIn.addEventListener("change", () => {
+      rebuildPreview();
+      const next = creatorPreviewCard(cr.preview);
+      preview.replaceWith(next);
+      preview = next;
+    });
 
     const reroll = el("button", "mbtn full");
     reroll.innerHTML = "🎲 Reroll the Random Parts<small>re-rolls attributes, destinies &amp; anything left to fate</small>";
@@ -6064,7 +6126,10 @@ function renderCreator() {
 
     const begin = el("button", "mbtn full primary");
     begin.innerHTML = "Begin This Life<small>born as previewed above</small>";
-    begin.onclick = () => beginLife(cr.preview);
+    begin.onclick = () => {
+      if (cr.name !== cr.previewName) rebuildPreview();
+      beginLife(cr.preview);
+    };
     body.appendChild(begin);
 
     sheetBack(startScreen);
@@ -6134,6 +6199,24 @@ function creatorPreviewCard(c, opts = {}) {
       ${portraitTraitsHtml(adultDesc)}
     </div>`;
   wrap.appendChild(visage);
+  if (c.origin) {
+    const o=c.origin, a=c.world.atlas;
+    const ties=Object.entries(c.clan.rivalClans).filter(([,r])=>r.status!=="neutral")
+      .map(([key,r])=>a.factions[key].name+" · "+r.status);
+    wrap.appendChild(el("div","cr-subh","Birth family 家族"));
+    wrap.appendChild(infoRows([
+      ["House",o.name+" · "+o.condition],
+      ["Founder",o.founder+" · Year "+o.founded],
+      ["Birthplace",c.birthplace],
+      ...(o.fell ? [["Exiled in", "Year "+o.fell+" · "+c.world.locations[o.seat].name]] : []),
+      ...(o.patron ? [["Patron",a.factions[o.patron].name]] : []),
+      ...(o.charter ? [["Unification",o.charter]] : []),
+      ...c.relationships.filter(n=>["Father","Mother"].includes(n.kin)).map(n=>[n.kin,n.name+" · "+D.REALMS[n.realm][0]]),
+      ["Domain",o.lands.length+(o.lands.length===1 ? " hex" : " hexes")+" · Hall tier "+c.clan.hallTier],
+      ["Standing",c.clan.standing+" · "+c.clan.wealth+" treasury stones"],
+      ...(ties.length ? [["House ties",ties.join(", ")]] : []),
+    ]));
+  }
   const tg = (field, attr) => { const t = D.attrTier(attr, c[field], c.age); return `${c[field]} · ${t.name} (tier ${t.idx + 1}/${t.of})`; };
   const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
   const imp = D.omenImprintAt(c.omenIndex ?? 6);
@@ -7698,7 +7781,7 @@ function openClanHall(tab = "Overview") {
         const canNurture = !nurtureLock && k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
         const row = el("div", "listrow");
         row.innerHTML = `<div class="lr-ava tint-gold">${icon(k.role === "captain" ? "blade" : k.role === "prodigy" ? "lotus" : "people", { size: 16 })}</div>
-          <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
+          <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)}${k.bloodKin ? " · "+escapeHtml(k.bloodKin) : ""} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
           <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · ${escapeHtml(D.clanRankName(k.clanRank, k.sex))} · ${k.clanContrib || 0} contribution · Talent ${k.talent} · Loyalty ${k.loyalty} · ${k.qiExp >= 100 ? "Ready at realm limit" : "Progress " + (k.qiExp || 0) + "%"}${k.courtOffice ? " · " + E.COURT_OFFICES[k.courtOffice] : ""}${k.recruited && c.relationships.includes(k) && E.effectiveRole(k) === "disciple" ? " · Direct Disciple" : ""}</div></div>`;
         row.onclick = () => openPerson(k);
         body.appendChild(row);
@@ -7800,6 +7883,7 @@ function openClanHall(tab = "Overview") {
       showMarriageProposal(body, () => openClanHall("Noble Houses"));
       body.appendChild(el("p", "note", "Arrange a pact between households (this does not marry your character) for yearly trade income (+15 💎/yr) and a −5% market discount across their home biome, or challenge their champions in tactical duels."));
       for (const h of D.RIVAL_CLANS) {
+        if (h.key === clan.houseKey) continue;
         const st = clan.rivalClans[h.key] || { rel: 0, status: "neutral" };
         const tag = st.status === "marriage_pact" ? "✦ MARRIAGE ALLIANCE 联姻" : st.status === "feud" ? "⚔ FEUD" : `Relation ${st.rel >= 0 ? "+" : ""}${st.rel}`;
         const row = el("div", "listrow" + (st.status === "marriage_pact" ? " bound" : ""));
@@ -7898,6 +7982,7 @@ function openClanHall(tab = "Overview") {
         : !head && E.isImperialHouse(c) && c.world?.throneVacant ? [["Head of House", "Vacant — the headship passes with the Dragon Throne"]] : []),
       ["Compound & Seat", `${hall.name} · ${seat ? seat.name : "Home Village"}`],
       ["Clan Treasury & Power", `${clan.wealth} 💎 treasury · Martial Power ${E.clanMartialPower(c)}`],
+      ...(c.clan?.territory?.length ? [["Estate income", "+" + houseRevenue(c) + " 💎 to treasury per year"]] : []),
       ["Yearly Tribute", `+${tier[4]} 💎  +${tier[5]} 🌿${pacts ? ` (+${pacts * 15} 💎 alliances)` : ""}${c.statePreceptor ? " (+20 💎 国师)" : ""}`],
       ["Kinsmen / Vault / Manuals", `${clan.kinsmen.filter(k => k.alive).length} kin · ${clan.vault.length}/${hall.vaultCap} heirlooms · ${clan.manuals.length} scriptures`],
       ["Ancestral Spirit-Array 宗祠灵阵", clan.hallTier >= 1 ? `+${Math.round(E.clanSpeedBonus(c) * 100)}% cultivation · +${(E.clanBreakBonus(c) * 100).toFixed(1)}% breakthrough` : "dormant — raise a Timber Lineage Hall"],

@@ -135,7 +135,8 @@ function simulateFounding(world, rng, orders) {
   const { locations: land, atlas: a } = world;
   const factions = Object.values(a.factions);
   const { years, events } = a;
-  const record = (year, key, site, text, other = null) => events.push({ year, key, site, text, other });
+  const record = (year, key, site, text, other = null, details) =>
+    events.push({ year, key, site, text, other, ...details });
   const unity = a.unification = rng.randint(Math.floor(years * 0.36), Math.floor(years * 0.52));
   for (const f of factions) {
     const seat = land[f.seat];
@@ -157,7 +158,7 @@ function simulateFounding(world, rng, orders) {
   for (let year = unity + rng.randint(250,600); year < years-150; year += rng.randint(200,550)) {
     const heir = personalName(rng);
     const fate = rng.choice(["ascended beyond the clouds", "abdicated to enter seclusion", "fell during a tribulation"]);
-    record(year,"throne",0,"The sovereign " + fate + ". The court crowned " + heir + " in the ancestral hall.");
+    record(year,"throne",0,"The sovereign " + fate + ". The court crowned " + heir + " in the ancestral hall.", null, { crowned: heir });
   }
   let unified = false;
   for (let year = 25; year <= years; year += 25) {
