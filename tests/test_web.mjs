@@ -2837,7 +2837,7 @@ function testWave4ImmortalCosmosSystems() {
   assert(lanternLines.length === 1 && c.soulLanterns.length === 0 && c.daoInsight === insightBefore + 12,
     "checkSoulLanterns dims lantern on NPC death and grants +12 Dao Insight");
 
-  // 18. Scripture Fusion & All 11 Tactical Grid Dao Domains
+  // 18. Scripture Fusion & All 12 Tactical Grid Dao Domains
   c.techniques = ["basic_breathing", "nine_yang", "sword_rain"];
   c.customTechs = [];
   const fuseMsgs = E.fuseTechniques(c, rng, "nine_yang", "sword_rain", "Blazing Sword Lotus");
@@ -2846,7 +2846,7 @@ function testWave4ImmortalCosmosSystems() {
   assert(Array.isArray(c.customTechs[0].elements) && c.customTechs[0].elements.length === 2, "fused scripture retains both source elements");
   c.daos = D.DAOS.map(d => d[0]);
   c.daoLevels = Object.fromEntries(c.daos.map(k => [k, 3]));
-  assert(G.availableDaoDomains(c).length === 11, "all 11 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
+  assert(G.availableDaoDomains(c).length === D.DAOS.length, "all 12 canonical Daos unlock Dao Domains at Realm 5+ with Dao tier 3+");
   for (const domKey of c.daos) {
     const db = G.createGridBattle(c, { enemies: [C.makeEnemy(c, rng, { name: "Test Foe", factor: 0.9 })], map: "ring", noAllies: true }, new E.RNG(4400));
     db.cur = db.player; db.player.acted = false; db.player.qi = db.player.maxQi;
@@ -3001,10 +3001,10 @@ function testWave4ReviewFixes() {
   c.soul = 90; c.constitution = 90; c.charm = 90; c.arraySkill = 80; c.abode = 4; c.abodeLocation = c.location;
   E.recomputeMaxHp(c);
 
-  // 1. All 11 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
+  // 1. All 12 canonical D.DAOS keys map 1-to-1 into D.DAO_DOMAINS
   const canonDaos = D.DAOS.map(d => d[0]);
-  assert(canonDaos.length === 11 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
-    "all 11 canonical Daos have matching DAO_DOMAINS entries");
+  assert(canonDaos.length === 12 && canonDaos.every(k => D.DAO_DOMAINS[k]?.key === k),
+    "all 12 canonical Daos have matching DAO_DOMAINS entries");
 
   // 2. Rival envoy truce cancels active ownSect threat and lapseOwnSectThreat honors treaties
   c.ownSect = { name: "Jade Peak", founded: 100, prestige: 200, members: 20, alignment: "righteous", threat: { key: "azure", since: 115 }, conquered: [] };
@@ -4580,8 +4580,8 @@ function testWorldSystemsOverhaul() {
   assert(uiSrc.includes("kindBadgeHtml") && uiSrc.includes('label: "Mortals"') && uiSrc.includes('label: "Cultivators"'), "ui.js badges Mortals vs Cultivators");
 
   /* ---------- 5. Weapon-gated techniques ---------- */
-  assert(Object.keys(D.WEAPON_TYPES).join() === "sword,saber,spear,whip,axe,scythe", "six weapon families");
-  const exp = { azure_sword: "sword", bronze_saber: "saber", green_spear: "spear", python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe", thunder_halberd: "spear" };
+  assert(Object.keys(D.WEAPON_TYPES).join() === "fist,sword,saber,spear,whip,axe,scythe", "seven weapon families");
+  const exp = { jade_gauntlets: "fist", azure_sword: "sword", bronze_saber: "saber", green_spear: "spear", python_whip: "whip", mountain_axe: "axe", blood_scythe: "scythe", thunder_halberd: "spear" };
   for (const [k, t] of Object.entries(exp)) assert(D.weaponTypeOf(k) === t, `${k} is a ${t}`);
   for (const row of D.ARTIFACTS.filter(a => a[2] === "weapon")) assert(D.WEAPON_TYPES[D.weaponTypeOf(row[0])], `weapon ${row[0]} has a weapon family`);
   assert(D.weaponTypeOf("jade_pendant_x", ["x", "Moon Scythe", "weapon"]) === "scythe" && D.weaponTypeOf(null, ["x", "Frost Blade", "weapon"]) === "saber"
@@ -4827,7 +4827,7 @@ function testPhysicalPersistentEmpireAndPortraits() {
     empire.stability === 72 && capital.unrest === 15, "treasury relief raises stability and cuts urban unrest");
   const regent = E.npcByNid(heir, inherited.offices.sovereign);
   E.ascendNpc(heir, regent, rng);
-  assert(inherited.pastSovereigns.at(-1)?.fate === "death", "a departed ruler is added to the chronicle");
+  assert(inherited.pastSovereigns.at(-1)?.fate === "ascension", "the chronicle distinguishes an ascended ruler from a death");
 
   const styles = ["noble", "sectmaster", "astral", "peerless", "companion"];
   for (const subject of [...c.world.npcs.filter(n => n.role === "court"),
@@ -6498,7 +6498,7 @@ try {
   test("high-realm event wounds stay on 0-100 health scale", testHighRealmEventWoundsNotLethal);
   test("every event, saga, and available deed maps to an illustrated splash card cached in sw.js", testSplashCardCoverage);
   test("grid tactics: knockback hazards, flanking, ranged tribulation, previewSkill and lastEvents", testGridTacticsAndPreview);
-  test("all 11 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
+  test("all 12 Great Daos manifest distinct battle mods, forged footprints and abode breakthrough scaling", testDistinctDaosAndBreakthrough);
   test("late-game realms 6-10 events, 10+ branching dialogues, and severing/convergence sagas resolve cleanly", testLateGameNarrativeAndDialogues);
   test("review fixes: flame-choked AI unstalled, multi-hazard push preview, withdraw FX reset, escape vs victory, choice guards", testReviewFixesV2);
   test("expanded living world: 30 unique locations across 5 biomes, 9 sects with grid arts, and 750+ NPCs", testExpandedWorldAndLivingSociety);
@@ -6508,9 +6508,9 @@ try {
   test("wave 3 living cosmos: all 10 interconnected systems, battle arrays, weapon spirits, and past-life echoes", testWave3LivingCosmosSystems);
   test("wave 3 narrative: 38 Gemini events/dialogues/sagas resolve cleanly with bespoke splash cards", testWave3NarrativeAndSagas);
   test("wave 3 review fixes: unified pill grades, legacy ownSect seat, mortal war gate, dead bounties, ruin preceptor, nemesis nid, forged robe/boots, auction ceiling", testWave3ReviewFixes);
-  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 11 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
+  test("wave 4 immortal cosmos: all 10 interconnected systems, battle puppets, all 12 Dao domains, flames, stances, fusion, steles & boons", testWave4ImmortalCosmosSystems);
   test("wave 4 narrative & art: 36 Gemini events/dialogues/sagas & all 19 bespoke WebP artworks verified", testWave4NarrativeAndSagas);
-  test("wave 4 review fixes: 11 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
+  test("wave 4 review fixes: 12 canonical Dao domains, treaty raids, anchor reserve, refine caps, fused preview, beast boon, domain pulse & puppet scale", testWave4ReviewFixes);
   test("cross-system integration polish: 7 closed qi leaks, method breakthrough & haze, imperial canon, teaching methods, denizen age gate, HUD/creator/weapon metadata", testCrossSystemIntegrationPolish);
   test("wave 5 living world & world-shaping: all 10 systems (veins, roaming, demand/roads, calamities, lectures, sect politics, sentiment, era, landmarks & legacy)", testWave5LivingWorldSystems);
   test("wave 5 narrative & art: 33 Gemini events/dialogues/sagas & 7 bespoke WebP artworks verified", testWave5NarrativeAndArt);

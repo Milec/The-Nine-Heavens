@@ -352,7 +352,7 @@ function renderProfile() {
     ];
     for (const [field, ico, tip] of ATTR_ROW) {
       const val = c[field];
-      const t = D.attrTier(field, val);
+      const t = D.attrTier(field, val, c.age);
       const tile = el("button", "attr-tile " + D.attrTierClass(t.idx));
       tile.innerHTML = `${icon(ico, { size: 15 })}<span class="at-name">${{ comprehension: "Insight", constitution: "Body", soul: "Soul", fortune: "Fortune", charm: "Charm" }[tip]}</span><span class="at-num">${val}</span>`;
       tile.title = t.name;
@@ -1163,12 +1163,18 @@ function openCultivate(tab = "Cultivate") {
       w.appendChild(infoRows([
         ["Body Realm", `${br[0]} (${br[1]})`, "body"],
         ["Limit (physique)", D.bodyRealmName(cap)],
+        ["Body manual", D.BODY_MANUALS[c.bodyManual - 1]?.name || "None"],
+        ["Martial power", "+" + br[3]],
         ...(D.physEffect(c).elements ? [["Innate affinities", "All elements"]] : []),
       ]));
       if (nb) progress(w, `Tempering → ${nb[0]}`, c.temper, nb[2], "body");
       else w.appendChild(el("p", "note", `Your body has reached the limit your ${c.physiqueName} can bear — the ${D.bodyRealmName(c.bodyRealm)}.`));
       const bg = el("div", "menu-grid");
-      addBtn(bg, "Temper the Body", "forge flesh & bone", () => runTimed(() => E.temperBody(c, state.rng, 1.5), "cult", { stay: openCultivate }), { full: true, primary: !hasRoot, deed: "cult", splash: "deed_temper_body" });
+      const offer = E.bodyStudyOffer(c);
+      if (offer) addBtn(bg, offer.name, offer.effect + " · " + offer.cost + " 💎", () => {
+        logMessages(E.studyBody(c)); renderProfile(); save(); openCultivate();
+      }, { full: true, disabled: c.spiritStones < offer.cost });
+      addBtn(bg, "Temper the Body", "+" + Math.round(E.bodyTemperingSpeed(c) * 1.5) + " tempering (approx.)", () => runTimed(() => E.temperBody(c, state.rng, 1.5), "cult", { stay: openCultivate }), { full: true, primary: !hasRoot, deed: "cult", splash: "deed_temper_body" });
       w.appendChild(bg);
     }
 
@@ -1312,7 +1318,7 @@ function openRankboard() {
     const BOARD_SIZE = 25;
     const PAGE_SIZE = 25;
     const { ranked: boardRanked, rank: boardRank, total: boardTotal, worldRank, worldTotal } = E.rankboardStanding(c, BOARD_SIZE);
-    const pop = ((c.world && c.world.npcs) || []).filter(n => n && n.alive);
+    const pop = ((c.world && c.world.npcs) || []).filter(n => n && n.alive && !E.isMortalNpc(n));
     const myPower = E.power(c);
     const allEntries = [
       ...pop.map(g => ({
@@ -1457,7 +1463,7 @@ function challengeGenius(g) {
 // glance. Any action not listed here falls into a trailing "Other" section.
 const REL_ACTION_CATS = [
   { label: "Warmth & Bonds", ids: ["talk", "audience", "gift", "court", "propose", "dual", "trychild", "reconcile", "swear"] },
-  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "seekmethod", "teachmethod", "guide", "breakceiling", "mguidance", "guidance", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
+  { label: "Cultivation & Arts", ids: ["teach", "seekteaching", "seekmethod", "teachmethod", "guide", "breakceiling", "mguidance", "guidance", "bodylesson", "mission", "bestow", "askmaster", "askhelp", "askdisciple"] },
   { label: "Sparring & Duels", ids: ["spar", "duel"] },
   { label: "Household", ids: ["invite", "sendaway", "enfeoff"] },
   { label: "Strain the Bond", ids: ["taunt", "harsh", "insult", "breakup", "expel", "leavemaster", "sever", "divorce"] },
@@ -1548,7 +1554,7 @@ function openPeople(filter = "All") {
         }
       }, { count: clan.crisis ? "⚠ Crisis" : tier[1], startCollapsed: filter === "All" && !clan.crisis });
     }
-    for (const [label, list] of [["Family", [...family, ...kids]], ["Loves", loves], ["Bonds", bonds]]) {
+    for (const [label, list] of [["Family", E.uniquePeople([...family, ...kids, ...(filter === "Family" ? loves.filter(n => n.married) : [])])], ["Loves", loves], ["Bonds", bonds]]) {
       if (filter !== "All" && filter !== label) continue;
       if (list.length) {
         const section = menuSection(body, label);
@@ -1673,7 +1679,7 @@ function openFamilyTree(backFn) {
       members.sort((a, b) => Number(b.isPlayer) - Number(a.isPlayer));
       for (const node of members) {
         const realm = D.REALMS[node.realm]?.[0];
-        const badges = [node.alive ? "Living" : "Departed", realm,
+        const badges = [E.lifeStatus(node), realm,
           node.bodyRealm ? D.bodyRealmName(node.bodyRealm) : null,
           node.nobilityRank ? D.NOBILITY_RANKS[node.nobilityRank]?.name : null,
           node.imperialBlood ? "Imperial Blood" : null].filter(Boolean);
@@ -1733,7 +1739,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
   openOverlay(n.name, body => {
     if (archived || !n.alive) {
       body.appendChild(infoRows([
-        ["Relation", relLabel(n)], ["Status", n.alive ? "Living" : "Departed"],
+        ["Relation", relLabel(n)], ["Status", E.lifeStatus(n)],
         ["Realm", D.REALMS[n.realm || 0][0]],
         ...(E.resolveTitle(c, n) ? [["Title", E.resolveTitle(c, n)]] : []),
         ...(n.maidenSurname ? [["Maiden surname", n.maidenSurname]] : []),
@@ -1746,6 +1752,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const hidden = n._awakened === false || (isChild && !n._awakened);   // a child's talent is a mystery until the Awakening
     const cult = [];
     if (n.geno && !hidden) {
+      cult.push(["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"]);
       cult.push(["Spiritual Root", rootName(n.geno.rootKey), "root", `root:${n.geno.rootKey}`]);
       const ph = physName(n.physiqueKey || n.geno.physiqueKey); if (ph) cult.push(["Physique", ph, "physique", `physique:${n.physiqueKey || n.geno.physiqueKey}`]);
       {
@@ -1779,7 +1786,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
       if (destiny) cult.push(["Innate Destiny", `${destiny.name} (${destiny.cn})`]);
       const star = D.CONSTELLATION_BY_KEY[n.natalConstellation];
       if (star) cult.push(["Natal Star", star.name]);
-      if (n.bodyRealm > 0) cult.push(["Body Realm", D.bodyRealmName(n.bodyRealm), "physique"]);
+
       if (n.weaponType) cult.push(["Weapon", `${D.ARTIFACT_BY_KEY[n.weaponKey]?.[1] || "Equipped weapon"} · ${D.WEAPON_TYPES[n.weaponType]?.name}`, "weapon"]);
     }
     const peerage = D.NOBILITY_RANKS[n.nobilityRank || 0];
@@ -1787,7 +1794,7 @@ function openPerson(n, backFn = openPeople, archived = false) {
     const seat = E.imperialPosition(c, n);
     if (seat) cult.push(["Imperial Court", seatLabel(seat), "nobility"]);
     if (peerage.rank || imperial) cult.push(["Peerage", peerageLabel(peerage.rank, imperial), "nobility"]);
-    const house = D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
+    const house = n.married ? n.clanName : D.RIVAL_CLAN_BY_KEY[n.clanKey]?.name || n.clanName;
     if (house) cult.push(["Clan", `${house} · ${D.clanRankName(n.clanRank, n.sex)} · ${n.clanContrib || 0} contribution`, "clanRank"]);
     const ageVal = isChild ? L.childAge(c, n) : n.age;
     const pSub = { ...n, age: ageVal };
@@ -1926,7 +1933,7 @@ const NPC_ATTRS = [["comprehension", "Comprehension", "comprehension"], ["consti
 // An NPC's effective (realm-raised) attribute rows, each with its eight-tier banner.
 function npcAttrRows(n) {
   return NPC_ATTRS.map(([field, label, attr]) => {
-    const v = E.npcAttr(n, field), t = D.attrTier(attr, v);
+    const v = E.npcAttr(n, field), t = D.attrTier(attr, v, n.age);
     return [label, `${v} · ${t.name} (${t.idx + 1}/${t.of})`, attr];
   });
 }
@@ -1953,6 +1960,7 @@ function openDenizen(n, backFn = closeOverlay) {
     const arts = (n.techniques || []).filter(t => t !== "basic_breathing").map(t => D.TECHNIQUES[t][0]);
     const tmp = D.temperamentOf(E.npcTemperament(n));
     const rows = [
+      ["Body Realm", D.bodyRealmName(n.bodyRealm || 0), "body"],
       ["Kind", E.isMortalNpc(n) ? `Mortal 凡人 · ${n.occupation || "Commoner"}` : "Cultivator 修士"],
       ["Standing", (n.demonic ? "☄ " : "") + (E.resolveTitle(c, n) || DENIZEN_ROLE_LABEL[n.role] || "Cultivator")],
       ...(n.sectKey ? [["Sect", D.SECT_BY_KEY[n.sectKey][1].split(" (")[0]]] : []),
@@ -1997,6 +2005,9 @@ function openDenizen(n, backFn = closeOverlay) {
         openDenizen(n, backFn);
         toast(res);
       }, { full: true });
+    }
+    if (n.demonic && n.alive && n.home === c.location && isCultivator(c)) {
+      leafGrid(body).mk("Slay the Demon 除魔", "Lethal battle · 1 Pursuit deed", () => doSlayDemon(n), { full: true, deed: "act" });
     }
     const acts = L.denizenActions(c, n);
     body.appendChild(el("p", "note", acts.length
@@ -2063,7 +2074,8 @@ function renderDaos(body) {
   actions.mk("Comprehend the Dao", E.canMeditate(c) ? "seek or deepen a Law" : "needs Nascent Soul",
     () => runTimed(() => E.meditate(c, state.rng, 1), "cult", { stay: () => openCultivate("Daos") }),
     { full: true, disabled: !E.canMeditate(c), deed: "cult", splash: "deed_comprehend_dao" });
-  body.appendChild(el("p", "note", "A comprehended Dao deepens through four tiers — 初窥 → 小成 → 大成 → 圆满 — each scaling its bonuses, and from Great Mastery (大成) manifesting in battle. Choose a focus below, then spend a Cultivation deed to meditate."));
+  body.appendChild(el("p", "note", "A comprehended Dao deepens through four tiers — 初窥 → 小成 → 大成 → 圆满 — each scaling its bonuses, and from Great Mastery (大成) manifesting in battle. All known Laws remain active. Focus only selects what you study."));
+  body.appendChild(infoRows([["Combined Dao power bonus", "+" + (E.daoPowerBonus(c) * 100).toFixed(1) + "%"]]));
   const target = E.meditationTarget(c);
   const thr = target ? (target.mode === "deepen" ? E.daoDeepenThreshold(c, target.key) : E.daoInsightThreshold(c)) : 1;
   if (target) progress(body, target.mode === "deepen" ? `Deepening the ${D.DAO_BY_KEY[target.key][1].split(" (")[0]}` : "Seeking a new Dao", c.daoInsight || 0, thr, "dao");
@@ -2908,7 +2920,7 @@ function openSectsRealm() {
         const tint = s[2] === "demonic" ? "tint-jade" : st.broken ? "" : "tint-gold";
         const warBadge = warN ? ` <span class="sect-war-badge">⚔ ${warN > 1 ? `${warN} WARS` : "AT WAR"}</span>` : "";
         row.innerHTML = `<div class="lr-ava ${tint}">${icon(st.broken ? "ruin" : "sect", { size: 22 })}</div><div class="lr-main">
-          <div class="lr-title">${escapeHtml(s[1].split(" (")[0])}${mine ? " · your sect" : ""} <span class="sh-count">${escapeHtml(st.broken ? `In Ruins (${st.broken}y)` : st.label)}</span>${warBadge}</div>
+          <div class="lr-title">${escapeHtml(s[1].split(" (")[0])}${mine ? " · your sect" : ""} <span class="sh-count">${escapeHtml(st.broken ? `Rebuilding (${st.broken}y)` : st.label)}</span>${warBadge}</div>
           <div class="lr-sub">${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${members} cultivator${members === 1 ? "" : "s"} · Master ${escapeHtml(master)}</div>
           ${rels.length ? `<div class="lr-sub">${rels.map(escapeHtml).join(" · ")}</div>` : ""}</div>`;
         row.onclick = () => openSectDossier(key);
@@ -2941,7 +2953,7 @@ function openSectDossier(key) {
     const members = sectMemberCounts(c).get(key) || 0;
     body.appendChild(infoRows([
       ["Nature", SECT_ALIGN_LABEL[s[2]] || s[2]],
-      ["Standing", st.destroyed ? `Eradicated (覆灭) by ${st.destroyed.by || "unknown hands"}` : st.broken ? `In Ruins — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Standing", st.destroyed ? `Eradicated (覆灭) by ${st.destroyed.by || "unknown hands"}` : st.broken ? `Defeated — rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
       ["Cultivators", `${members} living`],
       ...(seat ? [["Seat", seat.name]] : []),
     ]));
@@ -4960,7 +4972,7 @@ function openSectWar() {
     for (const r of E.sectWarRivals(c)) {
       const s = r.sect;
       const treaty = c.sectTreaties?.[r.key];
-      const state2 = r.broken ? ` · in ruins (~${r.brokenYears} yr to rebuild)` : treaty ? ` · protected by ${treaty === "ally" ? "Alliance" : "Truce"}` : "";
+      const state2 = r.broken ? ` · defeated (~${r.brokenYears} yr to rebuild)` : treaty ? ` · protected by ${treaty === "ally" ? "Alliance" : "Truce"}` : "";
       const sub = `${r.broken || treaty ? "" : deedTag("act") + " · "}${s[2]} · might ${r.strength} · ${Math.floor(r.chance * 100)}% to prevail${state2}${r.hostile ? " · sworn foes" : ""}`;
       const rrow = el("div", "listrow" + (r.broken || treaty ? " disabled" : ""));
       rrow.innerHTML = `<div class="lr-ava">${icon("sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${s[1]}</div><div class="lr-sub">${sub}<br>${s[9]}</div></div>`;
@@ -5263,7 +5275,7 @@ function openSheet(backFn) {
       }
     }, { startCollapsed: true });
     collapsibleSection(body, "Attributes", "sheet.attrs", w => {
-      const attrRow = (label, field, attr, tip) => { const t = D.attrTier(attr, c[field]); return [label, `${c[field]} · ${t.name} (${t.idx + 1}/${t.of})`, tip]; };
+      const attrRow = (label, field, attr, tip) => { const t = D.attrTier(attr, c[field], c.age); return [label, `${c[field]} · ${t.name} (${t.idx + 1}/${t.of})`, tip]; };
       w.appendChild(infoRows([
         attrRow("Comprehension 悟性", "comprehension", "comprehension", "comprehension"),
         attrRow("Constitution 根骨", "constitution", "constitution", "constitution"),
@@ -5275,7 +5287,7 @@ function openSheet(backFn) {
     collapsibleSection(body, "Path", "sheet.path", w => {
       const ab = D.abodeAt(c.abode || 0);
       const clan = E.ensureClan(c), clanTier = D.clanTierOf(clan.standing);
-      const rows = [["Sect", c.ownSect ? `${c.ownSect.name} — Founder (${D.sectTier(c.ownSect.prestige)[1]})` : c.sectKey ? `${E.sectName(c)} — ${E.rankName(c)}` : "Rogue Cultivator"],
+      const rows = [[c.ownSect || c.sectKey ? "Sect" : "Affiliation", c.ownSect ? `${c.ownSect.name} — Founder (${D.sectTier(c.ownSect.prestige)[1]})` : c.sectKey ? `${E.sectName(c)} — ${E.rankName(c)}` : affiliationLabel(c)],
         ["Ancestral Clan 世家", `${clan.name} · ${clanTier[1]} (Hall T${clan.hallTier || 0} · ${clan.standing} standing)`, "clan"],
         ["Abode", ab ? `${ab[1]} (${ab[2]})${c.ownSect ? " · sect seat" : ""}` : "None", "abode"],
         ["Equipment", E.equipmentSummary(c)]];
@@ -5431,7 +5443,7 @@ function renderLifeChronicle(c, mode = "death") {
   const livingHeirs = (c.relationships || []).filter(n => n.alive && (n.kin === "Son" || n.kin === "Daughter"));
   const totalArts = (c.techniques || []).length + (c.customTechs || []).length;
   const topDao = (c.daos || []).length && D.DAO_BY_KEY[c.daos[0]] ? D.DAO_BY_KEY[c.daos[0]][1].split(" (")[0] : (c.awakened && c.root ? c.root.display : "Unawakened");
-  const sectVal = c.ownSect ? c.ownSect.name : c.sectKey ? E.sectName(c).split(" (")[0] : "Rogue Cultivator";
+  const sectVal = c.ownSect ? c.ownSect.name : c.sectKey ? E.sectName(c).split(" (")[0] : affiliationLabel(c);
   const sectSub = c.ownSect ? `Founder · ${D.sectTier(c.ownSect.prestige)[1]}`
     : c.sectKey ? E.rankName(c)
     : c.abode ? (D.abodeAt(c.abode) ? D.abodeAt(c.abode)[1] : "Cave Abode") : "Wandering path";
@@ -5783,6 +5795,7 @@ function creatorOpts() {
   if (cr.physiqueKey) o.physiqueKey = cr.physiqueKey;
   if (cr.appearanceKey) o.appearanceKey = cr.appearanceKey;
   if (cr.backgroundKey) o.backgroundKey = cr.backgroundKey;
+  if (cr.weaponStyle) o.weaponStyle = cr.weaponStyle;
   if (cr.omenIndex !== "") o.omenIndex = Number(cr.omenIndex);
   if (cr.constellationKey) o.constellationKey = cr.constellationKey;
   if (cr.destinyKey) o.destinyKey = cr.destinyKey;
@@ -5840,6 +5853,8 @@ function renderCreator() {
     body.appendChild(crSelect("Physique 体质", [rand, ...D.PHYSIQUES.map(p => { const pr = D.physiqueProfile(p[0]); return { v: p[0], t: `${p[1]} · ${pr.rarity}${pr.focus !== "None" ? ` · ${pr.focus}` : ""}` }; })], cr.physiqueKey, change("physiqueKey")));
     body.appendChild(crSelect("Appearance 容貌", [rand, ...D.APPEARANCES.map(a => ({ v: a[0], t: a[1] }))], cr.appearanceKey, change("appearanceKey")));
     body.appendChild(crSelect("Birth Standing 出身", [rand, ...D.BACKGROUNDS.map(b => ({ v: b[0], t: b[1] }))], cr.backgroundKey, change("backgroundKey")));
+    if (cr.preview?.backgroundKey === "imperial_heir")
+      body.appendChild(crSelect("Imperial martial inheritance", [{ v: "sword", t: "Azure Flying Sword · Azure Cloud Palm" }, { v: "fist", t: "Jade Thread Gauntlets · Vajra Fist" }], cr.weaponStyle || "sword", change("weaponStyle")));
     body.appendChild(crSelect("Birth Omen 异象", [rand, ...D.BIRTH_OMENS.map((o, i) => ({ v: String(i), t: `${D.omenImprintAt(i).name} — ${o[0].length > 34 ? o[0].slice(0, 32) + "…" : o[0]}` }))], cr.omenIndex, change("omenIndex")));
     body.appendChild(crSelect("Natal Constellation 生辰星宿", [rand, ...D.CONSTELLATIONS.map(k => ({ v: k.key, t: `${k.name} (${k.cn}) · ${k.element}` }))], cr.constellationKey || "", change("constellationKey")));
     body.appendChild(crSelect("Primary Destiny 主命格", [rand, ...D.BIRTH_DESTINIES.map(d => ({ v: d.key, t: `[${D.DESTINY_TIERS[d.tier]?.label || "Mortal"}] ${d.name} (${d.cn})` }))], cr.destinyKey || "", change("destinyKey")));
@@ -5925,7 +5940,7 @@ function creatorPreviewCard(c, opts = {}) {
       ${portraitTraitsHtml(adultDesc)}
     </div>`;
   wrap.appendChild(visage);
-  const tg = (field, attr) => { const t = D.attrTier(attr, c[field]); return `${c[field]} · ${t.name} (tier ${t.idx + 1}/${t.of})`; };
+  const tg = (field, attr) => { const t = D.attrTier(attr, c[field], c.age); return `${c[field]} · ${t.name} (tier ${t.idx + 1}/${t.of})`; };
   const natal = D.CONSTELLATION_BY_KEY?.[c.natalConstellation];
   const imp = D.omenImprintAt(c.omenIndex ?? 6);
   const bgProf = D.BACKGROUND_PROFILES?.[c.backgroundKey];
@@ -6230,7 +6245,7 @@ function openSectCampaigns() {
       if (st.destroyed) sub = `Eradicated by ${escapeHtml(st.destroyed.by || "unknown hands")}${seat ? ` · ruins at ${escapeHtml(seat.name)}` : ""}`;
       else {
         const plan = E.sectCampaignPlan(c, key, {});
-        sub = `${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${escapeHtml(st.broken ? `In Ruins (${st.broken}y)` : st.label)} · garrison ${fmtMight(plan.garrison)} · field ${Math.round(plan.odds * 100)}%${plan.ok ? " · ready" : ` · ${escapeHtml(plan.reason)}`}`;
+        sub = `${escapeHtml(SECT_ALIGN_LABEL[s[2]] || s[2])} · ${escapeHtml(st.broken ? `Rebuilding (${st.broken}y)` : st.label)} · garrison ${fmtMight(plan.garrison)} · field ${Math.round(plan.odds * 100)}%${plan.ok ? " · ready" : ` · ${escapeHtml(plan.reason)}`}`;
       }
       row.innerHTML = `<div class="lr-ava ${s[2] === "demonic" ? "tint-jade" : ""}">${icon(st.destroyed || st.broken ? "ruin" : "sect", { size: 18 })}</div><div class="lr-main"><div class="lr-title">${escapeHtml(s[1].split(" (")[0])}</div><div class="lr-sub">${sub}</div></div>`;
       if (!st.destroyed) row.onclick = () => openSectCampaign(key, {}, openSectCampaigns);
@@ -6248,7 +6263,7 @@ function openSectCampaign(key, opts = {}, back = null) {
     const st = E.sectStanding(c, key);
     body.appendChild(infoRows([
       ["Sect", `${s[1]} · ${SECT_ALIGN_LABEL[s[2]] || s[2]}`],
-      ["Standing", st.destroyed ? "Eradicated" : st.broken ? `In Ruins (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
+      ["Standing", st.destroyed ? "Eradicated" : st.broken ? `Rebuilding (${st.broken}y)` : `${st.label} (${st.cn || ""})`],
       ["Seat", plan.seat ? `${plan.seat.name}${plan.atSeat ? " · you are here" : plan.nearSeat ? " · on its roads" : ""}` : "unknown"],
       ["Garrison might", fmtMight(plan.garrison)],
     ]));
@@ -7432,18 +7447,28 @@ function openClanHall(tab = "Overview") {
         body.appendChild(el("p", "note", "✦ Your house stands as an Immortal Dynasty Citadel — the zenith of ancestral architecture."));
       }
 
-      body.appendChild(el("div", "section-h", `Living Clan Roster 族中英杰 (${clan.kinsmen.filter(k => k.alive).length}/${hall.maxKinsmen})`));
+      body.appendChild(el("div", "section-h", `Living Clan Roster 族中英杰 (${clan.kinsmen.filter(k => k.alive).length}/${hall.maxKinsmen} retainers)`));
       const headEntry = headRow();
-      if (headEntry && !head.kinsman) body.appendChild(headEntry);
+      const household = E.householdMembers(c);
+      if (headEntry && !head.kinsman && !household.includes(head.person)) body.appendChild(headEntry);
+      if (household.length) {
+        body.appendChild(el("div", "section-h", "Household · " + household.length));
+        for (const n of household) {
+          const row = personRow(n);
+          row.onclick = () => openPerson(n, () => openClanHall("Kinsmen & Hall"));
+          body.appendChild(row);
+        }
+      }
+      body.appendChild(el("div", "section-h", "Retainers"));
       for (const k of clan.kinsmen.filter(x => x.alive)) {
-        const rm = D.CLAN_ROLE_BY_KEY[k.role] || D.CLAN_ROLES[0];
+        const rm = D.CLAN_ROLE_BY_KEY[k.recruited ? "prodigy" : k.role] || D.CLAN_ROLES[0];
         const cost = 40 + k.realm * 25;
         const nurtureLock = lock("nurtureKinsman");
         const canNurture = !nurtureLock && k.lastNurturedAge !== c.age && (clan.wealth + c.spiritStones) >= cost;
         const row = el("div", "listrow");
         row.innerHTML = `<div class="lr-ava tint-gold">${icon(k.role === "captain" ? "blade" : k.role === "prodigy" ? "lotus" : "people", { size: 16 })}</div>
           <div class="lr-main"><div class="lr-title">${escapeHtml(k.name)} · ${escapeHtml(rm.name)} (${escapeHtml(rm.cn)})</div>
-          <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · ${escapeHtml(D.clanRankName(k.clanRank, k.sex))} · ${k.clanContrib || 0} contribution · Talent ${k.talent} · Loyalty ${k.loyalty} · Progress ${k.qiExp || 0}%${k.recruited ? " · Direct Disciple" : ""}</div></div>`;
+          <div class="lr-sub">${D.REALMS[k.realm]?.[0] || "Mortal"} · ${escapeHtml(D.clanRankName(k.clanRank, k.sex))} · ${k.clanContrib || 0} contribution · Talent ${k.talent} · Loyalty ${k.loyalty} · ${k.qiExp >= 100 ? "Ready at realm limit" : "Progress " + (k.qiExp || 0) + "%"}${k.courtOffice ? " · " + E.COURT_OFFICES[k.courtOffice] : ""}${k.recruited && c.relationships.includes(k) && E.effectiveRole(k) === "disciple" ? " · Direct Disciple" : ""}</div></div>`;
         row.onclick = () => openPerson(k);
         body.appendChild(row);
         const actions = el("div", "w3-pills");
@@ -7541,7 +7566,7 @@ function openClanHall(tab = "Overview") {
     }
 
     if (tab === "Noble Houses") {
-      body.appendChild(el("p", "note", "Forge Marriage Alliances with rival cultivation houses for yearly trade income (+15 💎/yr) and a −5% market discount across their home biome, or challenge their champions in tactical duels."));
+      body.appendChild(el("p", "note", "Arrange a pact between households (this does not marry your character) for yearly trade income (+15 💎/yr) and a −5% market discount across their home biome, or challenge their champions in tactical duels."));
       for (const h of D.RIVAL_CLANS) {
         const st = clan.rivalClans[h.key] || { rel: 0, status: "neutral" };
         const tag = st.status === "marriage_pact" ? "✦ MARRIAGE ALLIANCE 联姻" : st.status === "feud" ? "⚔ FEUD" : `Relation ${st.rel >= 0 ? "+" : ""}${st.rel}`;
@@ -7551,6 +7576,19 @@ function openClanHall(tab = "Overview") {
           <div class="lr-sub">${escapeHtml(h.element)} · ${escapeHtml(h.blurb)}</div></div>`;
         body.appendChild(row);
         const pills = el("div", "w3-pills");
+        const members = E.houseMembers(c, h.key);
+        if (members.length) {
+          const view = el("button", "pill-btn", "Members (" + members.length + ")");
+          view.onclick = () => openOverlay(h.name, panel => {
+            for (const n of members) {
+              const member = denizenRow(n);
+              member.onclick = () => c.relationships.includes(n) ? openPerson(n, view.onclick) : openDenizen(n, view.onclick);
+              panel.appendChild(member);
+            }
+            sheetBack(() => openClanHall("Noble Houses"));
+          });
+          pills.appendChild(view);
+        }
         const dipLock = lock("clanDiplomacy");
         const canGift = !dipLock && (clan.wealth + c.spiritStones) >= 70;
         const gb = el("button", "pill-btn", dipLock ? `🔒 ${dipLock}` : "Send Gifts (70 💎 · +20 rel)");
@@ -7560,7 +7598,7 @@ function openClanHall(tab = "Overview") {
         if (st.status !== "marriage_pact") {
           const marLock = dipLock || lock("marriage_pact");
           const canMarry = !marLock && st.rel >= 20 && (clan.wealth + c.spiritStones) >= 120;
-          const mb = el("button", "pill-btn" + (canMarry ? " active" : ""), marLock ? `🔒 Marriage ${marLock}` : st.rel < 20 ? `Marriage (needs +20 rel)` : "Marriage Alliance (120 💎)");
+          const mb = el("button", "pill-btn" + (canMarry ? " active" : ""), marLock ? `🔒 Marriage ${marLock}` : st.rel < 20 ? `Marriage (needs +20 rel)` : "Household Pact (120 💎)");
           mb.disabled = !canMarry;
           mb.onclick = () => { const res = E.clanDiplomacy(c, h.key, "marriage", state.rng); logMessages(res); toast(res); renderProfile(); save(); openClanHall("Noble Houses"); };
           pills.appendChild(mb);
@@ -7628,7 +7666,7 @@ function openClanHall(tab = "Overview") {
 
     const arr = E.clanArrayStatus(c);
     const ag = leafGrid(body);
-    ag.mk("Cultivate in Ancestral Array 宗祠灵阵修行", arr.ok ? `×${arr.mult.toFixed(2)} Qi · +2 Dao Heart · +4 contribution` : `🔒 ${arr.reason}`,
+    ag.mk("Cultivate in Ancestral Array 宗祠灵阵修行", arr.ok ? `×${arr.mult.toFixed(2)} Focused Cultivation Qi (includes talent) · +2 Dao Heart · +4 contribution` : `🔒 ${arr.reason}`,
       () => deedResult("cult", () => E.clanArrayCultivate(c, state.rng), () => openClanHall("Overview")),
       { full: true, primary: arr.ok, disabled: !arr.ok, deed: "cult", splash: "deed_clan" });
 

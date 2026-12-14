@@ -219,6 +219,7 @@ export const GRID_META = {
   mirror_parry: { range: 0, shape: "self" }, moon_mirror: { range: 0, shape: "self" },
   strike: { range: 1, shape: "single" }, five_beasts: { push: 1, range: 1, shape: "single" }, frost_lotus: { range: 1, shape: "single" },
   azure_cloud: { range: 2, shape: "single" }, blood_refine: { range: 2, shape: "single" }, tide_palm: { push: 1, range: 2, shape: "single" },
+  vajra_fist: { range: 1, shape: "single" }, heaven_palm: { range: 2, shape: "single" },
   samsara_palm: { range: 2, shape: "single" }, flowing_light: { range: 2, shape: "single" }, fiveelem_cycle: { range: 2, shape: "single" },
   spirit_bind: { range: 3, shape: "single" }, soul_reap: { range: 1, shape: "single" }, spiritbeast_primal: { range: 1, shape: "single" },
   sword_rain: { range: 4, shape: "blast", radius: 1 }, azure_formation: { range: 4, shape: "blast", radius: 1 },
@@ -1062,6 +1063,10 @@ function pulseDomain(B, lines) {
         domainHit(B, player, unit, drain, lines);
         devoured += drain;
       }
+    } else if (key === "body" && unit === player) {
+      if (unit.hp < unit.maxHp) restoreHp(B, unit, unit.maxHp * 0.05, name, player);
+      const shield = unit.maxHp * 0.08 - unit.shield;
+      if (shield > 0) grantShield(B, unit, shield, name, player);
     } else if (key === "vitality") {
       if (unit.hp < unit.maxHp) restoreHp(B, unit, unit.maxHp * 0.08, name, player);
       unit.statuses = unit.statuses.filter(status => status.type !== "burn" && status.type !== "bleed");

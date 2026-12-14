@@ -114,6 +114,16 @@ const livingParent = c => c.relationships.find(n => n.alive && (n.kin === "Fathe
 const invitationRank = c => c.realm >= 3 ? 2 : c.realm >= 2 ? 1 : 0;
 const rankName = rank => D.SECT_RANKS[rank][0].split(" (")[0];
 // Standing (not eradicated) great sects — every random sect pick goes through this.
+const highBorn = c => ["noble", "royal", "imperial_heir"].includes(c.backgroundKey);
+const captorOf = (c, n) => n && (c.world?.npcs || []).find(foe =>
+  foe.alive && !rels(c).includes(foe) && !foe.married && foe.home === n.home &&
+  (!foe.sectKey || (foe.sectKey !== c.sectKey && !c.sectTreaties?.[foe.sectKey] && E.sectActive(c, foe.sectKey))) &&
+  (foe.demonic || foe.sectKey === "bloodcult") && foe.power > (n.power || E.npcPower(n)));
+const endangeredCompanion = c => rels(c).find(n => n.alive && isComp(n) &&
+  !n.resides && !n.married && n.home != null && n.home !== c.clan?.seatLoc && captorOf(c, n));
+const hunters = c => (c.world?.npcs || []).filter(n => n.alive && n.sectKey !== c.sectKey &&
+  D.SECT_BY_KEY[n.sectKey]?.[2] === "demonic" && n.sectRank >= 3 && n.sectRank < 5 && !rels(c).includes(n) &&
+  E.sectActive(c, n.sectKey) && !E.sectStanding(c, n.sectKey).broken && !c.sectTreaties?.[n.sectKey]);
 const liveSectKeys = c => (E.activeSectKeys ? E.activeSectKeys(c) : (D.SECTS || []).map(s => s[0])).filter(Boolean);
 const sectLive = (c, key) => !E.sectActive || E.sectActive(c, key);
 const scoutSect = c => {
@@ -406,18 +416,7 @@ const grantBrewSafe = (c, key) => {
   if (b.toxPurge) purgeToxSafe(c, b.toxPurge);
   return b;
 };
-const addBodyTemperSafe = (c, amt) => {
-  const n = Math.max(0, amt || 0);
-  if (!n) return;
-  c.temper = (c.temper || 0) + n;
-  const capIdx = E.bodyRealmCap ? (() => { try { return E.bodyRealmCap(c); } catch (_) { return 4; } })() : Math.min((D.BODY_REALMS?.length || 1) - 1, 4);
-  while ((c.bodyRealm || 0) < capIdx && D.BODY_REALMS?.[(c.bodyRealm || 0) + 1] && c.temper >= D.BODY_REALMS[(c.bodyRealm || 0) + 1][2]) {
-    c.bodyRealm = (c.bodyRealm || 0) + 1;
-    try { E.recomputeMaxHp?.(c); } catch (_) { /* bare state */ }
-    try { E.recomputeMaxAge?.(c); } catch (_) { /* bare state */ }
-  }
-  E.awakenTrueFiveRoot(c);
-};
+const addBodyTemperSafe = (c, amt) => E.advanceBodyTempering(c, Math.max(0, amt || 0));
 const setStanceSafe = (c, key) => {
   if (!D.TRIBULATION_STANCE_BY_KEY?.[key]) return;
   if (E.setTribulationStance) {
@@ -1500,7 +1499,7 @@ export const EVENTS = [
     ],
   },
   {
-    id: "youth_chores", weight: 6, minAge: 6, maxAge: 15,
+    id: "youth_chores", cond: c => !highBorn(c), weight: 6, minAge: 6, maxAge: 15,
     text: () => "There is water to haul, gear to mend, and a long list of chores waiting for you.",
     choices: [
       { label: "Finish the chores", result: (c, rng, A) => { A.stones(rng.randint(1, 4)); c.constitution = Math.min(160, c.constitution + 1); A.kinAdjust("father", 3); A.kinAdjust("mother", 3); return "By sundown, your arms ache and the last task is done. Someone presses a few stones into your palm."; } },
@@ -1705,7 +1704,7 @@ export const EVENTS = [
   {
     id: "parent_pride", weight: 4, minAge: 8, maxAge: 50, awakened: true,
     cond: c => c.realm >= 2 && !!livingParent(c),
-    auto: (c, rng, A) => { A.happy(8); A.kinAdjust("father", 4); A.kinAdjust("mother", 4); return "You return home in fine robes, your cultivation plain to see. Your family weeps with pride; neighbours and old acquaintances gather in awe."; },
+    auto: (c, rng, A) => { A.happy(8); A.kinAdjust("father", 4); A.kinAdjust("mother", 4); if (highBorn(c) || c.nobility?.rank >= 1) return "Your family opens the ancestral hall to celebrate your progress. The elders add your latest achievement to the house records."; return "You return home in fine robes, your cultivation plain to see. Your family weeps with pride; neighbours and old acquaintances gather in awe."; },
   },
 
   /* ----------------------------- high realm ----------------------------- */
@@ -2137,11 +2136,11 @@ export const EVENTS = [
   },
   {
     id: "companion_peril", weight: 4, awakened: true,
-    cond: c => c.relationships.some(n => isComp(n) && n.alive),
-    text: c => { const n = c.relationships.find(x => isComp(x) && x.alive); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
+    cond: c => !!endangeredCompanion(c),
+    text: c => { const n = endangeredCompanion(c); return `Word comes that your dao companion ${n ? n.name : ""} has been gravely wounded and taken captive by enemies.`; },
     choices: [
-      { label: "Storm the enemy stronghold", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const res = A.fight(["the Captor's Champion", A.power() * rng.uniform(0.9, 1.3), (c.realm + 1) * 7, "rogue"]); if (c.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
-      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = c.relationships.find(x => isComp(x) && x.alive); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
+      { label: "Storm the enemy stronghold", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => { const n = endangeredCompanion(c); const foe = captorOf(c, n); if (!foe) return ["The captors have fled."]; const res = A.fight(["Captor " + foe.name, foe.power, (foe.realm + 1) * 7, "rogue"], foe); if (c.alive && !foe.alive) { if (n) n.affinity = Math.min(100, n.affinity + 15); A.happy(12); res.push(`You carry ${n ? n.name : "your beloved"} out of the smoke. Some bonds are worth any war.`); } return ["You go alone, against everyone's counsel, blade drawn."].concat(res); } },
+      { label: "Pay the ransom", cond: c => c.spiritStones >= 10, result: (c, rng, A) => { const n = endangeredCompanion(c); const cost = Math.min(c.spiritStones, 40 + c.realm * 15); A.stones(-cost); if (n) n.affinity = Math.max(-100, n.affinity - 5); A.happy(-2); return `You pay ${cost} stones to buy ${n ? n.name : "them"} back. They live, but the helplessness gnaws at you both.`; } },
     ],
   },
   {
@@ -3326,10 +3325,10 @@ export const EVENTS = [
       { label: "Force the awakening through in one burning push", result: withEventRolls([
         eventRoll("Success", "Constitution", c => 0.35 + c.constitution / 250)
       ], (c, rng, A, roll) => {
-        if (roll()) { arcSet(c, "bloodline", 2, { path: "forced" }); c.temper = (c.temper || 0) + 60; cap(c, "constitution", 4); A.note("Forced the bloodline awakening."); return ["You drive the awakening through in a single screaming season, flesh and bone remaking in fire. You come out the far side monstrous and magnificent — and far stronger of body than you went in."]; }
+        if (roll()) { arcSet(c, "bloodline", 2, { path: "forced" }); addBodyTemperSafe(c, 60); cap(c, "constitution", 4); A.note("Forced the bloodline awakening."); return ["You drive the awakening through in a single screaming season, flesh and bone remaking in fire. You come out the far side monstrous and magnificent — and far stronger of body than you went in."]; }
         A.heal(-18); if (A.wound) A.wound(0.3); c.constitution = Math.max(1, c.constitution - 2); arcSet(c, "bloodline", 2, { path: "scarred" }); return ["You push too hard, too fast; the reforging cracks where it should have flowed, and you barely hold yourself together. The awakening continues — but it will not be the clean ascension it could have been."];
       }) },
-      { label: "Endure the reforging patiently, season by season", result: (c, rng, A) => { arcSet(c, "bloodline", 2, { path: "patient" }); c.temper = (c.temper || 0) + 30; cap(c, "constitution", 2); c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 3); return ["You let the blood reforge you at its own pace, breathing through the agony one day at a time. Slow, sure, and whole."]; } },
+      { label: "Endure the reforging patiently, season by season", result: (c, rng, A) => { arcSet(c, "bloodline", 2, { path: "patient" }); addBodyTemperSafe(c, 30); cap(c, "constitution", 2); c.daoHeart = Math.min(E.DAO_HEART_MAX, (c.daoHeart || 0) + 3); return ["You let the blood reforge you at its own pace, breathing through the agony one day at a time. Slow, sure, and whole."]; } },
     ],
   },
   {
@@ -3342,7 +3341,7 @@ export const EVENTS = [
         arcSet(c, "bloodline", 99);
         if (strong) {
           cap(c, "constitution", 8);
-          c.temper = (c.temper || 0) + 80;
+          addBodyTemperSafe(c, 80);
           c.titles = c.titles || [];
           if (!c.titles.includes("Awakened Bloodline")) c.titles.push("Awakened Bloodline");
           if (c.physiqueKey === "ordinary") {
@@ -3358,7 +3357,7 @@ export const EVENTS = [
           return [`Your bones ring like tempered steel. An inherited memory rises with the sound, guiding your limbs through the forms of ${D.TECHNIQUES[art][0]}. You bear the title Awakened Bloodline.`]
             .concat(E.maybeAwardEpithet(c, rng, { base: 0.5 }));
         }
-        cap(c, "constitution", 3); c.temper = (c.temper || 0) + 30; E.recomputeMaxHp(c);
+        cap(c, "constitution", 3); addBodyTemperSafe(c, 30); E.recomputeMaxHp(c);
         return ["The awakening completes, but imperfectly — your too-frail foundation could not hold the full inheritance, and much of the ancestral might slips away as it settles. You are stronger of body than you were, if less than you might have been."];
       } },
     ],
@@ -3840,7 +3839,8 @@ export const EVENTS = [
     ],
   },
   {
-    id: "dlg_heavenly_envoy", weight: 5, minRealm: 8, awakened: true, cooldown: 40,
+    id: "dlg_heavenly_envoy", weight: 1, minRealm: 9, awakened: true, once: true,
+    cond: c => !arcStage(c, "immortal_court"),
     speaker: () => "A Golden-Robed Envoy of the Upper Realm",
     text: () => "A pillar of gold light splits the clouds above your peak. Down it walks a figure in robes woven from sunrise, face serene and ageless, eyes like twin suns. \"Cultivator of the lower realm. The ladder will soon lower for you. Before it does, the Upper Realm asks one question — answer truthfully, for the heavens will know if you lie. Why do you ascend?\"",
     choices: [
@@ -4775,9 +4775,9 @@ export const EVENTS = [
   //   clan; shield them, seize their vault, or broker a blood-oath peace.
   {
     id: "ancientclan_start", saga: "ancientclan", arc: true, weight: 6, minRealm: 4, minAge: 20, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "ancientclan") === 0,
+    cond: c => arcStage(c, "ancientclan") === 0 && hunters(c).length > 0,
     speaker: () => "The Last Heir",
-    text: () => "A bloodied youth staggers onto your path with three great sects' hunting-hounds baying behind. Their blood steams gold in the cold air — the blood of the Xuanhuang, a primordial clan the great sects exterminated two centuries ago for a vault they never found. \"I am the last,\" they gasp. \"They will kill me for what is in my veins.\"",
+    text: () => "A bloodied youth staggers onto your path with a demonic sect's hunting-hounds baying behind. Their blood steams gold in the cold air — the blood of the Xuanhuang, a primordial clan the great sects exterminated two centuries ago for a vault they never found. \"I am the last,\" they gasp. \"They will kill me for what is in my veins.\"",
     choices: [
       { label: "Shield the heir", result: (c, rng, A) => { const n = A.meet("friend", { affinity: 45, realm: Math.max(0, c.realm - 2) }); if (n) { n.kin = "Clan Heir"; n.arcTag = "ancientclan"; } A.karma(5); arcSet(c, "ancientclan", 1, { path: "shield" }); return [`You step between the youth and the hounds. The hunters arrive, see who is standing in the road, and decide — for today — to report back instead. ${n ? n.name : "The heir"} stays at your side. (The Fallen Clan Heirloom begins.)`]; } },
       { label: "Follow them secretly to the hidden vault", result: (c, rng, A) => { A.karma(-3); arcSet(c, "ancientclan", 1, { path: "vault" }); return ["You let the heir run past and follow, wrapped in shadow. Their golden blood leaves a trail any patient cultivator can read — toward a valley where the ley-lines bend strangely. (The Fallen Clan Heirloom begins.)"]; } },
@@ -4788,11 +4788,16 @@ export const EVENTS = [
   {
     id: "ancientclan_trial", saga: "ancientclan", arc: true, weight: 20, awakened: true, cooldown: 0,
     cond: c => arcStage(c, "ancientclan") === 1 && arcYears(c, "ancientclan") >= 2,
-    text: c => { const p = arcOf(c, "ancientclan")?.path; return p === "vault" ? "You stand before the Xuanhuang vault: a door of bronze set into a cliff, sealed with nine blood-locks that only clan blood should open. Hunting-horns sound in the valley behind you — the great sects have followed your trail as you followed the heir's." : p === "broker" ? "Two years of parley in a mountain pavilion. The sect elders want the vault; the heir wants their clan's name restored; everyone wants the other side dead. Tonight, one elder has stopped pretending, and his disciples ring the pavilion with drawn swords." : "Two years hiding the heir. Tonight the great sects come in earnest — a hunting elder of the Golden Core and above, flanked by his disciples, at your very door."; },
+    text: c => { if (!hunters(c).length) return "The hunting party has scattered. Only a fading ward bars the heir from the Xuanhuang vault."; const p = arcOf(c, "ancientclan")?.path; return p === "vault" ? "You stand before the Xuanhuang vault: a door of bronze set into a cliff, sealed with nine blood-locks that only clan blood should open. Hunting-horns sound in the valley behind you — the great sects have followed your trail as you followed the heir's." : p === "broker" ? "Two years of parley in a mountain pavilion. The sect elders want the vault; the heir wants their clan's name restored; everyone wants the other side dead. Tonight, one elder has stopped pretending, and his disciples ring the pavilion with drawn swords." : "Two years hiding the heir. Tonight the great sects come in earnest — a hunting elder of the Golden Core and above, flanked by his disciples, at your very door."; },
     choices: [
-      { label: "Stand and fight the sect hunters", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
-        const res = A.fight(["Great-Sect Hunting Elder", A.power() * rng.uniform(0.9, 1.25), (c.realm + 1) * 12, "rogue"]);
-        const won = c.alive && Array.isArray(res) && res.some(m => /You slay the|Victory|prevail/i.test(m));
+      { label: c => hunters(c).length ? "Stand and fight the sect hunters" : "Escort the heir past the ward", oddsNote: COMBAT_ODDS_NOTE, result: (c, rng, A) => {
+        const elder = hunters(c)[0];
+        if (!elder) {
+          arcSet(c, "ancientclan", 2, { merit: "defended" });
+          return ["No hunters remain to challenge the heir. You escort them safely past the ward."];
+        }
+        const res = A.fight([sectShortName(elder.sectKey) + " Hunting Elder " + elder.name, elder.power || E.npcPower(elder), (elder.realm + 1) * 12, "rogue"], elder);
+        const won = c.alive && !elder.alive;
         if (won) { arcSet(c, "ancientclan", 2, { merit: "defended" }); c.reputation += 6; res.push("The hunting elder falls, and his disciples flee down the mountain carrying his name and yours."); }
         else if (c.alive) { arcSet(c, "ancientclan", 2, { merit: "fled" }); A.heal(-12); res.push("You cannot win this, so you run — and take the heir's secret with you, which was the point."); }
         return ["You draw and stand your ground."].concat(res);
@@ -4803,7 +4808,7 @@ export const EVENTS = [
         if (roll()) { arcSet(c, "ancientclan", 2, { merit: "opened" }); cap(c, "comprehension", 2); return ["The blood-locks are formations, and formations are only arguments made of stone. You out-argue all nine. The bronze door swings inward on a hall of gold-veined jade — and an ancestral tablet that opens its eyes."]; }
         A.heal(-10); arcSet(c, "ancientclan", 2, { merit: "cracked" }); return ["The seventh lock bites back, flaying your palm to the bone with golden fire. You force the door by brute qi. Something deep inside the vault wakes up angry."];
       }) },
-      { label: "Bribe the sect envoys to the table (300 stones)", cond: c => (c.spiritStones || 0) >= 300, result: (c, rng, A) => { A.stones(-300); c.reputation += 5; arcSet(c, "ancientclan", 2, { merit: "table" }); return ["You spread three hundred spirit stones across the parley table like tea-cups. Greed is a language every sect elder speaks fluently. The swords go back into their scabbards — for now — and the talk turns, finally, to terms."]; } },
+      { label: "Bribe the sect envoys to the table (300 stones)", cond: c => hunters(c).length > 0 && (c.spiritStones || 0) >= 300, result: (c, rng, A) => { A.stones(-300); c.reputation += 5; arcSet(c, "ancientclan", 2, { merit: "table" }); return ["You spread three hundred spirit stones across the parley table like tea-cups. Greed is a language every sect elder speaks fluently. The swords go back into their scabbards — for now — and the talk turns, finally, to terms."]; } },
     ],
   },
   {
@@ -5114,7 +5119,9 @@ export const EVENTS = [
   },
   {
     id: "w3_sect_border_patrol", weight: 6, minRealm: 1, awakened: true, cooldown: 14,
-    cond: c => { const l = curLoc(c); return !!(l && l.controlSect && l.controlSect !== "own" && l.controlSect !== c.sectKey); },
+    cond: c => { const l = curLoc(c); return !!(l && l.controlSect && l.controlSect !== "own" && l.controlSect !== c.sectKey &&
+      sectLive(c, l.controlSect) && !E.sectStanding(c, l.controlSect).broken && c.nobility?.rank !== 7 &&
+      !c.sectTreaties?.[l.controlSect] && !rels(c).some(n => n.alive && n.married && n.sectKey === l.controlSect && n.sectRank >= 5)); },
     speaker: c => `Patrol Captain of the ${sectShortName(curLoc(c)?.controlSect)}`,
     text: c => {
       const sect = sectShortName(curLoc(c)?.controlSect);
@@ -7600,8 +7607,8 @@ export const EVENTS = [
   // — Trial of the Nine Tribulations (九劫仙庭) — high-realm (Realm 6+) celestial envoys
   //   weighing your Golden Merit Halo against Karmic Fire & Crimson Lightning.
   {
-    id: "immortal_court_start", saga: "immortal_court", arc: true, weight: 8, minRealm: 6, awakened: true, cooldown: 0,
-    cond: c => arcStage(c, "immortal_court") === 0,
+    id: "immortal_court_start", saga: "immortal_court", arc: true, weight: 2, minRealm: 9, awakened: true, cooldown: 0,
+    cond: c => arcStage(c, "immortal_court") === 0 && !(c.firedEvents || []).includes("dlg_heavenly_envoy"),
     speaker: () => "Herald of the Nine-Tribulations Immortal Court",
     text: c => {
       const k = c.karma || 0;
@@ -7689,14 +7696,14 @@ export const EVENTS = [
       return `At the summit of the Cloud-Mirror Terrace, nine immortal bells toll once across the endless star-sea. Before the throne of the Grand Arbiter, ${scaleState}. "Hear the Court, 「${ep}」," the Grand Arbiter proclaims, lifting a glowing jade seal in one hand and a thunder-forged gavel in the other. "Your trial of the Nine Tribulations (九劫仙庭) reaches its decree. Will you wear Heaven's Merit Seal, shatter the celestial scales for your own sovereign Dao, or weave Merit and Sin into one unbroken harmony?"`;
     },
     choices: [
-      { label: "Accept the Court's Golden Merit Seal and carry righteous order back to the realm", result: (c, rng, A) => {
+      { label: "Accept the Golden Merit Seal (+28 Karma, +18 fame, −25 toxicity, +7 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.karma(28); A.qi(0.95); dh(c, 7); c.reputation += 18; purgeToxSafe(c, 25);
         const w = satisfyWallSafe(c, "karmic_closure");
         A.note("Crowned with the Golden Merit Seal of the Nine-Tribulations Court (九劫仙庭).");
         return ["A ring of pure sunlight settles softly behind your crown — the Golden Merit Halo (功德金轮) recognized by the Upper Heavens! Immortal qi pours through your dantian like thawing spring water as the nine bells ring your descent across the realm.", ...w, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
-      { label: "Shatter the celestial scales and proclaim your own Sovereign Dao above the clouds", result: (c, rng, A) => {
+      { label: "Shatter the scales (+42 insight, +180 tempering, +7 Dao Heart, −12 Karma, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.qi(1.25); bumpDaoInsight(c, 42); addBodyTemperSafe(c, 180); dh(c, 7); c.reputation += 22; A.karma(-12);
         const w1 = satisfyWallSafe(c, "dao_debate_epiphany");
@@ -7704,7 +7711,7 @@ export const EVENTS = [
         A.note("Shattered the scales of the Nine-Tribulations Court to walk an unbound Sovereign Dao (九劫仙庭).");
         return ["One unhurried strike of your palm splits the marble scales clean in two! Gasps echo down the cloud-gallery — yet not a single thunder-lance strikes you down, for even the Nine Heavens make way before a Dao Heart that cannot be weighed. Crimson lightning coils tamely around your boots as you step back down into the mortal sky.", ...w1, ...w2, ...(E.maybeAwardEpithet ? E.maybeAwardEpithet(c, rng, { base: 0.45 }) : [])];
       } },
-      { label: "Harmonize Gold Merit and Crimson Fire into a supreme Yin-Yang Dao epiphany", result: (c, rng, A) => {
+      { label: "Harmonize Merit and Fire (+48 insight, +4 comprehension and soul, +6 Dao Heart, qi)", result: (c, rng, A) => {
         arcSet(c, "immortal_court", 99);
         A.qi(0.85); bumpDaoInsight(c, 48); cap(c, "comprehension", 4); cap(c, "soul", 4); dh(c, 6);
         const w = satisfyWallSafe(c, "karmic_closure");
@@ -9025,7 +9032,7 @@ export const EVENTS = [
     speaker: () => "Beneath the Torn Firmament",
     text: c => {
       const anchor = World.locById?.(c, arcOf(c, "calamity_tide")?.calLoc) || curLoc(c);
-      return `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${anchor?.name || locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Bloodied sect masters stand breathless on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`;
+      return `The climax of 末法天灾 arrives under a sky bruised violet and gold. Directly above the high terrace of ${anchor?.name || locName(c)}, the Falling Sky Rift roars loud enough to crack temple pillars across three counties. Wardens hold the evacuation routes on opposite crags, mortal families clutch paper lanterns in the dark valleys below, and the very Heavenly Mandate of the era shudders on a knife-edge. How do you answer the falling sky?`;
     },
     choices: [
       { label: "Unite the rival sects (合纵连横) and raise a Demon-Sealing Pagoda (镇魔宝塔) to seal the rift", result: (c, rng, A) => {
@@ -9076,7 +9083,7 @@ export const EVENTS = [
           summary: `Stood alone atop ${locName(c)} to cleave the core of the Falling Sky Calamity (末法天灾).`,
         });
         A.note(`Cleaved the Falling Sky Calamity alone atop ${locName(c)} (末法天灾).`);
-        return ["You step past the stunned sect masters without a single word and drive your Dao straight into the screaming crimson eye! Lightning sears your shoulders, yet the rift collapses inward like shattered glass — leaving a silent, breathless sky and a legend whispered across ten prefectures.", ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.4 })];
+        return ["While the wardens clear the valley, you drive your Dao straight into the screaming crimson eye! Lightning sears your shoulders, yet the rift collapses inward like shattered glass — leaving a silent, breathless sky and a legend whispered across ten prefectures.", ...qLines, ...maybeEpithetSafe(c, rng, { base: 0.4 })];
       } },
       { label: "Exploit the Falling Sky — drink the calamity's black tide into your own foundation", result: (c, rng, A) => {
         const loc = curLoc(c);
@@ -12042,6 +12049,7 @@ export const EVENTS = [
     speaker: () => "Word From Your Birthplace",
     text: c => {
       const place = c.birthplace || "your native province";
+      if (highBorn(c)) return `A courier bearing the seal of your house brings word from ${place}. Your elders request your presence in the ancestral hall.`;
       return `A rain-streaked courier delivers a waxed parcel from ${place}, stamped with a humble seal of your upbringing as ${c.backgroundName}. The voices of your earliest years reach across ten thousand li of road.`;
     },
     choices: [
@@ -12698,7 +12706,7 @@ export const EVENTS = [
   // ── Branching Dialogues: Imperial Court & Clan Council ──
   {
     id: "dlg_noble_grand_chancellor", weight: 5, minAge: 16, awakened: true, cooldown: 30,
-    cond: c => (c.nobility?.rank || 0) >= 1 || c.nobility?.imperialBlood || c.backgroundKey === "royal" || c.backgroundKey === "noble",
+    cond: c => c.nobility?.rank !== 7 && (c.nobility?.rank >= 1 || c.nobility?.imperialBlood || highBorn(c)),
     speaker: () => "Grand Chancellor of the Imperial Court",
     text: c => {
       const imperialNote = c.nobility?.imperialBlood || c.backgroundKey === "royal"
@@ -13098,15 +13106,16 @@ export const EVENTS = [
       const clan = ensureClanSafe(c);
       const rk = E.clanRankOf ? E.clanRankOf(c) : (clan.memberRank || 0);
       const rkName = D.clanRankName ? D.clanRankName(rk, c.sex) : "Deacon";
+      if (c.nobility?.rank === 7) return `The court falls silent as you approach the ancestral tablets of ${clan.name}. Tonight you lead the dynasty in remembrance.`;
       return `Red lanterns sway beneath the carved eaves of ${clan.name}. As a ${rkName} of the house, you are invited to light the chief incense cauldron — an honor watched closely by younger clansmen and visiting prefecture stewards alike.`;
     },
     choices: [
-      { label: "Dedicate the incense to lifting the house's standing in court and prefecture", result: (c, rng, A) => {
+      { label: "Dedicate the incense to the prosperity of your house", result: (c, rng, A) => {
         const clan = ensureClanSafe(c);
         clan.standing += 16; clan.contribution = (clan.contribution || 0) + 22;
         if (c.nobility) { c.nobility.courtFavor = (c.nobility.courtFavor || 0) + 10; c.nobility.mandate = (c.nobility.mandate || 0) + 5; }
         E.gainFame(c, 12);
-        return ["Warm applause ripples through the courtyard as visiting court clerks note your house's growing prestige (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
+        return ["The gathered families bow as the last incense burns down (+16 Clan Standing, +22 Clan Contribution, +10 Court Favor, +5 Mandate)."];
       } },
       { label: "Hold a quiet night vigil beside the ancestral tablets to steady your breath", result: (c, rng, A) => {
         dh(c, 7); shiftHazeSafe(c, -10, "ancestral hall vigil"); bumpDaoInsight(c, 18); A.qi(0.30);

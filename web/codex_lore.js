@@ -16,11 +16,11 @@
 
 export const CODEX_CATEGORIES = [
   { id: "guides",      name: "Core Guides",          cn: "入门总纲", blurb: "How cultivation, breakthroughs, stats, deeds, and the living cosmos fit together." },
-  { id: "realms",      name: "Realms & Body",        cn: "境界炼体", blurb: "The eleven Qi Realms to Immortal Ascension and the nine Body-Tempering stages." },
+  { id: "realms",      name: "Realms & Body",        cn: "境界炼体", blurb: "The eleven Qi Realms to Immortal Ascension and the seven playable Body-Tempering stages." },
   { id: "birth",       name: "Birth & Destiny",      cn: "天命根骨", blurb: "Spiritual roots, physiques, origins, innate destinies, omens, natal stars, and genetics." },
   { id: "methods",     name: "Cultivation Methods",  cn: "功法吐纳", blurb: "Breathing styles across five tiers, elemental root affinity, and acquisition routes." },
   { id: "combat",      name: "Arts & Arms",          cn: "武技兵器", blurb: "Martial techniques, weapon-gated forms, movement arts, and tactical grid combat." },
-  { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The eleven Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
+  { id: "daos",        name: "Daos & Arcana",        cn: "大道玄法", blurb: "The twelve Great Daos, bloodlines, heavenly flames, spirit swarms, and soul avatars." },
   { id: "sects",       name: "Great Sects",          cn: "宗门道统", blurb: "The nine great orthodox, neutral, and demonic mountain gates across the realm." },
   { id: "clans",       name: "Clans & Imperial Court", cn: "世家朝堂", blurb: "Ancestral clan ranks, rival houses, noble peerage, Dragon Qi, and imperial decrees." },
   { id: "world",       name: "World & Mortals",      cn: "山海凡尘", blurb: "Regions, world eras, mortal trades, landmarks, calamities, and NPC society." },
@@ -55,7 +55,7 @@ export const CODEX_ARTICLES = [
     summary: "The complete ladder from Mortal dust through Qi Condensation, Golden Core, and Nascent Soul up to Immortal Ascension.",
     body: [
       "Every qi cultivator climbs eleven monumental realms — from [[realm:0|Mortal]] and [[realm:1|Qi Condensation]] through [[realm:2|Foundation Establishment]], [[realm:3|Core Formation]], [[realm:4|Golden Core]], [[realm:5|Nascent Soul]], [[realm:6|Soul Transformation]], [[realm:7|Void Refinement]], [[realm:8|Body Integration]], and [[realm:9|Mahayana]] to [[realm:10|Immortal Ascension]].",
-      "Each realm multiplies combat power, extends your natural lifespan, and unlocks new horizons: [[guide_sects|Great Sects]] open at Realm 1, [[guide_nobility|Court Access for Commoners]] and [[guide_avatars|Soul Avatars]] at Realm 4, [[guide_daos|Eleven Great Daos]] at Realm 5, and [[guide_legacy|Spirit-Will Inheritance]] at Realm 6+."
+      "Each realm multiplies combat power, extends your natural lifespan, and unlocks new horizons: [[guide_sects|Great Sects]] open at Realm 1, [[guide_nobility|Court Access for Commoners]] and [[guide_avatars|Soul Avatars]] at Realm 4, [[guide_daos|Twelve Great Daos]] at Realm 5, and [[guide_legacy|Spirit-Will Inheritance]] at Realm 6+."
     ],
     tips: [
       "Tap any individual Realm entry in the Realms & Body category to inspect its exact lifespan ceiling, stage count, and breakthrough threshold."
@@ -136,8 +136,9 @@ export const CODEX_ARTICLES = [
     category: "guides",
     summary: "A parallel martial road needing no spiritual root or breathing manual — the salvation of the rootless.",
     body: [
-      "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself across nine realms — from [[bodyrealm:1|Skin-Tempering]] up to [[bodyrealm:8|Immortal Sovereign Flesh]].",
-      "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your maximum body realm), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
+      "While Qi Cultivation draws power from Heaven and Earth, **Body Cultivation (炼体)** forges the mortal frame itself through seven playable stages from [[bodyrealm:1|Tempered Flesh]] to [[bodyrealm:7|Indestructible God-Body]]. [[bodyrealm:8|Immortal Sovereign Flesh]] belongs to legend.",
+      "The Body panel offers permanent manuals at Tempered Flesh, Steel Bone and Golden Body. Learn them in order. At a natural limit, spend spirit stones to reforge your physique one realm at a time, up to Indestructible God-Body.",
+      "Body tempering requires neither a [[guide_roots|Spiritual Root]] nor a [[guide_methods|Cultivation Method]]. Driven by [[guide_stats|Constitution]] and your [[guide_physiques|Physique]] (which sets your natural body limit), every body tier grants raw martial power, damage reduction, stamina, and extended lifespan — and stacks fully atop qi cultivation for dual-path masters.",
       "Mortal Veins awaken into a [[root:true_five|True Five Root]] upon reaching Indestructible God-Body. Rootless [[guide_npc_world|NPCs]] who reach that realm can earn it too."
     ],
     tips: [
@@ -404,12 +405,12 @@ export const CODEX_ARTICLES = [
   /* ============================ Daos & Arcana ============================== */
   {
     id: "guide_daos",
-    title: "The Eleven Great Daos & Bloodlines",
+    title: "The Twelve Great Daos & Bloodlines",
     cn: "大道血脉",
     category: "daos",
     summary: "Comprehending cosmic laws from Nascent Soul upward and awakening dormant Ancestral Bloodlines.",
     body: [
-      "Upon reaching [[realm:5|Nascent Soul]], the veil lifts on the **Eleven Great Daos** — Fire, Ice, Lightning, Sword, Void, Slaughter, Karma, Life, Space, Time, and Chaos. Comprehending and deepening a Dao through its mastery tiers grants unique battle modifiers, breakthrough scaling, and manifest **Dao Domains** in combat.",
+      "Upon reaching [[realm:5|Nascent Soul]], the veil lifts on the **Twelve Great Daos** — Body, Sword, Flame, Space, Time, Vitality, Slaughter, Karma, Void, Thunder, Devouring, and Dreams. Every learned law stays active. The Dao of the Body grants power without a breakthrough bonus. Comprehending and deepening a Dao through its mastery tiers grants unique battle modifiers, breakthrough scaling, and manifest **Dao Domains** in combat.",
       "Alongside Daos, ancient **Ancestral Bloodlines (血脉)** can be awakened and purified with Star-Cores or Beast Cores, granting passive cultivation and attack power, a once-per-battle Bloodline Burst, and heritable lineage power for your [[guide_genetics|children]]."
     ],
     tips: [

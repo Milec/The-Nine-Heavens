@@ -36,6 +36,8 @@ export const BEAST_BITE = { Fire: ["burn", 3, 0.05], Ice: ["stun", 1, 0], Wood: 
 export const SKILLS = {
   strike:  { id: "strike", name: "Qi Strike", qi: 0, dmg: 0.34, basic: true, desc: "A clean strike. Free." },
   guard:   { id: "guard", name: "Qi Guard", qi: 0, type: "defend", shield: 0.22, qiRestore: 0.30, desc: "Raise a qi shield and recover qi." },
+  vajra_fist: { id: "vajra_fist", tech: "vajra_fist", name: "Vajra Fist", qi: 10, dmg: 0.47, pierce: 0.2, desc: "Close strike with 20% armour penetration." },
+  heaven_palm: { id: "heaven_palm", tech: "heaven_palm", name: "Heaven-Engulfing Palm", qi: 28, dmg: 0.76, sunder: { turns: 2, value: 0.15 }, desc: "A sweeping blow sunders armour for two turns." },
   azure_cloud: { id: "azure_palm", tech: "azure_cloud", name: "Azure Cloud Palm", qi: 14, dmg: 0.44, element: "Wood", desc: "A flowing palm of azure qi." },
   five_beasts: { id: "beast_rush", tech: "five_beasts", name: "Five Beasts Rush", qi: 16, dmg: 0.46, self: { type: "empower", turns: 2, value: 0.20 }, desc: "Charge in beast-form; +20% damage for 2 turns." },
   blood_refine: { id: "blood_spike", tech: "blood_refine", name: "Blood Spike", qi: 18, dmg: 0.44, element: "Dark", lifesteal: 0.5, karma: -1, desc: "Drain life with a demonic spike. Heals you; stains your karma." },
@@ -419,7 +421,7 @@ export function playerCombatStats(c) {
   const insectMitig = (insect?.spec.mitigBonus || 0) * insectScale;
   const insectDodge = (insect?.spec.dodgeBonus || 0) * insectScale;
   return {
-    maxHp: P * 1.9 * (1 + (ph.hp || 0) + (eq.hp || 0) + (bm.hpBonus || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
+    maxHp: P * 1.9 * (1 + D.bodyRealmAt(c.bodyRealm || 0)[4] + (ph.hp || 0) + (eq.hp || 0) + (bm.hpBonus || 0)) * (1 + (dm.hp || 0)) * (1 + rank * (bloodline?.hpPerRank ?? 0)),
     maxQi,
     atk: (P - E.beastPower(c)) * (1 + (boon?.atk || 0) + waveAtk) * focus,
     mitig: clampN(c.constitution / 300 + c.realm * 0.012 + (ph.mitig || 0) + (eq.def || 0) + D.bodyRealmAt(c.bodyRealm || 0)[6] + (boon?.mitig || 0) + insectMitig + (bm.mitigBonus || 0), 0, 0.8),
@@ -951,6 +953,8 @@ export function makeClanRaiderEnemy(c, crisisKey, rng) {
 }
 
 export function makeRivalHouseChampion(c, houseKey, rng) {
+  const champion = E.houseMembers(c, houseKey).find(n => !n.married && !E.isMortalNpc(n));
+  if (champion) return makeEnemyFromNpc(c, champion, rng, { reward: 90, boss: true });
   const house = D.RIVAL_CLAN_BY_KEY[houseKey] || D.RIVAL_CLANS[0];
   return makeEnemy(c, rng, {
     kind: "rogue",

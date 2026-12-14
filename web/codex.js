@@ -580,7 +580,7 @@ for (const [key, display, power, brk, blurb] of D.DAOS) {
   const [title, cn] = splitCn(display);
   const dom = D.DAO_DOMAINS?.[key];
   const dests = D.BIRTH_DESTINIES.filter(d => (d.daoBias || []).includes(key));
-  const body = [blurb, `One of the ${L("guide_daos", "Eleven Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.filter(Boolean).map(t => t[0]).join(" → ")}.`];
+  const body = [blurb, `One of the ${L("guide_daos", "Twelve Great Daos")}, comprehended from ${L("realm:5", D.REALMS[5][0])}. Each grasp adds ${pct(power)} power and ${pct(brk)} breakthrough odds, deepening through ${D.DAO_TIERS.filter(Boolean).map(t => t[0]).join(" → ")}.`];
   if (dom) body.push(`At its height it manifests the **${dom.name} (${dom.cn})**: ${dom.desc}`);
   if (dests.length) body.push(`Destinies drawn to it: ${dests.map(d => L(`destiny:${d.key}`, d.name)).join(", ")}.`);
   add({ id: `dao:${key}`, title, cn, category: "daos", summary: blurb, body,

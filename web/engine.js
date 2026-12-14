@@ -839,11 +839,33 @@ export function power(c, includeEpithet = true) {
 // is open to everyone, and the only road left to the rootless.
 export function bodyTemperingSpeed(c) {
   const phys = D.PHYSIQUES.find(p => p[0] === c.physiqueKey);
-  const bodyMult = phys ? phys[3] : 1.0;
+  const manual = D.BODY_MANUALS[(c.bodyManual || 0) - 1];
+  const bodyMult = (phys ? phys[3] : 1) * (1 + (D.physEffect(c).temperSpeed || 0)) * (1 + (manual?.bonus || 0));
   const stageDrag = Math.pow(0.93, c.bodyRealm || 0);   // each tier is a little harder
   return bodyMult * (0.6 + c.constitution / 60) * (1 + c.comprehension / 400) * 2.4 * stageDrag * (1 + (birthModifiers(c).bodyTemperBonus || 0));
 }
-export const bodyRealmCap = c => { const v = D.PHYSIQUE_BODY_CAP[c.physiqueKey]; return Math.min(D.BODY_REALMS.length - 1, v != null ? v : 4); };
+export const bodyRealmCap = c => { const v = D.PHYSIQUE_BODY_CAP[c.physiqueKey]; return Math.min(D.BODY_REALMS.length - 1, Math.max(v ?? 4, c.reforgedBodyCap || 0)); };
+export function bodyStudyOffer(c) {
+  const cap = bodyRealmCap(c);
+  if ((c.bodyRealm || 0) >= cap) {
+    if (cap >= D.BODY_REALMS.length - 1) return null;
+    return { name: "Reforge your physique", cost: 200 * cap ** 2, cap: cap + 1,
+      effect: "Raise your limit to " + D.bodyRealmName(cap + 1) };
+  }
+  const manual = D.BODY_MANUALS[c.bodyManual || 0];
+  if (!manual || (c.bodyRealm || 0) < manual.realm) return null;
+  return { ...manual, effect: "+" + Math.round(manual.bonus * 100) + "% tempering (replaces previous manual)" };
+}
+export function studyBody(c) {
+  const offer = bodyStudyOffer(c);
+  if (!c.alive || !offer || !(c.spiritStones >= offer.cost)) return ["You cannot afford or learn this teaching."];
+  c.spiritStones -= offer.cost;
+  if (offer.cap) c.reforgedBodyCap = offer.cap;
+  else c.bodyManual = (c.bodyManual || 0) + 1;
+  const msg = offer.name + " · " + offer.effect + " (−" + offer.cost + " stones).";
+  note(c, msg);
+  return [msg];
+}
 export const canTemperMore = c => (c.bodyRealm || 0) < bodyRealmCap(c);
 // Temper the body, advancing through body realms as the threshold is crossed.
 export function temperBody(c, rng, intensity = 1.0) {
@@ -857,9 +879,9 @@ export function temperBody(c, rng, intensity = 1.0) {
   }
   return msgs;
 }
-function advanceBodyTempering(c, amount) {
+export function advanceBodyTempering(c, amount) {
   const msgs = [];
-  c.temper = (c.temper || 0) + amount;
+  c.temper = Math.min(D.BODY_REALMS[bodyRealmCap(c)][2], (c.temper || 0) + amount);
   while (canTemperMore(c) && c.temper >= D.BODY_REALMS[(c.bodyRealm || 0) + 1][2]) {
     c.bodyRealm = (c.bodyRealm || 0) + 1;
     recomputeMaxHp(c); recomputeMaxAge(c); if (c.hp < c.maxHp) c.hp = c.maxHp;
@@ -1086,6 +1108,7 @@ export function migrateSave(c, rng = new RNG()) {
   ensureClan(c);
   ensureNobility(c);
   ensureEmpire(c, rng);
+  syncHousehold(c);
   syncFamilyTree(c);
   seedWorldEchoes(c);
   if (legacy) c.saveVersion = 2;
@@ -1171,7 +1194,7 @@ function rollNatalConstellation(c, rng, forcedKey) {
   return rng.choices(D.CONSTELLATIONS, weights).key;
 }
 
-function applyBirthGrants(c, brng) {
+function applyBirthGrants(c, brng, fistHeir) {
   const prof = D.BACKGROUND_PROFILES?.[c.backgroundKey];
   if (prof) {
     if (prof.karma) c.karma += prof.karma;
@@ -1183,7 +1206,8 @@ function applyBirthGrants(c, brng) {
         c.weaponIntent = { style: prof.skills.weaponStyle || "sword", exp: (c.weaponIntent?.exp || 0) + prof.skills.weaponIntent };
       }
     }
-    const res = prof.resources || {};
+    const res = fistHeir ? { ...prof.resources, artifact: "jade_gauntlets", technique: "vajra_fist" } : prof.resources || {};
+    if (fistHeir) c.weaponIntent.style = "fist";
     if (res.herbs) c.herbs += res.herbs;
     if (res.pills) c.pills += res.pills;
     if (res.healingPills) c.healingPills += res.healingPills;
@@ -1308,7 +1332,7 @@ export function generateCharacter(rng, name, opts = {}) {
   c.natalConstellation = rollNatalConstellation(c, brng, opts.constellationKey);
   if (bk === "imperial_heir") c.bloodline = { key: "azure_dragon", rank: 1, purity: 20 };
   c.destinies = rollBirthDestinies(c, brng, opts);
-  const clanStandingBonus = applyBirthGrants(c, brng);
+  const clanStandingBonus = applyBirthGrants(c, brng, bk === "imperial_heir" && opts.weaponStyle === "fist");
   const rootKarma = D.ROOT_EFFECTS[c.root.key]?.startKarma;
   if (rootKarma) c.karma = Math.max(rootKarma, (c.karma || 0) + rootKarma);
   if (opts.eraKey && D.ERA_BY_KEY[opts.eraKey]) {
@@ -1545,6 +1569,8 @@ export const npcRootName = npc => { const r = D.ROOT_CATALOG.find(x => x[0] === 
 // existing power for older saves). opts: { realm, stage, power }.
 export function ensureNpcProfile(npc, rng, opts = {}) {
   if (!npc) return npc;
+  // Legacy social events created friends without a sex. Match their displayed portrait.
+  if (!npc.sex && ["friend", "rival"].includes(effectiveRole(npc))) npc.sex = "male";
   const freshGeno = !npc.geno;
   if (freshGeno) npc.geno = rollGenome(rng);
   if (["genius", "rival", "nemesis"].includes(npc.role)) rollNpcBirthTraits(npc, rng);
@@ -1844,8 +1870,17 @@ export function advanceNpc(npc, rng, world = null) {
   awakenNpcTrueFiveRoot(npc);
   const rootKey = npc.geno.rootKey || "waste";
   const pace = npcMethodSpeedMult(npc);
+  const physique = npc.physiqueKey || npc.geno.physiqueKey;
+  // Natural body specialists also train between qi lessons, even at a qi ceiling.
+  if (pace && D.BODY_PHYSIQUES.includes(physique) && (npc.bodyRealm || 0) < D.PHYSIQUE_BODY_CAP[physique]) {
+    npc.bodyExp = (npc.bodyExp || 0) + 12 * npcGeneticSpeed(npc) * (1 + (D.physEffect(npc).temperSpeed || 0));
+    if (npc.bodyExp >= D.bodyRealmAt((npc.bodyRealm || 0) + 1)[2]) {
+      npc.bodyRealm = (npc.bodyRealm || 0) + 1;
+      syncNpcLifespan(npc, true);
+      npc.power = Math.max(npc.power || 0, npcPower(npc));
+    }
+  }
   if (!pace) {
-    const physique = npc.physiqueKey || npc.geno.physiqueKey;
     if (!D.BODY_PHYSIQUES.includes(physique) || (npc.bodyRealm || 0) >= D.PHYSIQUE_BODY_CAP[physique]) return null;
     npc.bodyExp = (npc.bodyExp || 0) + 22 * npcGeneticSpeed(npc) * rng.uniform(0.6, 1.25);
     if (npc.bodyExp < D.bodyRealmAt((npc.bodyRealm || 0) + 1)[2]) return null;
@@ -2073,7 +2108,7 @@ export function syncFamilyTree(c, additionalRelative = null) {
     Object.assign(node, {
       name: person.name, surname: surnameOf(person), maidenSurname: person.maidenSurname,
       sex: person.sex ?? null, kin: isPlayer ? "You" : person.kin || "Family", role: isPlayer ? "player" : person.role,
-      alive: !!person.alive, realm: person.realm || 0, bodyRealm: person.bodyRealm || 0,
+      alive: !!person.alive, ascended: !!person.ascended, realm: person.realm || 0, bodyRealm: person.bodyRealm || 0,
       title: person.title || person.titles?.[0] || null,
       nobilityRank: person.nobility?.rank ?? person.nobilityRank ?? 0,
       imperialBlood: !!(person.nobility?.imperialBlood || person.imperialBlood || person.geno?.imperialBlood),
@@ -2262,12 +2297,14 @@ const palaceRefusal = c => celestialResult(false, `You must travel to ${getImper
 export function imperialKey(c, person) {
   if (!person) return null;
   if (person === c) return "player";
+  if (person.id && c.clan?.kinsmen?.includes(person)) return "clan:" + person.id;
   if (person.nid != null) return person.nid;
   return person.familyId ? `fam:${person.familyId}` : null;
 }
 export function imperialPersonByKey(c, key) {
   if (key == null) return null;
   if (key === "player") return c;
+  if (typeof key === "string" && key.startsWith("clan:")) return c.clan?.kinsmen?.find(k => k.id === key.slice(5)) || null;
   if (typeof key === "string" && key.startsWith("fam:")) {
     const id = key.slice(4);
     return (c.relationships || []).find(n => n?.familyId === id) || null;
@@ -2278,6 +2315,7 @@ function keyIs(c, key, person) {
   if (key == null || !person) return false;
   if (person === c) return key === "player";
   if (key === "player") return false;
+  if (typeof key === "string" && key.startsWith("clan:")) return imperialPersonByKey(c, key) === person;
   if (person.nid != null && key === person.nid) return true;
   if (person.familyId && key === `fam:${person.familyId}`) return true;
   if (typeof key === "number" && person.nid == null && person.familyId) return findPerson(c, key)?.familyId === person.familyId;
@@ -2352,7 +2390,7 @@ function heirBar(c, p, sovereign, empire) {
   if ((hh.retired || []).some(k => keyIs(c, k, p))) return "an abdicated Sovereign";
   if (p === c) {
     if ((c.nobility?.rank || 0) >= 7) return "the Sovereign";
-    if (c.statePreceptor) return "serves as State Preceptor";
+    if (c.statePreceptor && c.backgroundKey !== "imperial_heir") return "serves as State Preceptor";
     if (!c.nobility?.imperialBlood) return "holds no imperial blood";
     return "";
   }
@@ -2388,7 +2426,10 @@ export function imperialHeirCandidates(c, sovereign = getSittingSovereign(c)?.pe
       out.push({ person: p, key: imperialKey(c, p), tier, relation: HEIR_TIERS[tier] });
     }
   });
-  const current = opts.natural ? null : empire.offices?.heir;
+  // Older saves could promote a sibling solely because the heir accepted
+  // the teaching seal. An explicit designation still wins in ensureEmpire.
+  const restoreBirthright = c.backgroundKey === "imperial_heir" && c.statePreceptor && !empire.heirDesignation;
+  const current = opts.natural || restoreBirthright ? null : empire.offices?.heir;
   const rank = x => [x.tier, keyIs(c, current, x.person) ? 0 : 1, x.person === c && hasPlayerClaim(c) ? 0 : 1,
     -personRank(c, x.person), -personAge(c, x.person)];
   const cmp = (a, b) => { const ra = rank(a), rb = rank(b); for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] - rb[i]; return 0; };
@@ -2423,6 +2464,8 @@ export function imperialPosition(c, person) {
   const house = key => ({ key, kind: "household", title: householdTitle(key, person), cn: ROYAL_HOUSEHOLD[key].cn });
   if ((hh.retired || []).some(is)) return house("retired");
   if (is(hh.consort)) return house("consort");
+  if (c.nobility?.rank === 7 && person.married && isCompanion(person) && c.relationships?.includes(person))
+    return { key: "imperialConsort", kind: "household", title: "Imperial Consort", cn: "皇妃" };
   if ((hh.dowagers || []).some(is)) return house((hh.parentsOfThrone || []).some(is) ? "dowager" : "dowagerConsort");
   for (const office of Object.keys(COURT_OFFICES)) {
     if (office !== "sovereign" && is(empire.offices?.[office]))
@@ -2508,6 +2551,11 @@ function syncImperialTitles(c, empire, capitalId) {
     seen.add(p);
     syncImperialPerson(c, p, capitalId);
   }
+  for (const k of c.clan?.kinsmen || []) {
+    const pos = imperialPosition(c, k);
+    if (pos && Object.hasOwn(COURT_OFFICES, pos.key)) k.courtOffice = pos.key;
+    else delete k.courtOffice;
+  }
   // The player's own office is recorded on the seat, never as a borrowed NPC role.
   const mine = Object.keys(COURT_OFFICES).find(o => o !== "sovereign" && empire.offices?.[o] === "player");
   if (mine) c.courtOffice = mine;
@@ -2551,7 +2599,7 @@ function ministerBar(c, office, p, empire) {
   if (!livingPerson(c, p)) return "deceased";
   if (personRank(c, p) === 7) return "the Sovereign";
   const hh = empire?.household || {};
-  if (keyIs(c, hh.consort, p) || (hh.dowagers || []).some(k => keyIs(c, k, p))) return "a consort may not hold a ministry";
+  if ((c.nobility?.rank === 7 && p.married && isCompanion(p)) || keyIs(c, hh.consort, p) || (hh.dowagers || []).some(k => keyIs(c, k, p))) return "a consort may not hold a ministry";
   if ((hh.retired || []).some(k => keyIs(c, k, p))) return "an abdicated Sovereign";
   if (personAge(c, p) < D.COURT_MIN_AGE) return `under ${D.COURT_MIN_AGE}`;
   const need = COURT_OFFICE_INFO[office]?.minRealm || 0;
@@ -2590,6 +2638,7 @@ export function courtOfficeCandidates(c, office, opts = {}) {
   const world = Array.isArray(c.world.npcs) ? c.world.npcs : [];
   const reigning = c.nobility?.rank === 7;
   const pool = uniquePeople([
+    ...(reigning ? (c.clan?.kinsmen || []).filter(k => k.alive && !k.recruited && k.age >= D.COURT_MIN_AGE) : []),
     ...(reigning || opts.all ? (c.relationships || []).filter(n => n?.alive && (n.age ?? personAge(c, n)) >= D.COURT_MIN_AGE) : []),
     ...world.filter(n => n?.alive && (n.role === "court" || (n.nobilityRank || 0) >= 1 ||
       ((n.realm || 0) >= 4 && ["rogue", "recluse", "scholar"].includes(n.role)))),
@@ -2606,6 +2655,10 @@ export function courtOfficeCandidates(c, office, opts = {}) {
   rows.sort((a, b) => (b.eligible - a.eligible) || (b.score - a.score));
   if (opts.limit == null) return rows;
   const top = rows.slice(0, opts.limit);
+  // The shortlist must never hide the sovereign's own household or retainers.
+  if (reigning) for (const row of rows) {
+    if (!top.includes(row) && (c.clan?.kinsmen?.includes(row.person) || c.relationships?.includes(row.person))) top.push(row);
+  }
   const held = rows.find(r => r.current);
   if (held && !top.includes(held)) top.push(held);
   return top;
@@ -2666,7 +2719,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   if (empire.sitting && empire.sitting.id !== rulerId) {
     const previous = empire.sitting.id === "player" ? c
       : [...(c.relationships || []), ...world.npcs].find(n => n?.nid === empire.sitting.id);
-    endImperialReign(c, empire, previous?.alive ? "abdication" : "death");
+    endImperialReign(c, empire, previous?.alive ? "abdication" : previous?.ascended ? "ascension" : "death");
     if (!ruler && previous && previous !== c && !previous.alive && resolveImperialSuccession(c, previous, rng)) {
       return empire;
     }
@@ -2704,7 +2757,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
       if (designated != null) delete empire.heirDesignation;
       heir = line[0]?.person || null;
     }
-  } else if (c.alive && (c.nobility?.rank || 0) < 7 && !c.statePreceptor && (hasPlayerClaim(c) || offices.heir === "player")) {
+  } else if (c.alive && (c.nobility?.rank || 0) < 7 && (!c.statePreceptor || c.backgroundKey === "imperial_heir") && (hasPlayerClaim(c) || offices.heir === "player")) {
     heir = c;                                          // the claimant to a vacant throne
   }
   offices.heir = heir ? imperialKey(c, heir) : null;
@@ -2717,7 +2770,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   const isTaken = p => taken.some(t => t === p || (t !== c && p !== c && sameNpc(t, p)));
   for (const office of MINISTRY_OFFICES) {
     let holder = null;
-    if (office === "preceptor" && c.alive && c.statePreceptor && !isTaken(c)) holder = c;
+    if (office === "preceptor" && c.alive && c.statePreceptor && (!isTaken(c) || heir === c)) holder = c;
     else {
       const current = imperialPersonByKey(c, offices[office]);
       if (current && current !== c && !isTaken(current) && !HARD_BARS.has(ministerBar(c, office, current, empire))) holder = current;
@@ -3052,7 +3105,9 @@ function seedNpcHouses(pop, world, rng, c) {
   for (const house of D.RIVAL_CLANS) {
     const home = locs.find(l => l.biome === house.biome && World.LOC_TYPES[l.type]?.settle);
     for (const row of D.CLAN_RANKS.slice(0, 4)) {
-      const kin = makeWorldNpc(rng, { role: "clan", realm: Math.max(1, row.minRealm + 1), home: home?.id, age: 18 + row.rank * 9 });
+      const senior = row.rank === 3;
+      const kin = makeWorldNpc(rng, { role: "clan", realm: senior ? 8 : Math.max(1, row.minRealm + 1),
+        home: home?.id, age: senior ? rng.randint(200, 450) : 18 + row.rank * 9 });
       setNpcSurname(kin, house.name.split(" ")[1]);
       kin.clanKey = house.key;
       kin.clanRank = row.rank;
@@ -3577,6 +3632,7 @@ function simulateSocietyUnguarded(c, rng) {
       const n = rng.choice(contenders);
       if (rng.random() < (n.realm >= 10 ? 0.7 : 0.25)) {
         record("ascension", `${n.name} survived the heavenly tribulation above ${placeName(n.home)} and ascended beyond the realm.`, "dao");
+        n.ascended = true;
         slay(n, null, c.age);
       } else {
         n.power = Math.max(2, Math.round((n.power || npcPower(n)) * 0.9));
@@ -3642,7 +3698,7 @@ function simulateSocietyUnguarded(c, rng) {
       const pair = partner ? [lover, partner] : two(at?.roster);
       if (!pair) return false;
       const [a, b] = pair;
-      if (anyBondKind(a, "spouse").length || anyBondKind(b, "spouse").length) return false;
+      if (a.married || b.married || anyBondKind(a, "spouse").length || anyBondKind(b, "spouse").length) return false;
       const year = c.age;
       if (hasBond(a, b, "lover")) {
         dropBond(a, b, "lover"); dropBond(b, a, "lover");
@@ -3815,6 +3871,7 @@ function ascendNpcUnguarded(c, npc, rng) {
   if (!npc || !npc.alive) return;
   const pop = (c.world && c.world.npcs) || [];
   const idx = pop.indexOf(npc);
+  npc.ascended = true;
   npc.alive = false;
   if (idx >= 0) {
     const successor = makeReplacement(rng, npc, c);
@@ -4156,7 +4213,7 @@ function enemyFor(c, rng) {
   return [name, pw, reward, kind];
 }
 
-export function fight(c, rng, enemy) {
+export function fight(c, rng, enemy, opponent = null) {
   if (!enemy) enemy = enemyFor(c, rng);
   let [name, ePower, reward, kind] = enemy;
   if (kind === undefined) kind = "rogue";
@@ -4176,7 +4233,7 @@ export function fight(c, rng, enemy) {
   // interactive battles do — so a high-realm cultivator isn't one-shot by the
   // quick text exchange (persistent maxHp grows only linearly with realm while
   // foe power grows superlinearly). Wounds map back onto real HP at the end.
-  const hpMax = Math.max(c.maxHp, power(c) * 1.9);
+  const hpMax = Math.max(c.maxHp, power(c) * 1.9 * (1 + D.bodyRealmAt(c.bodyRealm || 0)[4]));
   let hp = hpMax * clamp(c.hp / Math.max(1, c.maxHp), 0.05, 1);
   let eHp = ePower * 1.2, rounds = 0;
   while (hp > 0 && eHp > 0 && rounds < 30) {
@@ -4195,6 +4252,7 @@ export function fight(c, rng, enemy) {
   }
 
   if (hp > 0 && eHp <= 0) {
+    if (opponent && c.world?.npcs?.includes(opponent)) slayWorldNpc(c, opponent, rng);
     c.spiritStones += reward; c.reputation += 1; c.hp = Math.max(1.0, c.maxHp * (hp / hpMax));
     msgs.push(`  You slay the ${name}! (+${reward} spirit stones)`);
     if (kind === "rogue" && (name.includes("Demonic") || name.includes("Corpse") || name.includes("Bandit") || rng.random() < 0.5)) c.karma += 2;
@@ -4864,6 +4922,7 @@ export function daoBattleMods(c) {
     if (lvl < 3) continue;                  // manifests only from Great Mastery up
     const s = lvl - 2;                       // 1 at 大成, 2 at 圆满
     switch (k) {
+      case "body":      m.hp += 0.08 * s; m.pierce += 0.04 * s; break;
       case "sword":     m.crit += 0.06 * s; m.critDmg += 0.15 * s; break;
       case "flame":     m.burnProc += 0.20 * s; m.vsBurn += 0.12 * s; break;
       case "thunder":   m.crit += 0.03 * s; m.pierce += 0.06 * s; m.sunderProc += 0.15 * s; break;
@@ -5172,7 +5231,7 @@ export function sectStanding(c, key) {
   const w = ensureSectWorld(c), st = w[key], s = D.SECT_BY_KEY[key];
   if (!st || !s) return { label: "—", ratio: 1 };
   if (st.destroyed) return { label: "Eradicated", cn: "覆灭", ratio: -1, destroyed: st.destroyed };
-  if (st.broken > 0) return { label: "In Ruins", cn: "残破", ratio: 0, broken: st.broken };
+  if (st.broken > 0) return { label: "Defeated · rebuilding", cn: "残破", ratio: 0, broken: st.broken };
   const ratio = st.strength / sectBaseMight(s);
   const L = ratio >= 1.8 ? ["Ascendant", "鼎盛"] : ratio >= 1.3 ? ["Flourishing", "兴盛"] : ratio >= 0.85 ? ["Steady", "平稳"] : ratio >= 0.5 ? ["Waning", "衰微"] : ["Faltering", "凋零"];
   return { label: L[0], cn: L[1], ratio };
@@ -5529,7 +5588,7 @@ export function sectCampaignPlan(c, key, opts = {}) {
   const master = ms[0] || null, elders = ms.slice(1).filter(n => (n.sectRank || 0) >= 3);
   let guardians;
   if (dispatch) guardians = master ? [master] : [];                         // the Marshal duels the master
-  else if (share >= 0.6) guardians = elders.length ? [elders[0]] : master ? [master] : [];
+  else if (share >= 0.6 && !opts.eradicate) guardians = elders.length ? [elders[0]] : master ? [master] : [];
   else if (share >= 0.25) guardians = master ? [master] : [];
   else guardians = [master, elders[0]].filter(Boolean);
   plan.guardians = guardians;
@@ -7095,6 +7154,15 @@ export function syncUnifiedNpcs(c) {
     deduped = rejoinFamilyDenizens(c, deduped);
     if (deduped !== loaded) world.npcs = deduped;
   }
+  // JSON separates a recruited prodigy into clan, disciple and population
+  // copies. The bond record owns their progress and death, even after expulsion.
+  if (c.clan?.kinsmen?.some(k => k.recruited)) {
+    c.clan.kinsmen = c.clan.kinsmen.map(k => {
+      if (!k.recruited) return k;
+      const sameRecruit = n => n.id === k.id && n.fromClan === c.clan.name;
+      return c.relationships?.find(sameRecruit) || world?.npcs?.find(sameRecruit) || k;
+    });
+  }
   if (!world || !c.relationships?.some(n => n.nid != null || (n.role === "nemesis" && n.alive))) return;
   ensureNids(world);
   const pop = world.npcs;
@@ -7245,6 +7313,7 @@ function distinctKinsmenNames(c, clan) {
   if (!living.length) return;
   const taken = new Set([c.name, ...(c.relationships || []).filter(n => n?.alive && n.name).map(n => n.name)]);
   for (const k of living) {
+    if (k.recruited && c.relationships?.includes(k)) continue;
     if (taken.has(k.name)) {
       const [surname, ...given] = k.name.trim().split(/\s+/);
       k.name = freeClanName(taken, surname, CLAN_GIVEN_NAMES.indexOf(given.join(" ")) + 1);
@@ -7332,6 +7401,7 @@ export function ensureClan(c) {
   if (!Array.isArray(clan.ancestralTablets)) clan.ancestralTablets = [];
   if (!Array.isArray(clan.kinsmen) || !clan.kinsmen.length) clan.kinsmen = seedClanKinsmen(surname, clan.hallTier);
   for (const kin of clan.kinsmen) {
+    kin.qiExp = clamp(kin.qiExp || 0, 0, 100);
     kin.clanRank ??= 0;
     kin.clanContrib ??= 0;
     kin.clanName ??= clan.name;
@@ -7464,7 +7534,7 @@ export function isClanPatriarch(c, npc) {
 
 // You are the named successor of the reigning house.
 export function isCrownHeir(c) {
-  if (!c?.alive || !c.clan || !isImperialHouse(c) || (c.nobility?.rank || 0) >= 7 || c.statePreceptor) return false;
+  if (!c?.alive || !c.clan || !isImperialHouse(c) || (c.nobility?.rank || 0) >= 7) return false;
   const offices = c.world?.empire?.offices;
   if (offices && Object.hasOwn(offices, "heir")) return offices.heir === "player";
   return hasSuccessionClaim(c);
@@ -7988,7 +8058,7 @@ function resolveImperialSuccessionUnguarded(c, departed, rng = new RNG()) {
   const empire = world.empire;
   // Only an explicit designation overrides the customary line read against the departed.
   const designatedKey = empire?.heirDesignation != null && empire.heirDesignation !== "vacant" ? empire.heirDesignation : null;
-  if (empire?.sitting && keyIs(c, empire.sitting.id, departed)) endImperialReign(c, empire, "death");
+  if (empire?.sitting && keyIs(c, empire.sitting.id, departed)) endImperialReign(c, empire, departed.ascended ? "ascension" : "death");
   // Reserve the seat before reading a lazily generated population.
   world.throneVacant = true;
   ensurePopulation(c, rng);
@@ -8108,13 +8178,38 @@ export function tickNobility(c) {
   return msgs;
 }
 
+// Direct family live on their existing relationship records. They never consume
+// retainer slots or receive a second yearly advancement from the clan loop.
+export function householdMembers(c) {
+  return uniquePeople((c.relationships || []).filter(n => n.alive &&
+    (effectiveRole(n) === "family" || (n.married && isCompanion(n)))));
+}
+export function syncHousehold(c) {
+  if (!c.clan) return;
+  const seat = (c.nobility?.rank === 7 || isImperialHouse(c)) ? getImperialCapital(c)?.id : c.clan.seatLoc;
+  for (const n of householdMembers(c)) {
+    if (!n.married || !isCompanion(n)) continue;
+    if (!n.householdOrigin) n.householdOrigin = { home: n.home ?? null, clanName: n.clanName ?? null, resides: !!n.resides };
+    n.clanName = c.clan.name;
+    if (!n.gatheringVisit && seat != null) n.home = n.resides && c.abodeLocation != null ? c.abodeLocation : seat;
+    teachHouseMethod(c, n);
+  }
+}
+export function leaveHousehold(n) {
+  if (!n.householdOrigin) return;
+  Object.assign(n, n.householdOrigin);
+  delete n.householdOrigin;
+}
+export const lifeStatus = n => n.alive ? "Living" : n.ascended ? "Ascended" : "Deceased";
+
 export function clanMartialPower(c) {
   const clan = ensureClan(c);
   const tier = D.clanTierOf(clan.standing)[0];
   const hall = clan.hallTier || 0;
   const kinsPower = (clan.kinsmen || []).filter(k => k.alive).reduce((acc, k) => acc + (k.realm + 1) * 22 + Math.round((k.talent || 50) * 0.4), 0);
   const pactBonus = Object.values(clan.rivalClans || {}).filter(r => r.status === "marriage_pact").length * 35;
-  return tier * 25 + hall * 30 + clan.manuals.length * 14 + clan.vault.length * 18 + kinsPower + pactBonus;
+  return tier * 25 + hall * 30 + clan.manuals.length * 14 + clan.vault.length * 18 + kinsPower + pactBonus +
+    householdMembers(c).reduce((sum, n) => sum + (n.realm || 0) * 22, 0);
 }
 
 function spendClanOrPersonal(c, cost) {
@@ -8272,10 +8367,12 @@ export function nurtureKinsman(c, kinsmanId, rng = new RNG()) {
   const pace = prepareKinsman(c, clan, k, rng);
   k.qiExp = (k.qiExp || 0) + Math.round((45 + clan.manuals.length * 6) * (1 + Math.max(0, bm.bloodlineTemperBonus || 0)) * pace);
   const standMult = 1 + (bm.clanStandBonus || 0);
+  k.qiExp = Math.min(100, k.qiExp);
   let broke = false, sg;
-  if (pace && k.qiExp >= 100 && k.realm < Math.min(7, c.realm + 1)) {
+  if (pace && k.qiExp >= 100 && k.realm < Math.min(7, c.realm + 1, npcRealmCap(k))) {
     k.qiExp -= 100;
     k.realm++;
+    syncNpcLifespan(k, true);
     equipNpcWeapon(k);
     k.power = npcPower(k);
     sg = Math.round(12 * standMult);
@@ -8297,26 +8394,13 @@ export function recruitClanProdigy(c, kinsmanId) {
   if (k.realm < 2) return celestialResult(false, `${k.name} must reach at least ${D.REALMS[2][0]} before taking formal discipleship.`);
   const curDisciples = (c.relationships || []).filter(n => n.alive && n.role === "disciple").length;
   if (curDisciples >= 3) return celestialResult(false, "You already mentor 3 direct disciples (maximum cap).");
-  k.recruited = true;
-  const usedNids = new Set([
-    ...(c.relationships || []).map(n => n.nid).filter(n => n != null),
-    ...(c.world?.npcs || []).map(n => n.nid).filter(n => n != null),
-  ]);
-  let nid = 880000 + Math.floor(Math.abs(c.age * 97 + clan.kinsmen.length * 13));
-  while (usedNids.has(nid)) nid++;
-  const npc = {
-    ...k,
-    nid,
-    role: "disciple",
-    alive: true,
-    realm: k.realm,
-    affinity: 75,
-    resides: !!c.abode,
-    power: k.power || Math.round(D.REALMS[k.realm][4] * 1.4),
-    element: k.element ?? c.root?.elements?.[0] ?? "Metal",
-    fromClan: clan.name,
-  };
+  prepareKinsman(c, clan, k, new RNG(hashStr(k.id + k.name)));
+  const npc = Object.assign(k, {
+    role: "disciple", recruited: true, affinity: 75, resides: !!c.abode,
+    home: clan.seatLoc, fromClan: clan.name,
+  });
   (c.relationships ||= []).push(npc);
+  linkWorldNpc(c, npc);
   clan.standing += 10;
   return celestialResult(true, `✦ ${k.name} bows three times before the ancestral tablets and enters your personal lineage as a Direct Disciple!`, { disciple: npc });
 }
@@ -8384,6 +8468,11 @@ export function hostClanAwakening(c, rng = new RNG(), opts = {}) {
   return celestialResult(true, prodigy
     ? `✦ A spirit-testing jade flares blindingly at the ${clan.name} Awakening — young prodigy ${prodigy.name} (Talent ${prodigy.talent}) steps forth! (+${sg} standing)`
     : `You preside over the ${clan.name} Coming-of-Age Ceremony, steadying your house's mortal roots (+${sg} standing).`, { prodigy, standing: sg });
+}
+
+export function houseMembers(c, key) {
+  return (c.world?.npcs || []).filter(n => n.alive && n.clanKey === key)
+    .sort((a, b) => (b.power || npcPower(b)) - (a.power || npcPower(a)));
 }
 
 export function clanDiplomacy(c, houseKey, action, rng = new RNG()) {
@@ -8481,25 +8570,48 @@ export function tickClan(c, rng = new RNG()) {
   const msgs = [];
   const cultRate = 12 + clan.manuals.length * 4 + clan.hallTier * 4;
   for (const k of clan.kinsmen) {
-    if (!k.alive) continue;
+    if (!k.alive || k.recruited) continue; // recruited disciples advance with the population or relationships
     const pace = prepareKinsman(c, clan, k, rng);
     k.age++;
     tickNpcClanRank(k, false);
     if (!pace) advanceNpc(k, rng, c.world);
     k.qiExp = (k.qiExp || 0) + Math.round(cultRate * (0.6 + (k.talent || 50) / 100) * pace);
-    if (pace && k.qiExp >= 100 && k.realm < Math.min(7, Math.max(2, c.realm))) {
+    k.qiExp = Math.min(100, k.qiExp);
+    if (pace && k.qiExp >= 100 && k.realm < Math.min(7, Math.max(2, c.realm), npcRealmCap(k))) {
       k.qiExp -= 100;
       k.realm++;
+      syncNpcLifespan(k, true);
       equipNpcWeapon(k);
       k.power = npcPower(k);
       clan.standing += 8;
       msgs.push(`✦ Clan ${D.CLAN_ROLE_BY_KEY[k.role]?.name || "Kinsman"} ${k.name} broke through to ${D.REALMS[k.realm][0]}! (+8 clan standing)`);
     }
   }
+  const foes = Object.keys(clan.rivalClans).filter(key => {
+    const h = clan.rivalClans[key];
+    return h.status === "feud" || (h.status === "neutral" && h.rel < 0);
+  });
+  if (clan.crisis) {
+    const crisis = clan.crisis;
+    if (crisis.key === "rival_vendetta" && !(crisis.houseKey ? foes.includes(crisis.houseKey) : foes.length)) {
+      clan.crisis = null;
+      msgs.push("The noble houses stand down. Diplomacy has ended the vendetta.");
+    } else if (c.age > (crisis.spawnedAge ?? -1)) {
+      const sp = D.CLAN_CRISIS_BY_KEY[crisis.key] || D.CLAN_CRISES[0];
+      const defended = clanMartialPower(c) >= Math.round(90 + tier[0] * 45 * sp.threatMult);
+      if (defended) {
+        clan.crisis = null;
+        msgs.push("Your household repelled the " + sp.name + " without your intervention.");
+      } else msgs.push(...resolveClanCrisis(c, "unattended", false, rng).messages);
+    }
+    return msgs;
+  }
   // Occasionally spawn a living Clan Crisis for Realm 2+ established houses
   if (!clan.crisis && c.realm >= 2 && clan.standing >= 20 && rng.random() < 0.16) {
-    const picked = D.CLAN_CRISES[rng.randint(0, D.CLAN_CRISES.length - 1)];
+    const candidates = D.CLAN_CRISES.filter(s => foes.length || s.key !== "rival_vendetta");
+    const picked = rng.choice(candidates);
     clan.crisis = { key: picked.key, spawnedAge: c.age };
+    if (picked.key === "rival_vendetta") clan.crisis.houseKey = rng.choice(foes);
     msgs.push(`⚠ Clan Crisis (${picked.cn}): ${picked.name} threatens the ${clan.name}! Visit People → Clan Hall to defend your house.`);
   }
   return msgs;
@@ -8517,6 +8629,7 @@ export function acceptStatePreceptor(c) {
   nob.courtFavor = clamp(nob.courtFavor + 20, 0, 200);
   const sovereign = getSittingSovereign(c);
   if (sovereign) adjustImperialAffinity(sovereign.person, 15);
+  ensureEmpire(c);
   return [`✦ You accept the jade seal of State Preceptor (国师) in ${loc.name}.`, ...satisfyEnlightenment(c, 4)];
 }
 
@@ -9049,7 +9162,9 @@ export function checkSoulLanterns(c) {
   if (!extinguished.length) return [];
   c.soulLanterns = c.soulLanterns.filter(lantern => living.has(lantern.nid));
   c.daoInsight += extinguished.length * 12;
-  return extinguished.map(lantern => `🕯 The Life-Soul Lantern of ${lantern.name} shivers and goes dark. In silent grief over life's impermanence, you gain +12 Dao Insight.`);
+  return extinguished.map(lantern => c.relationships?.some(n => n.nid === lantern.nid && n.ascended)
+    ? `🕯 The Life-Soul Lantern of ${lantern.name} rises in a column of light as they ascend (+12 Dao Insight).`
+    : `🕯 The Life-Soul Lantern of ${lantern.name} shivers and goes dark. In silent grief over life's impermanence, you gain +12 Dao Insight.`);
 }
 
 /* ------------------------ scripture fusion ------------------------------ */
@@ -10600,6 +10715,7 @@ export function gainWeaponIntent(c, amount, style = null) {
   if (!c.alive || !Number.isSafeInteger(amount) || amount < 0 || (style !== null && !WEAPON_INTENT_STYLES.includes(style)))
     return celestialResult(false, "Weapon Intent requires a valid style and nonnegative experience.");
   const before = weaponIntentInfo(c);
+  if (!style && equippedWeaponType(c) === "fist") style = "fist";
   const scaled = amount > 0 ? Math.max(1, Math.round(amount * (1 + (birthModifiers(c).weaponIntentBonus || 0)))) : 0;
   c.weaponIntent = { style: style ?? before.style, exp: Math.min(Number.MAX_SAFE_INTEGER, (c.weaponIntent?.exp || 0) + scaled) };
   const intent = weaponIntentInfo(c);

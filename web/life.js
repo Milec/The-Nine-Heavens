@@ -90,14 +90,14 @@ function karmaFortune(c, rng) {
 }
 
 /* ----------------------------- birth ------------------------------------- */
-function augment(c, rng, sex) {
+function augment(c, rng, sex, inherit = false) {
   c.sex = sex || (rng.random() < 0.5 ? "female" : "male");
   c.happiness = clampN(55 + rng.randint(-10, 15), 0, 100);
   c.health = clampN(60 + Math.floor(c.constitution / 4) + rng.randint(-5, 10), 0, 100);
   c.awakened = false;
   c.firedEvents = [];
   c.mastery = c.mastery || {};
-  World.ensureWorld(c, rng);            // make sure this soul has a realm to roam
+  if (!inherit) World.ensureWorld(c, rng);
   if (!c.movementArts) c.movementArts = [];
   if (!c.moveMastery) c.moveMastery = {};
   if (c.abode == null) c.abode = 0;
@@ -107,12 +107,12 @@ function augment(c, rng, sex) {
   if (c.legacySect === undefined) c.legacySect = null;
   if (c.generation == null) c.generation = 1;
   if (c.era == null) { c.era = D.ERAS[Math.floor(rng.random() * D.ERAS.length)][0]; c.eraYears = 20 + Math.floor(rng.random() * 35); }
-  E.ensurePopulation(c, rng);           // people the realm: sects, towns, and the Heaven Board
+  if (!inherit) E.ensurePopulation(c, rng);
   if (c.talismans == null) c.talismans = {};
   if (c.bodyRealm == null) c.bodyRealm = 0;
   if (c.temper == null) c.temper = 0;
   if (c.longevityBonus == null) c.longevityBonus = 0;
-  generateFamily(c, rng);
+  if (!inherit) generateFamily(c, rng);
   return c;
 }
 
@@ -290,7 +290,7 @@ function generateFamily(c, rng) {
       n.geno = { ...E.rollGenome(rng), rootKey: "heavenly", imperialBlood: true, bloodlineKey: "azure_dragon", bloodlinePurity: 85 };
       if (kin === "Mother") n.maidenSurname = rng.choice(D.SURNAMES.filter(name => name !== surname));
     }
-    E.ensureNpcProfile(n, rng, { realm });   // their own root, physique and arts
+    E.ensureNpcProfile(n, rng, { realm });
     E.applyImperialBirthKin(c, n);
     return n;
   };
@@ -314,6 +314,18 @@ function generateFamily(c, rng) {
   if (c.backgroundKey !== "temple" && c.backgroundKey !== "beggar" && rng.random() < 0.45) {
     const sib = newKin(rng.random() < 0.5 ? "Brother" : "Sister", null, 0, rng.randint(40, 70));
     c.relationships.push(sib);
+  }
+  if (c.backgroundKey === "imperial_heir") {
+    for (const parent of c.relationships.filter(n => ["Father", "Mother"].includes(n.kin))) {
+      parent.geno.rootKey = rng.choice(["heavenly", "variant", "thunderroot", "iceroot", "voidroot"]);
+      parent.geno.potential = E.genomeQuality({ ...parent.geno, potential: undefined });
+      delete parent.rootElements;
+      delete parent.element;
+      parent.element = E.npcRootElements(parent, rng)[0] || null;
+      parent.age = rng.randint(220, 480);
+      parent.maxAge = D.REALMS[parent.realm][3];
+      parent.power = E.npcPower(parent);
+    }
   }
   E.syncFamilyTree(c);
 }
@@ -344,6 +356,7 @@ function meetPerson(c, rng, role, opts = {}) {
   if (child) n.coParentFamilyId = c.relationships.find(person => person.married && person.alive && person.name === opts.parent)?.familyId;
   // Romantic partners always honour the character's chosen romance preference.
   if (role === "companion") n.sex = opts.sex || E.preferredPartnerSex(c, rng);
+  else if (role === "friend" || role === "rival") n.sex = opts.sex || rng.choice(["female", "male"]);
   if (child) { n.sex = opts.kin === "Son" ? "male" : "female"; n.power = 1; }   // a babe; its genome is set by its parents
   else {
     // Every cultivator you meet has their own root, physique, realm and arts —
@@ -387,7 +400,7 @@ export function courtshipBlock(c, npc) {
   const kin = role === "family" || BLOOD_KIN.test(npc.kin || "") || D.KIN_UNION_KIN.test(npc.kin || "");
   if (kin && !isKinUnionKin(npc)) return `${npc.name} is your ${String(npc.kin || "kin").toLowerCase()} — that is a bond no house permits.`;
   if (kin && !nobleHouse(c)) return `${npc.name} is your kin. Only noble and imperial houses keep the blood within the family.`;
-  if (npc.married) return `${npc.name} is already wed.`;
+  if (npc.married || npc.bonds?.some(b => b.kind === "spouse" && E.npcByNid(c, b.nid)?.alive)) return `${npc.name} is already wed.`;
   if (kin ? (npc.affinity || 0) < 50 : role !== "friend" && !(role === "rival" && (npc.affinity || 0) >= 25))
     return `There is not enough warmth between you and ${npc.name} to confess.`;
   // Kin are never assumed grown: their age must be known (or derivable from their birth).
@@ -425,6 +438,8 @@ export function marry(c, npc, rng) {
   E.linkWorldNpc(c, npc);
   npc.married = true;
   npc.kin = D.spouseLabel(npc);
+  E.syncHousehold(c);
+  if (c.nobility?.rank === 7) E.ensureEmpire(c);
   E.syncFamilyTree(c);
   npc.affinity = clampN(npc.affinity + 15, -100, 100);
   c.happiness = clampN(c.happiness + 18, 0, 100);
@@ -450,6 +465,36 @@ export const eligibleHeirs = c => c.relationships.filter(n => (n.kin === "Son" |
 // Continue your bloodline: play on as a grown child, inheriting the family's
 // estate, fortune and the sect your forebear founded. Distinct from rebirth —
 // this is the next generation, not the same soul reborn.
+function inheritRealm(c, old, child) {
+  E.ensureEmpire(old);
+  c.world = structuredClone(old.world);
+  c.sectWorld = structuredClone(old.sectWorld || {});
+  c.location = child.home ?? old.clan?.seatLoc ?? old.location;
+  c.birthLocId = c.location;
+  c.birthplace = World.currentLoc(c)?.name || old.birthplace;
+  World.syncLocation(c);
+  const w = c.world;
+  // Historical entries keep their original dates. Timers that use the
+  // playable character's age retain the same number of years remaining.
+  const offset = c.age - old.age;
+  for (const item of [...(w.gatherings || []), ...(w.bounties || []), ...(w.calamities || []), ...(w.starfalls || [])]) {
+    for (const key of ["announceAge", "spawnedAge", "startAge", "endAge", "expiresAge", "lastHarvestAge"])
+      if (Number.isFinite(item[key])) item[key] += offset;
+  }
+  if (w.assembly) {
+    w.assembly.nextYear += offset;
+    if (w.assembly.attendedYear != null) w.assembly.attendedYear += offset;
+    w.assembly.pendingBracket = null;
+  }
+  if (child.nid != null) {
+    w.npcs = w.npcs.filter(n => n.nid !== child.nid);
+    for (const n of w.npcs) if (n.bonds) n.bonds = n.bonds.filter(b => b.nid !== child.nid);
+  }
+  // The previous player cannot continue to occupy a ministry as the new one.
+  for (const [seat, id] of Object.entries(w.empire.offices))
+    if (id === "player" || id === child.nid || (child.familyId && id === `fam:${child.familyId}`)) w.empire.offices[seat] = null;
+}
+
 export function succeedAsHeir(old, child, rng) {
   const surname = old.name.split(" ")[0];
   // The heir embodies their inherited genome (root, physique, looks); if an older
@@ -458,12 +503,15 @@ export function succeedAsHeir(old, child, rng) {
   const opts = { rootKey: geno.rootKey, physiqueKey: geno.physiqueKey, appearanceKey: geno.appearanceKey };
   if (geno.destinyKey) opts.destinyKey = geno.destinyKey;
   opts.orientation = E.normalizeOrientation(old.orientation);   // the player's chosen preference carries on
+  // An heir grew up in this household. A fresh background roll can give a
+  // royal child a stranger's origin and trigger unrelated childhood events.
+  opts.backgroundKey = old.nobility?.rank === 7 ? "imperial_heir"
+    : old.nobility?.imperialBlood || geno.imperialBlood ? "royal"
+    : old.nobility?.rank > 0 ? "noble" : old.ownSect ? "sect" : old.backgroundKey;
   const c = E.generateCharacter(rng, child.name, opts);
-  augment(c, rng, child.sex);
-  if (old.world?.imperialSurname) {
-    c.world.imperialSurname = old.world.imperialSurname;
-    c.world.dynastyName = old.world.dynastyName;
-  }
+  augment(c, rng, child.sex, true);
+  c.age = Math.max(16, childAge(old, child));
+  inheritRealm(c, old, child);
   // Layer the inherited attributes over the generated base (kept the higher of the two).
   for (const k of ["comprehension", "constitution", "soul", "luck", "charm"])
     c[k] = Math.min(160, Math.max(c[k], geno[k] || 0));
@@ -477,7 +525,6 @@ export function succeedAsHeir(old, child, rng) {
     for (const k of ["constitution", "soul"]) c[k] = Math.max(1, Math.round(c[k] * D.KIN_UNION_DEFECT_MULT));
   }
   c.awakened = true;                                   // a grown heir is long past the Awakening
-  c.age = Math.max(16, childAge(old, child));
   c.generation = (old.generation || 1) + 1;
   if (old.bloodline && Object.hasOwn(D.BLOODLINE_BY_KEY, old.bloodline.key) && (!geno.bloodlineKey || geno.bloodlineKey === old.bloodline.key)) {
     const purity = clampN(Math.floor((old.bloodline.purity || 0) * (geno.consanguine ? D.KIN_UNION_PURITY_KEEP : 0.6)), 0, 100);
@@ -505,16 +552,20 @@ export function succeedAsHeir(old, child, rng) {
   c.birthSynergies = D.evaluateBirthSynergies(c);
   c.birthGrade = D.computeBirthGrade(c).key;
   c.era = old.era; c.eraYears = old.eraYears;          // the same world the forebear knew
-  // inherit the family estate and a share of the fortune (re-rooted in the new realm)
+  // Inherit the estate in place, along with a share of the fortune.
   c.abode = old.abode || 0;
-  if (c.abode > 0) { c.abodeLocation = c.location; c.abodeRegion = c.region; } else { c.abodeLocation = null; c.abodeRegion = null; }
+  if (c.abode > 0) { c.abodeLocation = old.abodeLocation ?? c.location; c.abodeRegion = old.abodeRegion ?? c.region; } else { c.abodeLocation = null; c.abodeRegion = null; }
   if (old.ownSect) {
-    c.ownSect = Object.assign({}, old.ownSect, { founded: c.age, _tier: null });
+    c.ownSect = structuredClone(old.ownSect);
+    c.sectTreaties = { ...old.sectTreaties };
+    c.lineageTenet = old.lineageTenet ?? null;
+    if (Number.isFinite(c.ownSect.threat?.since)) c.ownSect.threat.since += c.age - old.age;
+    c.ownSect.founded = c.age - (old.age - (old.ownSect.founded ?? old.age));
     World.setControlSect(World.locById(c, c.abodeLocation ?? c.location), "own");
   }
   if (old.clan) {
     const oc = E.ensureClan(old);
-    const seat = c.world?.locations.find(l => l.type === "village") || World.currentLoc(c);
+    const seat = World.locById(c, oc.seatLoc) || World.currentLoc(c);
     const tablets = (oc.ancestralTablets || []).slice(-7);
     tablets.push({ name: old.name, title: old.titles?.[0] || E.realmLabel(old), realm: old.realm || 0, generation: old.generation || 1 });
     c.clan = {
@@ -524,11 +575,13 @@ export function succeedAsHeir(old, child, rng) {
       wealth: Math.round((oc.wealth || 0) * 0.70),
       hallTier: oc.hallTier || 0,
       manuals: (oc.manuals || []).slice(),
+      methods: (oc.methods || []).slice(), ancestralMethod: oc.ancestralMethod,
+      vaultSeq: oc.vaultSeq,
       vault: structuredClone(oc.vault || []),
       ancestralTablets: tablets,
-      kinsmen: (oc.kinsmen || []).filter(k => k.alive).map(k => ({ ...k, recruited: false, lastNurturedAge: -99 })),
+      kinsmen: structuredClone(oc.kinsmen || []).filter(k => k.alive).map(k => ({ ...k, lastNurturedAge: -99 })),
       rivalClans: structuredClone(oc.rivalClans || {}),
-      crisis: null,
+      crisis: oc.crisis ? { ...oc.crisis, spawnedAge: c.age } : null,
       lastAided: null,
       lastWorshipAge: -99,
       lastAwakeningAge: -99,
@@ -571,9 +624,17 @@ export function succeedAsHeir(old, child, rng) {
     const famMethods = [...(old.cultivationMethods || []), ...(old.clan ? [old.clan.ancestralMethod, ...(old.clan.methods || [])] : []), child?.methodKey].filter(Boolean);
     E.inheritCultivationMethods(c, famMethods, child?.methodKey || old.activeMethod, [old, child].filter(Boolean));   // the method you imparted to them is the one they breathe
   }
-  // The heir has cultivated since their own childhood — simulate that youth so
-  // they begin at a realm befitting their age and talent (no tribulation risk).
-  const years = Math.min(Math.max(0, c.age - 6), 200);
+  // An awakened child already lived those years. Only legacy records without
+  // a cultivation history need an estimate of their progress.
+  if (child._awakened && Number.isInteger(child.realm)) {
+    c.realm = child.realm;
+    c.stage = child.stage || 0;
+    c.qi = Math.min(0.99, child.cultProgress || 0) * E.qiToNext(c);
+    c.bodyRealm = child.bodyRealm || 0;
+    c.temper = Math.max(child.bodyExp || 0, D.bodyRealmAt(c.bodyRealm)[2]);
+    c.techniques = [...new Set([...c.techniques, ...(child.techniques || [])])];
+  }
+  const years = child._awakened && Number.isInteger(child.realm) ? 0 : Math.min(Math.max(0, c.age - 6), 200);
   for (let y = 0; y < years; y++) {
     c.qi += E.cultivationSpeed(c) * rng.uniform(0.85, 1.15);
     while (c.qi >= E.qiToNext(c)) {
@@ -603,11 +664,10 @@ export function succeedAsHeir(old, child, rng) {
   const parentIds = [heirNode.fatherId, heirNode.motherId];
   c.relationships = old.relationships.filter(n => n !== child && n.familyId).map(n => {
     const kin = structuredClone(n);
-    // The heir's new population uses its own denizen IDs.
-    delete kin.nid;
-    delete kin.bonds;
     kin.married = false;
-    kin.role = "family";
+    delete kin.householdOrigin;
+    if (kin.beforeCourt) kin.beforeCourt.role = "family";
+    else kin.role = "family";
     const node = c.familyTree.nodes.find(entry => entry.id === n.familyId);
     if (parentIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Mother" : "Father";
     else if (heirNode.childIds.includes(kin.familyId)) kin.kin = kin.sex === "female" ? "Daughter" : "Son";
@@ -619,37 +679,15 @@ export function succeedAsHeir(old, child, rng) {
   });
   c.relationships.push({
     familyId: old.familyId, name: old.name, sex: old.sex, role: "family",
-    kin: "Honoured Ancestor", affinity: 85, alive: false, power: 0, realm: old.realm,
+    kin: "Honoured Ancestor", affinity: 85, alive: false, ascended: !!old.ascended, power: 0, realm: old.realm,
     bodyRealm: old.bodyRealm, nobilityRank: old.nobility?.rank, imperialBlood: old.nobility?.imperialBlood,
     clanRank: old.clan?.memberRank, title: old.titles?.[0],
   });
-  const empire = E.ensureEmpire(old);
+  E.syncUnifiedNpcs(c);
+  const empire = old.world.empire;
   if (empire) {
-    c.world.empire = structuredClone(empire);
-    c.world.empire.offices = {};
-    c.world.throneVacant = !!old.world.throneVacant;
-    const sovereign = E.getSittingSovereign(old);
-    if (sovereign && !sovereign.isPlayer) {
-      // The same ruler survives the change of playable character and map.
-      const ruler = c.relationships.find(n => n.familyId && n.familyId === sovereign.person.familyId)
-        || structuredClone(sovereign.person);
-      for (const npc of c.world.npcs) {
-        if (npc.nobilityRank === 7) npc.nobilityRank = 6;
-      }
-      delete ruler.nid;
-      delete ruler.gatheringVisit;
-      ruler.bonds = [];
-      ruler.nobilityRank = 7;
-      ruler.home = E.getImperialCapital(c)?.id;
-      E.linkWorldNpc(c, ruler);
-      c.world.empire.sitting.id = ruler.nid;
-      // The new map was drawn without knowing the ruler: a stranger who happens to
-      // share the Sovereign's name takes another, so no one reads as two people.
-      for (const npc of c.world.npcs)
-        if (npc !== ruler && npc.alive && npc.name === ruler.name) npc.name = E.freshNpcName(c, rng);
-    } else if (c.world.empire.sitting?.id === "player") {
-      E.endImperialReign(old, c.world.empire, old.alive ? "abdication" : "death");
-    }
+    if (c.world.empire.sitting?.id === "player")
+      E.endImperialReign(old, c.world.empire, old.ascended ? "ascension" : old.alive ? "abdication" : "death");
     // The household is keyed to the old line's records: rebuild it for the heir.
     // A widowed consort of the departed Sovereign is the heir's parent, now Dowager.
     const oldHousehold = empire.household || {};
@@ -733,7 +771,7 @@ function makeApi(c, rng) {
     qi: frac => { if (!E.canCultivateQi(c).ok) return; c.qi += E.qiToNext(c) * frac; advanceStages(c); },   // no breathing method, no qi
     note: t => note(c, t),
     power: () => E.power(c),
-    fight: enemy => E.fight(c, rng, enemy),
+    fight: (enemy, opponent) => E.fight(c, rng, enemy, opponent),
     giveArtifact: grade => E.acquireArtifact(c, E.randomArtifact(c, rng, grade)),
     learnTech: () => learnRandomTech(c, rng),
     meet: (role, opts) => meetPerson(c, rng, role, opts),
@@ -1042,7 +1080,14 @@ export function ageUp(c, rng) {
   // The living society turns: rivalries, oaths, duels, betrayals, demonic falls
   // and heroes' risings thread through the realm — recorded in the Annals (风云录),
   // and the most striking carried to your ears as word from afar.
+  const present = c.relationships.filter(n => n.alive);
   const annals = E.simulateSociety(c, rng);
+  for (const n of present) {
+    if (n.alive) continue;
+    const line = n.ascended ? n.name + " has ascended to the Nine Heavens." : n.name + " has died. The Annals record this year's events.";
+    note(c, line);
+    events.push({ id: "farewell_" + n.nid + "_" + c.age, auto: true, milestone: true, text: [line] });
+  }
   worldEvent("gatherings", E.tickGatherings(c, rng));
   if (c.awakened) E.ensureBounties(c, rng);
   worldEvent("vendetta", E.tickFeuds(c, rng));
@@ -1128,6 +1173,7 @@ export function ageUp(c, rng) {
   worldEvent("calamity", E.tickCalamities(c, rng));
   E.tickMarketDemand(c, rng);
   E.tickRoamingNpcs(c, rng);
+  E.syncHousehold(c);
   E.ensureEmpire(c);
   clampVitals(c);
   E.syncFamilyTree(c);
@@ -1322,7 +1368,7 @@ export function trainTechnique(c, rng, techKey) {
   const msgs = [`You drill ${name} until the forms bite deeper. (+${gain} mastery)`];
   if (rank[0] !== before) msgs.push(`  ✦ ${name} advances to ${rank[0]} (+${Math.round(rank[2] * 100)}% effect)!`);
   if (typeof E.gainWeaponIntent === "function") {
-    const inferred = (c.weaponIntent?.exp || 0) === 0
+    const inferred = E.equippedWeaponType(c) === "fist" ? "fist" : (c.weaponIntent?.exp || 0) === 0
       ? (/sabre|saber|blade/i.test(name) ? "sabre" : /spear|halberd|staff/i.test(name) ? "spear" : /palm|fist|body/i.test(name) ? "fist" : "sword")
       : null;
     const wi = E.gainWeaponIntent(c, rng.randint(4, 7), inferred);
@@ -1643,7 +1689,7 @@ export function familyTutelageBlock(c, npc) {
   return "";
 }
 const MORTAL_BODY_WORK = /farm|hunt|herd|martial|fleet|reaver|horse|smith|servant|maid|captain/i;
-export function familyTutelage(c, npc, rng, adj = () => {}) {
+export function familyTutelage(c, npc, rng, adj = () => {}, bodyLesson = false) {
   const block = familyTutelageBlock(c, npc);
   if (block) return [block];
   E.ensureNpcProfile(npc, rng);
@@ -1662,6 +1708,7 @@ export function familyTutelage(c, npc, rng, adj = () => {}) {
     if (c.awakened && c.root && c.root.key !== "none") lines.push(`But ${sheOf(npc)} has never drawn qi, and cannot guide yours.`);
     return lines;
   }
+  if (bodyLesson) return [W + " guides you through the family conditioning forms.", ...E.temperBody(c, rng, 3 * q.mult)];
   // Before the Awakening: foundations — posture, breath, letters and the body.
   if (!c.awakened || (c.age || 0) < D.AWAKENING_AGE) {
     const n = pts(1 + (q.gap >= 3 ? 1 : 0));
@@ -1759,7 +1806,7 @@ export function severTies(c, npc, action, rng) {
   }
   if (action === "divorce") {
     const gentle = rng.random() < clampN(0.3 + (npc.affinity || 0) / 200 - (PROUD_TEMPERS.has(temper) ? 0.2 : 0), 0.05, 0.85);
-    npc.married = false; npc.resides = false; delete npc.kin;
+    npc.married = false; npc.resides = false; E.leaveHousehold(npc); delete npc.kin;
     npc.affinity = clampN((npc.affinity || 0) - rng.randint(20, 40), -100, 100);
     happy(-rng.randint(6, 12));
     note(c, `Dissolved the marriage with ${npc.name}.`);
@@ -1788,7 +1835,7 @@ export function severTies(c, npc, action, rng) {
 // impossible right now, so the interface can explain it without spending a deed.
 export function relationActionBlock(c, npc, action) {
   if (action === "askhelp") return familySupportBlock(c, npc);
-  if (action === "guidance" && tutorBond(npc)) return familyTutelageBlock(c, npc);
+  if (["guidance", "bodylesson"].includes(action) && tutorBond(npc)) return familyTutelageBlock(c, npc);
   return "";
 }
 export const MAX_DISCIPLES = 3;
@@ -1848,12 +1895,16 @@ function rawRelationActions(c, npc) {
   // Parents, elders and older siblings teach and support you, each by their own means.
   if (tutorBond(npc) && !/nothing left to (teach|learn)/.test(familyTutelageBlock(c, npc)))
     acts.push({ id: "guidance", label: TUTOR_LABEL[tutorBond(npc)] });
+  if (tutorBond(npc) && c.awakened && E.canTemperMore(c) && !familyTutorQuality(c, npc).mortal && !familyTutelageBlock(c, npc))
+    acts.push({ id: "bodylesson", label: "Request body tempering instruction" });
   // A dao companion or sworn kin who has walked further shares their arts and
   // breathing method as freely as a master would — the bond itself is the lineage.
   if (["companion", "sworn"].includes(tutorBond(npc)) && (npc.realm || 0) > (c.realm || 0)) {
     if (masterTeachable(c, npc).length) acts.push({ id: "seekteaching", label: "Ask to be taught an art" });
     if (c.awakened && c.root && c.root.key !== "none" && bondMethodFor(c, npc)) acts.push({ id: "seekmethod", label: "Ask for their breathing method (功法)" });
   }
+  if (familyKinClass(npc) && c.realm > npc.realm && npc.realm < E.npcRealmCap(npc) && npc.lastInsightAge !== c.age && E.npcMethodSpeedMult(npc))
+    acts.push({ id: "guide", label: "Guide their cultivation (once per year)" });
   if (familyKinClass(npc)) acts.push({ id: "askhelp", label: "Ask for resources" });
   if (role === "rival" || role === "friend") acts.push({ id: "spar", label: "Spar" });
   // Friend, mentor, sworn sibling and formal master are distinct bonds.
@@ -2109,6 +2160,9 @@ export function doRelationAction(c, npc, action, rng) {
         `${npc.name} accepts your gift of spirit stones and bows warmly.`,
         `You press five spirit stones into ${npc.name}'s palm. Their surprised smile stays with you.`,
       ])];
+    case "bodylesson":
+      if (!c.awakened || !E.canTemperMore(c)) return ["You cannot temper further right now."];
+      return familyTutelage(c, npc, rng, adj, true);
     case "guidance": {
       if (tutorBond(npc)) return familyTutelage(c, npc, rng, adj);
       adj(2);
@@ -2203,6 +2257,15 @@ export function doRelationAction(c, npc, action, rng) {
     }
     // ---- with your disciple ----
     case "guide": {
+      if (familyKinClass(npc)) {
+        if (!npc.alive || c.realm <= npc.realm || npc.realm >= E.npcRealmCap(npc) || npc.lastInsightAge === c.age || !E.npcMethodSpeedMult(npc))
+          return ["They cannot benefit from further instruction this year."];
+        npc.lastInsightAge = c.age;
+        npc.cultProgress = (npc.cultProgress || 0) + 1;
+        const step = E.advanceNpc(npc, rng, c.world);
+        adj(3);
+        return [npc.name + (step === "realm" ? " breaks through to " + E.npcRealmName(npc) : " gains cultivation insight under your guidance") + "."];
+      }
       npc.power = (npc.power || 1) * rng.uniform(1.05, 1.12); adj(rng.randint(3, 7)); happy(2);
       if (rng.random() < 0.3) { c.reputation += 1; if (c.ownSect) c.ownSect.prestige += 3; }
       const gap = (c.realm || 0) - (npc.realm || 0), t = E.npcTemperament(npc);
@@ -2270,8 +2333,8 @@ export function doRelationAction(c, npc, action, rng) {
       if (npc.affinity < 55) { adj(-4); happy(-4); return [`You drop to one knee too soon — ${npc.name} falters, then gently declines. You court them a while longer.`]; }
       return marry(c, npc, rng);
     case "trychild": return tryForChild(c, npc, rng);
-    case "invite": npc.resides = true; adj(rng.randint(4, 8)); happy(3); return [`${npc.name} moves into your cave abode. ${E.effectiveRole(npc) === "disciple" ? "They will tend its spirit fields and grow in its dense qi." : "It feels far more like a home now."}`];
-    case "sendaway": npc.resides = false; adj(-rng.randint(1, 3)); return [`${npc.name} packs their things and leaves your abode.`];
+    case "invite": npc.resides = true; E.syncHousehold(c); adj(rng.randint(4, 8)); happy(3); return [`${npc.name} moves into your cave abode. ${E.effectiveRole(npc) === "disciple" ? "They will tend its spirit fields and grow in its dense qi." : "It feels far more like a home now."}`];
+    case "sendaway": npc.resides = false; E.syncHousehold(c); adj(-rng.randint(1, 3)); return [`${npc.name} packs their things and leaves your abode.`];
     case "insult": adj(-rng.randint(4, 10)); happy(1); return [`You hurl threats at ${npc.name}. The feud festers.`];
     case "harsh": {
       adj(-rng.randint(7, 15)); happy(-rng.randint(1, 3));
@@ -2285,7 +2348,7 @@ export function doRelationAction(c, npc, action, rng) {
       const bond = E.effectiveRole(npc);
       const canSour = bond === "friend" || bond === "rival" || (E.isCompanion(npc) && !npc.married);
       if (canSour && npc.affinity <= -45 && rng.random() < 0.6) {
-        setBondRole(npc, "enemy"); delete npc.kin; npc.married = false; npc.resides = false;
+        setBondRole(npc, "enemy"); delete npc.kin; npc.married = false; npc.resides = false; E.leaveHousehold(npc);
         lines.push(`Something breaks between you for good. ${npc.name} now numbers among your enemies.`);
       }
       return lines;
@@ -2383,7 +2446,8 @@ export function acquaintDenizen(c, npc, rng) {
   const pull = c.charm + (["striking", "peerless", "immortal"].includes(c.appearanceKey) ? 15 : 0);
   const gap = (npc.realm || 0) - (c.realm || 0);
   const chance = clampN(0.42 + pull / 220 + c.reputation / 600 + (npc.sectKey && npc.sectKey === c.sectKey ? 0.2 : 0) - Math.max(0, gap) * 0.07, 0.08, 0.95);
-  if (rng.random() >= chance)
+  const audience = !!((c.nobility?.rank >= 6 || E.isCrownHeir(c)) && E.imperialPosition(c, npc));
+  if (!audience && rng.random() >= chance)
     return [`${npc.name} hears you out with cool courtesy, but no rapport takes. Raise your renown and seek them again another year.`];
 
   // An acquaintance is a friend (or a rival) — never a master by accident. A far
@@ -2392,11 +2456,13 @@ export function acquaintDenizen(c, npc, rng) {
   let role = "friend", aff = 16 + Math.floor(pull / 8), line, offer = false;
   if (gap >= 3 && c.reputation >= 25 && !E.hasFormalMaster(c) && !c.discipleOffer && rng.random() < 0.55) {
     aff = 30; offer = true;
-  } else if (npc.sectKey === "bloodcult" || rng.random() < 0.12) {
+  } else if (!audience && (npc.sectKey === "bloodcult" || rng.random() < 0.12)) {
     role = "rival"; aff = -8;
     line = `You cross words with ${npc.name}; sparks fly, and a wary rivalry is born.`;
   }
-  npc.role = role; npc.affinity = clampN(aff, -100, 100); npc.met = true;
+  if (npc.beforeCourt) npc.beforeCourt.role = role;
+  else npc.role = role;
+  npc.affinity = clampN(aff, -100, 100); npc.met = true;
   if (!line) line = `You strike up an acquaintance with ${npc.name}. A new bond enters your life. (${E.npcStatus(npc)})`;
   c.relationships.push(npc);
   E.linkWorldNpc(c, npc);

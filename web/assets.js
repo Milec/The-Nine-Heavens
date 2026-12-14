@@ -210,7 +210,7 @@ export function describePortrait(subject = {}) {
   const youngPrimeMale = !female && lifeStage !== "venerable" && lifeStage !== "twilight"
     && (lifeRatio == null || lifeRatio < 0.45);
   const youngMaleRuler = !female && (lifeStage === "young_adult" || (lifeRatio != null && lifeRatio < 0.35))
-    && (age == null || age < 40);
+    && lifeStage !== "child" && lifeStage !== "youth";
   const rulerFace = youngMaleRuler ? "noble" : "sectmaster";
   const saintYouth = alignment === "saintly" && youngPrimeMale;
 
