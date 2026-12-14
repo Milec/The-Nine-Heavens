@@ -3,7 +3,7 @@
  * available activities. Both map formats share the same travel graph.
  */
 import * as D from "./data.js";
-import { continent } from "./continent.js";
+import { continent, settleDryGround } from "./continent.js";
 export { SIZES, AGES, hexDistance } from "./continent.js";
 import * as Meta from "./meta.js";
 
@@ -485,6 +485,7 @@ export function ensureWorld(c, rng, fresh = false) {
       seated.add(key);
     }
   }
+  settleDryGround(c.world);
   // Backfill Living Geography fields on legacy worlds
   for (const l of locs) {
     const band = biomeIndex(l.biome);

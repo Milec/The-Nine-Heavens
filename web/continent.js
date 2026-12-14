@@ -128,7 +128,44 @@ export function continent(rng, config, makePlace, seatBiomes, seatTypes, mandato
     orders.push(add("ancient"+i, "Ancient order", words[radius+4+i]+" "+rng.choice(["Lantern Palace","Cloud Temple","Mirror Court"]), seat, rng.randint(22,49)));
   }
   simulateFounding(world, rng, orders);
+  settleDryGround(world);
   return world;
+}
+
+// Finalize lowland terrain after all seats and ruins are known. Keeping the
+// seeded site IDs and random stream intact also lets us repair saves in place.
+export function settleDryGround(world) {
+  if (!world.atlas) return;
+  const land = world.locations;
+  const sites = land.filter(l => l.type !== "wild" || l.seatOf || l.sectKey);
+  for (const site of sites) {
+    if (site.terrain === "wetlands") site.terrain = "plains";
+  }
+
+  // Flood from the capital in layers of marsh crossings. Exhaust dry ground
+  // in each layer first, then raise only the paths needed by isolated sites.
+  const capital = world.atlas.factions.throne.seat;
+  const parent = new Map([[capital, null]]);
+  let layer = [capital];
+  while (layer.length) {
+    const next = [];
+    for (const id of layer) {
+      for (const neighbor of land[id].links) {
+        if (parent.has(neighbor) || hexDistance(land[id], land[neighbor]) !== 1) continue;
+        parent.set(neighbor, id);
+        if (land[neighbor].terrain === "wetlands") next.push(neighbor);
+        else layer.push(neighbor);
+      }
+    }
+    layer = next;
+  }
+  const connected = new Set([capital]);
+  for (const site of sites) {
+    for (let id = site.id; id != null && !connected.has(id); id = parent.get(id)) {
+      if (land[id].terrain === "wetlands") land[id].terrain = "plains";
+      connected.add(id);
+    }
+  }
 }
 
 function simulateFounding(world, rng, orders) {
