@@ -26,9 +26,9 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 4 — Historical simulation
 
-- [ ] Simulate named individuals through childhood, cultivation, marriage, parenthood, death and ascension. Generate descendants from their parents. Link family trees, relationships and monuments to recorded lives.
-- [ ] Let wars, coups, rebellions, sect founding and destruction, beast tides, disasters, migrations, golden ages, decline and betrayals change present borders, traditions and relations.
-- [ ] Trace artifacts and manuals to creators and owners. Connect lost treasures, tombs and ruins to actual historical figures.
+- [x] Simulate named individuals through childhood, cultivation, marriage, parenthood, death and ascension. Generate descendants from their parents. Link family trees, relationships and monuments to recorded lives.
+- [x] Let wars, coups, rebellions, sect founding and destruction, beast tides, disasters, migrations, golden ages, decline and betrayals change present borders, traditions and relations.
+- [x] Trace artifacts and manuals to creators and owners. Connect lost treasures, tombs and ruins to actual historical figures.
 
 ## Phase 5 — Living world
 
