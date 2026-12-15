@@ -330,3 +330,41 @@ export function clearAbyssRecord() {
   M.abyssBest = { depth: 0, name: "" };
   save();
 }
+
+/* Reusable Worlds (轮回故土) — Phase 7.
+ * A world saved here regenerates from its seed and settings in a later life,
+ * then takes back the history earlier lives wrote into it: prior lives,
+ * monuments, tombs, recovered relics, borders and the years that have passed.
+ * Entries are compact recipes + deltas (see world-codex.js snapshotReusableWorld). */
+const MAX_REUSABLE_WORLDS = 6;
+export function saveReusableWorld(entry) {
+  if (!entry || !entry.id || !entry.config) return null;
+  load();
+  M.reusableWorlds = Array.isArray(M.reusableWorlds) ? M.reusableWorlds : [];
+  const item = JSON.parse(JSON.stringify({ ...entry, savedAt: entry.savedAt || Date.now() }));
+  M.reusableWorlds = M.reusableWorlds.filter(w => w && w.id !== item.id);
+  M.reusableWorlds.unshift(item);
+  if (M.reusableWorlds.length > MAX_REUSABLE_WORLDS) M.reusableWorlds = M.reusableWorlds.slice(0, MAX_REUSABLE_WORLDS);
+  save();
+  return item;
+}
+// Light summaries for menus; use getReusableWorld for the full record.
+export function listReusableWorlds() {
+  load();
+  return (Array.isArray(M.reusableWorlds) ? M.reusableWorlds : []).map(w => ({
+    id: w.id, name: w.name, config: { ...w.config }, elapsedYears: w.elapsedYears || 0,
+    lives: (w.priorLives || []).length, lastLife: (w.priorLives || []).at(-1)?.name || null, savedAt: w.savedAt || 0,
+  }));
+}
+export function getReusableWorld(id) {
+  load();
+  const hit = (Array.isArray(M.reusableWorlds) ? M.reusableWorlds : []).find(w => w && w.id === id);
+  return hit ? JSON.parse(JSON.stringify(hit)) : null;
+}
+export function deleteReusableWorld(id) {
+  load();
+  const before = (M.reusableWorlds || []).length;
+  M.reusableWorlds = (Array.isArray(M.reusableWorlds) ? M.reusableWorlds : []).filter(w => w && w.id !== id);
+  save();
+  return M.reusableWorlds.length < before;
+}

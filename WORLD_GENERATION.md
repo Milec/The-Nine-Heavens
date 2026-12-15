@@ -13,39 +13,39 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 2 — Geography and civilization
 
-- [ ] Expand the mainland with named regions, mountain ranges, valleys, climate, rainfall, natural borders, forbidden wilderness, islands and independent overseas civilizations.
-- [ ] Connect spiritual veins. Model grades, depletion, elemental affinity and local Qi effects on cultivation. Place blessed lands, treasures, secret realms and migrating beasts accordingly.
-- [ ] Generate capital districts, provinces, cities, towns, villages, hamlets, garrisons, sect settlements and noble strongholds. Link them by roads, waterways and trade. Track population, development and prosperity.
+- [x] Expand the mainland with named regions, mountain ranges, valleys, climate, rainfall, natural borders, forbidden wilderness, islands and independent overseas civilizations.
+- [x] Connect spiritual veins. Model grades, depletion, elemental affinity and local Qi effects on cultivation. Place blessed lands, treasures, secret realms and migrating beasts accordingly.
+- [x] Generate capital districts, provinces, cities, towns, villages, hamlets, garrisons, sect settlements and noble strongholds. Link them by roads, waterways and trade. Track population, development and prosperity.
 
 ## Phase 3 — Factions
 
-- [ ] Give the dynasty a genealogy, reigns, succession disputes, cadet branches, governors, armies, tributaries, protectorates and inherited arts.
-- [ ] Give noble houses collateral branches, bloodlines, physiques, manuals, heirlooms, marriage ties, feuds, specialties, ambitions, lands, vassals and secluded ancestors. Preserve fallen and dispossessed houses.
-- [ ] Distinguish roughly twelve Great Sects and procedural lesser sects through founders, leadership history, teaching lineages, traditions, recruitment, inner and outer disciples, hidden elders, resources, branches and schisms.
-- [ ] Add merchant, alchemy and refining guilds, assassins, demonic cults, independent alliances, beast kingdoms, reclusive clans and rebels.
+- [x] Give the dynasty a genealogy, reigns, succession disputes, cadet branches, governors, armies, tributaries, protectorates and inherited arts.
+- [x] Give noble houses collateral branches, bloodlines, physiques, manuals, heirlooms, marriage ties, feuds, specialties, ambitions, lands, vassals and secluded ancestors. Preserve fallen and dispossessed houses.
+- [x] Distinguish roughly twelve Great Sects and procedural lesser sects through founders, leadership history, teaching lineages, traditions, recruitment, inner and outer disciples, hidden elders, resources, branches and schisms.
+- [x] Add merchant, alchemy and refining guilds, assassins, demonic cults, independent alliances, beast kingdoms, reclusive clans and rebels.
 
 ## Phase 4 — Historical simulation
 
-- [ ] Simulate named individuals through childhood, cultivation, marriage, parenthood, death and ascension. Generate descendants from their parents. Link family trees, relationships and monuments to recorded lives.
-- [ ] Let wars, coups, rebellions, sect founding and destruction, beast tides, disasters, migrations, golden ages, decline and betrayals change present borders, traditions and relations.
-- [ ] Trace artifacts and manuals to creators and owners. Connect lost treasures, tombs and ruins to actual historical figures.
+- [x] Simulate named individuals through childhood, cultivation, marriage, parenthood, death and ascension. Generate descendants from their parents. Link family trees, relationships and monuments to recorded lives.
+- [x] Let wars, coups, rebellions, sect founding and destruction, beast tides, disasters, migrations, golden ages, decline and betrayals change present borders, traditions and relations.
+- [x] Trace artifacts and manuals to creators and owners. Connect lost treasures, tombs and ruins to actual historical figures.
 
 ## Phase 5 — Living world
 
-- [ ] Model mortal and cultivator populations, marriage, births, migration, careers, travel, extinction and recovery. Use cheaper background simulation for large populations.
-- [ ] Connect production, mines, supply, demand, regional markets, caravans, tax revenue, estates and sect consumption. Reflect war damage and wealth disparities.
-- [ ] Let diplomacy, marriage, alliances, expansion, rebellions, imperial recognition and NPC challenges to the throne change borders and replace factions.
+- [x] Model mortal and cultivator populations, marriage, births, migration, careers, travel, extinction and recovery. Use cheaper background simulation for large populations.
+- [x] Connect production, mines, supply, demand, regional markets, caravans, tax revenue, estates and sect consumption. Reflect war damage and wealth disparities.
+- [x] Let diplomacy, marriage, alliances, expansion, rebellions, imperial recognition and NPC challenges to the throne change borders and replace factions.
 
 ## Phase 6 — Hexcrawl
 
-- [ ] Price travel by terrain and movement art. Plan multi-deed routes with flight, teleportation, sea travel, companions, caravans, danger estimates and route-specific encounters.
-- [ ] Reveal terrain through background knowledge, maps, rumors and exploration. Generate caves, tombs, hidden sites, gathering and hunting. Preserve discoveries in the Codex.
+- [x] Price travel by terrain and movement art. Plan multi-deed routes with flight, teleportation, sea travel, companions, caravans, danger estimates and route-specific encounters.
+- [x] Reveal terrain through background knowledge, maps, rumors and exploration. Generate caves, tombs, hidden sites, gathering and hunting. Preserve discoveries in the Codex.
 
 ## Phase 7 — Integration and presentation
 
-- [ ] Check event eligibility against location, status, family, alliances, history and surviving factions. Match opponents to world rankings and carry consequences into follow-up events.
-- [ ] Add a searchable world Codex with timelines, historical people, trees, territorial maps, faction ties, regional histories, artifact ownership and battle records.
-- [ ] Expand settings for size, population, faction counts, stability, Qi abundance, conflict, era and seeds. Preview and reuse worlds across lives.
+- [x] Check event eligibility against location, status, family, alliances, history and surviving factions. Match opponents to world rankings and carry consequences into follow-up events.
+- [x] Add a searchable world Codex with timelines, historical people, trees, territorial maps, faction ties, regional histories, artifact ownership and battle records.
+- [x] Expand settings for size, population, faction counts, stability, Qi abundance, conflict, era and seeds. Preview and reuse worlds across lives.
 
 ## Generation order
 

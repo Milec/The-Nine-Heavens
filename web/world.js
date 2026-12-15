@@ -3,9 +3,14 @@
  * available activities. Both map formats share the same travel graph.
  */
 import * as D from "./data.js";
-import { continent, settleDryGround } from "./continent.js";
-export { SIZES, AGES, hexDistance } from "./continent.js";
+import { continent, settleDryGround, shapeGeography, ensureGeoFields } from "./continent.js";
+import { SIZES, AGES } from "./continent.js";
+export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, isSettlement } from "./continent.js";
 import * as Meta from "./meta.js";
+import { enrichFactions } from "./factions.js";
+import { simulateHistory } from "./history-sim.js";
+import { ensureLivingWorldState } from "./living-world.js";
+import { applyReusableWorld } from "./world-codex.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
 // `hunt`/`delve` flag the wilds and ruins; `npc` is rough social density.
@@ -19,6 +24,9 @@ export const LOC_TYPES = {
   wild:     { label: "Wilds",       icon: "wild",   market: false, settle: false, npc: 0, hunt: 0.3, delve: 0, blurb: "Trackless wilderness thick with spirit-beasts and untouched herbs." },
   ruin:     { label: "Ruins",       icon: "ruin",   market: false, settle: false, npc: 0, hunt: 0.1, delve: 1, blurb: "The bones of a fallen immortal domain, its sealed depths heavy with peril and fortune." },
   frontier: { label: "Frontier",    icon: "region", market: false, settle: false, npc: 1, hunt: 0.2, delve: 0.5, blurb: "A lawless edge of the map where the strong take all and the weak feed the earth." },
+  hamlet:   { label: "Hamlet",      icon: "town",   market: false, settle: true,  npc: 1, hunt: 0.15, delve: 0, blurb: "A cluster of spirit-farming households, a well, and a shrine to the local earth god." },
+  garrison: { label: "Garrison",    icon: "blade",  market: false, settle: false, npc: 1, hunt: 0.1, delve: 0, blurb: "An imperial fort of banner-soldiers and signal fires watching the edge of the Dragon Throne's writ." },
+  stronghold: { label: "Noble Stronghold", icon: "crown", market: true, settle: true, npc: 2, hunt: 0, delve: 0, blurb: "A walled family keep where a noble house stores its grain, its heirlooms, and its grudges." },
 };
 
 export const LOC_TRAITS = {
@@ -43,6 +51,9 @@ const NAME_SUF = {
   wild: ["Wilds", "Forest", "Marsh", "Steppe", "Moor", "Thicket", "Pass", "Gorge", "Hollow", "Basin", "Heights", "Canyon", "Bluffs", "Glen", "Ridge", "Dale"],
   ruin: ["Ruins", "Tombs", "Remnant", "Barrows", "Wreck", "Necropolis"],
   frontier: ["Frontier", "Reach", "Verge", "Wastes", "Edge", "Borderlands"],
+  hamlet: ["Hamlet", "Steading", "Cottages", "Well", "Fields", "Croft"],
+  garrison: ["Garrison", "Fort", "Watch", "Bastion", "Beacon", "Barracks"],
+  stronghold: ["Stronghold", "Keep", "Manor", "Fastness", "Bastion Hall", "Estate"],
 };
 const CN_PRE = ["青", "云", "玄", "雷", "赤", "寒", "金", "幽", "九", "寂", "苍", "朱", "天", "石", "月", "日", "灵", "碧", "紫", "玉", "墨", "霜", "鹤", "松", "烛", "镜", "星", "雪", "银", "竹", "渊", "霞"];
 const CN_SUF = {
@@ -50,6 +61,7 @@ const CN_SUF = {
   academy: ["书院", "学宫", "藏经楼"], sanctum: ["灵境", "洞府", "幽谷"],
   sect: ["峰", "宫", "殿", "阁", "观"], wild: ["林", "泽", "原", "野", "岭", "谷", "川", "坡", "岗", "林海", "山", "原野", "峡", "涧", "湾", "滩"],
   ruin: ["墟", "陵", "冢", "遗址"], frontier: ["关", "界", "荒", "塞"],
+  hamlet: ["屯", "寨", "里", "舍"], garrison: ["营", "戍", "堡", "哨"], stronghold: ["坞", "庄园", "府邸", "山庄"],
 };
 
 // Biomes grow more dangerous with distance from the central city.
@@ -70,6 +82,7 @@ const SEAT_TRAITS = { pillpavilion: "pill_hub", heavensword: "sword_forge", fros
 const TYPE_TRAITS = {
   city: "trade_crossroads", town: "trade_crossroads", wild: "beast_nest", ruin: "ancient_battlefield",
   frontier: "forbidden_mist", village: "spirit_vein", academy: "scholar_haven", sanctum: "spirit_vein",
+  hamlet: "spirit_vein", garrison: "ancient_battlefield", stronghold: "sword_forge",
 };
 
 function uniqueName(rng, prefixes, suffixes, separator, used) {
@@ -83,7 +96,123 @@ function uniqueName(rng, prefixes, suffixes, separator, used) {
   throw new Error("Location name pool exhausted");
 }
 
+/* ---------------- Phase 7: expanded world settings ----------------
+ * Every setting has a "standard" value that reproduces the Phase 1-6 world
+ * exactly (same random streams, same output). Any other value reshapes the
+ * world deterministically from the seed and the chosen settings. */
+export const WORLD_SETTINGS = {
+  population: ["sparse", "standard", "dense"],
+  factionCounts: ["few", "standard", "crowded"],
+  stability: ["turbulent", "standard", "stable"],
+  qiAbundance: ["scarce", "standard", "abundant"],
+  conflict: ["peaceful", "standard", "warring"],
+};
+export const SETTING_KEYS = Object.keys(WORLD_SETTINGS);
+const POPULATION_SCALE = { sparse: 0.55, dense: 1.7 };
+const VEIN_SHIFT = { scarce: -1, abundant: 1 };
+const STABILITY_SHIFT = { turbulent: { unrest: 16, prosperity: -7 }, stable: { unrest: -11, prosperity: 7 } };
+
+// Fill every world setting with a valid value. `era` may name the years before
+// birth (1000 | 5000 | 10000) or a starting era key from D.ERAS.
+export function normalizeWorldConfig(config = {}) {
+  const cfg = config && typeof config === "object" ? config : {};
+  const out = {};
+  out.size = Object.hasOwn(SIZES, cfg.size) ? cfg.size : "standard";
+  const yearsIn = Number(cfg.years ?? (typeof cfg.era === "number" || /^\d+$/.test(String(cfg.era ?? "")) ? cfg.era : NaN));
+  out.years = AGES.includes(yearsIn) ? yearsIn : 5000;
+  for (const key of SETTING_KEYS) out[key] = WORLD_SETTINGS[key].includes(cfg[key]) ? cfg[key] : "standard";
+  const eraKey = cfg.startingEra ?? (typeof cfg.era === "string" && !/^\d+$/.test(cfg.era) ? cfg.era : null);
+  out.startingEra = eraKey && Object.hasOwn(D.ERA_BY_KEY, eraKey) ? eraKey : null;
+  const seed = Number(cfg.seed);
+  out.seed = cfg.seed != null && cfg.seed !== "" && Number.isFinite(seed) ? seed >>> 0 : null;
+  return out;
+}
+// True when no setting departs from the Phase 1-6 defaults.
+export const isStandardSettings = cfg => SETTING_KEYS.every(k => !cfg[k] || cfg[k] === "standard") && !cfg.startingEra;
+export function worldSettingsOf(world) {
+  const s = world?.atlas?.settings || {};
+  return Object.fromEntries([...SETTING_KEYS.map(k => [k, s[k] || "standard"]), ["startingEra", s.startingEra || null]]);
+}
+
+function settingsStream(world, cfg) {
+  const a = world.atlas || {};
+  const text = ["settings", a.seed, a.size, a.years, ...SETTING_KEYS.map(k => cfg[k])].join("|");
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let s = h >>> 0;
+  return () => {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Reshape a generated world for non-standard population, stability, Qi and
+// conflict settings. (Faction counts are applied during the founding itself.)
+export function applyWorldSettings(world, cfg) {
+  if (!world?.atlas) return world;
+  const a = world.atlas, random = settingsStream(world, cfg);
+  a.settings = Object.fromEntries([...SETTING_KEYS.map(k => [k, cfg[k] || "standard"]), ["startingEra", cfg.startingEra || null]]);
+  const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const locs = world.locations;
+  const pop = POPULATION_SCALE[cfg.population];
+  if (pop) for (const l of locs) {
+    if (!l.population) continue;
+    const jitter = 0.9 + random() * 0.2;
+    l.population.mortal = Math.max(0, Math.round(l.population.mortal * pop * jitter));
+    l.population.cultivator = Math.max(0, Math.round(l.population.cultivator * pop * jitter));
+    if (l.demographics) { l.demographics.mortal = l.population.mortal; l.demographics.cultivator = l.population.cultivator; }
+  }
+  const vein = VEIN_SHIFT[cfg.qiAbundance];
+  if (vein) {
+    for (const l of locs) {
+      // Sect seats keep a workable spring even in a drought of Qi.
+      const floor = l.sectKey ? 2 : 1;
+      if (vein < 0 ? random() < 0.85 : random() < 0.7) l.vein = clampTo(Math.round(l.vein ?? 2) + vein, floor, 5);
+    }
+    for (const line of a.veinNetwork || []) line.grade = clampTo((line.grade || 2) + vein, 1, 5);
+    for (const b of a.blessedLands || []) b.grade = clampTo((b.grade || 3) + vein, 1, 5);
+  }
+  const shift = STABILITY_SHIFT[cfg.stability];
+  if (shift) for (const l of locs) {
+    l.unrest = clampTo(Math.round((l.unrest ?? 0) + shift.unrest * (0.6 + random() * 0.8)), 0, 100);
+    l.prosperity = clampTo(Math.round((l.prosperity ?? 50) + shift.prosperity * (0.6 + random() * 0.8)), 0, 100);
+  }
+  const lw = world.livingWorld;
+  if (cfg.conflict === "warring" || cfg.conflict === "peaceful") {
+    const warring = cfg.conflict === "warring";
+    const diplomacy = lw?.politics?.diplomacy;
+    if (diplomacy) {
+      if (warring) {
+        for (const [pair, stance] of Object.entries(diplomacy)) if (stance === "allied" && random() < 0.35) diplomacy[pair] = "rival";
+        const contenders = Object.values(a.factions).filter(f => !f.fell && f.key !== "throne" &&
+          ["Great house", "Lesser house", "Great sect", "Lesser sect", "Independent"].includes(f.kind)).sort((x, y) => (x.key < y.key ? -1 : 1));
+        for (let i = 0; i < contenders.length; i++) for (let j = i + 1; j < contenders.length; j++) {
+          const pair = [contenders[i].key, contenders[j].key].sort().join("|");
+          if (!diplomacy[pair] && random() < 0.06) diplomacy[pair] = "rival";
+        }
+      } else {
+        for (const [pair, stance] of Object.entries(diplomacy)) if (stance === "rival" && random() < 0.6) delete diplomacy[pair];
+      }
+    }
+    for (const l of locs) {
+      if (!l.economy) continue;
+      if (warring && (l.disputed || l.type === "ruin" || (l.unrest || 0) >= 30 || random() < 0.12))
+        l.economy.warDamage = clampTo((l.economy.warDamage || 0) + 8 + Math.round(random() * 22), 0, 90);
+      else if (!warring) l.economy.warDamage = Math.round((l.economy.warDamage || 0) * 0.3);
+    }
+  }
+  if (lw?.demographics) {
+    lw.demographics.totalMortal = locs.reduce((s, l) => s + (l.population?.mortal || 0), 0);
+    lw.demographics.totalCultivator = locs.reduce((s, l) => s + (l.population?.cultivator || 0), 0);
+  }
+  return world;
+}
+
 export function generateWorld(rng, config = {}) {
+  const cfg = normalizeWorldConfig(config);
+  config = { ...config, size: cfg.size, years: cfg.years, factionCounts: cfg.factionCounts };
   let id = 0;
   const names = new Set(), cnNames = new Set();
   const addPlace = ({ type, sectKey = null }, point, band) => {
@@ -100,7 +229,25 @@ export function generateWorld(rng, config = {}) {
       controlSect: sectKey || null, landmark: null, sentiment: 0, invested: 0,
     };
   };
-  return ensureLivingWorld(continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES));
+  const world = continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES);
+  // `history: false` stops before the Phase 4 simulation (used to compare a world with its own past).
+  shapeGeography(world, { namer: placeNamer(world, names, cnNames), history: config.history !== false });
+  if (!isStandardSettings(cfg)) applyWorldSettings(world, cfg);
+  ensureLivingWorld(world, config.history !== false);
+  // Phase 7: a world reused across lives regenerates from its seed, then takes
+  // back the history its earlier lives wrote into it.
+  if (config.reuse && config.history !== false) applyReusableWorld(world, config.reuse);
+  return world;
+}
+
+// Names for settlements raised on open ground after the founding map exists.
+function placeNamer(world, names = null, cnNames = null) {
+  names ??= new Set(world.locations.map(l => l.name));
+  cnNames ??= new Set(world.locations.map(l => l.cn));
+  return (type, rng) => ({
+    name: uniqueName(rng, NAME_PRE, NAME_SUF[type] || NAME_SUF.village, " ", names),
+    cn: uniqueName(rng, CN_PRE, CN_SUF[type] || CN_SUF.village, "", cnNames),
+  });
 }
 
 // The settled order a place drifts back toward once nothing presses on it
@@ -250,7 +397,8 @@ const priceAt = (l, c = null) => {
   }
   const sentimentMult = 1 - Math.max(-100, Math.min(100, l.sentiment || 0)) * 0.0008;
   const investmentMult = 1 - Math.max(0, Math.min(100, l.invested || 0)) * 0.0004;
-  return +(base * unrestMult * prospMult * sectMult * sentimentMult * investmentMult).toFixed(3);
+  const marketMult = l.economy?.priceIndex ? Math.max(0.85, Math.min(1.3, l.economy.priceIndex)) : 1;
+  return +(base * unrestMult * prospMult * sectMult * sentimentMult * investmentMult * marketMult).toFixed(3);
 };
 export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l, c) : 1; };
 
@@ -259,6 +407,36 @@ export const veinGradeOf = l => Math.max(1, Math.min(5, Math.round((l && l.vein)
 export const veinInfoOf = l => D.spiritVeinAt(veinGradeOf(l));
 export const veinCultBonus = l => (veinInfoOf(l) ? veinInfoOf(l)[3] : 0);
 export const veinYieldMult = l => (veinInfoOf(l) ? veinInfoOf(l)[4] : 1);
+/* Phase 2 — local Qi. A drawn-down vein gives less; a vein of the cultivator's
+ * own element gives more. Depletion recovers with time (see tickGeography). */
+const THUNDER = new Set(["Lightning", "Thunder"]);
+export function cultivatorElements(c) {
+  const out = new Set([...(c?.root?.elements || []), ...(c?.element ? [c.element] : [])]);
+  for (const el of out) if (THUNDER.has(el)) { out.add("Lightning"); out.add("Thunder"); }
+  return out;
+}
+export function veinAffinityBonus(l, c) {
+  const element = l?.veinElement;
+  if (!element || !cultivatorElements(c).has(element)) return 0;
+  const depletion = Math.max(0, Math.min(100, l.veinDepletion || 0));
+  return +(0.015 * veinGradeOf(l) * (1 - depletion / 200)).toFixed(4);
+}
+export function effectiveVeinCultBonus(l, c = null) {
+  const base = veinCultBonus(l);
+  const depletion = Math.max(0, Math.min(100, l?.veinDepletion || 0)) / 100;
+  const local = base > 0 ? base * (1 - 0.8 * depletion) : base - 0.04 * depletion;
+  return +(local + veinAffinityBonus(l, c)).toFixed(4);
+}
+export function depleteVein(l, amount = 1) {
+  if (!l) return 0;
+  l.veinDepletion = Math.max(0, Math.min(100, Math.round(((l.veinDepletion || 0) + Math.max(0, amount)) * 10) / 10));
+  return l.veinDepletion;
+}
+export function recoverVein(l, amount = 1) {
+  if (!l) return 0;
+  l.veinDepletion = Math.max(0, Math.min(100, Math.round(((l.veinDepletion || 0) - Math.max(0, amount)) * 10) / 10));
+  return l.veinDepletion;
+}
 export function shiftVein(l, delta) {
   if (!l) return 2;
   l.vein = Math.max(1, Math.min(5, Math.round((l.vein || 2) + delta)));
@@ -416,12 +594,13 @@ export function assemblyAt(c, locId) {
   return assembly?.active && assembly.nextYear === c.age && assembly.locId === locId ? assembly : null;
 }
 
-function ensureLivingWorld(world) {
+function ensureLivingWorld(world, withLivingState = true) {
   world.calamities ??= [];
   world.rumors ??= [];
   world.marketDemand ??= {};
   world.eraMomentum ??= { era: null, score: 0 };
   world.eraHistory ??= [];
+  if (withLivingState) ensureLivingWorldState(world);
   return world;
 }
 
@@ -455,7 +634,7 @@ export function ensureWorld(c, rng, fresh = false) {
     c.location = c.world.start;
     c.journeyTo = null;
   }
-  ensureLivingWorld(c.world);
+  ensureLivingWorld(c.world, false);
   ensureCelestialWorld(c.world, c.age);
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
   if (!c.birthplace) {
@@ -486,6 +665,14 @@ export function ensureWorld(c, rng, fresh = false) {
     }
   }
   settleDryGround(c.world);
+  // Phase 2 geography on an atlas saved before it existed: new isles are
+  // appended, existing tiles keep their IDs, types, names and coordinates.
+  if (c.world.atlas && !c.world.atlas.geography) shapeGeography(c.world, { legacy: true, namer: placeNamer(c.world) });
+  // Phase 3 factions on an atlas saved before they existed (seats, roads and dossiers only).
+  if (c.world.atlas && !c.world.atlas.factionsVersion) enrichFactions(c.world, { legacy: true });
+  // Phase 4 recorded lives, monuments, tombs and provenance on an atlas saved before them.
+  // Legacy backfill moves no site, changes no domain and writes no chronicle entry.
+  if (c.world.atlas && !c.world.atlas.historyVersion) simulateHistory(c.world, { legacy: true });
   // Backfill Living Geography fields on legacy worlds
   for (const l of locs) {
     const band = biomeIndex(l.biome);
@@ -508,6 +695,8 @@ export function ensureWorld(c, rng, fresh = false) {
     if (ownSeat && !ownSeat.sectKey) ownSeat.controlSect = "own";
   }
   if (!hadControl || !locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
+  ensureGeoFields(c.world);
+  ensureLivingWorldState(c.world);
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;

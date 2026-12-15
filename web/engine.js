@@ -6,7 +6,11 @@ import * as D from "./data.js";
 import * as Lineage from "./lineage.js";
 import * as Meta from "./meta.js";
 import * as World from "./world.js";
+import * as Factions from "./factions.js";
+import * as LivingWorld from "./living-world.js";
 import { SKILLS } from "./combat.js";
+import * as Hexcrawl from "./hexcrawl.js";
+export { ensureLivingWorldState, tickLivingWorld, tickDemographics, tickEconomy, tickPolitics, livingWorldSummary, locationLivingRows } from "./living-world.js";
 
 /* ----------------------------- RNG --------------------------------------- */
 // Small seedable PRNG (mulberry32) so a saga can be reproduced from a seed.
@@ -494,7 +498,7 @@ export function cultivationSpeed(c, loc = World.currentLoc(c)) {
   const veinBonus = (bm.veinCultBonus && World.veinGradeOf(loc) >= 3) ? bm.veinCultBonus : 0;
   return rootMult * comp * (1 + techQiBonus(c)) * realmFactor * 1.8 *
     (1 + lineageSpeedBonus(c) + artifactQiBonus(c) + timeDao + phys + abodeQiBonus(c) + ownSectSpeedBonus(c)) *
-    eraCultMult(c) * (1 + World.veinCultBonus(loc) + abodeWardBonus(c)) *
+    eraCultMult(c) * (1 + World.effectiveVeinCultBonus(loc, c) + abodeWardBonus(c)) *
     (1 + (activeBrewEffects(c).qiBonus || 0) + (activeEpithetBoon(c).cult || 0) + celestialModifier(c, "cultBonus") + bm.cultBonus + solitaryBonus + veinBonus + nobilityDragonQiBonus(c).cult) *
     Math.max(0.2, 1 - toxicityPenalty(c) - scarPenalty(c, "qiPen") - (c.heavenlySuppression || 0) / 250) *
     cultivationMethodSpeedMult(c);   // the active breathing method (功法), applied exactly once
@@ -1112,6 +1116,13 @@ export function migrateSave(c, rng = new RNG()) {
   ensureEquipment(c);
   ensureDaos(c);
   World.ensureWorld(c, rng);
+  // Phase 6: fog of war and expedition discoveries (legacy saves gain background knowledge once).
+  Hexcrawl.ensureExploration(c);
+  // Phase 7: event consequences awaiting follow-up and the player's battle records (idempotent).
+  if (!Array.isArray(c.eventConsequences)) c.eventConsequences = [];
+  if (!Array.isArray(c.battleRecords)) c.battleRecords = [];
+  if (!c.factionRelations || typeof c.factionRelations !== "object" || Array.isArray(c.factionRelations)) c.factionRelations = {};
+  if (!Array.isArray(c.recoveredRelics)) c.recoveredRelics = [];
   // In older saves the population limit also marked an initialized society.
   if (c.world.npcPopulationCap != null) {
     c.world.npcHousesSeeded = true;
@@ -1123,6 +1134,8 @@ export function migrateSave(c, rng = new RNG()) {
   ensureClan(c);
   syncUnifiedNpcs(c);
   ensurePopulation(c, rng);
+  seedOverseasHouseholds(c);
+  seedFactionResidents(c);
   restoreFamilyBirths(c);
   migrateImperialBirth(c, legacyCapital);
   migrateRootMultiplier(c);
@@ -2871,6 +2884,51 @@ export function endImperialReign(c, empire, fate) {
   empire.sitting = null;
 }
 
+// Phase 3: the chronicled dynasty (reigns, cadet lines, governors, banners,
+// tributaries, protectorates, inherited arts) as the living court sees it.
+function syncDynastyChronicle(world, empire) {
+  const d = world.atlas?.dynasty;
+  if (!d) return;
+  const last = d.reigns.at(-1);
+  empire.chronicle = {
+    reigns: d.reigns.length, era: last?.eraName || null, lastChronicledSovereign: last?.name || null,
+    disputes: d.disputes.length,
+    cadetBranches: d.cadetBranches.map(b => ({ key: b.key, name: b.name, seat: b.seat, fief: b.fief })),
+    governors: d.governors.map(g => ({ province: g.province, name: g.name, title: g.title, seat: g.seat })),
+    banners: d.armies.map(b => ({ key: b.key, name: b.name, station: b.station, troops: b.troops })),
+    tributaries: d.tributaries.map(t => t.key), protectorates: d.protectorates.map(p => p.key),
+    inheritedArts: d.inheritedArts.map(x => x.key),
+  };
+}
+function syncSittingDynastyReign(world, ruler, empire) {
+  const a = world?.atlas;
+  const reigns = a?.dynasty?.reigns;
+  if (!ruler || !Array.isArray(reigns) || !reigns.length) return;
+  const baseSur = a.foundingSurname || world.imperialSurname || "";
+  for (const r of reigns) {
+    if (!r.surname && !String(r.name || "").includes(" ") && baseSur) r.surname = baseSur;
+    if (Object.hasOwn(r, "sitting")) delete r.sitting;
+  }
+  const last = reigns.at(-1);
+  const lastFull = last.fullName || (String(last.name || "").includes(" ") ? last.name : ((last.surname || baseSur) + " " + last.name).trim());
+  if (last.endYear == null && lastFull !== ruler.name) {
+    const year = (a.years || 0) + (world.year || 0);
+    last.endYear = year;
+    if (!last.fate || last.fate === "reigning") last.fate = "passed the throne";
+    const matchFig = (a.historicalFigures || []).find(p => p.imperial && p.reign && p.reign.to == null && p.reign.from === last.startYear);
+    if (matchFig) matchFig.reign.to = year;
+    reigns.push({
+      name: ruler.name,
+      surname: surnameOf(ruler),
+      fullName: ruler.name,
+      eraName: last.eraName || "Present",
+      startYear: year,
+      endYear: null,
+      fate: "reigning",
+    });
+  }
+  syncDynastyChronicle(world, empire);
+}
 export function ensureEmpire(c, rng = new RNG(hashStr(`imperial-court|${c.name}`))) {
   return withNameGuard(c, () => ensureEmpireUnguarded(c, rng));
 }
@@ -2883,6 +2941,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
   empire.dynastyName = world.dynastyName;
   empire.surname = world.imperialSurname;
   empire.capitalLocId = capital?.id ?? null;
+  syncDynastyChronicle(world, empire);
   empire.sovereignCount ??= 0;
   empire.reignYears ??= 0;
   empire.stability ??= 70;
@@ -2909,6 +2968,39 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
     // Saves from before the household: recover retirees from their recorded title.
     for (const p of everyone()) if (p?.alive && p.title === RETIRED_SOVEREIGN_TITLE && imperialKey(c, p) != null) hh.retired.push(imperialKey(c, p));
   }
+  if (world._reusedEmpireState) {
+    const rs = world._reusedEmpireState;
+    delete world._reusedEmpireState;
+    if (Number.isFinite(rs.stability)) empire.stability = rs.stability;
+    if (Number.isFinite(rs.treasury)) empire.treasury = rs.treasury;
+    if (Array.isArray(rs.pastSovereigns) && rs.pastSovereigns.length) empire.pastSovereigns = rs.pastSovereigns;
+    if (Number.isFinite(rs.sovereignCount)) empire.sovereignCount = rs.sovereignCount;
+    if (Number.isFinite(rs.reignYears)) empire.reignYears = rs.reignYears;
+    if (rs.sitting?.name && c.nobility?.rank !== 7) {
+      for (const n of world.npcs) {
+        if (n?.alive && n.nobilityRank === 7 && n.name !== rs.sitting.name) {
+          n.nobilityRank = 5; n.leader = false; n.title = "Former Sovereign"; n.mandate = 0;
+        }
+      }
+      let match = world.npcs.find(n => n?.alive && n.name === rs.sitting.name);
+      if (!match) {
+        const nid = Math.max(world._nid || 0, ...world.npcs.map(x => (x?.nid ?? -1) + 1));
+        match = {
+          nid, name: rs.sitting.name, surname: rs.sitting.surname || rs.sitting.name.split(/\s+/)[0],
+          sex: "male", age: 52, maxAge: 420, alive: true, realm: 8, role: "court", leader: true,
+          nobilityRank: 7, title: COURT_OFFICES.sovereign, imperialBlood: true, home: empire.capitalLocId, mandate: 70,
+          geno: { rootKey: "heavenly", imperialBlood: true },
+        };
+        world._nid = nid + 1;
+        world.npcs.push(match);
+      } else {
+        match.nobilityRank = 7; match.leader = true; match.role = "court";
+        match.title = COURT_OFFICES.sovereign; match.imperialBlood = true; match.home = empire.capitalLocId;
+      }
+      empire.sitting = { id: match.nid, name: match.name, surname: match.surname || surnameOf(match), title: COURT_OFFICES.sovereign };
+      offices.sovereign = match.nid;
+    }
+  }
   const sovereign = getSittingSovereign(c);
   const ruler = sovereign?.person;
   if (ruler && !sovereign.isPlayer && !world.npcs.includes(ruler)) linkWorldNpc(c, ruler);
@@ -2927,6 +3019,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
     recordHistory(c, "throne", empire.capitalLocId, ruler.name + (empire.sovereignCount === 1 ? " held the Dragon Throne at the opening of this life." : " took the Dragon Throne."));
     empire.sitting = { id: rulerId, name: ruler.name, surname: surnameOf(ruler), title: COURT_OFFICES.sovereign };
   }
+  if (ruler) syncSittingDynastyReign(world, ruler, empire);
   offices.sovereign = rulerId;
 
   // ---- the royal household ----
@@ -3291,7 +3384,7 @@ function migrateImperialBirth(c, legacy) {
 
 function localFactionMember(rng, f, head) {
   const n = makeWorldNpc(rng, { home: f.seat, role: "world",
-    title: head ? "Head of " + f.name : f.name + " · Retainer",
+    title: Factions.isRetainerFaction(f) ? Factions.retainerTitle(f, head) : head ? "Head of " + f.name : f.name + " · Retainer",
     realm: head ? 4 + Math.floor(f.strength / 30) : rng.randint(1,3) });
   n.localFaction = f.key;
   return n;
@@ -3344,11 +3437,23 @@ function seedNpcHouses(pop, world, rng, c) {
     }
   }
   for (const f of Object.values(world.atlas?.factions || {})) {
-    if (f.surname || f.kind==="Independent") {
+    // Saves migrated before their houses were drawn may already hold these residents.
+    if (f.kind === "Overseas realm" && world.overseasSeeded?.includes(f.key)) continue;
+    if (world.factionsSeeded?.includes(f.key)) continue;
+    if (f.surname || f.kind==="Independent" || f.kind==="Overseas realm") {
       const members = c?.clan?.houseKey === f.key
         ? c.relationships.filter(n=>n.clanKey === f.key || n.localFaction===f.key)
         : Lineage.npcHouse(world,f);
+      if (f.kind === "Overseas realm") markOverseasHousehold(world, f, members);
+      if (f.kind === Factions.DISPOSSESSED_KIND) markFactionSeeded(world, f);
       for (const n of members) if (!pop.includes(n)) pop.push(n);
+      continue;
+    }
+    if (Factions.isRetainerFaction(f)) {
+      // Phase 3 guilds and minor factions draw on their own stream, so the shared
+      // population stream (and every resident seeded after them) is unchanged.
+      for (const n of factionRetainers(world, f)) pop.push(n);
+      markFactionSeeded(world, f);
       continue;
     }
     if (!f.patron) continue;
@@ -3356,6 +3461,70 @@ function seedNpcHouses(pop, world, rng, c) {
       pop.push(localFactionMember(rng, f, i === 0));
     }
   }
+}
+// Households drawn on load take IDs from world._nid; never reuse a resident's ID.
+function reserveNids(world, npcs) {
+  const next = npcs.reduce((m, n) => Math.max(m, (n?.nid ?? -1) + 1), 0);
+  if (!(world._nid >= next)) world._nid = next;
+}
+// Retainers of a Phase 3 guild, order, cult, beast court, clan, rebel band or alliance.
+function factionRetainers(world, f) {
+  const a = world.atlas;
+  const rng = new RNG(hashStr([a.seed, a.size, a.years, f.key, "retainers"].join("|")));
+  return Array.from({ length: 2 + Math.floor(f.strength / 30) }, (_, i) => localFactionMember(rng, f, i === 0));
+}
+function markFactionSeeded(world, f) {
+  if (!world.factionsSeeded?.includes(f.key)) world.factionsSeeded = [...(world.factionsSeeded || []), f.key];
+}
+// Saves whose society predates Phase 3 gain residents for each new faction exactly
+// once, from the faction's own deterministic stream, leaving everyone else in place.
+export function seedFactionResidents(c) {
+  const world = c.world;
+  const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
+  // A populated array marks an initialized society even without npcHousesSeeded:
+  // a lazy birth serialized directly carries its people but not that flag.
+  if (!world || !Array.isArray(npcs) || !npcs.length) return 0;
+  let added = 0;
+  reserveNids(world, npcs);
+  for (const f of Object.values(world.atlas?.factions || {})) {
+    const retainers = Factions.isRetainerFaction(f), exiles = f.kind === Factions.DISPOSSESSED_KIND;
+    if ((!retainers && !exiles) || world.factionsSeeded?.includes(f.key)) continue;
+    const present = npcs.some(n => n?.alive && [n.localFaction, n.clanKey].includes(f.key));
+    const members = present ? [] : retainers ? factionRetainers(world, f) : Lineage.npcHouse(world, f);
+    markFactionSeeded(world, f);
+    for (const n of members) { npcs.push(n); added++; }
+  }
+  if (added) ensureNids(world);
+  return added;
+}
+// Overseas realms are island households outside the continental houses.
+function markOverseasHousehold(world, f, members) {
+  for (const [i, n] of members.entries()) {
+    n.localFaction = f.key;
+    n.title = i === 0 ? "Head of " + f.name : f.name + " · Kin";
+  }
+  world.overseasSeeded = [...new Set([...(world.overseasSeeded || []), f.key])];
+}
+// Saves whose society was seeded before Phase 2 gain island realms on load
+// (World.ensureWorld). People each new realm exactly once, from the realm's own
+// deterministic household stream, without touching the residents already there.
+export function seedOverseasHouseholds(c) {
+  const world = c.world;
+  const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
+  // A populated array marks an initialized society even without npcHousesSeeded:
+  // a lazy birth serialized directly carries its people but not that flag.
+  if (!world || !Array.isArray(npcs) || !npcs.length) return 0;
+  let added = 0;
+  reserveNids(world, npcs);
+  for (const f of Object.values(world.atlas?.factions || {})) {
+    if (f.kind !== "Overseas realm" || world.overseasSeeded?.includes(f.key)) continue;
+    const present = npcs.filter(n => n?.localFaction === f.key);
+    const members = present.length ? [] : Lineage.npcHouse(world, f);
+    markOverseasHousehold(world, f, members);
+    for (const n of members) { npcs.push(n); added++; }
+  }
+  if (added) ensureNids(world);
+  return added;
 }
 // Seed the population at birth, then materialize it when the world is first
 // read or serialized. Births that never enter play avoid allocating a full realm.
@@ -3418,8 +3587,9 @@ function makeReplacement(rng, dead, c = null) {
     // bloodline itself is only created by birth.
     return makeWorldNpc(rng,{role:"rogue",home:dead.home,realm:1});
   }
-  if (local && (local.patron || local.kind === "Independent")) {
-    const head = dead.clanRank === 4 || dead.title === "Head of " + local.name;
+  if (local && (local.patron || local.kind === "Independent" || Factions.isRetainerFaction(local))) {
+    const head = dead.clanRank === 4 || dead.title === "Head of " + local.name ||
+      (Factions.isRetainerFaction(local) && dead.title === Factions.retainerTitle(local, true));
     return localFactionMember(rng, local, head);
   }
   if (dead.clanKey) {
@@ -3843,6 +4013,7 @@ function simulateSocietyUnguarded(c, rng) {
   tickSectPolitics(c, rng, record);
   ensureNids(world);
   const needsHeir = tickWorldSociety(c, rng, record);
+  LivingWorld.tickLivingWorld(c, rng, { record });
   if (!pop.length) return fresh;
   const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
   for (let index = 0; index < pop.length; index++) {
@@ -4331,6 +4502,10 @@ export function reincarnate(old, rng, name) {
 
 /* --------------------------- cultivation --------------------------------- */
 const atRealmWall = c => c.stage >= realmStages(c) - 1;
+// Drawing qi thins the local vein a little; deeper realms draw harder.
+export function veinDrawOf(c, intensity = 1) {
+  return Math.round((0.4 + 0.15 * (c.realm || 0)) * Math.max(0, intensity) * 100) / 100;
+}
 
 // Ageless burst of cultivation (used by the web "deed" model): gain a fraction
 // of a year's qi with no passage of time. `intensity` is in year-equivalents.
@@ -4345,6 +4520,7 @@ export function gainQi(c, rng, intensity = 0.5, usePill = false, loc = undefined
   let gain = cultivationSpeed(c, loc) * intensity * pillMult * rng.uniform(0.85, 1.2);
   if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
   c.qi += gain;
+  World.depleteVein(loc === undefined ? World.currentLoc(c) : loc, veinDrawOf(c, intensity));
   if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.3);
   while (c.alive && c.qi >= qiToNext(c) && !atRealmWall(c)) {
     c.qi -= qiToNext(c); c.stage += 1; recomputeMaxHp(c);
@@ -4367,6 +4543,8 @@ export function cultivate(c, rng, years = 1, usePill = false) {
     let gain = cultivationSpeed(c) * pillMult * rng.uniform(0.85, 1.2);
     if (epiphany) { gain *= rng.uniform(2.5, 5.0); msgs.push("✦ A sudden epiphany! Heavenly insight pours into you."); }
     c.qi += gain;
+    recoverVeins(c);   // a year passes everywhere, then this year's draw on the local vein
+    World.depleteVein(World.currentLoc(c), veinDrawOf(c));
     if (c.hp < c.maxHp) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.55 + c.constitution * 0.5);
     if (c.sectKey) c.spiritStones += D.SECT_RANKS[c.sectRank][4];
     if (c.beast) beastGrow(c, rng);
@@ -4388,7 +4566,16 @@ function advanceAge(c, rng, msgs) {
       note(c, "Died of old age.");
     }
   }
-  if (c.alive) msgs.push(...tickCelestialYear(c, rng));
+  if (c.alive) {
+    msgs.push(...tickCelestialYear(c, rng));
+    if (c.world?.locations?.length) {
+      if (Array.isArray(c.world.npcs)) simulateSociety(c, rng);
+      else {
+        c.world.year = (c.world.year || 0) + 1;
+        LivingWorld.tickLivingWorld(c, rng);
+      }
+    }
+  }
 }
 
 export const BREAKTHROUGH_LORE = [null,
@@ -5128,16 +5315,47 @@ export function journeyLeg(c, id, available) {
   const hops = Math.min(route.length-1, deeds * pace);
   return { deeds, hops, arriveId: route[hops], left: route.length-1-hops };
 }
+// Phase 6: the same leg priced by terrain, roads, waterways and movement mode
+// (Hexcrawl.planRoute). Same shape as journeyLeg plus the plan and the legs walked.
+export function plannedJourneyLeg(c, id, available, opts = {}) {
+  const plan = Hexcrawl.planRoute(c, c.location, id, opts);
+  const leg = Hexcrawl.advanceAlongPlan(plan, available);
+  return leg ? { ...leg, plan } : null;
+}
+// Deeds a planned route costs from where you stand (falls back to travelDeeds).
+export function plannedTravelDeeds(c, toId, opts = {}) {
+  const plan = Hexcrawl.planRoute(c, c.location, toId, opts);
+  return plan ? Math.max(1, plan.deeds) : travelDeeds(c, toId);
+}
 
 export function recoverRelic(c) {
   const site = World.currentLoc(c), relic = site?.relic;
   if (!c.alive || !relic || relic.foundBy || !c.awakened || Math.max(c.realm, c.bodyRealm || 0) < 3)
     return ["The seal remains closed. You need Foundation Establishment or Body Realm 3."];
   relic.foundBy = c.name;
+  relic.foundYear = (c.world?.atlas?.years || 0) + (c.world?.year || 0);
+  relic.foundLifeId = (c.inheritanceSeed ?? c.name) + "|" + c.name;
+  appendRelicOwner(c, site, relic);
   const text = c.name + " recovered the " + D.ARTIFACT_BY_KEY[relic.key][1] + " from " + site.name + ".";
   recordHistory(c, relic.owner, site.id, text);
   appendAnnal(c, { y: c.age, kind: "fortune", text, glyph: "scroll" });
   return [text, ...acquireArtifact(c, relic.key)];
+}
+// Phase 4: the finder becomes the newest holder in the relic's recorded chain of owners.
+function appendRelicOwner(c, site, relic) {
+  const atlas = c.world?.atlas;
+  const list = atlas?.artifactProvenance;
+  if (!Array.isArray(list)) return null;
+  const rec = list.find(p => p.id === relic.provenance) || list.find(p => p.kind === "relic" && p.site === site.id && p.key === relic.key);
+  if (!rec) return null;
+  rec.owners ||= [];
+  if (rec.owners.some(o => o.player && o.name === c.name)) return rec;
+  const year = (atlas.years || 0) + (c.world.year || 0);
+  const last = rec.owners.at(-1);
+  if (last && last.to == null) last.to = year;
+  rec.owners.push({ figure: null, name: c.name, from: year, to: null, how: "recovered", player: true });
+  rec.status = "recovered";
+  return rec;
 }
 // Travel deeds (rounded up) to reach a place, given your speed.
 export function travelDeeds(c, toId) { return Math.max(1, Math.ceil(World.travelHops(c, toId) / hopsPerDeed(c))); }
@@ -5614,6 +5832,14 @@ export function ensureSectWorld(c) {
     const st = w[s[0]];
     st.rel ||= {};
     st.warYears ||= {};
+    // Phase 3: chronicled wealth, hidden elders and schisms of the sect.
+    const origin = c.world?.atlas?.factions[s[0]];
+    if (origin?.resources && !st.resources) {
+      st.resources = { ...origin.resources, veinSites: (origin.resources.veinSites || []).slice() };
+      st.schisms = (origin.schisms || []).map(x => ({ year: x.year, cause: x.cause, splinter: x.splinter?.name || null, splinterKey: x.splinter?.key || null }));
+      st.hiddenElders = (origin.hiddenElders || []).length;
+      st.disciples = { ...origin.disciples };
+    }
   }
   // Seed standing relations for any sect pair not yet initialized (both fresh
   // worlds and migrated saves gaining newly added sects).
@@ -7200,7 +7426,14 @@ function conquerTerritory(c, victor, defeated, rng) {
   }
 }
 
+// Drawn-down veins refill each year; richer veins refill faster. Shared by every
+// path that advances the calendar (life.ageUp via tickGeography, and cultivate).
+export function recoverVeins(c) {
+  for (const l of c.world?.locations || []) if (l.veinDepletion > 0) World.recoverVein(l, 1.5 + World.veinGradeOf(l) * 0.5);
+}
+
 export function tickGeography(c, rng) {
+  recoverVeins(c);
   const home = c.abode && World.locById(c, c.abodeLocation ?? c.location);
   if (home && c.ownSect?.threat?.since === c.age - 1) ruptureVein(home);
   if (home && World.veinGradeOf(home) < 5) {

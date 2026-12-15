@@ -8,8 +8,14 @@ import * as MG from "./minigames.js";
 import * as meta from "./meta.js";
 import * as W from "./world.js";
 import { birthHouses, estate, houseRevenue } from "./lineage.js";
-import { drawAtlas, locationOrigin } from "./atlas-ui.js";
+import { drawAtlas, geographyLines, locationOrigin } from "./atlas-ui.js";
+import * as F from "./factions.js";
+import * as H from "./history-sim.js";
+import * as LW from "./living-world.js";
 import * as Ev from "./events.js";
+import * as Hx from "./hexcrawl.js";
+import * as WC from "./world-codex.js";
+import { WORLD_SETTING_PRESETS } from "./world-prose.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
   listCodexCategories, parseCodexText, searchCodex,
@@ -3681,6 +3687,37 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
     body.appendChild(infoRows([["Dynasty", escapeHtml(dynasty)],["God Emperor",escapeHtml(a.foundingSurname + " " + a.factions.throne.founder)],
       ["Unification","Year "+a.unification],["Present","Year "+year],["World seed",a.seed+" · "+a.size+" · "+a.years+" years"]]));
     const names = Object.values(a.factions).sort((l,r) => l.name.localeCompare(r.name));
+    if (a.fallenHouses?.length || a.dynasty) {
+      const minor = names.filter(f => F.isRetainerFaction(f));
+      body.appendChild(infoRows([
+        ...(a.dynasty ? [["Reigns chronicled", a.dynasty.reigns.length + (a.dynasty.disputes.length ? " · " + a.dynasty.disputes.length + " disputed" : "")],
+          ["Imperial Banners", a.dynasty.armies.length + " · " + a.dynasty.governors.length + " governors"]] : []),
+        ...(a.fallenHouses?.length ? [["Fallen & dispossessed", escapeHtml(a.fallenHouses.map(h => h.name).join(" · "))]] : []),
+        ...(minor.length ? [["Guilds & outsiders", escapeHtml(minor.map(f => f.name + " (" + f.kind + ")").join(" · "))]] : []),
+      ]));
+    }
+    // Phase 4: recorded lives, monuments, tombs and provenance across the continent.
+    if (a.historyVersion) {
+      body.appendChild(infoRows([["Recorded lives", String(a.historicalFigures.length) + " · " + a.familyTrees.length + " family trees"],
+        ["Monuments & tombs", a.monuments.length + " monuments · " + a.tombs.length + " tombs"],
+        ["Traced treasures", a.artifactProvenance.length + " artifacts · " + a.manualProvenance.length + " manuals"],
+        ...(a.lostSects.length ? [["Lost sects", a.lostSects.map(x => x.name).join(" · ")]] : [])]));
+    }
+    const lwRows = LW.livingWorldSummary(c.world);
+    if (lwRows.length) body.appendChild(infoRows(lwRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
+    if (c.world.reuse) body.appendChild(infoRows([["Saved world", escapeHtml(c.world.reuse.name + " · " + c.world.reuse.lives + " former " + (c.world.reuse.lives === 1 ? "life" : "lives") + " · " + (a.elapsedYears || 0) + " years carried over")]]));
+    const worldCodex = el("button", "atlas-btn");
+    worldCodex.type = "button";
+    worldCodex.textContent = "Search the World Codex · 万象世界志  ›";
+    worldCodex.onclick = () => openWorldCodex(() => openAtlasHistory(focus, back));
+    body.appendChild(worldCodex);
+    const historySections = (parent, key) => {
+      for (const [title, rows] of H.factionHistorySections(a, key, c.world.imperialSurname || a.foundingSurname)) {
+        collapsibleSection(parent, title, "history.phase4." + title, inner => {
+          inner.append(infoRows(rows.map(([k, v]) => [String(k), String(v ?? "")])));
+        }, { count: rows.length, startCollapsed: true });
+      }
+    };
     const filter = crSelect("Follow a faction",[{v:"",t:"All records"},...names.map(f=>({v:f.key,t:f.name}))],focus || "",show);
     const results = el("div","atlas-records");
     body.append(filter,results);
@@ -3695,6 +3732,14 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
           ["Founded","Year "+f.founded],...(f.tradition ? [["Tradition",f.tradition]] : []),
           ...(parent ? [["Patron",parent.name]] : []),...(f.charter ? [["At unification",f.charter]] : []),
           ...(f.fell ? [["Fell","Year "+f.fell]] : key === "throne" ? [] : [["Living members",living]])]));
+        // Phase 3 dossier: dynasty, house, sect, guild or minor-faction details.
+        const dossier = F.factionDossier(c.world, f);
+        if (dossier.length) {
+          const title = key === "throne" ? "Dynasty dossier" : F.isHouse(f) ? "House dossier" : F.isSect(f) ? "Sect dossier" : f.fell ? "Fallen order" : "Faction dossier";
+          collapsibleSection(results, title, "history.dossier", inner => {
+            inner.append(infoRows(dossier.map(([k, v]) => [escapeHtml(k), escapeHtml(String(v ?? ""))])));
+          }, { count: dossier.length, startCollapsed: false });
+        }
         const visit = el("button","atlas-btn");
         visit.textContent = "View seat · " + seat.name + "  ›";
         visit.onclick = () => openLocationCard(f.seat,()=>openAtlasHistory(key,back));
@@ -3711,6 +3756,7 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
           }, { count: f.lineage.length / 2, startCollapsed: true });
         }
       }
+      historySections(results, f ? key : null);
       const events = a.events.filter(e=>!key || e.key===key || e.other===key).reverse();
       for (const event of events) {
         const loc = W.locById(c,event.site);
@@ -3762,7 +3808,7 @@ function openWorldMap() {
 
     // A journey already underway: offer to ride on toward the remembered goal.
     if (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo)) {
-      const dest = W.locById(c, c.journeyTo), left = E.travelDeeds(c, c.journeyTo);
+      const dest = W.locById(c, c.journeyTo), left = c.world.atlas ? E.plannedTravelDeeds(c, c.journeyTo, { mode: Hx.travelMode(c) }) : E.travelDeeds(c, c.journeyTo);
       const canTravel = c.age >= AGE_MIN.travel;
       const cont = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       cont.innerHTML = `Continue to ${escapeHtml(dest.name)}<small>${canTravel ? deedTag("act") + " · " + left + " deed" + (left > 1 ? "s" : "") + " left" : "from age " + AGE_MIN.travel}</small>`;
@@ -4063,8 +4109,19 @@ function openLocationCard(id, back = openWorldMap) {
   E.ensurePopulation(c, state.rng);
   const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1, t = W.typeOf(loc);
   openOverlay(loc.name, body => {
-    body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
-    body.appendChild(el("p", "note", escapeHtml(t.blurb)));
+    // Phase 6 fog of war: an uncharted hex keeps its biome, type, geography, lore,
+    // garrisons, local events and residents hidden (as on the atlas); you may still
+    // plan and travel there.
+    Hx.ensureExploration(c);
+    const charted = !c.world.atlas || id === c.location || Hx.isRevealed(c, id);
+    if (charted) {
+      body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
+      body.appendChild(el("p", "note", escapeHtml(t.blurb)));
+    } else {
+      body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b> — uncharted ground.`));
+      body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
+    }
+    if (charted) {
     if (c.world.atlas) {
       const f = c.world.atlas.factions[loc.seatOf || loc.domain];
       body.appendChild(el("p","note", escapeHtml(locationOrigin(c,loc))));
@@ -4083,6 +4140,17 @@ function openLocationCard(id, back = openWorldMap) {
           body.appendChild(recover);
         }
       }
+      // Phase 4: monuments, tombs, the lives behind a ruin and the provenance of what lies here.
+      const lore = H.locationHistoryRows(c.world.atlas, loc, c.world.imperialSurname || c.world.atlas.foundingSurname);
+      if (lore.length) body.appendChild(infoRows(lore));
+    }
+    const livingRows = charted ? LW.locationLivingRows(loc) : [];
+    if (livingRows.length) body.appendChild(infoRows(livingRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
+    const geo = charted ? geographyLines(c, loc) : [];   // Phase 2: region, climate, vein line, routes, population
+    if (geo.length) {
+      const card = el("div", "note loc-geography");
+      card.innerHTML = geo.map(line => escapeHtml(line)).join("<br>");
+      body.appendChild(card);
     }
     const capital = E.getImperialCapital(c);
     const nob = E.ensureNobility(c);
@@ -4099,7 +4167,7 @@ function openLocationCard(id, back = openWorldMap) {
       if (isCapital) court.mk("Enter Imperial Court 朝堂", "Dynasty, Sovereign & peers", () => openNobilityCourt());
       if (isFief) court.mk("Manage Fief 封地", "Levies & local affairs", () => openNobilityCourt("Fief"));
     }
-    const trait = loc.trait ? locTraitMeta(loc.trait) : null;
+    const trait = charted && loc.trait ? locTraitMeta(loc.trait) : null;
     if (trait) {
       const card = el("div", "loc-trait-card");
       card.innerHTML = `<div class="lt-badge">${icon(trait.icon, { size: 14 })}<span>${escapeHtml(trait.label)}</span></div>`
@@ -4132,7 +4200,7 @@ function openLocationCard(id, back = openWorldMap) {
     }
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
-    body.appendChild(infoRows(rows));
+    body.appendChild(infoRows(charted ? rows : [["Charted", "No — only rumor reaches you of this hex"]]));
     // A great sect's seat can be assaulted from its gates or any place on its roads.
     const seatKey = loc.sectKey && !loc.ruinOf && E.sectActive(c, loc.sectKey) ? loc.sectKey : null;
     if (seatKey && c.awakened && seatKey !== c.sectKey) {
@@ -4387,6 +4455,9 @@ function openLocationCard(id, back = openWorldMap) {
       };
       renderDenizens();
     }
+    } else {
+      body.appendChild(infoRows([["Charted", "No — only rumor reaches you of this hex"]]));
+    }
     if (id === c.location) {
       body.appendChild(el("p", "note", "✦ You are here."));
       // The place is a hub: jump straight into what stands here.
@@ -4396,10 +4467,24 @@ function openLocationCard(id, back = openWorldMap) {
       if (loc.sectKey && !loc.ruinOf && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);
+      if (c.world.atlas) expeditionActions(body, c, loc, () => openLocationCard(id, back));
     }
     else {
-      const hops = W.travelHops(c, id), cost = E.travelDeeds(c, id), avail = deedsLeft("act"), years = Math.ceil(cost / DEEDS_PER_CAT);
+      const plan = c.world.atlas ? Hx.planRoute(c, c.location, id, { mode: Hx.travelMode(c) }) : null;
+      const hops = plan ? plan.hops : W.travelHops(c, id), cost = plan ? Math.max(1, plan.deeds) : E.travelDeeds(c, id), avail = deedsLeft("act"), years = Math.ceil(cost / DEEDS_PER_CAT);
       const canTravel = c.age >= AGE_MIN.travel;
+      if (plan) {   // Phase 6: terrain-priced route, danger, escort and companions
+        const card = el("div", "note loc-route");
+        card.innerHTML = Hx.routeSummaryLines(c, plan).map(line => escapeHtml(line)).join("<br>");
+        body.appendChild(card);
+        const modes = el("div", "seg");
+        for (const mode of ["auto", ...Hx.TRAVEL_MODES]) {
+          const b = el("button", Hx.travelMode(c) === mode ? "on" : "", escapeHtml(Hx.MODE_LABELS[mode]));
+          b.onclick = () => { Hx.setTravelMode(c, mode); save(); openLocationCard(id, back); };
+          modes.appendChild(b);
+        }
+        body.appendChild(modes);
+      }
       body.appendChild(el("p", "note", canTravel ? `The route takes ${hops} step${hops > 1 ? "s" : ""} — ${cost} travel deed${cost > 1 ? "s" : ""} at your pace (${E.hopsPerDeed(c)}/deed). ${cost <= avail ? "You can reach it this year." : `Too far for one year — you'll rest at waystations along the way (about ${years} year${years > 1 ? "s" : ""} of travel).`}` : `You are too young to venture out into the world alone — travel opens at age ${AGE_MIN.travel}. For now, study this place from a distance.`));
       const go = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       go.innerHTML = `Set out for ${escapeHtml(loc.name)}<small>${!canTravel ? "from age " + AGE_MIN.travel : cost <= avail ? `${deedTag("act")} ×${cost} · arrive this year` : `${avail > 0 ? deedTag("act") + " ×" + Math.min(avail, cost) + " · travel now, rest, continue" : "no Activity deeds left — age up first"}`}</small>`;
@@ -4409,6 +4494,35 @@ function openLocationCard(id, back = openWorldMap) {
       body.appendChild(go);
     }
     sheetBack(back);
+  });
+}
+// Phase 6 expedition actions for the hex you stand on: explore, gather, hunt,
+// scout, rumors and provincial charts. Finds are preserved in the Codex.
+function expeditionActions(body, c, loc, stay) {
+  Hx.ensureExploration(c);
+  const found = Hx.discoveriesAt(c, loc.id).filter(d => ["cave", "tomb", "hidden"].includes(d.kind));
+  collapsibleSection(body, "Expedition 行旅探索", "loc.expedition", w => {
+    const st = Hx.explorationStats(c);
+    w.appendChild(el("p", "note", `Charted ${st.known}/${st.total} hexes · ${st.discoveries} discover${st.discoveries === 1 ? "y" : "ies"} in your Codex.` +
+      (found.length ? ` Found here: ${found.map(d => escapeHtml(d.name)).join(", ")}.` : "")));
+    const young = c.age < AGE_MIN.travel;
+    const g = leafGrid(w);
+    const run = fn => runTimed(() => { const r = fn(); save(); return r; }, "act", { stay });
+    g.mk("Explore this Hex 探幽", young ? `from age ${AGE_MIN.travel}` : "caves · tombs · hidden sites", () => run(() => Hx.exploreHex(c, state.rng).messages), { disabled: young, deed: "act", splash: "deed_wander" });
+    g.mk("Gather Herbs 采药", young ? `from age ${AGE_MIN.travel}` : `≈${Math.round(Hx.gatherYield(c, loc))} herbs · ${loc.terrain || "plains"}`, () => run(() => Hx.gatherAtHex(c, state.rng).messages), { disabled: young, deed: "act" });
+    const herd = Hx.migrationsPassing(c, loc.id)[0];
+    g.mk("Hunt the Land 狩猎", young ? `from age ${AGE_MIN.travel}` : `≈${Math.round(Hx.huntYield(c, loc))} stones${herd ? " · " + herd.name + " passing" : ""}`, () => run(() => Hx.huntAtHex(c, state.rng).messages), { disabled: young, deed: "act", splash: "deed_hunt_beast" });
+    g.mk("Scout the Surroundings 望远", young ? `from age ${AGE_MIN.travel}` : "chart two rings of hexes", () => run(() => Hx.scoutAround(c)), { disabled: young, deed: "act" });
+    if (W.locMarket(loc)) {
+      g.mk("Hear Teahouse Rumors 茶馆传闻", `${Hx.rumoredSites(c).filter(s => !Hx.isExplored(c, s.locId)).length} rumored sites uncharted`, () => runTimed(() => { const r = Hx.gatherRumors(c); save(); return r; }, "social", { stay }), { deed: "social" });
+      const provinces = [...new Set([loc.isIsland ? loc.island : loc.provinceId, ...(c.world.atlas.provinces || []).map(p => p.id), ...(c.world.atlas.islands || []).map(i => i.id)])]
+        .filter(p => p != null && Hx.provinceHexes(c, p).some(h => !Hx.isExplored(c, h))).slice(0, 4);
+      for (const p of provinces) {
+        const price = Hx.mapPrice(c, p);
+        g.mk(`Buy Chart: ${escapeHtml(Hx.provinceName(c, p))}`, `${price} stones · reveals the whole ${typeof p === "string" ? "isle" : "province"}`,
+          () => runQuiet(() => { const r = Hx.buyProvinceMap(c, p); save(); renderProfile(); stay(); return r; }), { disabled: (c.spiritStones || 0) < price });
+      }
+    }
   });
 }
 // Travel is a journey by road, one hop per deed. A far place can't be reached
@@ -4424,23 +4538,42 @@ function travelTo(id) {
     renderProfile(); return;
   }
   const perDeed = E.hopsPerDeed(c);                // road-stages covered per deed
-  const leg = E.journeyLeg(c,id,Math.min(avail, DEEDS_PER_CAT));
+  // Phase 6: on an atlas the leg is priced by terrain and the chosen travel mode.
+  const leg = c.world.atlas ? E.plannedJourneyLeg(c, id, Math.min(avail, DEEDS_PER_CAT), { mode: Hx.travelMode(c) }) || E.journeyLeg(c, id, Math.min(avail, DEEDS_PER_CAT))
+    : E.journeyLeg(c,id,Math.min(avail, DEEDS_PER_CAT));
   if (!leg) return;
   const { deeds, arriveId, left } = leg;
   spendDeeds("act", deeds);
+  const roadMsgs = [];
+  if (leg.plan) {
+    Hx.revealPath(c, [c.location, ...leg.legs.map(l => l.to)], 1);
+    for (const step of leg.legs) {
+      const enc = Hx.rollRouteEncounter(c, step, state.rng, { mode: leg.plan.mode, escort: leg.plan.escort });
+      if (enc) { roadMsgs.push(...Hx.applyRouteEncounter(c, enc)); break; }   // one tale per leg of travel
+    }
+  }
   // Travelling is practice: your footwork art ripens with the leagues you cross.
   const art = E.bestMovementArt(c);
   if (art) E.trainMovement(c, art, deeds * 7);
   c.location = arriveId; W.syncLocation(c);
-  const caravanMsgs = E.tickCaravanTravel(c, state.rng);
+  const caravanMsgs = [...roadMsgs, ...E.tickCaravanTravel(c, state.rng)];
   const dest = W.locById(c, id), at = W.locById(c, arriveId), reg = D.REGION_BY_KEY[at.biome];
   closeOverlay();
+  // Phase 6: a hop dearer than this year's deeds keeps its paid toil for next time.
+  if (leg.plan) Hx.recordJourneyProgress(c, leg.plan, leg); else c.journeyProgress = null;
   if (arriveId === id) {
     c.journeyTo = null;
+    c.journeyProgress = null;
     const leap = perDeed >= 3 ? "You all but leap the mountains — " : "";
     logMessages([`${leap}You journey to ${dest.name}${dest.cn ? ` (${dest.cn})` : ""} — ${W.typeOf(dest).label} in the ${reg ? reg[1] : "wilds"}. ${reg && reg[3] > 1.1 ? `The dangers here run ×${reg[3]}.` : "A measure of safety, here."}`, ...caravanMsgs]);
   } else {
     c.journeyTo = id;
+    if (!leg.hops && leg.plan) {
+      const next = W.locById(c, leg.nextId);
+      logMessages([`The way to ${next ? next.name : "the next hex"} is hard going. You toil on from ${at.name} — ${left} step${left > 1 ? "s" : ""} still ahead toward ${dest.name}. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
+      endActivityYear();
+      return;
+    }
     logMessages([`The road to ${dest.name} is long. You break your journey at ${at.name} (${reg ? reg[1] : "the wilds"}) — ${left} step${left > 1 ? "s" : ""} still ahead. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
   }
   endActivityYear();
@@ -5229,8 +5362,8 @@ function openGlossary(backFn) {
 }
 
 function openCodex(id = null, backFn = null, opts = {}) {
-  const categories = listCodexCategories();
-  const initial = getCodexEntry(id);
+  const categories = listCodexCategories(state.c);
+  const initial = getCodexEntry(id, state.c);
   const history = [{ page: initial?.id ?? null, query: opts.query || "", scroll: 0 }];
   let cursor = 0;
 
@@ -5345,7 +5478,7 @@ function openCodex(id = null, backFn = null, opts = {}) {
       crumbs.replaceChildren(button("Home", () => navigate(null)));
       if (query.trim()) {
         crumbs.append(" / Search");
-        const results = searchCodex(query);
+        const results = searchCodex(query, 60, state.c);
         const status = heading(results.length ? "Search results" : "No entries found");
         status.setAttribute("aria-live", "polite");
         view.append(status, entryList(results));
@@ -5381,10 +5514,10 @@ function openCodex(id = null, backFn = null, opts = {}) {
           for (const tip of entry.tips) tips.append(richText(el("li"), tip));
           view.append(heading("Tips"), tips);
         }
-        linkGroup("See Also", entry.related.map(key => getCodexEntry(key)).filter(Boolean));
+        linkGroup("See Also", entry.related.map(key => getCodexEntry(key, state.c)).filter(Boolean));
         linkGroup("Referenced By", codexBacklinks(entry.id));
       } else if (category) {
-        view.append(heading(`${category.name} · ${category.cn}`), entryList(entriesInCategory(category.id)));
+        view.append(heading(`${category.name} · ${category.cn}`), entryList(entriesInCategory(category.id, state.c)));
       } else {
         view.append(el("div", "codex-hero", eventSplashHtml("ev_grand_codex")), heading("Categories"));
         const grid = el("div", "codex-grid");
@@ -5396,6 +5529,14 @@ function openCodex(id = null, backFn = null, opts = {}) {
           grid.append(item);
         }
         view.append(grid);
+        // Phase 7: the living world's own records, searchable by section and tag.
+        if (state.c?.world?.atlas) {
+          const world = button("World Codex · 万象世界志", () => openWorldCodex(() => openCodex(null, backFn, opts)), "codex-button codex-card");
+          const subtitle = el("small");
+          subtitle.textContent = "Timelines, people, family trees, territories, faction ties, regions, artifacts, battles & discoveries";
+          world.append(subtitle);
+          view.append(heading("The Living World"), world);
+        }
       }
     }
   });
@@ -5727,6 +5868,7 @@ function deathScreen() {
     const fresh = el("button", "mbtn full"); fresh.innerHTML = "Let the Soul Rest<small>roll a brand-new, unrelated soul</small>";
     fresh.onclick = () => { clearSave(); startScreen(); };
     body.appendChild(fresh);
+    if (c.world?.atlas) body.appendChild(preserveWorldButton(c));
   }, false);
 }
 function openHeirPicker(old, heirs) {
@@ -5860,6 +6002,181 @@ function beginLife(c) {
   closeOverlay(); $("log").innerHTML = ""; renderBirth(c); renderProfile();
 }
 
+/* ---------------- Phase 7: world settings, preview and saved worlds ---------------- */
+const WORLD_SETTING_LABELS = { population: "Population", factionCounts: "Faction count", stability: "Stability", qiAbundance: "Qi abundance", conflict: "Conflict" };
+const titleCase = v => String(v).charAt(0).toUpperCase() + String(v).slice(1);
+function worldSettingsPanel(parent, config, update) {
+  for (const key of W.SETTING_KEYS) config[key] ??= "standard";
+  const blurb = el("p", "note");
+  const describe = () => {
+    const lines = W.SETTING_KEYS.filter(k => config[k] !== "standard").map(k => WORLD_SETTING_PRESETS[k][config[k]]);
+    blurb.textContent = lines.length ? lines.join(" ") : "All settings standard: the classic Nine Heavens.";
+  };
+  for (const key of W.SETTING_KEYS) {
+    parent.append(crSelect(WORLD_SETTING_LABELS[key], W.WORLD_SETTINGS[key].map(v => ({ v, t: titleCase(v) })), config[key], v => { config[key] = v; describe(); update(); }));
+  }
+  parent.append(crSelect("Starting era", [{ v: "", t: "Fate decides" }, ...D.ERAS.map(e => ({ v: e[0], t: e[1] + " (" + e[2] + ")" }))], config.startingEra || "",
+    v => { config.startingEra = v || null; update(); }), blurb);
+  describe();
+  // Preview: generate the world this config describes and summarize it.
+  const previewBox = el("div", "world-preview");
+  const previewBtn = el("button", "atlas-btn", "Preview this world ›");
+  previewBtn.type = "button";
+  previewBtn.onclick = () => {
+    previewBox.replaceChildren(el("p", "note", "Divining the shape of the continent…"));
+    previewBtn.disabled = true;
+    setTimeout(() => {
+      try {
+        const reused = config.reuseWorld ? meta.getReusableWorld(config.reuseWorld) : null;
+        renderWorldPreview(previewBox, reused ? WC.previewReusableWorld(reused, config.advanceYears || 0) : WC.previewWorld(config));
+      }
+      catch (err) { previewBox.replaceChildren(el("p", "note", "The vision clouds over: " + escapeHtml(String(err?.message || err)))); }
+      previewBtn.disabled = false;
+    }, 20);
+  };
+  parent.append(previewBtn, previewBox);
+  // Saved worlds: be born into a continent an earlier life shaped.
+  const saved = meta.listReusableWorlds();
+  if (!saved.length) return;
+  parent.append(el("div", "section-h", "Saved worlds 轮回故土"));
+  const savedSlot = el("div", "");
+  const drawSaved = () => {
+    savedSlot.replaceChildren();
+    const list = meta.listReusableWorlds();
+    if (config.reuseWorld && !list.some(w => w.id === config.reuseWorld)) config.reuseWorld = null;
+    savedSlot.append(crSelect("Born into", [{ v: "", t: "A new world" }, ...list.map(w => ({ v: w.id,
+      t: w.name + " · " + w.lives + " " + (w.lives === 1 ? "life" : "lives") + " · " + w.elapsedYears + " yrs" }))], config.reuseWorld || "",
+      v => { config.reuseWorld = v || null; drawSaved(); update(); }));
+    if (config.reuseWorld) {
+      savedSlot.append(crSelect("Years that pass before birth", [0, 10, 50, 100, 300].map(v => ({ v, t: v ? v + " years" : "None" })), config.advanceYears || 0,
+        v => { config.advanceYears = Number(v) || 0; update(); }));
+      const pick = list.find(w => w.id === config.reuseWorld);
+      savedSlot.append(el("p", "note", escapeHtml(`Seed ${pick.config.seed} · ${pick.config.size} · last life: ${pick.lastLife || "—"}. The saved world's own settings and history replace the ones above.`)));
+      const del = el("button", "atlas-btn", "Forget this world");
+      del.type = "button";
+      del.onclick = () => { meta.deleteReusableWorld(config.reuseWorld); config.reuseWorld = null; drawSaved(); update(); };
+      savedSlot.append(del);
+    }
+  };
+  drawSaved();
+  parent.append(savedSlot);
+}
+function renderWorldPreview(box, p) {
+  const kinds = Object.entries(p.factions.byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => n + " " + k).join(" · ");
+  box.replaceChildren(infoRows([
+    ["Seed", escapeHtml(p.seed + " · " + p.size + " · " + p.years.toLocaleString("en-US") + " years")],
+    ["Land", escapeHtml(p.tiles + " hexes · " + p.provinces.length + " provinces · " + p.regions + " regions")],
+    ["Provinces", escapeHtml(p.provinces.map(x => x.name).join(" · "))],
+    ["Factions", escapeHtml(p.factions.total + " — " + kinds)],
+    ["Spirit veins", escapeHtml("mean grade " + p.veins.meanGrade + " · " + p.veins.lines + " dragon-veins · " + p.veins.blessedLands + " blessed lands")],
+    ["Population", escapeHtml(p.population.mortal.toLocaleString("en-US") + " mortals · " + p.population.cultivator.toLocaleString("en-US") + " cultivators")],
+    ["Order", escapeHtml("unrest " + p.meanUnrest + " · prosperity " + p.meanProsperity + " · " + p.politics.rivalries + " rivalries")],
+    ...(p.era ? [["Starting era", escapeHtml(p.era.name + " (" + p.era.cn + ")")]] : []),
+  ]));
+  const list = el("ul", "world-preview-highlights");
+  for (const line of p.highlights) list.append(el("li", "", escapeHtml(line)));
+  box.append(list);
+}
+// Keep the world of this life for future lives (start screen · Saved worlds).
+function preserveWorldButton(c) {
+  const btn = el("button", "mbtn full");
+  btn.innerHTML = "Preserve this World<small>later lives may be born into this continent, its history continued</small>";
+  btn.onclick = () => {
+    const saved = L.saveWorldForReuse(c);
+    btn.disabled = !!saved;
+    btn.innerHTML = saved ? `World preserved<small>${escapeHtml(saved.name)} · ${saved.priorLives.length} recorded ${saved.priorLives.length === 1 ? "life" : "lives"}</small>`
+      : "The world could not be preserved<small>no atlas to record</small>";
+  };
+  return btn;
+}
+
+/* ---------------- Phase 7: searchable World Codex (万象世界志) ---------------- */
+function openWorldCodex(backFn = null, opts = {}) {
+  const c = state.c;
+  if (!c?.world?.atlas) return;
+  const codex = WC.buildWorldCodex(c);
+  let section = opts.section || "", query = opts.query || "";
+  const reopen = () => openWorldCodex(backFn, { section, query });
+  openOverlay("World Codex · 万象世界志", body => {
+    if (backFn) sheetBack(backFn);
+    const search = el("input", "txtfield codex-search");
+    search.type = "search";
+    search.placeholder = "Search people, places, wars, relics… (tag:tomb, #war)";
+    search.setAttribute("aria-label", "Search the World Codex");
+    search.value = query;
+    search.addEventListener("input", () => { query = search.value; render(); });
+    const chips = el("div", "codex-chips");
+    chips.setAttribute("role", "toolbar");
+    chips.setAttribute("aria-label", "World Codex sections");
+    const view = el("div", "codex-view");
+    body.append(el("p", "note", escapeHtml(`Live records of the continent as of Year ${codex.year}.`)), search, chips, view);
+    const tabs = [{ key: "", label: "All", entries: codex.entries }, ...codex.sections];
+    function drawChips() {
+      chips.replaceChildren();
+      for (const s of tabs) {
+        const b = el("button", "codex-button" + (s.key === section ? " on" : ""));
+        b.type = "button";
+        b.textContent = s.label + " (" + s.entries.length + ")";
+        b.setAttribute("aria-pressed", s.key === section ? "true" : "false");
+        if (s.key === section) { b.style.borderColor = "var(--gold2)"; b.style.color = "var(--gold)"; }
+        b.onclick = () => { section = s.key; drawChips(); render(); };
+        chips.append(b);
+      }
+    }
+    function fill(d, e) {
+      if (e.text) d.append(el("p", "", escapeHtml(e.text)));
+      if (e.facts.length) d.append(infoRows(e.facts.map(([k, v]) => [escapeHtml(k), escapeHtml(String(v ?? ""))])));
+      if (e.tags.length) {
+        const tags = el("div", "codex-chips");
+        for (const t of e.tags) {
+          const b = el("button", "codex-button");
+          b.type = "button";
+          b.textContent = "#" + t;
+          b.onclick = () => { query = "tag:" + String(t).replace(/\s+/g, "_"); search.value = query; render(); };
+          tags.append(b);
+        }
+        d.append(tags);
+      }
+      const loc = e.locId != null ? W.locById(c, e.locId) : null;
+      if (loc) {
+        const visit = el("button", "atlas-btn");
+        visit.type = "button";
+        visit.textContent = "View site · " + loc.name + "  ›";
+        visit.onclick = () => openLocationCard(loc.id, reopen);
+        d.append(visit);
+      }
+    }
+    function render() {
+      view.replaceChildren();
+      const sec = codex.sections.find(s => s.key === section);
+      if (sec) view.append(el("p", "note", escapeHtml(sec.cn + " · " + sec.blurb)));
+      if (section === "territories" && codex.territorialMap) {
+        const mapBox = el("div", "wcodex-map-wrap");
+        mapBox.innerHTML = codex.territorialMap;
+        view.append(mapBox);
+      }
+      const limit = 80;
+      const hits = WC.searchWorldCodex(c, query, { codex, section: section || null, limit });
+      const status = el("h3");
+      status.textContent = hits.length ? hits.length + (hits.length >= limit ? "+" : "") + " records" : "No records found";
+      status.setAttribute("aria-live", "polite");
+      view.append(status);
+      for (const e of hits) {
+        const d = el("details", "wcodex-entry");
+        const s = el("summary");
+        s.textContent = e.title;
+        if (e.subtitle) { const sub = el("small"); sub.textContent = " · " + e.subtitle; s.append(sub); }
+        d.append(s);
+        d.addEventListener("toggle", () => { if (d.open && !d.dataset.filled) { d.dataset.filled = "1"; fill(d, e); } });
+        view.append(d);
+      }
+    }
+    drawChips();
+    render();
+    body.scrollTop = 0;
+  });
+}
+
 async function startScreen() {
   const sv = await loadSave();
   state.deadHandled = false;
@@ -5892,7 +6209,10 @@ async function startScreen() {
     const settings = el("details", "atlas-settings");
     const summary = el("summary");
     const update = () => {
-      summary.textContent = "World · " + config.size + " · " + config.years.toLocaleString("en-US") + " years";
+      const saved = config.reuseWorld && meta.listReusableWorlds().find(w => w.id === config.reuseWorld);
+      const custom = W.SETTING_KEYS.filter(k => config[k] && config[k] !== "standard").length + (config.startingEra ? 1 : 0);
+      summary.textContent = saved ? "World · saved: " + saved.name + (config.advanceYears ? " · +" + config.advanceYears + " years" : "")
+        : "World · " + config.size + " · " + config.years.toLocaleString("en-US") + " years" + (custom ? " · " + custom + " custom setting" + (custom > 1 ? "s" : "") : "");
     };
     update();
     const seed = el("input","txtfield");
@@ -5907,7 +6227,8 @@ async function startScreen() {
     seedBar.append(seed,shuffle);
     settings.append(summary,crSelect("Continent",Object.keys(W.SIZES).map((v,i)=>({v,t:["Small","Standard","Vast"][i]})),config.size,v=>{ config.size=v;update(); }),
       crSelect("Years before birth",W.AGES.map(v=>({v,t:v.toLocaleString("en-US")})),config.years,v=>{ config.years=Number(v);update(); }),
-      el("div","cr-label","World seed"),seedBar,el("p","note","Reuse all three settings to revisit the same geography and ancient history. Your character and living residents roll separately."));
+      el("div","cr-label","World seed"),seedBar,el("p","note","Reuse the same settings and seed to revisit the same geography and ancient history. Your character and living residents roll separately."));
+    worldSettingsPanel(settings, config, update);
     card.appendChild(settings);
     const begin = el("button", "mbtn full primary");
     begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>turn the Wheel of Fate · destinies, natal star &amp; omen</small>`;
@@ -7553,7 +7874,7 @@ function openNobilityCourt(tab = "Court") {
       const callout = el("div", "imperial-journey");
       callout.appendChild(el("p", "note", `Palace audiences take place at <b>${escapeHtml(capital.name)}</b>${hops > 0 ? ` · ${hops} road hop${hops === 1 ? "" : "s"} away` : ""}.`));
       const travel = leafGrid(callout);
-      travel.mk("Journey to Imperial Capital 前往帝都", c.age < AGE_MIN.travel ? `from age ${AGE_MIN.travel}` : `${E.travelDeeds(c, capital.id)} action deeds`,
+      travel.mk("Journey to Imperial Capital 前往帝都", c.age < AGE_MIN.travel ? `from age ${AGE_MIN.travel}` : `${c.world.atlas ? E.plannedTravelDeeds(c, capital.id, { mode: Hx.travelMode(c) }) : E.travelDeeds(c, capital.id)} action deeds`,
         () => travelTo(capital.id), { full: true, disabled: c.age < AGE_MIN.travel || !(hops > 0) });
       body.appendChild(callout);
     }
