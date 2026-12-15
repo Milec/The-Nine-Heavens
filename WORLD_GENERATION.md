@@ -19,10 +19,10 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 3 — Factions
 
-- [ ] Give the dynasty a genealogy, reigns, succession disputes, cadet branches, governors, armies, tributaries, protectorates and inherited arts.
-- [ ] Give noble houses collateral branches, bloodlines, physiques, manuals, heirlooms, marriage ties, feuds, specialties, ambitions, lands, vassals and secluded ancestors. Preserve fallen and dispossessed houses.
-- [ ] Distinguish roughly twelve Great Sects and procedural lesser sects through founders, leadership history, teaching lineages, traditions, recruitment, inner and outer disciples, hidden elders, resources, branches and schisms.
-- [ ] Add merchant, alchemy and refining guilds, assassins, demonic cults, independent alliances, beast kingdoms, reclusive clans and rebels.
+- [x] Give the dynasty a genealogy, reigns, succession disputes, cadet branches, governors, armies, tributaries, protectorates and inherited arts.
+- [x] Give noble houses collateral branches, bloodlines, physiques, manuals, heirlooms, marriage ties, feuds, specialties, ambitions, lands, vassals and secluded ancestors. Preserve fallen and dispossessed houses.
+- [x] Distinguish roughly twelve Great Sects and procedural lesser sects through founders, leadership history, teaching lineages, traditions, recruitment, inner and outer disciples, hidden elders, resources, branches and schisms.
+- [x] Add merchant, alchemy and refining guilds, assassins, demonic cults, independent alliances, beast kingdoms, reclusive clans and rebels.
 
 ## Phase 4 — Historical simulation
 
