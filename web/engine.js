@@ -3364,6 +3364,9 @@ function seedNpcHouses(pop, world, rng, c) {
     }
   }
   for (const f of Object.values(world.atlas?.factions || {})) {
+    // Saves migrated before their houses were drawn may already hold these residents.
+    if (f.kind === "Overseas realm" && world.overseasSeeded?.includes(f.key)) continue;
+    if (world.factionsSeeded?.includes(f.key)) continue;
     if (f.surname || f.kind==="Independent" || f.kind==="Overseas realm") {
       const members = c?.clan?.houseKey === f.key
         ? c.relationships.filter(n=>n.clanKey === f.key || n.localFaction===f.key)
@@ -3405,7 +3408,9 @@ function markFactionSeeded(world, f) {
 export function seedFactionResidents(c) {
   const world = c.world;
   const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
-  if (!world?.npcHousesSeeded || !Array.isArray(npcs) || !npcs.length) return 0;
+  // A populated array marks an initialized society even without npcHousesSeeded:
+  // a lazy birth serialized directly carries its people but not that flag.
+  if (!world || !Array.isArray(npcs) || !npcs.length) return 0;
   let added = 0;
   reserveNids(world, npcs);
   for (const f of Object.values(world.atlas?.factions || {})) {
@@ -3433,7 +3438,9 @@ function markOverseasHousehold(world, f, members) {
 export function seedOverseasHouseholds(c) {
   const world = c.world;
   const npcs = Object.getOwnPropertyDescriptor(world || {}, "npcs")?.value;
-  if (!world?.npcHousesSeeded || !Array.isArray(npcs) || !npcs.length) return 0;
+  // A populated array marks an initialized society even without npcHousesSeeded:
+  // a lazy birth serialized directly carries its people but not that flag.
+  if (!world || !Array.isArray(npcs) || !npcs.length) return 0;
   let added = 0;
   reserveNids(world, npcs);
   for (const f of Object.values(world.atlas?.factions || {})) {
