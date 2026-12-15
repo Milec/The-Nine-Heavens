@@ -892,7 +892,8 @@ export function tickPolitics(c, rng, opts = {}) {
         if (Array.isArray(other.marriageTies)) other.marriageTies = other.marriageTies.filter(t => (t.house || t) !== collapsing.key);
         if (Array.isArray(other.feuds)) other.feuds = other.feuds.filter(t => (t.house || t) !== collapsing.key);
       }
-      if (Array.isArray(replacement.vassals) && !replacement.vassals.some(v => (typeof v === "string" ? v : v?.key) === newKey)) {
+      replacement.vassals ||= [];
+      if (!replacement.vassals.some(v => (typeof v === "string" ? v : v?.key) === newKey)) {
         replacement.vassals.push({ key: successor.key, name: successor.name, kind: successor.kind });
       }
       lw.economy.factions[newKey] = { treasury: 120, taxIncome: 0, estateIncome: 0, sectConsumption: 0, netBalance: 0, warDamage: 0 };

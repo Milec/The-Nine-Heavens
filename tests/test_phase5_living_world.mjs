@@ -304,9 +304,9 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
     }
   }
   const patron = atlas.factions[rep.patron];
-  if (Array.isArray(patron?.vassals)) {
-    assert.ok(patron.vassals.some(v => (typeof v === "string" ? v : v?.key) === rep.successor), "successor added to patron vassals");
-  }
+  assert.ok(Array.isArray(patron?.vassals), "patron has vassals array");
+  const entry = patron.vassals.find(v => v?.key === rep.successor);
+  assert.deepEqual(entry, { key: rep.successor, name: atlas.factions[rep.successor].name, kind: atlas.factions[rep.successor].kind });
 
   // Throne usurpation check: live sitting sovereign must match new dynasty reign
   c.world.empire.stability = 15;

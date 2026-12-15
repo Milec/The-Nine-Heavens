@@ -32,9 +32,9 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 5 — Living world
 
-- [ ] Model mortal and cultivator populations, marriage, births, migration, careers, travel, extinction and recovery. Use cheaper background simulation for large populations.
-- [ ] Connect production, mines, supply, demand, regional markets, caravans, tax revenue, estates and sect consumption. Reflect war damage and wealth disparities.
-- [ ] Let diplomacy, marriage, alliances, expansion, rebellions, imperial recognition and NPC challenges to the throne change borders and replace factions.
+- [x] Model mortal and cultivator populations, marriage, births, migration, careers, travel, extinction and recovery. Use cheaper background simulation for large populations.
+- [x] Connect production, mines, supply, demand, regional markets, caravans, tax revenue, estates and sect consumption. Reflect war damage and wealth disparities.
+- [x] Let diplomacy, marriage, alliances, expansion, rebellions, imperial recognition and NPC challenges to the throne change borders and replace factions.
 
 ## Phase 6 — Hexcrawl
 
