@@ -468,21 +468,38 @@ export function simulateHistory(world, { legacy = false } = {}) {
   const counts = Object.fromEntries(HISTORY_EVENT_KINDS.map(k => [k, 0]));
   const total = clamp(Math.round(Y / 180), 12, 40);
 
+  // Border tiles never change their static eligibility, and oaths and marriages hold
+  // throughout the simulation, so both are worked out once.
+  const boundCache = new Map();
+  const boundPair = (x, y) => {
+    const k = x.key < y.key ? x.key + "|" + y.key : y.key + "|" + x.key;
+    let v = boundCache.get(k);
+    if (v === undefined) boundCache.set(k, v = bound(x, y));
+    return v;
+  };
+  // Border pairs are listed once; a drawn pair is checked against today's domains
+  // and discarded when a past war has already changed either side.
+  let warPairs = null;
+  const pairValid = (t, nb) => {
+    if (t.domain === nb.domain) return null;
+    const loser = F[t.domain], w = F[nb.domain];
+    if (!loser || !w || w.fell || !DOMAIN_KINDS.has(loser.kind) || !DOMAIN_KINDS.has(w.kind) || boundPair(w, loser)) return null;
+    if (!!t.independent !== (w.kind === "Independent")) return null;
+    return [t, w, loser];
+  };
   function war() {
-    const pairs = [];
-    for (const t of land) {
-      if (!contestable(t)) continue;
-      const loser = F[t.domain];
-      if (!DOMAIN_KINDS.has(loser.kind)) continue;
-      for (const n of t.links) {
-        const w = F[land[n]?.domain];
-        if (!w || w === loser || w.fell || !DOMAIN_KINDS.has(w.kind) || land[n].isIsland || bound(w, loser)) continue;
-        if (!!t.independent !== (w.kind === "Independent")) continue;
-        pairs.push([t, w, loser]);
-      }
+    if (!warPairs) {
+      warPairs = [];
+      for (const t of land) if (contestable(t)) for (const n of t.links) if (!land[n].isIsland && pairValid(t, land[n])) warPairs.push([t, land[n]]);
     }
-    if (!pairs.length) return false;
-    const [t, w, loser] = rng.choice(pairs);
+    let pick = null;
+    while (warPairs.length && !pick) {
+      const i = rng.randint(0, warPairs.length - 1);
+      pick = pairValid(warPairs[i][0], warPairs[i][1]);
+      if (!pick) warPairs[i] = warPairs[warPairs.length - 1], warPairs.pop();
+    }
+    if (!pick) return false;
+    const [t, w, loser] = pick;
     const year = yearFor(Math.max(w.founded, loser.founded) + 10);
     if (year == null) return false;
     const general = actorOf(w.key, year, "General");
@@ -783,6 +800,16 @@ export function simulateHistory(world, { legacy = false } = {}) {
     p.tomb = t.id;
     return t;
   }
+  // Nearest matching life to a tile (then highest realm, then earliest record): one linear pass.
+  function nearestFigure(l, test) {
+    let best = null, bd = Infinity;
+    for (const q of figures) {
+      if (!test(q)) continue;
+      const d = hexDist(land[q.home] || land[capitalId], l);
+      if (d < bd || (d === bd && (q.realm > best.realm || (q.realm === best.realm && q.id < best.id)))) { best = q; bd = d; }
+    }
+    return best;
+  }
   const linkRuin = (l, ...ps) => { for (const p of ps) if (p && !(l.historicalFigures ||= []).includes(p.id)) l.historicalFigures.push(p.id); };
   // The four founding-order ruins hold their founder's memory and their last keeper's bones.
   for (const l of land.filter(l => l.relic)) {
@@ -813,8 +840,7 @@ export function simulateHistory(world, { legacy = false } = {}) {
     if (l.historicalFigures?.length) continue;
     let p = tombAt.has(l.id) ? fig(tombAt.get(l.id).figure) : null;
     if (!p) {
-      p = figures.filter(q => q.died != null && !q.tomb && q.fate !== "ascended" && q.fate !== "vanished into a secret realm" && !q.species)
-        .sort((x, y) => hexDist(land[x.home] || land[capitalId], l) - hexDist(land[y.home] || land[capitalId], l) || y.realm - x.realm || (x.id < y.id ? -1 : 1))[0];
+      p = nearestFigure(l, q => q.died != null && !q.tomb && q.fate !== "ascended" && q.fate !== "vanished into a secret realm" && !q.species);
       if (!p || hexDist(land[p.home] || land[capitalId], l) > 3) {
         p = person({ surname: rng.choice(D.SURNAMES), faction: null, role: "Forgotten cultivator", born: rng.randint(1, Math.max(2, Y - 300)), cap: rng.randint(4, 7), home: l.id });
         endLife(p, Math.max(p.born + 16, Math.min(p.died ?? Y, Y - rng.randint(5, 150))), "perished in the ruins");
@@ -889,8 +915,7 @@ export function simulateHistory(world, { legacy = false } = {}) {
   for (const l of land.filter(l => l.treasure)) {
     const buried = tombAt.has(l.id) ? fig(tombAt.get(l.id).figure) : null;
     const lost = buried || (l.historicalFigures?.length ? fig(l.historicalFigures.at(-1)) : null) ||
-      figures.filter(q => q.died != null && q.died <= Y && !q.species && q.fate !== "ascended")
-        .sort((x, y) => hexDist(land[x.home] || land[capitalId], l) - hexDist(land[y.home] || land[capitalId], l) || y.realm - x.realm || (x.id < y.id ? -1 : 1))[0];
+      nearestFigure(l, q => q.died != null && q.died <= Y && !q.species && q.fate !== "ascended");
     if (!lost) continue;
     const maker = lost.mentorId ? fig(lost.mentorId) : lost.parentIds.length ? fig(lost.parentIds[0]) : lost;
     const created = clamp((maker.awakened ?? maker.born) + rng.randint(15, 150), maker.born + 16, (lost.died ?? Y) - 1);
@@ -957,9 +982,6 @@ export function simulateHistory(world, { legacy = false } = {}) {
   /* ======================= Commit ======================= */
   for (const p of figures) {
     p.realmName = D.REALMS[p.realm]?.[0] || "Mortal";
-    if (!p.rivalIds.length) delete p.rivalIds;
-    if (p.mentorId == null) delete p.mentorId;
-    if (p.married == null) delete p.married;
   }
   for (const f of factionList) {
     const own = byFaction.get(f.key);
