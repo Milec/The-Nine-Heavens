@@ -9,6 +9,7 @@ import * as World from "./world.js";
 import * as Factions from "./factions.js";
 import * as LivingWorld from "./living-world.js";
 import { SKILLS } from "./combat.js";
+import * as Hexcrawl from "./hexcrawl.js";
 export { ensureLivingWorldState, tickLivingWorld, tickDemographics, tickEconomy, tickPolitics, livingWorldSummary, locationLivingRows } from "./living-world.js";
 
 /* ----------------------------- RNG --------------------------------------- */
@@ -1115,6 +1116,8 @@ export function migrateSave(c, rng = new RNG()) {
   ensureEquipment(c);
   ensureDaos(c);
   World.ensureWorld(c, rng);
+  // Phase 6: fog of war and expedition discoveries (legacy saves gain background knowledge once).
+  Hexcrawl.ensureExploration(c);
   // In older saves the population limit also marked an initialized society.
   if (c.world.npcPopulationCap != null) {
     c.world.npcHousesSeeded = true;
@@ -5273,6 +5276,18 @@ export function journeyLeg(c, id, available) {
   const deeds = Math.min(Math.floor(available), Math.ceil((route.length-1) / pace));
   const hops = Math.min(route.length-1, deeds * pace);
   return { deeds, hops, arriveId: route[hops], left: route.length-1-hops };
+}
+// Phase 6: the same leg priced by terrain, roads, waterways and movement mode
+// (Hexcrawl.planRoute). Same shape as journeyLeg plus the plan and the legs walked.
+export function plannedJourneyLeg(c, id, available, opts = {}) {
+  const plan = Hexcrawl.planRoute(c, c.location, id, opts);
+  const leg = Hexcrawl.advanceAlongPlan(plan, available);
+  return leg ? { ...leg, plan } : null;
+}
+// Deeds a planned route costs from where you stand (falls back to travelDeeds).
+export function plannedTravelDeeds(c, toId, opts = {}) {
+  const plan = Hexcrawl.planRoute(c, c.location, toId, opts);
+  return plan ? Math.max(1, plan.deeds) : travelDeeds(c, toId);
 }
 
 export function recoverRelic(c) {

@@ -13,6 +13,7 @@ import * as F from "./factions.js";
 import * as H from "./history-sim.js";
 import * as LW from "./living-world.js";
 import * as Ev from "./events.js";
+import * as Hx from "./hexcrawl.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
   listCodexCategories, parseCodexText, searchCodex,
@@ -3799,7 +3800,7 @@ function openWorldMap() {
 
     // A journey already underway: offer to ride on toward the remembered goal.
     if (c.journeyTo != null && c.journeyTo !== c.location && W.locById(c, c.journeyTo)) {
-      const dest = W.locById(c, c.journeyTo), left = E.travelDeeds(c, c.journeyTo);
+      const dest = W.locById(c, c.journeyTo), left = c.world.atlas ? E.plannedTravelDeeds(c, c.journeyTo, { mode: Hx.travelMode(c) }) : E.travelDeeds(c, c.journeyTo);
       const canTravel = c.age >= AGE_MIN.travel;
       const cont = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       cont.innerHTML = `Continue to ${escapeHtml(dest.name)}<small>${canTravel ? deedTag("act") + " · " + left + " deed" + (left > 1 ? "s" : "") + " left" : "from age " + AGE_MIN.travel}</small>`;
@@ -4126,6 +4127,8 @@ function openLocationCard(id, back = openWorldMap) {
     }
     const livingRows = LW.locationLivingRows(loc);
     if (livingRows.length) body.appendChild(infoRows(livingRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
+    Hx.ensureExploration(c);
+    if (c.world.atlas && !Hx.isExplored(c, id)) body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
     const geo = geographyLines(c, loc);   // Phase 2: region, climate, vein line, routes, population
     if (geo.length) {
       const card = el("div", "note loc-geography");
@@ -4444,10 +4447,24 @@ function openLocationCard(id, back = openWorldMap) {
       if (loc.sectKey && !loc.ruinOf && c.awakened) act("Sect Affairs", D.SECT_BY_KEY[loc.sectKey][1].split(" (")[0], openSect);
       if (c.abodeLocation === id) act("Your Abode", c.ownSect ? "your sect's seat" : "manage your home", openAbode);
       if (acts.children.length) body.appendChild(acts);
+      if (c.world.atlas) expeditionActions(body, c, loc, () => openLocationCard(id, back));
     }
     else {
-      const hops = W.travelHops(c, id), cost = E.travelDeeds(c, id), avail = deedsLeft("act"), years = Math.ceil(cost / DEEDS_PER_CAT);
+      const plan = c.world.atlas ? Hx.planRoute(c, c.location, id, { mode: Hx.travelMode(c) }) : null;
+      const hops = plan ? plan.hops : W.travelHops(c, id), cost = plan ? Math.max(1, plan.deeds) : E.travelDeeds(c, id), avail = deedsLeft("act"), years = Math.ceil(cost / DEEDS_PER_CAT);
       const canTravel = c.age >= AGE_MIN.travel;
+      if (plan) {   // Phase 6: terrain-priced route, danger, escort and companions
+        const card = el("div", "note loc-route");
+        card.innerHTML = Hx.routeSummaryLines(c, plan).map(line => escapeHtml(line)).join("<br>");
+        body.appendChild(card);
+        const modes = el("div", "seg");
+        for (const mode of ["auto", ...Hx.TRAVEL_MODES]) {
+          const b = el("button", Hx.travelMode(c) === mode ? "on" : "", escapeHtml(Hx.MODE_LABELS[mode]));
+          b.onclick = () => { Hx.setTravelMode(c, mode); save(); openLocationCard(id, back); };
+          modes.appendChild(b);
+        }
+        body.appendChild(modes);
+      }
       body.appendChild(el("p", "note", canTravel ? `The route takes ${hops} step${hops > 1 ? "s" : ""} — ${cost} travel deed${cost > 1 ? "s" : ""} at your pace (${E.hopsPerDeed(c)}/deed). ${cost <= avail ? "You can reach it this year." : `Too far for one year — you'll rest at waystations along the way (about ${years} year${years > 1 ? "s" : ""} of travel).`}` : `You are too young to venture out into the world alone — travel opens at age ${AGE_MIN.travel}. For now, study this place from a distance.`));
       const go = el("button", "mbtn full" + (canTravel ? " primary" : ""));
       go.innerHTML = `Set out for ${escapeHtml(loc.name)}<small>${!canTravel ? "from age " + AGE_MIN.travel : cost <= avail ? `${deedTag("act")} ×${cost} · arrive this year` : `${avail > 0 ? deedTag("act") + " ×" + Math.min(avail, cost) + " · travel now, rest, continue" : "no Activity deeds left — age up first"}`}</small>`;
@@ -4457,6 +4474,35 @@ function openLocationCard(id, back = openWorldMap) {
       body.appendChild(go);
     }
     sheetBack(back);
+  });
+}
+// Phase 6 expedition actions for the hex you stand on: explore, gather, hunt,
+// scout, rumors and provincial charts. Finds are preserved in the Codex.
+function expeditionActions(body, c, loc, stay) {
+  Hx.ensureExploration(c);
+  const found = Hx.discoveriesAt(c, loc.id).filter(d => ["cave", "tomb", "hidden"].includes(d.kind));
+  collapsibleSection(body, "Expedition 行旅探索", "loc.expedition", w => {
+    const st = Hx.explorationStats(c);
+    w.appendChild(el("p", "note", `Charted ${st.known}/${st.total} hexes · ${st.discoveries} discover${st.discoveries === 1 ? "y" : "ies"} in your Codex.` +
+      (found.length ? ` Found here: ${found.map(d => escapeHtml(d.name)).join(", ")}.` : "")));
+    const young = c.age < AGE_MIN.travel;
+    const g = leafGrid(w);
+    const run = fn => runTimed(() => { const r = fn(); save(); return r; }, "act", { stay });
+    g.mk("Explore this Hex 探幽", young ? `from age ${AGE_MIN.travel}` : "caves · tombs · hidden sites", () => run(() => Hx.exploreHex(c, state.rng).messages), { disabled: young, deed: "act", splash: "deed_wander" });
+    g.mk("Gather Herbs 采药", young ? `from age ${AGE_MIN.travel}` : `≈${Math.round(Hx.gatherYield(c, loc))} herbs · ${loc.terrain || "plains"}`, () => run(() => Hx.gatherAtHex(c, state.rng).messages), { disabled: young, deed: "act" });
+    const herd = Hx.migrationsPassing(c, loc.id)[0];
+    g.mk("Hunt the Land 狩猎", young ? `from age ${AGE_MIN.travel}` : `≈${Math.round(Hx.huntYield(c, loc))} stones${herd ? " · " + herd.name + " passing" : ""}`, () => run(() => Hx.huntAtHex(c, state.rng).messages), { disabled: young, deed: "act", splash: "deed_hunt_beast" });
+    g.mk("Scout the Surroundings 望远", young ? `from age ${AGE_MIN.travel}` : "chart two rings of hexes", () => run(() => Hx.scoutAround(c)), { disabled: young, deed: "act" });
+    if (W.locMarket(loc)) {
+      g.mk("Hear Teahouse Rumors 茶馆传闻", `${Hx.rumoredSites(c).filter(s => !Hx.isExplored(c, s.locId)).length} rumored sites uncharted`, () => runTimed(() => { const r = Hx.gatherRumors(c); save(); return r; }, "social", { stay }), { deed: "social" });
+      const provinces = [...new Set([loc.isIsland ? loc.island : loc.provinceId, ...(c.world.atlas.provinces || []).map(p => p.id), ...(c.world.atlas.islands || []).map(i => i.id)])]
+        .filter(p => p != null && Hx.provinceHexes(c, p).some(h => !Hx.isExplored(c, h))).slice(0, 4);
+      for (const p of provinces) {
+        const price = Hx.mapPrice(c, p);
+        g.mk(`Buy Chart: ${escapeHtml(Hx.provinceName(c, p))}`, `${price} stones · reveals the whole ${typeof p === "string" ? "isle" : "province"}`,
+          () => runQuiet(() => { const r = Hx.buyProvinceMap(c, p); save(); renderProfile(); stay(); return r; }), { disabled: (c.spiritStones || 0) < price });
+      }
+    }
   });
 }
 // Travel is a journey by road, one hop per deed. A far place can't be reached
@@ -4472,15 +4518,25 @@ function travelTo(id) {
     renderProfile(); return;
   }
   const perDeed = E.hopsPerDeed(c);                // road-stages covered per deed
-  const leg = E.journeyLeg(c,id,Math.min(avail, DEEDS_PER_CAT));
+  // Phase 6: on an atlas the leg is priced by terrain and the chosen travel mode.
+  const leg = c.world.atlas ? E.plannedJourneyLeg(c, id, Math.min(avail, DEEDS_PER_CAT), { mode: Hx.travelMode(c) }) || E.journeyLeg(c, id, Math.min(avail, DEEDS_PER_CAT))
+    : E.journeyLeg(c,id,Math.min(avail, DEEDS_PER_CAT));
   if (!leg) return;
   const { deeds, arriveId, left } = leg;
   spendDeeds("act", deeds);
+  const roadMsgs = [];
+  if (leg.plan) {
+    Hx.revealPath(c, [c.location, ...leg.legs.map(l => l.to)], 1);
+    for (const step of leg.legs) {
+      const enc = Hx.rollRouteEncounter(c, step, state.rng, { mode: leg.plan.mode, escort: leg.plan.escort });
+      if (enc) { roadMsgs.push(...Hx.applyRouteEncounter(c, enc)); break; }   // one tale per leg of travel
+    }
+  }
   // Travelling is practice: your footwork art ripens with the leagues you cross.
   const art = E.bestMovementArt(c);
   if (art) E.trainMovement(c, art, deeds * 7);
   c.location = arriveId; W.syncLocation(c);
-  const caravanMsgs = E.tickCaravanTravel(c, state.rng);
+  const caravanMsgs = [...roadMsgs, ...E.tickCaravanTravel(c, state.rng)];
   const dest = W.locById(c, id), at = W.locById(c, arriveId), reg = D.REGION_BY_KEY[at.biome];
   closeOverlay();
   if (arriveId === id) {
@@ -5277,8 +5333,8 @@ function openGlossary(backFn) {
 }
 
 function openCodex(id = null, backFn = null, opts = {}) {
-  const categories = listCodexCategories();
-  const initial = getCodexEntry(id);
+  const categories = listCodexCategories(state.c);
+  const initial = getCodexEntry(id, state.c);
   const history = [{ page: initial?.id ?? null, query: opts.query || "", scroll: 0 }];
   let cursor = 0;
 
@@ -5393,7 +5449,7 @@ function openCodex(id = null, backFn = null, opts = {}) {
       crumbs.replaceChildren(button("Home", () => navigate(null)));
       if (query.trim()) {
         crumbs.append(" / Search");
-        const results = searchCodex(query);
+        const results = searchCodex(query, 60, state.c);
         const status = heading(results.length ? "Search results" : "No entries found");
         status.setAttribute("aria-live", "polite");
         view.append(status, entryList(results));
@@ -5429,10 +5485,10 @@ function openCodex(id = null, backFn = null, opts = {}) {
           for (const tip of entry.tips) tips.append(richText(el("li"), tip));
           view.append(heading("Tips"), tips);
         }
-        linkGroup("See Also", entry.related.map(key => getCodexEntry(key)).filter(Boolean));
+        linkGroup("See Also", entry.related.map(key => getCodexEntry(key, state.c)).filter(Boolean));
         linkGroup("Referenced By", codexBacklinks(entry.id));
       } else if (category) {
-        view.append(heading(`${category.name} · ${category.cn}`), entryList(entriesInCategory(category.id)));
+        view.append(heading(`${category.name} · ${category.cn}`), entryList(entriesInCategory(category.id, state.c)));
       } else {
         view.append(el("div", "codex-hero", eventSplashHtml("ev_grand_codex")), heading("Categories"));
         const grid = el("div", "codex-grid");

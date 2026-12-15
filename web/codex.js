@@ -15,6 +15,7 @@ import * as E from "./engine.js";
 import { ARC_META } from "./events.js";
 import { AWAKEN_BY_BAND } from "./life.js";
 import { CODEX_CATEGORIES, CODEX_ARTICLES, GLOSSARY_TO_CODEX } from "./codex_lore.js";
+import * as Hx from "./hexcrawl.js";
 
 /* ------------------------------ helpers ---------------------------------- */
 const fmtChanceG = p => `${(p * 100).toFixed(p < 0.0001 ? 4 : p < 0.01 ? 3 : 2)}%`;
@@ -72,6 +73,7 @@ const KIND_LABEL = {
   region: "Region", era: "World Era", bloodline: "Bloodline", beast: "Spirit Beast", flame: "Heavenly Flame", insect: "Spirit Insect",
   pill: "Pill Recipe", talisman: "Talisman", formation: "Formation", landmark: "Landmark", saga: "Saga",
   clanhall: "Clan Hall", commission: "Imperial Commission", supply: "Armory Supply", office: "Court Office",
+  discovery: "Expedition Discovery",
 };
 export const CODEX_KIND_LABEL = KIND_LABEL;
 
@@ -840,6 +842,23 @@ for (const [key, m] of Object.entries(ARC_META)) {
     facts: [["Acts tracked", stages.length || "—"]], related: ["guide_sagas", "guide_legacy"], tags: ["saga", "story", key] });
 }
 
+/* ===================== 13. expeditions (Phase 6) ======================== */
+// Expedition Discoveries: one guide here; each character's own finds are
+// built on demand from c.worldDiscoveries (see discoveryCodexEntries below).
+// They live under World & Mortals (the category list itself is fixed).
+const EXPEDITION_CATEGORY = "world";
+add({ id: "guide_expeditions", title: "Expedition Discoveries", cn: "行旅探索", category: EXPEDITION_CATEGORY,
+  summary: "Travel is priced by terrain and movement art. Unknown hexes lie under fog until background knowledge, maps, rumors or your own feet reveal them.",
+  body: [
+    "Each hop is priced by the ground you enter: plains 1, forest 1.5, badlands 1.75, wetlands 2, peaks 2.5, with +1.5 inside forbidden wilderness. Roads cut the price by 40%, waterways by 30% (55% by boat), and crossing a strait to an isle costs 3 on foot or 1.2 by sea lane.",
+    "From Golden Core, or with an adept grasp of a cloud-soaring or void-shifting art, you may fly: every hex costs 0.8 and danger falls. Linked teleport arrays jump any distance for 0.5. Your movement speed decides how much route cost one travel deed covers (see [[guide_world|the World]]).",
+    "Each route carries a danger estimate (0–100) from terrain, region, unrest, war damage, forbidden zones and migrating herds. Dao companions, sworn kin and disciples travelling with you lower it; riding with a living caravan on a shared trade road lowers it further.",
+    "You are born knowing the capital, your birthplace and its province, your clan lands and the seats your upbringing taught you. Buy provincial charts at markets, listen to teahouse rumors, scout from high ground, and every road you walk is charted.",
+    "Explore a hex to uncover caves, tombs of recorded historical figures and hidden sites along the spirit veins. Gather herbs and hunt spirit beasts: yields follow terrain, vein grade, climate, rainfall and the seasonal beast migrations. Every find is preserved here.",
+  ],
+  facts: [["Plains / Forest / Peaks", "1 / 1.5 / 2.5"], ["Road", "×0.6"], ["Flight", "0.8 per hex"], ["Teleport jump", "0.5"]],
+  related: ["guide_world"], tags: ["hexcrawl", "explore", "exploration", "fog", "map", "travel", "cave", "tomb", "hidden", "hunt", "gather", "discovery", "expedition", "route"] });
+
 /* ========================== link parsing ================================== */
 const LINK_RE = /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g;
 const resolveId = id => ENTRIES.has(id) ? id : null;
@@ -947,7 +966,10 @@ export function codexPlayerBadges(id, c) {
       case "supply": if ((c.nobility?.courtFavor ?? -1) >= (D.IMPERIAL_SUPPLY_BY_KEY[key]?.cost ?? Infinity)) out.push(b("Affordable", "good")); break;
       case "pill": if (D.PILL_BY_KEY[key]) out.push(b("Market · " + E.pricePill(c, key) + " stones")); break;
       case "guide":
-        if (key === "guide_world" && c.world?.atlas) {
+        if (key === "guide_expeditions" && c.world?.locations?.length) {
+          const st = Hx.explorationStats(c);
+          out.push(b(`${st.known}/${st.total} hexes charted`), b(`${st.discoveries} discover${st.discoveries === 1 ? "y" : "ies"}`, st.discoveries ? "done" : "on"));
+        } else if (key === "guide_world" && c.world?.atlas) {
           const a = c.world.atlas;
           out.push(b(c.world.locations.length + " hexes"), b("Seed " + a.seed), b("Year " + (a.years + (c.world.year || 0))));
         } else if (key === "guide_kin_unions" && E.hasDragonConcord(c)) {
@@ -970,6 +992,15 @@ export function codexPlayerBadges(id, c) {
           if (lovers.length) out.push(b(`${lovers.length} Dao Companion${lovers.length > 1 ? "s" : ""}`, "done"));
         }
         break;
+      case "discovery": {
+        const d = (c.worldDiscoveries || []).find(x => `discovery:${slug(x.id)}` === id);
+        if (d) {
+          out.push(b("Discovered", "done"), b(`Age ${d.age ?? "?"}`));
+          if (d.times > 1) out.push(b(`Visited ×${d.times}`));
+          if (d.locId === c.location) out.push(b("You are here", "good"));
+        }
+        break;
+      }
       case "saga": { const st = c.arcs?.[key]?.stage; if (st === 99) out.push(b("Resolved", "done")); else if (st > 0) out.push(b(`Act ${st} active`)); break; }
       default: break;
     }
@@ -977,31 +1008,74 @@ export function codexPlayerBadges(id, c) {
   return out;
 }
 
-// One entry by id. With a character, adds live badges.
+/* Phase 6: a character's expedition discoveries as Codex entries
+ * (id "discovery:<slug>"), built from c.worldDiscoveries on demand. */
+export function discoveryCodexEntry(c, d) {
+  if (!d?.id) return null;
+  const kindLabel = Hx.DISCOVERY_KIND_LABEL[d.kind] || "Discovery";
+  const r = d.reward || {};
+  const reward = [r.stones && `${r.stones} stones`, r.herbs && `${r.herbs} herbs`, r.insight && `${r.insight} insight`, r.qi && `${r.qi} qi`].filter(Boolean).join(", ");
+  const body = [d.text || `${d.name} at ${d.locName}.`];
+  if (d.figure && d.kind === "tomb") body.push(`The tomb is linked to **${d.figure}**${d.tombId ? ", whose burial the chronicles record" : ""}.`);
+  if (d.blessedName) body.push(`It lies within the blessed land **${d.blessedName}**.`);
+  if (d.secretRealmName) body.push(`The entrance to the secret realm **${d.secretRealmName}** is close by.`);
+  if (d.herd) body.push(`The ${d.herd} migrate through these grounds.`);
+  body.push(`See ${L("guide_expeditions", "Expedition Discoveries")}.`);
+  const e = {
+    id: `discovery:${slug(d.id)}`, kind: "discovery", kindLabel: KIND_LABEL.discovery, category: EXPEDITION_CATEGORY,
+    title: d.name || kindLabel, cn: d.cn || "", summary: `${kindLabel} at ${d.locName || "an unnamed hex"}.`, body,
+    facts: [["Kind", kindLabel], ["Where", d.locName || "—"], ["Element", d.element || "—"], ["Found", `age ${d.age ?? "?"} · year ${d.year ?? "?"}`],
+      ...(d.times > 1 ? [["Visits", d.times]] : []), ...(reward ? [["Yield", reward]] : []), ...(d.figure && d.kind === "tomb" ? [["Interred", d.figure]] : [])],
+    tips: [], related: ["guide_expeditions"], tags: ["discovery", "expedition", d.kind, String(d.element || "").toLowerCase(), slug(d.locName || "")].filter(Boolean),
+    links: ["guide_expeditions"], discovery: d,
+  };
+  e._title = e.title.toLowerCase();
+  e._cn = e.cn;
+  e._tags = e.tags.map(t => String(t).toLowerCase());
+  e._text = [e.summary, ...e.body, ...e.facts.map(f => String(f[1]))].map(plain).join(" ").toLowerCase();
+  return e;
+}
+export function discoveryCodexEntries(c) {
+  return (c?.worldDiscoveries || []).map(d => discoveryCodexEntry(c, d)).filter(Boolean);
+}
+const discoveryById = (c, id) => discoveryCodexEntries(c).find(e => e.id === id) || null;
+
+// One entry by id. With a character, adds live badges (and resolves their discoveries).
 export function getCodexEntry(id, c = null) {
+  if (c && typeof id === "string" && id.startsWith("discovery:")) {
+    const d = discoveryById(c, id);
+    return d ? { ...d, badges: codexPlayerBadges(id, c) } : null;
+  }
   const rid = resolveId(id);
   if (!rid) return null;
   const e = ENTRIES.get(rid);
-  return c ? { ...e, badges: codexPlayerBadges(rid, c) } : e;
+  if (!c) return e;
+  const extra = rid === "guide_expeditions" ? discoveryCodexEntries(c).map(x => x.id) : [];
+  return { ...e, related: extra.length ? [...e.related, ...extra] : e.related, badges: codexPlayerBadges(rid, c) };
 }
-export function listCodexCategories() {
-  return CODEX_CATEGORIES.map(cat => ({ ...cat, count: ORDER.reduce((n, id) => n + (ENTRIES.get(id).category === cat.id ? 1 : 0), 0) }));
+export function listCodexCategories(c = null) {
+  const extra = c ? discoveryCodexEntries(c).length : 0;
+  return CODEX_CATEGORIES.map(cat => ({ ...cat,
+    count: ORDER.reduce((n, id) => n + (ENTRIES.get(id).category === cat.id ? 1 : 0), 0) + (cat.id === EXPEDITION_CATEGORY ? extra : 0) }));
 }
 // Entries of a category: guides first, then grouped by kind in natural order.
-export function entriesInCategory(catId) {
+export function entriesInCategory(catId, c = null) {
   const list = ORDER.map(id => ENTRIES.get(id)).filter(e => e.category === catId);
+  if (c && catId === EXPEDITION_CATEGORY) list.push(...discoveryCodexEntries(c));
   const kinds = [...new Set(list.map(e => e.kind))];
   kinds.sort((a, b) => (a === "guide" ? -1 : b === "guide" ? 1 : 0));
   return kinds.flatMap(k => list.filter(e => e.kind === k));
 }
-// Instant search across titles (EN), Chinese names, tags and article text.
-export function searchCodex(q, limit = 60) {
+// Instant search across titles (EN), Chinese names, tags and article text
+// (and, given a character, their expedition discoveries).
+export function searchCodex(q, limit = 60, c = null) {
   const query = String(q || "").trim().toLowerCase();
   if (!query) return [];
   const terms = query.split(/\s+/).filter(Boolean);
   const scored = [];
-  for (const id of ORDER) {
-    const e = ENTRIES.get(id);
+  const pool = c ? [...ORDER.map(id => ENTRIES.get(id)), ...discoveryCodexEntries(c)] : ORDER.map(id => ENTRIES.get(id));
+  for (const e of pool) {
+    const id = e.id;
     let score = 0, all = true;
     for (const t of terms) {
       let s = 0;
