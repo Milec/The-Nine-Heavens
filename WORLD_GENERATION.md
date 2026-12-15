@@ -38,8 +38,8 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 6 — Hexcrawl
 
-- [ ] Price travel by terrain and movement art. Plan multi-deed routes with flight, teleportation, sea travel, companions, caravans, danger estimates and route-specific encounters.
-- [ ] Reveal terrain through background knowledge, maps, rumors and exploration. Generate caves, tombs, hidden sites, gathering and hunting. Preserve discoveries in the Codex.
+- [x] Price travel by terrain and movement art. Plan multi-deed routes with flight, teleportation, sea travel, companions, caravans, danger estimates and route-specific encounters.
+- [x] Reveal terrain through background knowledge, maps, rumors and exploration. Generate caves, tombs, hidden sites, gathering and hunting. Preserve discoveries in the Codex.
 
 ## Phase 7 — Integration and presentation
 

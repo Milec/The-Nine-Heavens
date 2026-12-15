@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as D from "../web/data.js";
 import * as E from "../web/engine.js";
 import * as W from "../web/world.js";
 import * as L from "../web/life.js";
 import * as Hx from "../web/hexcrawl.js";
+import * as LW from "../web/living-world.js";
 import * as Codex from "../web/codex.js";
 import { ROUTE_ENCOUNTER_TEMPLATES, HIDDEN_SITE_NAMES } from "../web/world-prose.js";
 
@@ -543,20 +545,78 @@ test("review #4: mode 'caravan' with no escorting caravan prices and encounters 
   }
 });
 
-test("review #2: the location card hides uncharted geography, lore and local life", () => {
+test("review #2: the location card hides uncharted biome, type, lore, garrisons, events and residents", () => {
   const c = fresh();
-  const hidden = locsOf(c).find(l => !Hx.isRevealed(c, l.id));
+  c.age = 20;
+  c.awakened = true;
+  const hidden = locsOf(c).find(l => !Hx.isRevealed(c, l.id) && l.id !== c.location);
   assert.ok(hidden, "some hex is uncharted");
   assert.equal(Hx.isRevealed(c, c.location), true);
-  const card = fnBody(uiSource, "openLocationCard");
-  assert.match(card, /const charted = !c\.world\.atlas \|\| Hx\.isRevealed\(c, id\)/);
-  assert.match(card, /if \(c\.world\.atlas && charted\)/, "origin, history, relic and lore are gated");
-  assert.match(card, /charted \? geographyLines\(c, loc\) : \[\]/, "geography is gated");
-  assert.match(card, /charted \? LW\.locationLivingRows\(loc\) : \[\]/, "living-world rows are gated");
-  assert.match(card, /infoRows\(charted \? rows :/, "local detail rows are gated");
-  assert.equal((card.match(/geographyLines\(/g) || []).length, 1, "no ungated geography call");
-  // Planning to an uncharted hex still works.
-  assert.ok(Hx.planRoute(c, c.location, hidden.id, { mode: "walk" }).deeds >= 1);
+  // Seed sensitive local details on the uncharted hex to prove none leak before it is charted.
+  hidden.ruinOf = "cloudmist";
+  hidden.sectKey = "cloudmist";
+  c.world.calamities = [{ key: Object.keys(D.CALAMITY_BY_KEY)[0], locations: [hidden.id], endAge: c.age + 3 }];
+  c.world.gatherings = [{ name: "Secret Lotus Market", type: Object.keys(D.GATHERING_TYPES)[0], locId: hidden.id, active: true }];
+  c.world.echoes = [{ name: "Ancient Echo Sage", locId: hidden.id, resolved: false, conquered: false }];
+  c.world.starfalls = [{ locId: hidden.id, spawnedAge: c.age, expiresAge: c.age + 3, starCores: 2, harvested: false, rivalClaimed: false }];
+
+  // Execute the actual openLocationCard body against a lightweight stub DOM.
+  const cardSrc = fnBody(uiSource, "openLocationCard");
+  const makeNode = (tag, cls = "", html = "") => {
+    const node = { tag, className: cls, _html: html, textContent: "", children: [], disabled: false,
+      appendChild(ch) { this.children.push(ch); return ch; },
+      append(...chs) { this.children.push(...chs); },
+      set innerHTML(v) { this._html = String(v); }, get innerHTML() { return this._html; },
+    };
+    return node;
+  };
+  const dumpText = n => [n._html, n.textContent, ...(n.children || []).map(dumpText)].filter(Boolean).join("\n");
+  const renderCard = (locId) => {
+    let rendered = null;
+    const fn = new Function(
+      "id", "back", "state", "W", "E", "D", "Hx", "H", "LW", "openOverlay", "el", "escapeHtml", "infoRows",
+      "locationOrigin", "geographyLines", "sittingSovereignLabel", "leafGrid", "locTraitMeta", "icon",
+      "DANGER_TIER", "fmtMight", "deedTag", "AGE_MIN", "DEEDS_PER_CAT", "deedsLeft", "applySplashBtn",
+      "applySplashRow", "collapsibleSection", "pillBar", "searchBox", "denizenRow", "DENIZEN_ROLE_LABEL",
+      "expeditionActions", "sheetBack", "openAtlasHistory", "openNobilityCourt", "openSectCampaign",
+      "openMarket", "openSect", "openAbode", "openPerson", "travelTo", "save", "renderProfile",
+      "logMessages", "runTimed", "startBattle", "checkDeath", "C", "openWorldMap", "document",
+      cardSrc.slice(cardSrc.indexOf("{") + 1, cardSrc.lastIndexOf("}"))
+    );
+    const noop = () => {};
+    fn(
+      locId, noop, { c, rng: new E.RNG(1) }, W, E, D, Hx,
+      { locationHistoryRows: () => [["Tomb", "Hidden Tomb"]] }, LW,
+      (_title, build) => { rendered = makeNode("div", "overlay"); build(rendered); },
+      (tag, cls, html) => makeNode(tag, cls, html || ""),
+      s => String(s ?? ""),
+      rows => makeNode("div", "rows", rows.map(r => r.join(": ")).join("\n")),
+      () => "ORIGIN_LEAK", () => ["GEO_LEAK"], () => "Sov",
+      () => ({ mk: () => {} }), () => ({ label: "Trait", icon: "wild", blurb: "TRAIT_LEAK" }), () => "",
+      () => "safe", () => "100", () => "1 deed", { travel: 12 }, 3, () => 3, noop, noop,
+      noop, () => ({ update: noop }), noop, () => makeNode("div"), {}, noop, noop,
+      noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, noop, {}, noop,
+      { createTextNode: t => makeNode("#text", "", t) }
+    );
+    return dumpText(rendered);
+  };
+
+  const unchartedOut = renderCard(hidden.id);
+  const reg = D.REGION_BY_KEY[hidden.biome];
+  assert.ok(unchartedOut.includes("uncharted ground"), "uncharted header shown");
+  assert.ok(unchartedOut.includes("Set out for " + hidden.name), "travel button still shown");
+  assert.ok(unchartedOut.includes("step"), "route planning still shown");
+  assert.ok(!unchartedOut.includes(reg[1]), "biome name must not leak");
+  assert.ok(!unchartedOut.includes(W.typeOf(hidden).blurb), "location blurb must not leak");
+  assert.ok(!unchartedOut.includes("GEO_LEAK") && !unchartedOut.includes("ORIGIN_LEAK"), "geography and origin must not leak");
+  assert.ok(!unchartedOut.includes("Ruins of the") && !unchartedOut.includes("Sect Campaign"), "ruins/garrison must not leak");
+  assert.ok(!unchartedOut.includes("World Calamity") && !unchartedOut.includes("Secret Lotus Market") && !unchartedOut.includes("Ancient Echo Sage") && !unchartedOut.includes("Starfall Crater"), "local events must not leak");
+  assert.ok(!unchartedOut.includes("Residents Here"), "residents must not leak");
+
+  // Once revealed, the full card appears.
+  Hx.revealAround(c, hidden.id, 0);
+  const chartedOut = renderCard(hidden.id);
+  assert.ok(chartedOut.includes(reg[1]) && chartedOut.includes("GEO_LEAK") && chartedOut.includes("World Calamity"));
 });
 
 test("review #5: the capital shortcut quotes the same planned deeds travelTo spends", () => {

@@ -4101,14 +4101,20 @@ function openLocationCard(id, back = openWorldMap) {
   E.ensurePopulation(c, state.rng);
   const reg = D.REGION_BY_KEY[loc.biome], danger = reg ? reg[3] : 1, t = W.typeOf(loc);
   openOverlay(loc.name, body => {
-    body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
-    body.appendChild(el("p", "note", escapeHtml(t.blurb)));
-    // Phase 6 fog of war: an uncharted hex keeps its geography, lore and local
-    // life to itself (as on the atlas); you may still plan and travel there.
+    // Phase 6 fog of war: an uncharted hex keeps its biome, type, geography, lore,
+    // garrisons, local events and residents hidden (as on the atlas); you may still
+    // plan and travel there.
     Hx.ensureExploration(c);
-    const charted = !c.world.atlas || Hx.isRevealed(c, id);
-    if (!charted) body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
-    if (c.world.atlas && charted) {
+    const charted = !c.world.atlas || id === c.location || Hx.isRevealed(c, id);
+    if (charted) {
+      body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
+      body.appendChild(el("p", "note", escapeHtml(t.blurb)));
+    } else {
+      body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b> — uncharted ground.`));
+      body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
+    }
+    if (charted) {
+    if (c.world.atlas) {
       const f = c.world.atlas.factions[loc.seatOf || loc.domain];
       body.appendChild(el("p","note", escapeHtml(locationOrigin(c,loc))));
       const past = el("button","atlas-btn");
@@ -4440,6 +4446,9 @@ function openLocationCard(id, back = openWorldMap) {
         }
       };
       renderDenizens();
+    }
+    } else {
+      body.appendChild(infoRows([["Charted", "No — only rumor reaches you of this hex"]]));
     }
     if (id === c.location) {
       body.appendChild(el("p", "note", "✦ You are here."));
