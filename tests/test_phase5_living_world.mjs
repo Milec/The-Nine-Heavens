@@ -340,6 +340,12 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
   assert.equal(c.world.empire.sovereignCount, c.world.empire.pastSovereigns.length + 1, "sovereignCount equals pastSovereigns + 1");
   assert.equal(atlas.dynasty.reigns.filter(r => r.endYear == null).length, 1, "exactly one open reigning entry");
   assert.ok(atlas.dynasty.reigns.every(r => !r.sitting), "no stale sitting flag left on reigns");
+
+  // Legacy path: ensureEmpire clears any pre-existing sitting flag when closing an outdated open reign
+  atlas.dynasty.reigns.at(-1).sitting = true;
+  atlas.dynasty.reigns.at(-1).fullName = "Legacy Prior Ruler";
+  E.ensureEmpire(c);
+  assert.ok(atlas.dynasty.reigns.every(r => !r.sitting), "ensureEmpire clears legacy sitting flag on closed reign");
 });
 
 test("holistic coherence: lineage chronology, stronghold capture reconciliation, and cultivate yearly progression", () => {
