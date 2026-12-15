@@ -924,18 +924,20 @@ export function tickPolitics(c, rng, opts = {}) {
   const stability = empire?.stability ?? 65;
   const playerIsSovereign = c?.nobility?.rank === 7;
   if (throne && !world.throneVacant && !playerIsSovereign && (opts.forceChallenge || (stability <= 35 && rng.random() < 0.08))) {
+    const sittingId = empire?.sitting?.id ?? null;
+    const sittingFaction = atlas.dynasty?.reigns?.at(-1)?.fromFaction ?? null;
+    const npcs = Array.isArray(world.npcs) ? world.npcs : null;
+    const isIncumbent = n => !n || !n.alive || n.nobilityRank === 7 || (sittingId != null && n.nid === sittingId);
     const challengerFaction = active
-      .filter(f => f.key !== "throne" && (f.kind === "Great house" || f.kind === "Rebel" || f.kind === "Great sect"))
+      .filter(f => f.key !== "throne" && f.key !== sittingFaction && (f.kind === "Great house" || f.kind === "Rebel" || f.kind === "Great sect"))
       .sort((a, b) => b.strength - a.strength)[0];
     if (challengerFaction) {
-      const npcs = Array.isArray(world.npcs) ? world.npcs : null;
-      const challengerNpc = npcs?.filter(n => n?.alive && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
+      const challengerNpc = npcs?.filter(n => !isIncumbent(n) && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
         .sort((a, b) => (b.realm || 0) - (a.realm || 0) || (b.age || 0) - (a.age || 0))[0] || null;
       const challengerName = challengerNpc?.name || ((challengerFaction.surname || rng.choice(D.SURNAMES)) + " " + rng.choice(D.GIVEN_FIRST) + rng.choice(D.GIVEN_SECOND));
       const powerRatio = challengerFaction.strength + (100 - stability) * 0.65;
       const crownPower = (throne.strength || 80) + stability * 0.5;
       const succeeded = opts.forceUsurp === true || (opts.forceUsurp !== false && powerRatio > crownPower);
-      pol.throneChallenges.push({ year, challenger: challengerName, faction: challengerFaction.key, succeeded });
       if (succeeded) {
         const oldSurname = world.imperialSurname || atlas.foundingSurname || "";
         // Synchronize live sitting sovereign in world.npcs so getSittingSovereign agrees with the dynasty reign
@@ -943,6 +945,10 @@ export function tickPolitics(c, rng, opts = {}) {
         let finalName = challengerName;
         let finalId = null;
         if (Array.isArray(liveNpcs)) {
+          const seatedNpc = challengerNpc && liveNpcs.includes(challengerNpc) && !isIncumbent(challengerNpc) ? challengerNpc
+            : liveNpcs.filter(n => !isIncumbent(n) && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
+              .sort((a, b) => (b.realm || 0) - (a.realm || 0))[0] || null;
+          if (seatedNpc && sittingId != null && seatedNpc.nid === sittingId) return notes;
           for (const n of liveNpcs) {
             if (n?.alive && n.nobilityRank === 7) {
               n.nobilityRank = 5;
@@ -952,9 +958,6 @@ export function tickPolitics(c, rng, opts = {}) {
               if (n.courtOffice === "sovereign") n.courtOffice = null;
             }
           }
-          const seatedNpc = challengerNpc && liveNpcs.includes(challengerNpc) ? challengerNpc
-            : liveNpcs.filter(n => n?.alive && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
-              .sort((a, b) => (b.realm || 0) - (a.realm || 0))[0] || null;
           if (seatedNpc) {
             seatedNpc.nobilityRank = 7;
             seatedNpc.leader = true;
@@ -992,10 +995,13 @@ export function tickPolitics(c, rng, opts = {}) {
             finalId = newSov.nid;
           }
         }
-        pol.throneChallenges.at(-1).challenger = finalName;
+        pol.throneChallenges.push({ year, challenger: finalName, faction: challengerFaction.key, succeeded: true });
         const newSurname = finalName.split(/\s+/)[0] || challengerFaction.surname || oldSurname;
         if (atlas.dynasty && Array.isArray(atlas.dynasty.reigns)) {
-          for (const r of atlas.dynasty.reigns) if (!r.surname && !String(r.name || "").includes(" ") && oldSurname) r.surname = oldSurname;
+          for (const r of atlas.dynasty.reigns) {
+            if (!r.surname && !String(r.name || "").includes(" ") && oldSurname) r.surname = oldSurname;
+            if (r.sitting) delete r.sitting;
+          }
           const prev = atlas.dynasty.reigns.at(-1);
           if (prev && prev.endYear == null) { prev.endYear = year; prev.fate = "deposed in a throne challenge"; }
           const era = rng.choice(P.REIGN_ERA_PREFIXES) + rng.choice(P.REIGN_ERA_SUFFIXES);
@@ -1036,6 +1042,7 @@ export function tickPolitics(c, rng, opts = {}) {
         }
         pushNote("throne_usurped", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.throne_usurped, { challenger: finalName }), challengerFaction.key, throne.seat, "throne");
       } else {
+        pol.throneChallenges.push({ year, challenger: challengerName, faction: challengerFaction.key, succeeded: false });
         if (empire) empire.stability = clamp(stability - 6, 0, 100);
         challengerFaction.strength = clamp(challengerFaction.strength - 8, 12, 100);
         pol.diplomacy[pairKey(challengerFaction.key, "throne")] = "rival";

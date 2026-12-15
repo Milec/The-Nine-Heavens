@@ -2914,7 +2914,6 @@ function syncSittingDynastyReign(world, ruler, empire) {
       startYear: year,
       endYear: null,
       fate: "reigning",
-      sitting: true,
     });
   }
   syncDynastyChronicle(world, empire);

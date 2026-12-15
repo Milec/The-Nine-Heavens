@@ -330,6 +330,16 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
   const reignsRow = dossier.find(([k]) => k === "Reigns")[1];
   assert.ok(!reignsRow.includes(latestReign.surname + " " + latestReign.surname + " "), "no doubled surname in dynasty dossier");
   assert.ok(reignsRow.includes(priorSurname + " " + atlas.factions.throne.founder), "founding emperor retains founding surname after usurpation");
+
+  // A second consecutive forced throne challenge cannot let the sitting sovereign usurp themselves
+  const firstUsurperId = c.world.empire.sitting.id;
+  c.world.empire.stability = 10;
+  LW.tickPolitics(c, new E.RNG(9), { forceChallenge: true, forceUsurp: true });
+  E.ensureEmpire(c);
+  assert.notEqual(c.world.empire.sitting.id, firstUsurperId, "incumbent sovereign cannot usurp themselves");
+  assert.equal(c.world.empire.sovereignCount, c.world.empire.pastSovereigns.length + 1, "sovereignCount equals pastSovereigns + 1");
+  assert.equal(atlas.dynasty.reigns.filter(r => r.endYear == null).length, 1, "exactly one open reigning entry");
+  assert.ok(atlas.dynasty.reigns.every(r => !r.sitting), "no stale sitting flag left on reigns");
 });
 
 test("holistic coherence: lineage chronology, stronghold capture reconciliation, and cultivate yearly progression", () => {
