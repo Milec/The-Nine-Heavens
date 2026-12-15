@@ -561,8 +561,10 @@ export function simulateHistory(world, { legacy = false } = {}) {
     return true;
   }
 
+  let riseGround = null;
   function rebellion() {
-    const sites = land.filter(l => contestable(l) && settlementOf(l) && !l.independent && (l.domain === "throne" || isHouse(F[l.domain])));
+    riseGround ||= land.filter(l => contestable(l) && settlementOf(l) && !l.independent);
+    const sites = riseGround.filter(l => F[l.domain] && (l.domain === "throne" || isHouse(F[l.domain])));
     if (!sites.length) return false;
     const t = rng.choice(sites), f = F[t.domain];
     const year = yearFor(Math.max(f.founded, unity - 300) + 20);
@@ -620,10 +622,15 @@ export function simulateHistory(world, { legacy = false } = {}) {
     return true;
   }
 
+  let tideGround = null;
   function beastTide() {
-    const routes = new Set((a.beastMigrations || []).flatMap(b => b.route));
-    const sites = land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId && !l.districts && F[l.domain] &&
-      (routes.has(l.id) || l.links.some(i => land[i].forbiddenZone || land[i].trait === "beast_nest")));
+    // Ground on a migration route or beside a forbidden zone or nest never changes during the pass.
+    if (!tideGround) {
+      const routes = new Set((a.beastMigrations || []).flatMap(b => b.route));
+      tideGround = land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId && !l.districts &&
+        (routes.has(l.id) || l.links.some(i => land[i].forbiddenZone || land[i].trait === "beast_nest")));
+    }
+    const sites = tideGround.filter(l => F[l.domain]);
     if (!sites.length) return false;
     const t = rng.choice(sites), owner = F[t.domain];
     const year = yearFor(Math.max(owner.founded, 1) + 10);
@@ -641,8 +648,10 @@ export function simulateHistory(world, { legacy = false } = {}) {
   }
 
   let lastDisaster = null;
+  // Settled mainland outside the capital: the ground of disasters and migrations.
+  const settledGround = land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId);
   function disaster() {
-    const sites = land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId && !l.districts && F[l.domain] && l.population);
+    const sites = settledGround.filter(l => !l.districts && F[l.domain] && l.population);
     if (!sites.length) return false;
     const t = rng.choice(sites), owner = F[t.domain];
     const year = yearFor(10);
@@ -658,11 +667,11 @@ export function simulateHistory(world, { legacy = false } = {}) {
   }
 
   function migration() {
-    const from = lastDisaster?.site || rng.choice(land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId && l.population));
+    const from = lastDisaster?.site || rng.choice(settledGround.filter(l => l.population));
     if (!from) return false;
     const year = clamp((lastDisaster?.year ?? yearFor(20) ?? 20) + rng.randint(1, 15), 1, Y);
     lastDisaster = null;
-    const dests = land.filter(l => settlementOf(l) && !l.isIsland && l.id !== capitalId && l !== from && F[l.domain] && l.population &&
+    const dests = settledGround.filter(l => l !== from && F[l.domain] && l.population &&
       hexDist(l, from) >= 3 && hexDist(l, from) <= 8 && l.regionId !== from.regionId);
     const dest = dests.length ? rng.choice(dests) : null;
     if (!dest) return false;
@@ -800,12 +809,20 @@ export function simulateHistory(world, { legacy = false } = {}) {
     p.tomb = t.id;
     return t;
   }
-  // Nearest matching life to a tile (then highest realm, then earliest record): one linear pass.
-  function nearestFigure(l, test) {
+  // Nearest life among `pool` to a tile (then highest realm, then earliest record): one linear
+  // pass. A pool is filtered once, its homes resolved once (figure objects vary in shape,
+  // so re-reading them per tile is slow).
+  function candidates(test) {
+    const list = figures.filter(test);
+    return { list, home: list.map(q => land[q.home] || land[capitalId]) };
+  }
+  function nearestFigure(l, pool, skip = null) {
     let best = null, bd = Infinity;
-    for (const q of figures) {
-      if (!test(q)) continue;
-      const d = hexDist(land[q.home] || land[capitalId], l);
+    const { list, home } = pool;
+    for (let i = 0; i < list.length; i++) {
+      const q = list[i];
+      if (skip && skip(q)) continue;
+      const d = hexDist(home[i], l);
       if (d < bd || (d === bd && (q.realm > best.realm || (q.realm === best.realm && q.id < best.id)))) { best = q; bd = d; }
     }
     return best;
@@ -835,12 +852,14 @@ export function simulateHistory(world, { legacy = false } = {}) {
       .sort((x, y) => Number(y.type === "ruin") - Number(x.type === "ruin") || Number(y.type === "wild") - Number(x.type === "wild") || x.id - y.id)[0];
     if (site) tomb(p, site.id);
   }
-  // Every ruin answers to someone who lived.
+  // Every ruin answers to someone who lived. (Lives raised in this loop are entombed at once,
+  // so the pool filtered before it stays complete; tombs taken meanwhile are skipped.)
+  const unburied = candidates(q => q.died != null && !q.tomb && q.fate !== "ascended" && q.fate !== "vanished into a secret realm" && !q.species);
   for (const l of land.filter(l => l.type === "ruin")) {
     if (l.historicalFigures?.length) continue;
     let p = tombAt.has(l.id) ? fig(tombAt.get(l.id).figure) : null;
     if (!p) {
-      p = nearestFigure(l, q => q.died != null && !q.tomb && q.fate !== "ascended" && q.fate !== "vanished into a secret realm" && !q.species);
+      p = nearestFigure(l, unburied, q => q.tomb);
       if (!p || hexDist(land[p.home] || land[capitalId], l) > 3) {
         p = person({ surname: rng.choice(D.SURNAMES), faction: null, role: "Forgotten cultivator", born: rng.randint(1, Math.max(2, Y - 300)), cap: rng.randint(4, 7), home: l.id });
         endLife(p, Math.max(p.born + 16, Math.min(p.died ?? Y, Y - rng.randint(5, 150))), "perished in the ruins");
@@ -912,10 +931,11 @@ export function simulateHistory(world, { legacy = false } = {}) {
     }
   }
   // Lost treasures: made by someone, carried a while, lost where they lie.
+  const departed = candidates(q => q.died != null && q.died <= Y && !q.species && q.fate !== "ascended");
   for (const l of land.filter(l => l.treasure)) {
     const buried = tombAt.has(l.id) ? fig(tombAt.get(l.id).figure) : null;
     const lost = buried || (l.historicalFigures?.length ? fig(l.historicalFigures.at(-1)) : null) ||
-      nearestFigure(l, q => q.died != null && q.died <= Y && !q.species && q.fate !== "ascended");
+      nearestFigure(l, departed);
     if (!lost) continue;
     const maker = lost.mentorId ? fig(lost.mentorId) : lost.parentIds.length ? fig(lost.parentIds[0]) : lost;
     const created = clamp((maker.awakened ?? maker.born) + rng.randint(15, 150), maker.born + 16, (lost.died ?? Y) - 1);
