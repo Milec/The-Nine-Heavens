@@ -325,8 +325,10 @@ export function settle(c, line) {
     const other=a.factions[house.key];
     if (house.key===f.key) { delete clan.rivalClans[house.key]; continue; }
     const conflict=a.events.some(e => (e.key===f.key && e.other===house.key || e.key===house.key && e.other===f.key) && e.year>a.unification);
-    if (house.key===patron?.key) Object.assign(h,{status:"allied",rel:55});
-    else if (conflict || f.feuds?.some(x=>x.house===house.key)) Object.assign(h,{status:"feud",rel:-40});
+    // A recorded house feud outranks every default, the patron's alliance included.
+    if (f.feuds?.some(x=>x.house===house.key)) Object.assign(h,{status:"feud",rel:-40});
+    else if (house.key===patron?.key) Object.assign(h,{status:"allied",rel:55});
+    else if (conflict) Object.assign(h,{status:"feud",rel:-40});
     else if (f.marriageTies?.some(x=>x.house===house.key)) Object.assign(h,{status:"allied",rel:45});
     else if (other.charter==="Founding ally" && (court || f.charter==="Founding ally"))
       Object.assign(h,{status:"allied",rel:40});

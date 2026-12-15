@@ -124,10 +124,13 @@ test("noble houses carry blood, treasures, lands and symmetric ties and feuds", 
         assert.equal(f.heirlooms.length, 2);
       }
     }
-    // Recorded vein seizures between houses become standing feuds.
+    // Recorded vein seizures between houses become standing feuds, save between a
+    // sworn vassal and its patron, whose oath outlasts the quarrel.
     for (const e of atlas.events.filter(e => e.text.includes("seized the vein"))) {
       const x = byKey(e.key), y = byKey(e.other);
-      if (F.isHouse(x) && F.isHouse(y)) assert.ok(x.feuds.some(t => t.house === y.key));
+      if (!F.isHouse(x) || !F.isHouse(y)) continue;
+      const sworn = x.patron === y.key || y.patron === x.key;
+      assert.equal(x.feuds.some(t => t.house === y.key), !sworn);
     }
   }
 });
@@ -354,7 +357,9 @@ function phase2Save(c) {
   for (const key of ["factionsVersion", "factionsLegacy", "dynasty", "fallenHouses"]) delete a[key];
   save.world.npcs = save.world.npcs.filter(n => !added.includes(n.localFaction) && !added.includes(n.clanKey));
   delete save.world.factionsSeeded;
-  save.world.npcHousesSeeded = true;
+  // A lazy birth serialized directly never records npcHousesSeeded: the flag is set
+  // while its people are drawn, after JSON.stringify has listed the world's keys.
+  assert.equal(save.world.npcHousesSeeded, undefined, "genuine lazy save lacks the seeded flag");
   return { save, added };
 }
 
@@ -389,6 +394,14 @@ test("migrating a Phase 2 save seats and peoples the new factions once, determin
   E.migrateSave(save, new E.RNG(2));
   E.migrateSave(save, new E.RNG(3));
   assert.deepEqual(seeded(), first, "repeated loads add no one");
+  for (const kind of [...F.GUILD_KINDS, ...F.MINOR_KINDS]) for (const f of restored.filter(f => f.kind === kind))
+    assert.ok(npcs.some(n => n.alive && n.localFaction === f.key), f.key + " gains residents");
+  assert.ok(restored.some(f => F.GUILD_KINDS.includes(f.kind)) && restored.some(f => F.MINOR_KINDS.includes(f.kind)));
+  assert.equal(new Set(save.world.npcs.map(n => n.nid)).size, save.world.npcs.length, "no duplicate nids after repeated loads");
+  // A round trip through JSON between loads keeps the same people and IDs.
+  const reloaded = JSON.parse(JSON.stringify(save));
+  E.migrateSave(reloaded, new E.RNG(4));
+  assert.deepEqual(reloaded.world.npcs.map(n => n.nid + "|" + n.name), save.world.npcs.map(n => n.nid + "|" + n.name));
   const again = JSON.parse(pristine);
   E.migrateSave(again, new E.RNG(99));
   assert.deepEqual(again.world.atlas.dynasty, a.dynasty);
@@ -418,4 +431,31 @@ test("a legacy atlas backfill is idempotent and keeps existing sites", () => {
   W.ensureWorld(c, new E.RNG(6));
   assert.equal(JSON.stringify(c.world), snapshot);
   checkDrySites(c.world);
+});
+
+test("no lesser house starts in a feud with its own patron", () => {
+  for (const [size, years] of CONFIGS) for (const seed of [1, 2, 3, 77, 345, 790]) {
+    const fs = W.generateWorld(new E.RNG(seed), { size, years }).atlas.factions;
+    for (const f of Object.values(fs)) for (const x of f.feuds || []) {
+      const o = fs[x.house];
+      assert.ok(f.patron !== o.key && o.patron !== f.key, `${size}/${years} seed ${seed}: ${f.key} feuds with ${o.key}`);
+    }
+  }
+});
+
+test("lineage rival standings agree with house feuds and marriage ties", () => {
+  for (const seed of [2, 789, 790]) {
+    const w = { size: "small", years: 1000, seed };
+    const fs = W.generateWorld(new E.RNG(seed), w).atlas.factions;
+    for (const f of Object.values(fs).filter(f => f.surname && !f.fell && !f.dispossessed)) {
+      const c = born("noble", f.key, w);
+      if (c.clan.houseKey !== f.key) continue;
+      const own = c.world.atlas.factions[f.key];
+      for (const [key, h] of Object.entries(c.clan.rivalClans)) {
+        if (own.feuds.some(x => x.house === key)) assert.equal(h.status, "feud", `${f.key} vs ${key}`);
+        else if (own.patron === key || own.marriageTies.some(x => x.house === key))
+          assert.equal(h.status, "allied", `${f.key} vs ${key}`);
+      }
+    }
+  }
 });

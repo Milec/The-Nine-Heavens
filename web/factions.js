@@ -323,9 +323,11 @@ export function enrichFactions(world, { legacy = false } = {}) {
   // Symmetric ties and feuds. Recorded vein seizures between houses become feuds.
   const pairKey = (x, y) => x < y ? x + "|" + y : y + "|" + x;
   const feuded = new Set(), tied = new Set();
+  // A sworn vassal never starts in a feud with its own patron house.
+  const sworn = (x, y) => x.patron === y.key || y.patron === x.key;
   const addFeud = (x, y, since, cause) => {
     const k = pairKey(x.key, y.key);
-    if (x === y || feuded.has(k) || tied.has(k)) return;
+    if (x === y || feuded.has(k) || tied.has(k) || sworn(x, y)) return;
     feuded.add(k);
     x.feuds.push({ house: y.key, since, cause });
     y.feuds.push({ house: x.key, since, cause });
