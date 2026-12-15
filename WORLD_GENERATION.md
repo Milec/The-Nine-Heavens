@@ -43,9 +43,9 @@ The remaining boxes describe target behavior. Some extend existing systems. Prio
 
 ## Phase 7 — Integration and presentation
 
-- [ ] Check event eligibility against location, status, family, alliances, history and surviving factions. Match opponents to world rankings and carry consequences into follow-up events.
-- [ ] Add a searchable world Codex with timelines, historical people, trees, territorial maps, faction ties, regional histories, artifact ownership and battle records.
-- [ ] Expand settings for size, population, faction counts, stability, Qi abundance, conflict, era and seeds. Preview and reuse worlds across lives.
+- [x] Check event eligibility against location, status, family, alliances, history and surviving factions. Match opponents to world rankings and carry consequences into follow-up events.
+- [x] Add a searchable world Codex with timelines, historical people, trees, territorial maps, faction ties, regional histories, artifact ownership and battle records.
+- [x] Expand settings for size, population, faction counts, stability, Qi abundance, conflict, era and seeds. Preview and reuse worlds across lives.
 
 ## Generation order
 

@@ -6026,7 +6026,10 @@ function worldSettingsPanel(parent, config, update) {
     previewBox.replaceChildren(el("p", "note", "Divining the shape of the continent…"));
     previewBtn.disabled = true;
     setTimeout(() => {
-      try { renderWorldPreview(previewBox, WC.previewWorld(config)); }
+      try {
+        const reused = config.reuseWorld ? meta.getReusableWorld(config.reuseWorld) : null;
+        renderWorldPreview(previewBox, reused ? WC.previewReusableWorld(reused, config.advanceYears || 0) : WC.previewWorld(config));
+      }
       catch (err) { previewBox.replaceChildren(el("p", "note", "The vision clouds over: " + escapeHtml(String(err?.message || err)))); }
       previewBtn.disabled = false;
     }, 20);
@@ -6147,6 +6150,11 @@ function openWorldCodex(backFn = null, opts = {}) {
       view.replaceChildren();
       const sec = codex.sections.find(s => s.key === section);
       if (sec) view.append(el("p", "note", escapeHtml(sec.cn + " · " + sec.blurb)));
+      if (section === "territories" && codex.territorialMap) {
+        const mapBox = el("div", "wcodex-map-wrap");
+        mapBox.innerHTML = codex.territorialMap;
+        view.append(mapBox);
+      }
       const limit = 80;
       const hits = WC.searchWorldCodex(c, query, { codex, section: section || null, limit });
       const status = el("h3");

@@ -2968,6 +2968,39 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
     // Saves from before the household: recover retirees from their recorded title.
     for (const p of everyone()) if (p?.alive && p.title === RETIRED_SOVEREIGN_TITLE && imperialKey(c, p) != null) hh.retired.push(imperialKey(c, p));
   }
+  if (world._reusedEmpireState) {
+    const rs = world._reusedEmpireState;
+    delete world._reusedEmpireState;
+    if (Number.isFinite(rs.stability)) empire.stability = rs.stability;
+    if (Number.isFinite(rs.treasury)) empire.treasury = rs.treasury;
+    if (Array.isArray(rs.pastSovereigns) && rs.pastSovereigns.length) empire.pastSovereigns = rs.pastSovereigns;
+    if (Number.isFinite(rs.sovereignCount)) empire.sovereignCount = rs.sovereignCount;
+    if (Number.isFinite(rs.reignYears)) empire.reignYears = rs.reignYears;
+    if (rs.sitting?.name && c.nobility?.rank !== 7) {
+      for (const n of world.npcs) {
+        if (n?.alive && n.nobilityRank === 7 && n.name !== rs.sitting.name) {
+          n.nobilityRank = 5; n.leader = false; n.title = "Former Sovereign"; n.mandate = 0;
+        }
+      }
+      let match = world.npcs.find(n => n?.alive && n.name === rs.sitting.name);
+      if (!match) {
+        const nid = Math.max(world._nid || 0, ...world.npcs.map(x => (x?.nid ?? -1) + 1));
+        match = {
+          nid, name: rs.sitting.name, surname: rs.sitting.surname || rs.sitting.name.split(/\s+/)[0],
+          sex: "male", age: 52, maxAge: 420, alive: true, realm: 8, role: "court", leader: true,
+          nobilityRank: 7, title: COURT_OFFICES.sovereign, imperialBlood: true, home: empire.capitalLocId, mandate: 70,
+          geno: { rootKey: "heavenly", imperialBlood: true },
+        };
+        world._nid = nid + 1;
+        world.npcs.push(match);
+      } else {
+        match.nobilityRank = 7; match.leader = true; match.role = "court";
+        match.title = COURT_OFFICES.sovereign; match.imperialBlood = true; match.home = empire.capitalLocId;
+      }
+      empire.sitting = { id: match.nid, name: match.name, surname: match.surname || surnameOf(match), title: COURT_OFFICES.sovereign };
+      offices.sovereign = match.nid;
+    }
+  }
   const sovereign = getSittingSovereign(c);
   const ruler = sovereign?.person;
   if (ruler && !sovereign.isPlayer && !world.npcs.includes(ruler)) linkWorldNpc(c, ruler);
@@ -5301,6 +5334,7 @@ export function recoverRelic(c) {
     return ["The seal remains closed. You need Foundation Establishment or Body Realm 3."];
   relic.foundBy = c.name;
   relic.foundYear = (c.world?.atlas?.years || 0) + (c.world?.year || 0);
+  relic.foundLifeId = (c.inheritanceSeed ?? c.name) + "|" + c.name;
   appendRelicOwner(c, site, relic);
   const text = c.name + " recovered the " + D.ARTIFACT_BY_KEY[relic.key][1] + " from " + site.name + ".";
   recordHistory(c, relic.owner, site.id, text);

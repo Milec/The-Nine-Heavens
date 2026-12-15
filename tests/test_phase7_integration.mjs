@@ -454,3 +454,62 @@ test("the service worker precaches world-codex.js under a bumped cache", () => {
   assert.ok(sw.includes('"./world-codex.js"'));
   assert.match(sw, /const CACHE = "nineheavens-v119";/);
 });
+
+test("review fixes: reuse preserves usurpations, successor seats, travel relics and same-name attribution; codex includes territorial map", () => {
+  const c = L.bornCharacter(new E.RNG(210), "Yuan Yun", "male", {
+    backgroundKey: "noble", worldConfig: { size: "standard", years: 5000, seed: 789 },
+  });
+  E.ensureEmpire(c);
+  E.ensurePopulation(c, new E.RNG(11));
+  // 1. Force faction replacement & throne usurpation
+  const doomed = Object.values(c.world.atlas.factions).find(f => f.kind === "Lesser house" && !f.fell);
+  doomed.strength = 10;
+  E.tickPolitics(c, new E.RNG(99), { forceReplacement: true });
+  const rep = c.world.livingWorld.politics.replacedFactions.at(-1);
+  c.world.empire.stability = 10;
+  E.tickPolitics(c, new E.RNG(99), { forceChallenge: true, forceUsurp: true });
+  const usurperName = E.getSittingSovereign(c).person.name;
+
+  // 2. Travel-only E.recoverRelic + event buried-relic recovery cannot double-recover
+  const [siteA, siteB] = c.world.locations.filter(l => l.relic && !l.relic.foundBy);
+  Object.assign(c, { age: 30, realm: 3, awakened: true, location: siteA.id });
+  E.recoverRelic(c);
+  assert.equal(siteA.relic.foundBy, c.name);
+  const eventRelicEv = WC.WORLD_EVENTS.find(e => e.id === "world_buried_relic");
+  c.location = siteB.id;
+  eventRelicEv.choices[0].result(c, new E.RNG(1), { stones: () => {} });
+  assert.equal(siteB.relic.foundBy, c.name, "event recovery marks site.relic.foundBy");
+  const artCountBefore = c.artifacts.length;
+  E.recoverRelic(c);
+  assert.equal(c.artifacts.length, artCountBefore, "E.recoverRelic cannot double-recover an event-recovered relic");
+
+  // 3. Snapshot and immediately reuse: successor seat, fallen lands, usurper ruler, and both relics preserved
+  c.alive = false; c.causeOfDeath = "old age";
+  const saved = L.saveWorldForReuse(c);
+  const next = L.bornCharacter(new E.RNG(211), c.name, "male", { backgroundKey: "peasant", reuseWorld: saved });
+  E.ensureEmpire(next);
+  assert.equal(next.world.locations[rep.site].seatOf, rep.successor, "successor seat preserved across reuse");
+  assert.equal(next.world.atlas.factions[rep.fallen].lands.length, 0, "fallen lands stay empty across reuse");
+  assert.equal(E.getSittingSovereign(next).person.name, usurperName, "usurper remains sitting sovereign across reuse");
+  assert.equal(next.world.locations[siteA.id].relic.foundBy, c.name, "travel-only relic stays recovered across reuse");
+  const recA = next.world.atlas.artifactProvenance.find(p => p.id === siteA.relic.provenance);
+  const firstFigId = recA.owners.at(-1).figure;
+  assert.ok(firstFigId, "relic owner linked to first life's figure ID");
+
+  // 4. Second same-name life does not steal attribution of first life's relic
+  next.alive = false; next.causeOfDeath = "old age";
+  const saved2 = L.saveWorldForReuse(next);
+  const third = L.bornCharacter(new E.RNG(212), "Lin Fei", "female", { backgroundKey: "peasant", reuseWorld: saved2 });
+  const recA3 = third.world.atlas.artifactProvenance.find(p => p.id === siteA.relic.provenance);
+  assert.equal(recA3.owners.at(-1).figure, firstFigId, "same-name second life does not reassign first life's relic");
+
+  // 5. Preview of saved reusable world reflects saved world's elapsed years & lives
+  const preview = WC.previewReusableWorld(saved2, 20);
+  assert.equal(preview.lives, 2);
+  assert.ok(preview.elapsedYears >= 20);
+
+  // 6. World Codex Territories section carries an inline SVG territorial map
+  const codex = WC.buildWorldCodex(third);
+  assert.ok(codex.territorialMap.startsWith("<svg") && codex.territorialMap.includes("</svg>"), "territorial map SVG generated");
+  Meta.deleteReusableWorld(saved.id);
+});

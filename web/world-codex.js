@@ -445,15 +445,17 @@ export const WORLD_EVENTS = [
           const f = ranked(c) || pickRankedFoe(c);
           if (!f) return "The challenger never arrives.";
           // Fought directly (not through A.fight) so the record carries the rival's rank and faction.
-          const msgs = E.fight(c, rng, [f.name, f.power, (f.realm + 1) * 8, "rogue"]);
-          const outcome = battleOutcomeOf(msgs);
+          const rawMsgs = E.fight(c, rng, [f.name, f.power, (f.realm + 1) * 8, "rogue"]);
+          const outcome = battleOutcomeOf(rawMsgs);
           const base = { opponent: f.name, nid: f.nid, title: f.title, realm: f.realm, faction: f.faction, rank: f.rank, kind: "ranked duel" };
           if (outcome !== "victory" || !c.alive) {
             recordBattle(c, { ...base, outcome });
-            return ["You meet the challenger on the dueling stage."].concat(msgs);
+            return ["You meet the challenger on the dueling stage."].concat(rawMsgs);
           }
+          // Replace lethal kill wording before presenting the spare/end choice.
+          const duelMsgs = rawMsgs.map(m => String(m).replace(/you slay|strike down|slain|falls dead|cuts down/gi, "you overwhelm"));
           return {
-            speaker: f.name, text: ["You meet the challenger on the dueling stage."].concat(msgs.map(m => m.trim()), [`${f.name} kneels in the dust, defeated. The crowd waits for your verdict.`]).join(" "),
+            speaker: f.name, text: ["You meet the challenger on the dueling stage."].concat(duelMsgs.map(m => m.trim()), [`${f.name} kneels in the dust, disarmed and defeated. The crowd waits for your verdict.`]).join(" "),
             choices: [
               { label: "Spare them", result: (c2) => {
                 recordBattle(c2, { ...base, outcome, fate: "spared" });
@@ -526,11 +528,21 @@ export const WORLD_EVENTS = [
     choices: [
       { label: "Unearth the relic", result: (c, rng, A) => {
         const rec = buriedRelicNear(c);
-        if (!rec) return "The ruin has already been stripped bare.";
+        const site = rec ? locAt(c, rec.site) : null;
+        if (!rec || site?.relic?.foundBy) return "The ruin has already been stripped bare.";
+        const year = presentYear(c);
+        const lifeId = (c.inheritanceSeed ?? c.name) + "|" + c.name;
         rec.status = "recovered";
-        (rec.owners ||= []).push({ figure: null, name: c.name, from: presentYear(c), to: null, how: "recovered from the ruins" });
+        const prevOwner = (rec.owners || []).at(-1);
+        if (prevOwner && prevOwner.to == null) prevOwner.to = year;
+        (rec.owners ||= []).push({ figure: null, lifeId, name: c.name, from: year, to: null, how: "recovered", player: true });
+        if (site?.relic) {
+          site.relic.foundBy = c.name;
+          site.relic.foundYear = year;
+          site.relic.foundLifeId = lifeId;
+        }
         ensurePhase7State(c);
-        c.recoveredRelics.push({ id: rec.id, key: rec.key, name: rec.name, year: presentYear(c), age: c.age, site: rec.site });
+        c.recoveredRelics.push({ id: rec.id, key: rec.key, name: rec.name, year, age: c.age, site: rec.site, lifeId });
         const lines = [`You dig through the collapsed vault and lift out ${rec.name}.`];
         if (rec.key && D.ARTIFACT_BY_KEY?.[rec.key] && !(c.artifacts || []).includes(rec.key)) lines.push(...asList(E.acquireArtifact(c, rec.key)));
         else A.stones(20 + (c.realm || 0) * 10);
@@ -650,6 +662,7 @@ export function buildWorldCodex(c) {
   for (const i of a.islands || []) sections.territories.entries.push(entry("territories", i.id, i.name, {
     subtitle: i.cn || "", text: "An isle held by " + ((a.overseas || []).find(o => o.key === i.civ)?.name || "its own people") + ".", tags: ["island", i.civ].filter(Boolean), locId: i.port,
   }));
+  sections.territories.mapSvg = territorialMapSvg(w);
 
   // Factions: status, ties, feuds, vassals, live diplomacy and your standing with them.
   for (const f of Object.values(a.factions || {})) {
@@ -740,7 +753,35 @@ export function buildWorldCodex(c) {
   for (const s of list) for (const e of s.entries) {
     e.haystack = [e.title, e.subtitle, e.text, ...e.tags, ...e.facts.flat()].join(" ").toLowerCase();
   }
-  return { sections: list, entries: list.flatMap(s => s.entries), year };
+  return { sections: list, entries: list.flatMap(s => s.entries), year, territorialMap: sections.territories.mapSvg || "" };
+}
+
+// Compact inline SVG territorial map for the World Codex Territories section.
+export function territorialMapSvg(world) {
+  const locs = world?.locations, a = world?.atlas;
+  if (!locs?.length || !a) return "";
+  const R = 7, dx = R * 1.85, dy = R * 1.62;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const pts = locs.map(l => {
+    const x = dx * ((l.q || 0) + (l.r || 0) / 2), y = dy * (l.r || 0);
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    return [l, x, y];
+  });
+  const pad = R * 2.2;
+  const w = Math.max(120, Math.round(maxX - minX + pad * 2));
+  const h = Math.max(100, Math.round(maxY - minY + pad * 2));
+  const colorFor = l => {
+    if (l.isIsland) return "#3e6274";
+    const key = l.controlSect || l.domain || "throne";
+    if (l.independent) return "#7a4950";
+    if (key === "throne") return "#a3803c";
+    return `hsl(${hashStr(key) % 360} 36% 36%)`;
+  };
+  const hexes = pts.map(([l, x, y]) =>
+    `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(R * 0.85).toFixed(1)}" fill="${colorFor(l)}" stroke="${l.isCapital ? "#f4d37e" : "rgba(0,0,0,0.35)"}" stroke-width="${l.isCapital ? 1.5 : 0.6}"><title>${String(l.name || "").replace(/[<>&"]/g, "")} (${String(a.factions?.[l.domain]?.name || l.domain || "wild").replace(/[<>&"]/g, "")})</title></circle>`
+  ).join("");
+  return `<svg class="wcodex-map" viewBox="${(minX - pad).toFixed(1)} ${(minY - pad).toFixed(1)} ${w} ${h}" role="img" aria-label="Territorial map of the continent">${hexes}</svg>`;
 }
 
 // query: words match by substring; `tag:x` (or `#x`) must match a tag;
@@ -827,6 +868,35 @@ export function previewWorld(config = {}, { history = true } = {}) {
 
 // Everything a life wrote into its world, small enough to keep across lives:
 // the recipe (seed + settings) and the history layered on top of it.
+export function previewReusableWorld(entry, advanceYears = 0) {
+  if (!entry?.config) return previewWorld({});
+  const cfg = W.normalizeWorldConfig(entry.config);
+  const world = W.generateWorld(new E.RNG(cfg.seed), cfg);
+  applyReusableWorld(world, entry);
+  if (advanceYears > 0) advanceReusableWorld({ world }, advanceYears);
+  const a = world.atlas, locs = world.locations;
+  const byKind = {};
+  for (const f of Object.values(a.factions)) if (!f.fell) byKind[f.kind] = (byKind[f.kind] || 0) + 1;
+  const pop = locs.reduce((s, l) => { s.mortal += l.population?.mortal || 0; s.cultivator += l.population?.cultivator || 0; return s; }, { mortal: 0, cultivator: 0 });
+  const meanVein = locs.reduce((s, l) => s + (l.vein || 0), 0) / Math.max(1, locs.length);
+  const meanUnrest = locs.reduce((s, l) => s + (l.unrest || 0), 0) / Math.max(1, locs.length);
+  const meanProsperity = locs.reduce((s, l) => s + (l.prosperity || 0), 0) / Math.max(1, locs.length);
+  const era = cfg.startingEra ? D.ERA_BY_KEY?.[cfg.startingEra] : null;
+  const highlights = (a.events || []).slice(-6).map(e => `Year ${e.year}: ${e.text}`);
+  return {
+    seed: a.seed, size: a.size, years: a.years + (world.year || 0), config: cfg, tiles: locs.length,
+    reusedName: entry.name, lives: (entry.priorLives || []).length, elapsedYears: world.year || 0,
+    era: era ? { key: era[0], name: era[1], cn: era[2] } : null,
+    provinces: (a.provinces || []).map(p => ({ id: p.id, name: p.name, cn: p.cn })),
+    regions: a.regions?.length || 0,
+    factions: { total: Object.values(a.factions).filter(f => !f.fell).length, byKind },
+    veins: { meanGrade: +meanVein.toFixed(2), lines: a.veinNetwork?.length || 0, blessedLands: a.blessedLands?.length || 0, secretRealms: a.secretRealms?.length || 0 },
+    population: pop, meanUnrest: Math.round(meanUnrest), meanProsperity: Math.round(meanProsperity),
+    politics: { rivalries: Object.values(world.livingWorld?.politics?.diplomacy || {}).filter(v => v === "rival" || v === "war").length, meanWarDamage: 0 },
+    events: a.events?.length || 0, highlights,
+  };
+}
+
 export function snapshotReusableWorld(c, { name = null, id = null, previous = null } = {}) {
   const w = worldOf(c), a = w?.atlas;
   if (!a) return null;
@@ -836,32 +906,69 @@ export function snapshotReusableWorld(c, { name = null, id = null, previous = nu
   const elapsedYears = w.year || 0;
   const home = locAt(c, c.location);
   const priorLives = [...(prev?.priorLives || [])];
-  if (c && c.name && !priorLives.some(p => p.lifeId === (c.inheritanceSeed ?? c.name) + "|" + c.name)) {
+  const curLifeId = c && c.name ? (c.inheritanceSeed ?? c.name) + "|" + c.name : null;
+  if (curLifeId && !priorLives.some(p => p.lifeId === curLifeId)) {
+    const rels = c.relationships || [];
     priorLives.push({
-      lifeId: (c.inheritanceSeed ?? c.name) + "|" + c.name, name: c.name, sex: c.sex || null, realm: c.realm || 0, realmName: realmLabel(c.realm || 0),
+      lifeId: curLifeId, name: c.name, sex: c.sex || null, realm: c.realm || 0, realmName: realmLabel(c.realm || 0),
       age: c.age || 0, born: a.years + elapsedYears - (c.age || 0), died: c.alive === false ? a.years + elapsedYears : null,
       ascended: !!c.ascended, cause: c.causeOfDeath || null, locId: home?.id ?? c.birthLocId ?? null, house: playerHouseKey(c),
       sectKey: c.sectKey || null, epithet: (c.epithets || []).at?.(-1)?.name || null, battles: (c.battleRecords || []).length,
+      parents: rels.filter(r => r.kin === "Father" || r.kin === "Mother").map(r => r.name),
+      spouses: rels.filter(r => r.kin === "Wife" || r.kin === "Husband" || r.role === "companion").map(r => r.name),
+      children: rels.filter(r => r.kin === "Son" || r.kin === "Daughter" || r.kin === "Child").map(r => r.name),
     });
   }
   const freshEvents = (a.events || []).filter(e => e.year > a.years && !e.reused).slice(-40);
   const landmarks = (w.locations || []).filter(l => l.landmark?.key).map(l => ({ locId: l.id, ...l.landmark }));
   const relics = [...(prev?.relics || [])];
-  for (const r of c?.recoveredRelics || []) if (!relics.some(x => x.id === r.id)) relics.push({ ...r, by: c.name });
+  for (const r of c?.recoveredRelics || []) if (!relics.some(x => x.id === r.id)) relics.push({ ...r, by: c.name, lifeId: r.lifeId || curLifeId });
+  // Also capture travel-only E.recoverRelic recoveries directly from site.relic so none revert to buried.
+  for (const l of w.locations || []) {
+    if (!l.relic?.foundBy) continue;
+    const rid = l.relic.provenance || (a.artifactProvenance || []).find(p => p.kind === "relic" && p.site === l.id)?.id;
+    if (rid && !relics.some(x => x.id === rid)) {
+      relics.push({
+        id: rid, key: l.relic.key, name: D.ARTIFACT_BY_KEY?.[l.relic.key]?.[1] || l.relic.key,
+        site: l.id, year: l.relic.foundYear ?? (a.years + elapsedYears), by: l.relic.foundBy,
+        lifeId: l.relic.foundLifeId || (l.relic.foundBy === c?.name ? curLifeId : null),
+      });
+    }
+  }
   const discoveries = [...(prev?.discoveries || [])];
   for (const d of c?.worldDiscoveries || []) if (!discoveries.some(x => x.id === d.id)) discoveries.push({ id: d.id, kind: d.kind, name: d.name, locId: d.locId, year: d.year, text: d.text, by: c.name });
   const factionState = {};
-  for (const f of Object.values(a.factions)) factionState[f.key] = { fell: f.fell ?? null, dispossessed: !!f.dispossessed, strength: f.strength ?? null, kind: f.kind, replacedBy: f.replacedBy || null };
+  for (const f of Object.values(a.factions)) {
+    factionState[f.key] = {
+      fell: f.fell ?? null, dispossessed: !!f.dispossessed, strength: f.strength ?? null, kind: f.kind,
+      replacedBy: f.replacedBy || null, patron: f.patron ?? null, charter: f.charter ?? null, recognized: !!f.recognized,
+      lands: Array.isArray(f.lands) ? f.lands.slice() : null,
+      vassals: Array.isArray(f.vassals) ? JSON.parse(JSON.stringify(f.vassals)) : null,
+      marriageTies: Array.isArray(f.marriageTies) ? JSON.parse(JSON.stringify(f.marriageTies)) : null,
+      feuds: Array.isArray(f.feuds) ? JSON.parse(JSON.stringify(f.feuds)) : null,
+    };
+  }
+  const empireState = w.empire ? {
+    sitting: w.empire.sitting ? { ...w.empire.sitting } : null,
+    pastSovereigns: Array.isArray(w.empire.pastSovereigns) ? JSON.parse(JSON.stringify(w.empire.pastSovereigns)) : [],
+    stability: w.empire.stability, treasury: w.empire.treasury, sovereignCount: w.empire.sovereignCount,
+    reignYears: w.empire.reignYears,
+  } : null;
   return {
     id: id || prev?.id || "rw_" + a.seed + "_" + hashStr(JSON.stringify(config) + "|" + (c?.name || "")).toString(36),
     name: name || prev?.name || ((w.dynastyName || "Realm") + " · seed " + a.seed),
     // A reused world's calendar already starts at its saved elapsed years.
-    version: 1, config, elapsedYears,
+    version: 2, config, elapsedYears,
     priorLives: priorLives.slice(-MAX_REUSABLE_LIVES),
     events: [...(prev?.events || []).filter(e => !freshEvents.some(f => f.text === e.text && f.year === e.year)), ...freshEvents.map(e => ({ year: e.year, key: e.key, site: e.site, text: e.text, other: e.other ?? null, kind: e.kind || null }))].slice(-80),
     landmarks, relics: relics.slice(-40), discoveries: discoveries.slice(-80),
     borders: (w.locations || []).map(l => l.domain ?? null),
+    seats: (w.locations || []).map(l => l.seatOf ?? null),
+    strongholds: (w.locations || []).map(l => l.strongholdOf ?? null),
     factionState,
+    dynastyReigns: Array.isArray(a.dynasty?.reigns) ? JSON.parse(JSON.stringify(a.dynasty.reigns)) : null,
+    imperialSurname: w.imperialSurname || a.foundingSurname || null,
+    empireState,
     // Factions raised after the founding (successor houses and halls) are not in the seed.
     extraFactions: Object.values(a.factions).filter(f => f.key.startsWith("dyn_") || (prev?.baseFactionKeys && !prev.baseFactionKeys.includes(f.key)))
       .map(f => JSON.parse(JSON.stringify(f))),
@@ -876,7 +983,7 @@ export function applyReusableWorld(world, entry) {
   const a = world.atlas, locs = world.locations;
   if (a.reuseApplied === entry.id) return world;
   const baseFactionKeys = Object.keys(a.factions);
-  // Factions raised by later politics come back before borders refer to them.
+  // Factions raised by later politics come back before borders/seats refer to them.
   for (const f of entry.extraFactions || []) if (f?.key && !a.factions[f.key]) a.factions[f.key] = JSON.parse(JSON.stringify(f));
   for (const [key, st] of Object.entries(entry.factionState || {})) {
     const f = a.factions[key];
@@ -885,11 +992,31 @@ export function applyReusableWorld(world, entry) {
     if (st.dispossessed) f.dispossessed = true;
     if (Number.isFinite(st.strength)) f.strength = st.strength;
     if (st.replacedBy) f.replacedBy = st.replacedBy;
+    if (st.patron !== undefined) f.patron = st.patron;
+    if (st.charter !== undefined && st.charter !== null) f.charter = st.charter;
+    if (st.recognized) f.recognized = true;
+    if (Array.isArray(st.lands)) f.lands = st.lands.slice();
+    if (Array.isArray(st.vassals)) f.vassals = JSON.parse(JSON.stringify(st.vassals));
+    if (Array.isArray(st.marriageTies)) f.marriageTies = JSON.parse(JSON.stringify(st.marriageTies));
+    if (Array.isArray(st.feuds)) f.feuds = JSON.parse(JSON.stringify(st.feuds));
   }
   if (entry.diplomacy && world.livingWorld?.politics) world.livingWorld.politics.diplomacy = { ...entry.diplomacy };
   for (const f of entry.extraFactions || []) if (world.livingWorld?.economy?.factions && !world.livingWorld.economy.factions[f.key])
     world.livingWorld.economy.factions[f.key] = { treasury: 120, taxIncome: 0, estateIncome: 0, sectConsumption: 0, netBalance: 0, warDamage: 0 };
   (entry.borders || []).forEach((dom, i) => { if (locs[i] && dom && a.factions[dom]) locs[i].domain = dom; });
+  (entry.seats || []).forEach((seatOf, i) => {
+    if (!locs[i]) return;
+    if (seatOf && a.factions[seatOf]) locs[i].seatOf = seatOf;
+    else if (seatOf === null) delete locs[i].seatOf;
+  });
+  (entry.strongholds || []).forEach((hold, i) => {
+    if (!locs[i]) return;
+    if (hold && a.factions[hold]) locs[i].strongholdOf = hold;
+    else if (hold === null) delete locs[i].strongholdOf;
+  });
+  if (Array.isArray(entry.dynastyReigns) && a.dynasty) a.dynasty.reigns = JSON.parse(JSON.stringify(entry.dynastyReigns));
+  if (entry.imperialSurname) world.imperialSurname = entry.imperialSurname;
+  if (entry.empireState) world._reusedEmpireState = JSON.parse(JSON.stringify(entry.empireState));
   for (const lm of entry.landmarks || []) {
     const l = locs[lm.locId];
     if (l && D.LANDMARK_BY_KEY?.[lm.key]) l.landmark = { key: lm.key, builderName: lm.builderName || "a former life", builtAge: lm.builtAge ?? 0, legacy: true };
@@ -897,16 +1024,22 @@ export function applyReusableWorld(world, entry) {
   const elapsed = Math.max(0, Math.round(entry.elapsedYears || 0));
   for (const e of entry.events || []) a.events.push({ ...e, reused: true });
   a.historicalFigures ||= []; a.tombs ||= []; a.monuments ||= [];
-  const lifeFigure = {};
+  const lifeFigureById = {}, lifeFigureByName = {};
   for (const life of entry.priorLives || []) {
     const id = "hf" + a.historicalFigures.length;
-    lifeFigure[life.name] = id;
+    if (life.lifeId) lifeFigureById[life.lifeId] = id;
+    if (!lifeFigureByName[life.name]) lifeFigureByName[life.name] = id;
+    const kinNote = [
+      life.parents?.length ? "Child of " + life.parents.join(" & ") : null,
+      life.spouses?.length ? "Wed to " + life.spouses.join(", ") : null,
+      life.children?.length ? "Parent of " + life.children.join(", ") : null,
+    ].filter(Boolean).join("; ");
     a.historicalFigures.push({
-      id, name: life.name, surname: null, sex: life.sex || "male", faction: life.house || life.sectKey || null, role: "Former incarnation",
+      id, lifeId: life.lifeId || null, name: life.name, surname: null, sex: life.sex || "male", faction: life.house || life.sectKey || null, role: "Former incarnation",
       born: life.born ?? a.years, died: life.died, fate: life.ascended ? "ascended" : life.died != null ? (life.cause || "died") : "vanished",
       realm: life.realm || 0, realmName: life.realmName || realmLabel(life.realm || 0), awakened: null, breakthroughs: [],
-      parentIds: [], childIds: [], spouseIds: [], married: null, mentorId: null, rivalIds: [], home: life.locId ?? 0, bloodline: null, generation: 0,
-      deeds: [`Lived ${life.age} years and reached ${life.realmName || realmLabel(life.realm || 0)}${life.epithet ? ", remembered as " + life.epithet : ""}.`],
+      parentIds: [], childIds: [], spouseIds: [], kinSummary: kinNote || null, married: null, mentorId: null, rivalIds: [], home: life.locId ?? 0, bloodline: null, generation: 0,
+      deeds: [`Lived ${life.age} years and reached ${life.realmName || realmLabel(life.realm || 0)}${life.epithet ? ", remembered as " + life.epithet : ""}.`, ...(kinNote ? [kinNote + "."] : [])],
       priorLife: true,
     });
     const site = life.locId ?? 0;
@@ -924,8 +1057,17 @@ export function applyReusableWorld(world, entry) {
     const rec = (a.artifactProvenance || []).find(p => p.id === r.id);
     if (!rec) continue;
     rec.status = "recovered";
-    if (!(rec.owners || []).some(o => o.name === r.by && o.how === "recovered from the ruins"))
-      (rec.owners ||= []).push({ figure: lifeFigure[r.by] || null, name: r.by || "a former life", from: r.year, to: null, how: "recovered from the ruins" });
+    const site = locs[r.site ?? rec.site];
+    if (site?.relic) {
+      site.relic.foundBy = r.by || "a former life";
+      site.relic.foundYear = r.year;
+      if (r.lifeId) site.relic.foundLifeId = r.lifeId;
+    }
+    const figId = (r.lifeId && lifeFigureById[r.lifeId]) || lifeFigureByName[r.by] || null;
+    const prevOwner = (rec.owners || []).at(-1);
+    if (prevOwner && prevOwner.to == null && !prevOwner.player && prevOwner.how !== "recovered") prevOwner.to = r.year;
+    if (!(rec.owners || []).some(o => (figId && o.figure === figId) || (r.lifeId && o.lifeId === r.lifeId) || (o.name === r.by && (o.how === "recovered" || o.how === "recovered from the ruins"))))
+      (rec.owners ||= []).push({ figure: figId, lifeId: r.lifeId || null, name: r.by || "a former life", from: r.year, to: null, how: "recovered" });
   }
   world.year = elapsed;
   if (world.livingWorld) world.livingWorld.lastTickYear = elapsed;
