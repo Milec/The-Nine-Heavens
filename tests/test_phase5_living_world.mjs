@@ -260,13 +260,19 @@ test("herb mines add supply including final extraction, caravans feed regional m
   const c = makeChar("noble", 101, "small", 1000);
   const locs = c.world.locations;
   const tile = locs[1];
+  tile.economy.warDamage = 0;
+  tile.unrest = 0;
+  delete tile.mine;
+  LW.tickEconomy(c, new E.RNG(7));
+  const baselineHerbs = tile.economy.supply.herbs;
+
   tile.mine = { key: "cinnabar_pit", label: "Cinnabar & Herb Pit", good: "herbs", richness: 60, reserves: 5, output: 12 };
-  const withoutMine = tile.economy.supply.herbs;
   const cloudmist = c.world.livingWorld.economy.factions.cloudmist;
   cloudmist.treasury = 117840;
 
   LW.tickEconomy(c, new E.RNG(7));
-  assert.ok(tile.economy.supply.herbs > withoutMine, "herb mine adds production on final extraction year");
+  const herbDelta = Math.round((tile.economy.supply.herbs - baselineHerbs) * 100) / 100;
+  assert.ok(herbDelta > 0 && herbDelta <= 5.05, `herb mine delta ${herbDelta} bounded by remaining 5 reserves`);
   assert.equal(tile.mine.reserves, 0);
   assert.ok(cloudmist.treasury >= 117840 + cloudmist.netBalance, "rich sect treasury not truncated to 50000");
 
@@ -292,6 +298,15 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
   const rep = c.world.livingWorld.politics.replacedFactions.at(-1);
   assert.equal(atlas.factions[rep.fallen].replacedBy, rep.successor);
   assert.equal(atlas.factions[rep.fallen].lands.length, 0);
+  for (const f of Object.values(atlas.factions)) {
+    if (Array.isArray(f.vassals)) {
+      assert.ok(!f.vassals.some(v => (typeof v === "string" ? v : v?.key) === rep.fallen), `${f.name} still lists fallen vassal`);
+    }
+  }
+  const patron = atlas.factions[rep.patron];
+  if (Array.isArray(patron?.vassals)) {
+    assert.ok(patron.vassals.some(v => (typeof v === "string" ? v : v?.key) === rep.successor), "successor added to patron vassals");
+  }
 
   // Throne usurpation check: live sitting sovereign must match new dynasty reign
   c.world.empire.stability = 15;

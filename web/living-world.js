@@ -121,7 +121,7 @@ function computeTileProduction(loc) {
   const riverBoost = loc.river ? 1.25 : 1.0;
   const rainBoost = loc.rainfall != null ? 0.75 + clamp(loc.rainfall, 0, 100) / 180 : 1.0;
   const grain = round2(((loc.terrain === "plains" ? 18 : loc.terrain === "forest" ? 10 : 6) * riverBoost * rainBoost * labor) * warMult);
-  const mineOut = loc.mine && loc.mine.reserves > 0 ? loc.mine.output : 0;
+  const mineOut = loc.mine && loc.mine.reserves > 0 ? Math.min(loc.mine.reserves, loc.mine.output) : 0;
   const herbs = round2((((loc.terrain === "forest" || loc.terrain === "wetlands" ? 12 : 6) * (0.7 + vein * 0.22) * (loc.blessedLand ? 1.5 : 1) * cultLabor) + (loc.mine?.good === "herbs" ? mineOut : 0)) * warMult);
   const ore = round2(((loc.terrain === "peaks" || loc.terrain === "badlands" ? 8 : 2) + (loc.mine?.good === "ore" ? mineOut : 0)) * warMult);
   const spiritStones = round2((vein * 2.5 * (1 - (loc.veinDepletion || 0) / 140) + (loc.mine?.good === "spiritStones" ? mineOut : 0)) * warMult);
@@ -888,9 +888,12 @@ export function tickPolitics(c, rng, opts = {}) {
       // Reconcile live patron/vassal/marriage references to the fallen faction
       for (const other of Object.values(factions)) {
         if (other.patron === collapsing.key) other.patron = newKey;
-        if (Array.isArray(other.vassals)) other.vassals = other.vassals.filter(k => k !== collapsing.key);
+        if (Array.isArray(other.vassals)) other.vassals = other.vassals.filter(v => (typeof v === "string" ? v : v?.key) !== collapsing.key);
         if (Array.isArray(other.marriageTies)) other.marriageTies = other.marriageTies.filter(t => (t.house || t) !== collapsing.key);
         if (Array.isArray(other.feuds)) other.feuds = other.feuds.filter(t => (t.house || t) !== collapsing.key);
+      }
+      if (Array.isArray(replacement.vassals) && !replacement.vassals.some(v => (typeof v === "string" ? v : v?.key) === newKey)) {
+        replacement.vassals.push({ key: successor.key, name: successor.name, kind: successor.kind });
       }
       lw.economy.factions[newKey] = { treasury: 120, taxIncome: 0, estateIncome: 0, sectConsumption: 0, netBalance: 0, warDamage: 0 };
       pol.replacedFactions.push({ year, fallen: collapsing.key, successor: newKey, patron: replacement.key, site: seat.id });
