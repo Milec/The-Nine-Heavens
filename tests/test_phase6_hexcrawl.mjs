@@ -186,7 +186,7 @@ test("route encounters draw from the matching prose and are deterministic", () =
   assert.equal(tp.hostile, false);
   const sky = Hx.rollRouteEncounter(c, { ...leg, migration: null }, new E.RNG(1), { force: true, mode: "flight" });
   assert.equal(sky.kind, "flight");
-  const escort = Hx.rollRouteEncounter(c, leg, new E.RNG(1), { force: true, escort: { name: "Jade Caravan Road" } });
+  const escort = Hx.rollRouteEncounter(c, { ...leg, escorted: true }, new E.RNG(1), { force: true, escort: { name: "Jade Caravan Road" } });
   assert.equal(escort.kind, "caravan");
   assert.ok(escort.text.includes("Jade Caravan Road"));
   const herd = Hx.rollRouteEncounter(c, { ...leg, kind: "terrain", migration: "Stone-Back Earth Wyrms" }, new E.RNG(1), { force: true });
@@ -417,4 +417,168 @@ test("exploration and discoveries survive save/load and migrate legacy saves ide
   assert.ok(Array.isArray(migrated.exploredHexes) && migrated.exploredHexes.includes(migrated.location));
   assert.ok(Array.isArray(migrated.worldDiscoveries));
   assert.ok(Hx.planRoute(migrated, migrated.location, migrated.world.locations.at(-1).id, { mode: "auto" }).deeds >= 1);
+});
+
+/* ---------------- Codex Phase 6 review: regression tests ---------------- */
+import { readFileSync } from "node:fs";
+const uiSource = readFileSync(new URL("../web/ui.js", import.meta.url), "utf8");
+const fnBody = (src, name) => {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, name);
+  const next = src.indexOf("\nfunction ", start + 10);
+  return src.slice(start, next < 0 ? undefined : next);
+};
+// Flatten the realm into roadless peaks so one neighbouring hop costs exactly 2.5.
+function peaksWorld(c) {
+  for (const l of locsOf(c)) { l.terrain = "peaks"; l.roadLinks = []; l.waterwayLinks = []; l.forbiddenZone = null; l.landmark = null; }
+  c.movementArts = []; c.bodyRealm = 0; c.realm = 0;
+  const start = W.locById(c, c.location);
+  const next = locsOf(c).find(l => start.links.includes(l.id) && !!l.isIsland === !!start.isIsland && l.island === start.island);
+  assert.ok(next, "a same-shore neighbour");
+  return { start, next };
+}
+
+test("review #1: a 2.5-cost peak at pace 1 takes 3 deeds, carrying progress across deeds, years and saves", () => {
+  let c = fresh();
+  const { start, next } = peaksWorld(c);
+  const opts = { mode: "walk", pace: 1 };
+  const plan = Hx.planRoute(c, start.id, next.id, opts);
+  assert.equal(plan.hops, 1);
+  assert.equal(plan.cost, 2.5);
+  assert.equal(plan.deeds, 3);
+  assert.deepEqual(plan.stops, [start.id, start.id, next.id]);
+  assert.equal(E.plannedTravelDeeds(c, next.id, opts), 3);
+  // One deed per "year", saving and reloading between them, exactly as travelTo commits it.
+  const seen = [], quotes = [];
+  let spent = 0;
+  for (let k = 1; k <= 3; k++) {
+    quotes.push(E.plannedTravelDeeds(c, next.id, opts));
+    const leg = E.plannedJourneyLeg(c, next.id, 1, opts);
+    assert.equal(leg.deeds, 1);
+    spent += leg.deeds;
+    c.location = leg.arriveId;
+    c.journeyTo = leg.arriveId === next.id ? null : next.id;
+    Hx.recordJourneyProgress(c, leg.plan, leg);
+    seen.push(leg.arriveId);
+    if (k < 3) {
+      assert.equal(leg.hops, 0, `deed ${k} does not yet cross the peak`);
+      assert.equal(c.journeyProgress.paid, k);
+      assert.equal(c.journeyProgress.next, next.id);
+    } else assert.equal(c.journeyProgress, null, "arrival clears the carried progress");
+    c = E.migrateSave(JSON.parse(JSON.stringify(c)), new E.RNG(10 + k));   // a save between years
+  }
+  assert.deepEqual(seen, plan.stops, "executed stops match the preview");
+  assert.equal(spent, plan.deeds);
+  assert.deepEqual(quotes, [3, 2, 1]);
+  assert.equal(c.location, next.id);
+  // Multi-deed parity on a long route: one year of 3 deeds or three of 1 land on the same stops.
+  const d = fresh(); peaksWorld(d);
+  const far = farthest(d);
+  const long = Hx.planRoute(d, d.location, far.id, opts);
+  const year = E.plannedJourneyLeg(d, far.id, 3, opts);
+  assert.equal(year.arriveId, long.stops[Math.min(3, long.deeds) - 1]);
+  let total = 0;
+  for (let k = 0; k < long.deeds; k++) {
+    const leg = E.plannedJourneyLeg(d, far.id, 1, opts);
+    assert.equal(leg.arriveId, long.stops[k], `stop ${k + 1}`);
+    total += leg.deeds;
+    d.location = leg.arriveId; d.journeyTo = leg.left ? far.id : null;
+    Hx.recordJourneyProgress(d, leg.plan, leg);
+  }
+  assert.equal(total, long.deeds);
+  assert.equal(d.location, far.id);
+  // Changing the target (or the mode) drops the carried progress.
+  const e = fresh(); const pe = peaksWorld(e);
+  const first = E.plannedJourneyLeg(e, pe.next.id, 1, opts);
+  e.journeyTo = pe.next.id; Hx.recordJourneyProgress(e, first.plan, first);
+  assert.equal(Hx.planRoute(e, e.location, pe.next.id, opts).deeds, 2);
+  assert.equal(Hx.planRoute(e, e.location, pe.next.id, { ...opts, mode: "sea" }).paid, 0);
+  e.journeyTo = farthest(e).id;
+  assert.equal(Hx.planRoute(e, e.location, pe.next.id, opts).deeds, 3);
+  assert.equal(E.migrateSave(JSON.parse(JSON.stringify(e)), new E.RNG(4)).journeyProgress, null);
+});
+
+test("review #3: adjacent teleport arrays jump instead of walking", () => {
+  const c = fresh();
+  const { start, next } = peaksWorld(c);
+  start.landmark = { key: "teleport_array" };
+  next.landmark = { key: "teleport_array" };
+  const tp = Hx.planRoute(c, start.id, next.id, { mode: "teleport", pace: 1 });
+  assert.equal(tp.hops, 1);
+  assert.equal(tp.legs[0].kind, "teleport");
+  assert.equal(tp.cost, Hx.TELEPORT_COST);
+  assert.equal(tp.deeds, 1);
+  // Walking the same adjacent pair still pays the peak.
+  assert.equal(Hx.planRoute(c, start.id, next.id, { mode: "walk", pace: 1 }).cost, 2.5);
+});
+
+test("review #4: mode 'caravan' with no escorting caravan prices and encounters as a walk", () => {
+  const c = fresh(), dest = farthest(c);
+  for (const cv of c.world.livingWorld.economy.caravans) cv.disrupted = true;
+  const walk = Hx.planRoute(c, c.location, dest.id, { mode: "walk", companions: 0 });
+  const ride = Hx.planRoute(c, c.location, dest.id, { mode: "caravan", companions: 0 });
+  assert.equal(ride.escort, null);
+  assert.equal(ride.mode, "walk");
+  assert.equal(ride.requested, "caravan");
+  assert.ok(ride.fallback);
+  assert.equal(ride.cost, walk.cost);
+  assert.deepEqual(ride.legs.map(l => l.cost), walk.legs.map(l => l.cost));
+  assert.deepEqual(ride.legs.map(l => l.danger), walk.legs.map(l => l.danger));
+  assert.ok(ride.legs.every(l => !l.escorted));
+  for (const leg of ride.legs) {
+    const enc = Hx.rollRouteEncounter(c, leg, new E.RNG(1), { force: true, mode: "caravan", escort: ride.escort });
+    assert.notEqual(enc.kind, "caravan");
+  }
+  // A real escort: caravan pricing and caravan tales only on the legs it rides.
+  const d = fresh();
+  const routes = d.world.atlas.routes.tradeRoutes.filter(r => r.kind === "caravan" && r.path.length >= 3);
+  const cv = d.world.livingWorld.economy.caravans.find(x => routes.some(r => r.id === x.routeId));
+  cv.disrupted = false;
+  const with_ = Hx.planRoute(d, cv.path[0], cv.path.at(-1), { mode: "caravan", companions: 0 });
+  assert.ok(with_.escort && with_.legs.some(l => l.escorted));
+  for (const leg of with_.legs) {
+    const enc = Hx.rollRouteEncounter(d, leg, new E.RNG(1), { force: true, mode: with_.mode, escort: with_.escort });
+    if (leg.escorted) assert.equal(enc.kind, "caravan");
+    else assert.notEqual(enc.kind, "caravan");
+  }
+});
+
+test("review #2: the location card hides uncharted geography, lore and local life", () => {
+  const c = fresh();
+  const hidden = locsOf(c).find(l => !Hx.isRevealed(c, l.id));
+  assert.ok(hidden, "some hex is uncharted");
+  assert.equal(Hx.isRevealed(c, c.location), true);
+  const card = fnBody(uiSource, "openLocationCard");
+  assert.match(card, /const charted = !c\.world\.atlas \|\| Hx\.isRevealed\(c, id\)/);
+  assert.match(card, /if \(c\.world\.atlas && charted\)/, "origin, history, relic and lore are gated");
+  assert.match(card, /charted \? geographyLines\(c, loc\) : \[\]/, "geography is gated");
+  assert.match(card, /charted \? LW\.locationLivingRows\(loc\) : \[\]/, "living-world rows are gated");
+  assert.match(card, /infoRows\(charted \? rows :/, "local detail rows are gated");
+  assert.equal((card.match(/geographyLines\(/g) || []).length, 1, "no ungated geography call");
+  // Planning to an uncharted hex still works.
+  assert.ok(Hx.planRoute(c, c.location, hidden.id, { mode: "walk" }).deeds >= 1);
+});
+
+test("review #5: the capital shortcut quotes the same planned deeds travelTo spends", () => {
+  const c = fresh();
+  const capital = E.getImperialCapital(c);
+  assert.ok(capital);
+  const src = uiSource.slice(uiSource.indexOf("Journey to Imperial Capital"), uiSource.indexOf("Journey to Imperial Capital") + 300);
+  assert.match(src, /E\.plannedTravelDeeds\(c, capital\.id, \{ mode: Hx\.travelMode\(c\) \}\)/);
+  assert.match(fnBody(uiSource, "travelTo"), /E\.plannedJourneyLeg\(c, id, .*\{ mode: Hx\.travelMode\(c\) \}\)/);
+  // Executing the quote deed by deed spends exactly the quoted deeds, in every mode.
+  for (const mode of ["walk", "sea", "auto", "caravan"]) {
+    const d = fresh();
+    const far = d.location === capital.id ? farthest(d) : capital;
+    Hx.setTravelMode(d, mode);
+    const quote = E.plannedTravelDeeds(d, far.id, { mode: Hx.travelMode(d) });
+    let spent = 0;
+    for (let guard = 0; d.location !== far.id && guard < 99; guard++) {
+      const leg = E.plannedJourneyLeg(d, far.id, 1, { mode: Hx.travelMode(d) });
+      spent += leg.deeds;
+      d.location = leg.arriveId; d.journeyTo = leg.left ? far.id : null;
+      Hx.recordJourneyProgress(d, leg.plan, leg);
+    }
+    assert.equal(spent, quote, mode);
+  }
 });

@@ -4103,7 +4103,12 @@ function openLocationCard(id, back = openWorldMap) {
   openOverlay(loc.name, body => {
     body.appendChild(el("p", "note", `<b>${escapeHtml(loc.name)}</b>${loc.cn ? ` (${escapeHtml(loc.cn)})` : ""} — ${escapeHtml(t.label)} of the ${escapeHtml(reg ? reg[1] : "")}${reg ? ` (${escapeHtml(reg[2])})` : ""}.`));
     body.appendChild(el("p", "note", escapeHtml(t.blurb)));
-    if (c.world.atlas) {
+    // Phase 6 fog of war: an uncharted hex keeps its geography, lore and local
+    // life to itself (as on the atlas); you may still plan and travel there.
+    Hx.ensureExploration(c);
+    const charted = !c.world.atlas || Hx.isRevealed(c, id);
+    if (!charted) body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
+    if (c.world.atlas && charted) {
       const f = c.world.atlas.factions[loc.seatOf || loc.domain];
       body.appendChild(el("p","note", escapeHtml(locationOrigin(c,loc))));
       const past = el("button","atlas-btn");
@@ -4125,11 +4130,9 @@ function openLocationCard(id, back = openWorldMap) {
       const lore = H.locationHistoryRows(c.world.atlas, loc, c.world.imperialSurname || c.world.atlas.foundingSurname);
       if (lore.length) body.appendChild(infoRows(lore));
     }
-    const livingRows = LW.locationLivingRows(loc);
+    const livingRows = charted ? LW.locationLivingRows(loc) : [];
     if (livingRows.length) body.appendChild(infoRows(livingRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
-    Hx.ensureExploration(c);
-    if (c.world.atlas && !Hx.isExplored(c, id)) body.appendChild(el("p", "note", "🌫 Uncharted — your map shows only rumor of this hex. Buy a provincial chart, follow a rumor or travel nearby to chart it."));
-    const geo = geographyLines(c, loc);   // Phase 2: region, climate, vein line, routes, population
+    const geo = charted ? geographyLines(c, loc) : [];   // Phase 2: region, climate, vein line, routes, population
     if (geo.length) {
       const card = el("div", "note loc-geography");
       card.innerHTML = geo.map(line => escapeHtml(line)).join("<br>");
@@ -4150,7 +4153,7 @@ function openLocationCard(id, back = openWorldMap) {
       if (isCapital) court.mk("Enter Imperial Court 朝堂", "Dynasty, Sovereign & peers", () => openNobilityCourt());
       if (isFief) court.mk("Manage Fief 封地", "Levies & local affairs", () => openNobilityCourt("Fief"));
     }
-    const trait = loc.trait ? locTraitMeta(loc.trait) : null;
+    const trait = charted && loc.trait ? locTraitMeta(loc.trait) : null;
     if (trait) {
       const card = el("div", "loc-trait-card");
       card.innerHTML = `<div class="lt-badge">${icon(trait.icon, { size: 14 })}<span>${escapeHtml(trait.label)}</span></div>`
@@ -4183,7 +4186,7 @@ function openLocationCard(id, back = openWorldMap) {
     }
     if (t.delve > 0) rows.push(["Secret realms", "sealed ruins to delve"]);
     if (c.abodeLocation === id) rows.push(["Your abode", c.ownSect ? `mountain seat of the ${c.ownSect.name}` : "rooted here"]);
-    body.appendChild(infoRows(rows));
+    body.appendChild(infoRows(charted ? rows : [["Charted", "No — only rumor reaches you of this hex"]]));
     // A great sect's seat can be assaulted from its gates or any place on its roads.
     const seatKey = loc.sectKey && !loc.ruinOf && E.sectActive(c, loc.sectKey) ? loc.sectKey : null;
     if (seatKey && c.awakened && seatKey !== c.sectKey) {
@@ -4539,12 +4542,21 @@ function travelTo(id) {
   const caravanMsgs = [...roadMsgs, ...E.tickCaravanTravel(c, state.rng)];
   const dest = W.locById(c, id), at = W.locById(c, arriveId), reg = D.REGION_BY_KEY[at.biome];
   closeOverlay();
+  // Phase 6: a hop dearer than this year's deeds keeps its paid toil for next time.
+  if (leg.plan) Hx.recordJourneyProgress(c, leg.plan, leg); else c.journeyProgress = null;
   if (arriveId === id) {
     c.journeyTo = null;
+    c.journeyProgress = null;
     const leap = perDeed >= 3 ? "You all but leap the mountains — " : "";
     logMessages([`${leap}You journey to ${dest.name}${dest.cn ? ` (${dest.cn})` : ""} — ${W.typeOf(dest).label} in the ${reg ? reg[1] : "wilds"}. ${reg && reg[3] > 1.1 ? `The dangers here run ×${reg[3]}.` : "A measure of safety, here."}`, ...caravanMsgs]);
   } else {
     c.journeyTo = id;
+    if (!leg.hops && leg.plan) {
+      const next = W.locById(c, leg.nextId);
+      logMessages([`The way to ${next ? next.name : "the next hex"} is hard going. You toil on from ${at.name} — ${left} step${left > 1 ? "s" : ""} still ahead toward ${dest.name}. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
+      endActivityYear();
+      return;
+    }
     logMessages([`The road to ${dest.name} is long. You break your journey at ${at.name} (${reg ? reg[1] : "the wilds"}) — ${left} step${left > 1 ? "s" : ""} still ahead. Age Up to refresh your deeds, then travel on.`, ...caravanMsgs]);
   }
   endActivityYear();
@@ -7657,7 +7669,7 @@ function openNobilityCourt(tab = "Court") {
       const callout = el("div", "imperial-journey");
       callout.appendChild(el("p", "note", `Palace audiences take place at <b>${escapeHtml(capital.name)}</b>${hops > 0 ? ` · ${hops} road hop${hops === 1 ? "" : "s"} away` : ""}.`));
       const travel = leafGrid(callout);
-      travel.mk("Journey to Imperial Capital 前往帝都", c.age < AGE_MIN.travel ? `from age ${AGE_MIN.travel}` : `${E.travelDeeds(c, capital.id)} action deeds`,
+      travel.mk("Journey to Imperial Capital 前往帝都", c.age < AGE_MIN.travel ? `from age ${AGE_MIN.travel}` : `${c.world.atlas ? E.plannedTravelDeeds(c, capital.id, { mode: Hx.travelMode(c) }) : E.travelDeeds(c, capital.id)} action deeds`,
         () => travelTo(capital.id), { full: true, disabled: c.age < AGE_MIN.travel || !(hops > 0) });
       body.appendChild(callout);
     }

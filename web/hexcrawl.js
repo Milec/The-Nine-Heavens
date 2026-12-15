@@ -142,8 +142,10 @@ export function caravanEscortFor(c, path) {
   }
   if (!best) return null;
   const route = (c.world.atlas?.routes?.tradeRoutes || []).find(r => r.id === best.caravan.routeId);
+  const cvEdges = new Set();
+  for (let i = 1; i < best.caravan.path.length; i++) cvEdges.add(Math.min(best.caravan.path[i - 1], best.caravan.path[i]) + "," + Math.max(best.caravan.path[i - 1], best.caravan.path[i]));
   return { id: best.caravan.id, routeId: best.caravan.routeId, name: route?.name || "merchant", good: best.caravan.good,
-    sharedSteps: best.shared, coverage: round2(best.shared / (path.length - 1)) };
+    sharedSteps: best.shared, coverage: round2(best.shared / (path.length - 1)), edges: [...edges].filter(e => cvEdges.has(e)) };
 }
 
 function legDanger(c, a, b, kind, mode) {
@@ -175,7 +177,8 @@ function shortest(c, fromId, toId, mode) {
       if (dist[u] + cost < dist[v] - 1e-9) { dist[v] = dist[u] + cost; prev[v] = u; viaTp[v] = tp; }
     };
     for (const v of a.links || []) step(v, false);
-    if (arrays.length && hasTeleportArray(a)) for (const v of arrays) if (v !== u && !(a.links || []).includes(v)) step(v, true);
+    // Any two arrays link — adjacent ones too, whenever the jump beats the surface road.
+    if (arrays.length && hasTeleportArray(a)) for (const v of arrays) if (v !== u) step(v, true);
   }
   if (!Number.isFinite(dist[toId])) return null;
   const path = [], tps = [];
@@ -189,34 +192,50 @@ function modeAvailable(c, mode) {
   return TRAVEL_MODES.includes(mode);
 }
 
+const edgeKey = (x, y) => Math.min(x, y) + "," + Math.max(x, y);
+
+/* Progress already paid toward the next hop of an unfinished journey
+ * (`c.journeyProgress`). It counts only while the journey keeps its target,
+ * its resting place, its travel mode and its next hop. */
+export function journeyPaid(c, fromId, toId, mode, nextId) {
+  const p = c?.journeyProgress;
+  if (!p || typeof p !== "object" || c.journeyTo !== toId || p.to !== toId || p.at !== fromId || p.mode !== mode || p.next !== nextId) return 0;
+  return Number.isFinite(p.paid) && p.paid > 0 ? p.paid : 0;
+}
+
 function planOne(c, fromId, toId, mode, opts) {
   const L = locs(c);
   const found = shortest(c, fromId, toId, mode);
   if (!found) return null;
   const { path, teleports } = found;
-  const movingMode = mode === "teleport" ? (canFly(c) ? "flight" : "walk") : mode;
+  // A caravan prices (and guards) only the steps it actually rides with you.
+  const escort = mode === "caravan" || mode === "walk" || mode === "auto" ? caravanEscortFor(c, path) : null;
+  const ridden = mode === "caravan" && escort ? new Set(escort.edges) : null;
+  const baseMode = mode === "teleport" ? (canFly(c) ? "flight" : "walk") : mode === "caravan" ? "walk" : mode;
   const legs = [];
   for (let i = 1; i < path.length; i++) {
     const a = L[path[i - 1]], b = L[path[i]];
+    const escorted = !!ridden && !teleports[i] && ridden.has(edgeKey(a.id, b.id));
+    const movingMode = escorted ? "caravan" : baseMode;
     const kind = edgeKind(a, b, teleports[i]);
     const cost = edgeCost(c, a, b, movingMode, { teleport: teleports[i] });
     legs.push({ from: a.id, to: b.id, toName: b.name, kind, terrain: terrainOf(b), forbidden: b.forbiddenZone || null,
-      cost, danger: legDanger(c, a, b, kind, movingMode), migration: migrationsAt(c, b.id)[0]?.name || null });
+      cost, danger: legDanger(c, a, b, kind, movingMode), migration: migrationsAt(c, b.id)[0]?.name || null, escorted });
   }
-  const escort = mode === "caravan" || mode === "walk" || mode === "auto" ? caravanEscortFor(c, path) : null;
   const companions = travellingCompanions(c, opts.companions);
   const companionMult = companionDangerMult(companions.length);
-  const escortMult = escort && (mode === "caravan") ? 1 - 0.5 * escort.coverage : 1;
-  for (const leg of legs) leg.danger = clamp(Math.round(leg.danger * companionMult * escortMult), 0, 100);
+  for (const leg of legs) leg.danger = clamp(Math.round(leg.danger * companionMult * (leg.escorted ? 0.5 : 1)), 0, 100);
   const cost = round2(legs.reduce((s, l) => s + l.cost, 0));
   const pace = Math.max(1, opts.pace ?? E.hopsPerDeed(c));
-  const deeds = path.length < 2 ? 0 : Math.max(1, Math.ceil(cost / pace - 1e-9));
+  // Progress carried from earlier deeds toward the first hop (never a whole hop).
+  const paid = legs.length ? round2(Math.min(journeyPaid(c, fromId, toId, mode, legs[0].to), Math.max(0, legs[0].cost - 0.01))) : 0;
+  const deeds = path.length < 2 ? 0 : Math.max(1, Math.ceil((cost - paid) / pace - 1e-9));
   // Where you stand at the end of each deed: spend `pace` cost per deed.
   const stops = [];
   let spent = 0;
   for (const leg of legs) {
     spent += leg.cost;
-    leg.deed = Math.max(1, Math.ceil(spent / pace - 1e-9));
+    leg.deed = Math.max(1, Math.ceil((spent - paid) / pace - 1e-9));
   }
   for (let k = 1; k <= deeds; k++) {
     const last = legs.filter(l => l.deed <= k).at(-1);
@@ -225,7 +244,7 @@ function planOne(c, fromId, toId, mode, opts) {
   const maxD = legs.reduce((m, l) => Math.max(m, l.danger), 0);
   const avgD = legs.length ? legs.reduce((s, l) => s + l.danger, 0) / legs.length : 0;
   return {
-    mode, fromId, toId, path, legs, cost, deeds, pace, stops,
+    mode, fromId, toId, path, legs, cost, deeds, pace, stops, paid,
     hops: path.length - 1,
     danger: clamp(Math.round(maxD * 0.6 + avgD * 0.4), 0, 100),
     companions: companions.map(n => n.name || "Companion"),
@@ -261,26 +280,47 @@ export function planRoute(c, fromId, toId, opts = {}) {
     return p;
   }
   const p = planOne(c, fromId, toId, want, opts);
-  if (p && want === "caravan" && !p.escort) p.fallback = "No caravan rides this road; you walk beside the ruts alone.";
+  if (p && want === "caravan" && !p.escort) {
+    // No caravan rides this road: walk it, at walking prices and walking perils.
+    const w = planOne(c, fromId, toId, "walk", opts);
+    if (w) { w.requested = "caravan"; w.fallback = "No caravan rides this road; you walk beside the ruts alone."; }
+    return w;
+  }
   return p;
 }
 
 /* How far one year's `available` deeds carry you along a plan. Same shape as
- * E.journeyLeg ({ deeds, hops, arriveId, left }) plus the legs walked. */
+ * E.journeyLeg ({ deeds, hops, arriveId, left }) plus the legs walked, the
+ * cost paid toward the next unfinished hop (`progress`) and that hop's id.
+ * Deed k ends exactly at plan.stops[k-1]: a hop dearer than a deed's pace
+ * takes several deeds (`hops` may be 0), its partial cost carried forward. */
 export function advanceAlongPlan(plan, available) {
-  if (!plan || plan.path.length < 2 || available < 1) return null;
-  const budget = Math.floor(available) * plan.pace;
+  const n = Math.floor(available);
+  if (!plan || plan.path.length < 2 || !(n >= 1)) return null;
+  const deeds = Math.min(n, Math.max(1, plan.deeds));
+  const budget = (plan.paid || 0) + deeds * plan.pace;
   let spent = 0, i = 0;
   while (i < plan.legs.length && spent + plan.legs[i].cost <= budget + 1e-9) { spent += plan.legs[i].cost; i++; }
-  if (i === 0) i = 1, spent = plan.legs[0].cost;    // always make one hop of progress
-  const deeds = Math.min(Math.floor(available), Math.max(1, Math.ceil(spent / plan.pace - 1e-9)));
-  return { deeds, hops: i, arriveId: plan.path[i], left: plan.path.length - 1 - i, legs: plan.legs.slice(0, i) };
+  const arrived = i >= plan.legs.length;
+  return { deeds, hops: i, arriveId: plan.path[i], left: plan.path.length - 1 - i, legs: plan.legs.slice(0, i),
+    progress: arrived ? 0 : round2(budget - spent), nextId: arrived ? null : plan.path[i + 1] };
+}
+
+/* Remember (or clear) the partial hop after a leg is walked, so the next deed,
+ * year or saved session resumes it. Call after moving to `leg.arriveId`. */
+export function recordJourneyProgress(c, plan, leg) {
+  if (!c) return null;
+  c.journeyProgress = plan && leg && leg.left > 0 && leg.progress > 1e-9
+    ? { to: plan.toId, at: leg.arriveId, next: leg.nextId, mode: plan.mode, paid: leg.progress }
+    : null;
+  return c.journeyProgress;
 }
 
 /* ---------------------------- route encounters --------------------------- */
 function encounterKind(c, leg, opts) {
   if (leg.kind === "teleport") return "teleport";
-  if (opts.escort || opts.mode === "caravan") return "caravan";
+  // Only a caravan that really rides this leg makes it a caravan tale.
+  if (opts.escort && (leg.escorted ?? true)) return "caravan";
   if (opts.mode === "flight") return "flight";
   if (leg.migration) return "beast_migration";
   if (leg.forbidden) return "forbidden";
@@ -330,6 +370,7 @@ function knownSet(c) {
   return set;
 }
 export const isExplored = (c, locId) => !!c && Array.isArray(c.exploredHexes) && knownSet(c).has(locId);
+export const isRevealed = isExplored;
 
 // Reveal ids; returns the number newly revealed. Keeps the list sorted and unique.
 export function revealHexes(c, ids) {
@@ -429,6 +470,10 @@ export function ensureExploration(c) {
     rumors: Array.isArray(hx.rumors) ? [...new Set(hx.rumors)] : [],
     mode: [...TRAVEL_MODES, "auto"].includes(hx.mode) ? hx.mode : "auto",   // preferred travel mode
   };
+  // A partial hop survives saves; a malformed or orphaned one is dropped.
+  const jp = c.journeyProgress;
+  if (jp != null && !(jp && typeof jp === "object" && c.journeyTo != null && jp.to === c.journeyTo && jp.at === c.location &&
+      Number.isInteger(jp.next) && Number.isFinite(jp.paid) && jp.paid > 0 && TRAVEL_MODES.includes(jp.mode))) c.journeyProgress = null;
   return c;
 }
 export const travelMode = c => (c?.hexcrawl?.mode && [...TRAVEL_MODES, "auto"].includes(c.hexcrawl.mode) ? c.hexcrawl.mode : "auto");
