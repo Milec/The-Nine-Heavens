@@ -197,3 +197,107 @@ test("legacy saves backfill living world deterministically and sw.js precaches a
     assert.ok(sw.includes(mod), `web/sw.js missing ${mod}`);
   }
 });
+
+test("pre-geography legacy save backfills all appended islands and partial population without NaN", () => {
+  const c = makeChar("noble", 2024, "small", 1000);
+  const raw = JSON.parse(JSON.stringify(c));
+  // Simulate a Phase 1 save before Phase 2 geography / islands / Phase 5 state existed
+  raw.world.locations = raw.world.locations.filter(l => !l.isIsland);
+  const keepCount = raw.world.locations.length;
+  for (const l of raw.world.locations) {
+    l.links = (l.links || []).filter(id => id < keepCount);
+    delete l.roadLinks; delete l.waterwayLinks;
+    delete l.demographics; delete l.economy; delete l.mine;
+  }
+  for (const [k, f] of Object.entries(raw.world.atlas.factions)) {
+    if (f.seat >= keepCount) delete raw.world.atlas.factions[k];
+  }
+  delete raw.world.atlas.geography;
+  delete raw.world.atlas.islands;
+  delete raw.world.atlas.overseas;
+  delete raw.world.atlas.factionsVersion;
+  delete raw.world.atlas.historyVersion;
+  delete raw.world.livingWorld;
+  raw.world.locations[0].population = { mortal: 50 }; // partial population without cultivator
+
+  const migrated = E.migrateSave(raw, new E.RNG(11));
+  assert.ok(migrated.world.locations.some(l => l.isIsland), "islands appended during migration");
+  for (const l of migrated.world.locations) {
+    assert.ok(l.demographics && l.economy, `tile ${l.id} missing living-world fields`);
+    assert.ok(Number.isFinite(l.population.mortal) && Number.isFinite(l.population.cultivator));
+    assert.ok(Number.isFinite(l.economy.demand.grain) && Number.isFinite(l.economy.priceIndex));
+  }
+  LW.tickLivingWorld(migrated, new E.RNG(12));
+  assert.ok(Number.isFinite(migrated.world.livingWorld.demographics.totalMortal));
+});
+
+test("migration totals match exact tile sums regardless of tile order", () => {
+  for (const reverse of [false, true]) {
+    const world = {
+      locations: [
+        { id: 0, name: "Peace Haven", type: "town", terrain: "plains", biome: "azuredomain", provinceId: 0, vein: 3, prosperity: 80, unrest: 0, links: [1], roadLinks: [1], population: { mortal: 400, cultivator: 20 } },
+        { id: 1, name: "War Town", type: "town", terrain: "plains", biome: "azuredomain", provinceId: 0, vein: 3, prosperity: 25, unrest: 95, links: [0], roadLinks: [0], population: { mortal: 400, cultivator: 20 } },
+      ],
+    };
+    if (reverse) {
+      world.locations.reverse();
+      world.locations[0].id = 0; world.locations[0].links = [1]; world.locations[0].roadLinks = [1];
+      world.locations[1].id = 1; world.locations[1].links = [0]; world.locations[1].roadLinks = [0];
+    }
+    LW.ensureLivingWorldState(world);
+    LW.tickDemographics({ world }, new E.RNG(5));
+    const sumM = world.locations.reduce((s, l) => s + l.population.mortal, 0);
+    const sumC = world.locations.reduce((s, l) => s + l.population.cultivator, 0);
+    assert.equal(world.livingWorld.demographics.totalMortal, sumM);
+    assert.equal(world.livingWorld.demographics.totalCultivator, sumC);
+    const netSum = world.locations.reduce((s, l) => s + l.demographics.netMigration, 0);
+    assert.equal(netSum, 0, "net migration across closed system sums to zero");
+    assert.ok(world.locations.some(l => l.demographics.netMigration > 0), "destination records positive net migration");
+  }
+});
+
+test("herb mines add supply including final extraction, caravans feed regional markets, and rich treasuries are not capped down", () => {
+  const c = makeChar("noble", 101, "small", 1000);
+  const locs = c.world.locations;
+  const tile = locs[1];
+  tile.mine = { key: "cinnabar_pit", label: "Cinnabar & Herb Pit", good: "herbs", richness: 60, reserves: 5, output: 12 };
+  const withoutMine = tile.economy.supply.herbs;
+  const cloudmist = c.world.livingWorld.economy.factions.cloudmist;
+  cloudmist.treasury = 117840;
+
+  LW.tickEconomy(c, new E.RNG(7));
+  assert.ok(tile.economy.supply.herbs > withoutMine, "herb mine adds production on final extraction year");
+  assert.equal(tile.mine.reserves, 0);
+  assert.ok(cloudmist.treasury >= 117840 + cloudmist.netBalance, "rich sect treasury not truncated to 50000");
+
+  // Regional market supply equals exact sum of tile supplies (including caravan cargo)
+  for (const [pid, rm] of Object.entries(c.world.livingWorld.economy.regionalMarkets)) {
+    const memberTiles = locs.filter(l => (l.provinceId != null ? String(l.provinceId) : (l.biome || "realm")) === pid);
+    const tileGrain = Math.round(memberTiles.reduce((s, l) => s + l.economy.supply.grain, 0) * 100) / 100;
+    assert.ok(Math.abs(rm.supply.grain - tileGrain) < 0.05, `regional market ${pid} includes caravan deliveries`);
+  }
+});
+
+test("faction replacement reconciles replacedBy/lands and throne usurpation updates getSittingSovereign", () => {
+  const c = makeChar("noble", 789, "standard", 5000);
+  E.ensureEmpire(c);
+  E.ensurePopulation(c, new E.RNG(11));
+  const atlas = c.world.atlas;
+  const rng = new E.RNG(99);
+
+  // Replacement check
+  const doomed = Object.values(atlas.factions).find(f => f.kind === "Lesser house" && !f.fell);
+  doomed.strength = 10;
+  LW.tickPolitics(c, rng, { forceReplacement: true });
+  const rep = c.world.livingWorld.politics.replacedFactions.at(-1);
+  assert.equal(atlas.factions[rep.fallen].replacedBy, rep.successor);
+  assert.equal(atlas.factions[rep.fallen].lands.length, 0);
+
+  // Throne usurpation check: live sitting sovereign must match new dynasty reign
+  c.world.empire.stability = 15;
+  LW.tickPolitics(c, rng, { forceChallenge: true, forceUsurp: true });
+  const latestReign = atlas.dynasty.reigns.at(-1);
+  const sitting = E.getSittingSovereign(c);
+  assert.ok(sitting && !sitting.isPlayer);
+  assert.equal(sitting.person.name, latestReign.name, "getSittingSovereign agrees with usurping reign");
+});

@@ -511,7 +511,7 @@ export function ensureWorld(c, rng, fresh = false) {
     c.location = c.world.start;
     c.journeyTo = null;
   }
-  ensureLivingWorld(c.world);
+  ensureLivingWorld(c.world, false);
   ensureCelestialWorld(c.world, c.age);
   if (c.location == null || !locById(c, c.location)) c.location = c.world.start;
   if (!c.birthplace) {

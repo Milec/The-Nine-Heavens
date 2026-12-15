@@ -121,8 +121,8 @@ function computeTileProduction(loc) {
   const riverBoost = loc.river ? 1.25 : 1.0;
   const rainBoost = loc.rainfall != null ? 0.75 + clamp(loc.rainfall, 0, 100) / 180 : 1.0;
   const grain = round2(((loc.terrain === "plains" ? 18 : loc.terrain === "forest" ? 10 : 6) * riverBoost * rainBoost * labor) * warMult);
-  const herbs = round2(((loc.terrain === "forest" || loc.terrain === "wetlands" ? 12 : 6) * (0.7 + vein * 0.22) * (loc.blessedLand ? 1.5 : 1) * cultLabor) * warMult);
   const mineOut = loc.mine && loc.mine.reserves > 0 ? loc.mine.output : 0;
+  const herbs = round2((((loc.terrain === "forest" || loc.terrain === "wetlands" ? 12 : 6) * (0.7 + vein * 0.22) * (loc.blessedLand ? 1.5 : 1) * cultLabor) + (loc.mine?.good === "herbs" ? mineOut : 0)) * warMult);
   const ore = round2(((loc.terrain === "peaks" || loc.terrain === "badlands" ? 8 : 2) + (loc.mine?.good === "ore" ? mineOut : 0)) * warMult);
   const spiritStones = round2((vein * 2.5 * (1 - (loc.veinDepletion || 0) / 140) + (loc.mine?.good === "spiritStones" ? mineOut : 0)) * warMult);
   const pills = round2(((loc.trait === "pill_hub" ? 10 : loc.type === "sect" || loc.type === "city" ? 5 : 1.5) * (0.6 + dev / 100) * cultLabor) * warMult);
@@ -219,24 +219,24 @@ function initialDiplomacy(world) {
  */
 export function ensureLivingWorldState(world, rng = null) {
   if (!world || !Array.isArray(world.locations)) return null;
-  if (world.livingWorld?.version === LIVING_WORLD_VERSION) return world.livingWorld;
+  const alreadyInit = world.livingWorld?.version === LIVING_WORLD_VERSION;
+  const locs = world.locations;
+  const needsTileRepair = locs.some(l => !l.demographics || !l.economy || !Number.isFinite(l.population?.mortal) || !Number.isFinite(l.population?.cultivator));
+  if (alreadyInit && !needsTileRepair) return world.livingWorld;
 
   const seed = hashStr("living|" + (world.atlas?.seed ?? 1) + "|" + (world.atlas?.size ?? "legacy") + "|" + (world.atlas?.years ?? 0));
   const stream = makeRng(seed);
-  const locs = world.locations;
   const factions = world.atlas?.factions || {};
 
   let totalMortal = 0;
   let totalCultivator = 0;
 
   for (const loc of locs) {
-    if (!loc.population || typeof loc.population.mortal !== "number") {
-      const baseM = loc.type === "city" ? 950 : loc.type === "town" ? 420 : loc.type === "village" ? 180 : loc.type === "hamlet" ? 75 : loc.type === "sect" ? 160 : loc.type === "garrison" || loc.type === "stronghold" ? 210 : 30;
-      const baseC = loc.type === "sect" ? 95 : loc.type === "city" ? 85 : loc.type === "academy" || loc.type === "sanctum" ? 45 : loc.type === "town" ? 36 : loc.type === "stronghold" ? 32 : 8;
-      loc.population = { mortal: baseM, cultivator: baseC };
-    }
-    const mortal = Math.max(0, Math.round(loc.population.mortal));
-    const cultivator = Math.max(0, Math.round(loc.population.cultivator));
+    const baseM = loc.type === "city" ? 950 : loc.type === "town" ? 420 : loc.type === "village" ? 180 : loc.type === "hamlet" ? 75 : loc.type === "sect" ? 160 : loc.type === "garrison" || loc.type === "stronghold" ? 210 : 30;
+    const baseC = loc.type === "sect" ? 95 : loc.type === "city" ? 85 : loc.type === "academy" || loc.type === "sanctum" ? 45 : loc.type === "town" ? 36 : loc.type === "stronghold" ? 32 : 8;
+    if (!loc.population || typeof loc.population !== "object") loc.population = { mortal: baseM, cultivator: baseC };
+    const mortal = Math.max(0, Math.round(Number.isFinite(loc.population.mortal) ? loc.population.mortal : baseM));
+    const cultivator = Math.max(0, Math.round(Number.isFinite(loc.population.cultivator) ? loc.population.cultivator : baseC));
     loc.population.mortal = mortal;
     loc.population.cultivator = cultivator;
     totalMortal += mortal;
@@ -277,6 +277,27 @@ export function ensureLivingWorldState(world, rng = null) {
         caravanVisits: 0,
       };
     }
+  }
+
+  if (alreadyInit) {
+    world.livingWorld.demographics.totalMortal = totalMortal;
+    world.livingWorld.demographics.totalCultivator = totalCultivator;
+    for (const loc of locs) {
+      const pid = loc.provinceId != null ? String(loc.provinceId) : (loc.biome || "realm");
+      if (!world.livingWorld.economy.regionalMarkets[pid]) {
+        const prov = (world.atlas?.provinces || []).find(p => p.id === loc.provinceId);
+        world.livingWorld.economy.regionalMarkets[pid] = {
+          id: pid,
+          name: prov?.name || loc.regionName || pid,
+          supply: Object.fromEntries(GOODS.map(g => [g, 0])),
+          demand: Object.fromEntries(GOODS.map(g => [g, 0])),
+          priceIndex: 1.0,
+          surplus: [],
+          shortage: [],
+        };
+      }
+    }
+    return world.livingWorld;
   }
 
   const regionalMarkets = {};
@@ -375,7 +396,11 @@ export function tickDemographics(c, rng, opts = {}) {
   let yearlyBirths = 0, yearlyDeaths = 0, yearlyMarriages = 0, yearlyMigrations = 0;
   let extinctSettlements = 0, recoveringSettlements = 0;
   const migratingBands = [];
+  const transfers = [];
+  const prevTotals = new Map();
+  const recoveredSet = new Set();
 
+  // Pass 1: births, deaths, marriages, recovery, and compute migration transfers without in-place mutation of destinations.
   for (const loc of locs) {
     const demo = loc.demographics;
     const econ = loc.economy;
@@ -388,7 +413,7 @@ export function tickDemographics(c, rng, opts = {}) {
 
     const prevM = pop.mortal;
     const prevC = pop.cultivator;
-    const prevTotal = prevM + prevC;
+    prevTotals.set(loc.id, prevM + prevC);
 
     // Cheap aggregate cohort rates (births, marriages, mortality)
     const growthMod = (prosp - 45) / 2400 - (unrest / 2600) - (warDmg / 1800);
@@ -406,12 +431,11 @@ export function tickDemographics(c, rng, opts = {}) {
     pop.cultivator = Math.max(0, prevC + cBirths - cDeaths);
 
     // Recovery of depopulated or war-scarred settlements in peacetime
-    let recovered = false;
     if (settled && pop.mortal < 25 && unrest < 35 && warDmg < 25) {
       const settlers = Math.max(4, Math.round(6 + prosp * 0.12));
       pop.mortal += settlers;
       if (pop.cultivator < 2) pop.cultivator += 1;
-      recovered = true;
+      recoveredSet.add(loc.id);
     }
 
     demo.births = mBirths + cBirths;
@@ -420,7 +444,11 @@ export function tickDemographics(c, rng, opts = {}) {
     demo.netMigration = 0;
     demo.travelers = Math.round((loc.roadLinks?.length || 0) * 3 + (loc.waterwayLinks?.length || 0) * 4 + (econ?.caravanVisits || 0) * 5);
 
-    // Migration & travel pressure along connected roads/waterways
+    yearlyBirths += demo.births;
+    yearlyDeaths += demo.deaths;
+    yearlyMarriages += demo.marriages;
+
+    // Queue migration transfers along connected roads/waterways
     const stress = unrest * 0.6 + warDmg * 0.8 + (econ?.priceIndex > 1.25 ? 18 : 0) - prosp * 0.45;
     if (stress > 22 && pop.mortal > 25 && loc.links?.length) {
       const neighbors = (loc.roadLinks?.length ? loc.roadLinks : loc.links)
@@ -430,26 +458,45 @@ export function tickDemographics(c, rng, opts = {}) {
       if (dest) {
         const movers = Math.max(2, Math.min(Math.floor(pop.mortal * 0.12), Math.round(stress * 0.6)));
         const cultMovers = Math.min(Math.floor(pop.cultivator * 0.1), Math.max(0, Math.floor(movers / 12)));
-        pop.mortal -= movers;
-        pop.cultivator -= cultMovers;
-        dest.population.mortal += movers;
-        dest.population.cultivator += cultMovers;
-        demo.netMigration -= (movers + cultMovers);
-        dest.demographics.netMigration += (movers + cultMovers);
-        yearlyMigrations += movers + cultMovers;
-        migratingBands.push({ from: loc.id, to: dest.id, count: movers + cultMovers });
-        if (movers >= 20 && migratingBands.length <= 2) {
-          pushNote("migration", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.migration, { count: movers + cultMovers, from: loc.name, to: dest.name }));
-        }
+        transfers.push({ from: loc, to: dest, movers, cultMovers });
       }
     }
+  }
 
-    // Settlement lifecycle status: extinction vs recovery vs thriving
+  // Pass 2: apply queued migration transfers atomically before finalizing statuses & totals.
+  for (const { from, to, movers, cultMovers } of transfers) {
+    const m = Math.min(movers, from.population.mortal);
+    const cv = Math.min(cultMovers, from.population.cultivator);
+    if (m + cv <= 0) continue;
+    from.population.mortal -= m;
+    from.population.cultivator -= cv;
+    to.population.mortal += m;
+    to.population.cultivator += cv;
+    from.demographics.netMigration -= (m + cv);
+    to.demographics.netMigration += (m + cv);
+    yearlyMigrations += m + cv;
+    migratingBands.push({ from: from.id, to: to.id, count: m + cv });
+    if (m >= 20 && migratingBands.length <= 2) {
+      pushNote("migration", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.migration, { count: m + cv, from: from.name, to: to.name }));
+    }
+  }
+
+  // Pass 3: finalize tile statuses, career breakdowns, and exact realm totals.
+  for (const loc of locs) {
+    const demo = loc.demographics;
+    const econ = loc.economy;
+    const pop = loc.population;
+    const settled = SETTLED_TYPES.has(loc.type);
+    const unrest = loc.unrest || 0;
+    const prosp = loc.prosperity != null ? loc.prosperity : 50;
+    const warDmg = econ?.warDamage || 0;
+    const prevTotal = prevTotals.get(loc.id) || 0;
     const nowTotal = pop.mortal + pop.cultivator;
+
     if (settled && nowTotal < 15) {
       demo.status = "depopulated";
       extinctSettlements++;
-    } else if (recovered || (demo.status === "depopulated" && nowTotal >= 15)) {
+    } else if (recoveredSet.has(loc.id) || (demo.status === "depopulated" && nowTotal >= 15)) {
       demo.status = "recovering";
       recoveringSettlements++;
       if (prevTotal < 15 && nowTotal >= 15 && notes.length < 3) {
@@ -469,9 +516,6 @@ export function tickDemographics(c, rng, opts = {}) {
 
     totalMortal += pop.mortal;
     totalCultivator += pop.cultivator;
-    yearlyBirths += demo.births;
-    yearlyDeaths += demo.deaths;
-    yearlyMarriages += demo.marriages;
   }
 
   Object.assign(lw.demographics, {
@@ -514,7 +558,7 @@ export function tickEconomy(c, rng, opts = {}) {
     rm.shortage = [];
   }
 
-  // Step 1: Tile production, mine extraction, war damage decay, supply/demand
+  // Step 1: Tile production (computed before final reserve depletion), mine extraction, war damage decay
   for (const loc of locs) {
     const econ = loc.economy;
     const unrest = loc.unrest || 0;
@@ -522,26 +566,17 @@ export function tickEconomy(c, rng, opts = {}) {
     if (unrest >= 55) econ.warDamage = clamp(econ.warDamage + Math.round((unrest - 45) / 8), 0, 100);
     else if (econ.warDamage > 0) econ.warDamage = Math.max(0, econ.warDamage - (unrest <= 25 ? 4 : 2));
 
-    if (loc.mine && loc.mine.reserves > 0) {
-      const drawn = Math.min(loc.mine.reserves, Math.max(1, Math.round(loc.mine.output * (1 - econ.warDamage / 140))));
-      loc.mine.reserves = Math.max(0, loc.mine.reserves - drawn);
-    }
-
     econ.supply = computeTileProduction(loc);
     econ.demand = computeTileDemand(loc);
     econ.caravanVisits = 0;
 
-    const pid = loc.provinceId != null ? String(loc.provinceId) : (loc.biome || "realm");
-    const rm = regionalMarkets[pid];
-    if (rm) {
-      for (const g of GOODS) {
-        rm.supply[g] = round2(rm.supply[g] + econ.supply[g]);
-        rm.demand[g] = round2(rm.demand[g] + econ.demand[g]);
-      }
+    if (loc.mine && loc.mine.reserves > 0) {
+      const drawn = Math.min(loc.mine.reserves, Math.max(1, Math.round(loc.mine.output * (1 - econ.warDamage / 140))));
+      loc.mine.reserves = Math.max(0, loc.mine.reserves - drawn);
     }
   }
 
-  // Step 2: Advance trade caravans along trade routes (mitigating shortages & boosting prosperity)
+  // Step 2: Advance trade caravans along trade routes BEFORE regional market aggregation so cargo affects regional prices
   for (const caravan of lw.economy.caravans) {
     if (!caravan.path?.length) continue;
     const nextStep = caravan.step + caravan.dir;
@@ -563,6 +598,18 @@ export function tickEconomy(c, rng, opts = {}) {
     loc.economy.supply[caravan.good] = round2((loc.economy.supply[caravan.good] || 0) + caravan.cargo * 0.35);
     caravan.wealth = clamp(Math.round(caravan.wealth + 4), 20, 500);
     if (loc.prosperity != null && loc.prosperity < 95) loc.prosperity = clamp(loc.prosperity + 1, 0, 100);
+  }
+
+  // Aggregate regional markets after caravan deliveries
+  for (const loc of locs) {
+    const pid = loc.provinceId != null ? String(loc.provinceId) : (loc.biome || "realm");
+    const rm = regionalMarkets[pid];
+    if (rm) {
+      for (const g of GOODS) {
+        rm.supply[g] = round2(rm.supply[g] + (loc.economy.supply[g] || 0));
+        rm.demand[g] = round2(rm.demand[g] + (loc.economy.demand[g] || 0));
+      }
+    }
   }
 
   // Step 3: Regional market prices, local priceIndex, wealth disparity & tax revenue
@@ -641,7 +688,7 @@ export function tickEconomy(c, rng, opts = {}) {
     fe.sectConsumption = isSect ? Math.max(8, Math.round(disciples * 0.55 + (f.hiddenElders?.length || 0) * 5)) : 0;
     const upkeep = Math.round((f.strength || 30) * 0.35);
     fe.netBalance = fe.taxIncome + fe.estateIncome - fe.sectConsumption - upkeep;
-    fe.treasury = clamp(fe.treasury + fe.netBalance, 0, 50000);
+    fe.treasury = clamp(fe.treasury + fe.netBalance, 0, Math.max(10000000, fe.treasury + Math.max(0, fe.netBalance)));
     if (f.resources) f.resources.treasury = fe.treasury;
     if (fe.treasury === 0 && fe.netBalance < -10) {
       f.strength = clamp((f.strength || 30) - 1, 10, 100);
@@ -816,9 +863,9 @@ export function tickPolitics(c, rng, opts = {}) {
       .sort((a, b) => b.strength - a.strength)[0];
     if (seat && replacement) {
       collapsing.fell = year;
-      collapsing.replacedBy = replacement.key;
       // Create a successor local house/order taking the seat so seatOf stays valid and non-fallen
       const newKey = "dyn_" + collapsing.key + "_" + year;
+      collapsing.replacedBy = newKey;
       const surname = rng.choice(D.SURNAMES);
       const newName = collapsing.kind === "Lesser sect" ? surname + " Mountain Hall" : "House " + surname;
       const successor = {
@@ -836,7 +883,15 @@ export function tickPolitics(c, rng, opts = {}) {
       factions[newKey] = successor;
       seat.seatOf = newKey;
       for (const l of locs) if (l.domain === collapsing.key) l.domain = newKey;
+      syncFactionLands(world, collapsing.key);
       syncFactionLands(world, newKey);
+      // Reconcile live patron/vassal/marriage references to the fallen faction
+      for (const other of Object.values(factions)) {
+        if (other.patron === collapsing.key) other.patron = newKey;
+        if (Array.isArray(other.vassals)) other.vassals = other.vassals.filter(k => k !== collapsing.key);
+        if (Array.isArray(other.marriageTies)) other.marriageTies = other.marriageTies.filter(t => (t.house || t) !== collapsing.key);
+        if (Array.isArray(other.feuds)) other.feuds = other.feuds.filter(t => (t.house || t) !== collapsing.key);
+      }
       lw.economy.factions[newKey] = { treasury: 120, taxIncome: 0, estateIncome: 0, sectConsumption: 0, netBalance: 0, warDamage: 0 };
       pol.replacedFactions.push({ year, fallen: collapsing.key, successor: newKey, patron: replacement.key, site: seat.id });
       pushNote("extinction", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.extinction, { faction: collapsing.name }), collapsing.key, seat.id, newKey);
@@ -853,7 +908,10 @@ export function tickPolitics(c, rng, opts = {}) {
       .filter(f => f.key !== "throne" && (f.kind === "Great house" || f.kind === "Rebel" || f.kind === "Great sect"))
       .sort((a, b) => b.strength - a.strength)[0];
     if (challengerFaction) {
-      const challengerName = (challengerFaction.surname || rng.choice(D.SURNAMES)) + " " + rng.choice(D.GIVEN_FIRST) + rng.choice(D.GIVEN_SECOND);
+      const npcs = Array.isArray(world.npcs) ? world.npcs : null;
+      const challengerNpc = npcs?.filter(n => n?.alive && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
+        .sort((a, b) => (b.realm || 0) - (a.realm || 0) || (b.age || 0) - (a.age || 0))[0] || null;
+      const challengerName = challengerNpc?.name || ((challengerFaction.surname || rng.choice(D.SURNAMES)) + " " + rng.choice(D.GIVEN_FIRST) + rng.choice(D.GIVEN_SECOND));
       const powerRatio = challengerFaction.strength + (100 - stability) * 0.65;
       const crownPower = (throne.strength || 80) + stability * 0.5;
       const succeeded = opts.forceUsurp === true || (opts.forceUsurp !== false && powerRatio > crownPower);
@@ -873,10 +931,61 @@ export function tickPolitics(c, rng, opts = {}) {
             fromFaction: challengerFaction.key,
           });
         }
-        if (challengerFaction.surname) world.imperialSurname = challengerFaction.surname;
+        // Synchronize live sitting sovereign in world.npcs so getSittingSovereign agrees with the dynasty reign
+        const liveNpcs = world.npcs;
+        if (Array.isArray(liveNpcs)) {
+          for (const n of liveNpcs) {
+            if (n?.alive && n.nobilityRank === 7) {
+              n.nobilityRank = 5;
+              n.leader = false;
+              n.title = "Deposed Sovereign";
+              n.mandate = 0;
+              if (n.courtOffice === "sovereign") n.courtOffice = null;
+            }
+          }
+          const seatedNpc = challengerNpc && liveNpcs.includes(challengerNpc) ? challengerNpc
+            : liveNpcs.filter(n => n?.alive && (n.clanKey === challengerFaction.key || n.sectKey === challengerFaction.key || n.localFaction === challengerFaction.key))
+              .sort((a, b) => (b.realm || 0) - (a.realm || 0))[0] || null;
+          if (seatedNpc) {
+            seatedNpc.nobilityRank = 7;
+            seatedNpc.leader = true;
+            seatedNpc.role = "court";
+            seatedNpc.title = "Imperial Sovereign";
+            seatedNpc.imperialBlood = true;
+            if (seatedNpc.geno) seatedNpc.geno.imperialBlood = true;
+            seatedNpc.home = throne.seat;
+            seatedNpc.mandate = 70;
+            if (atlas.dynasty?.reigns?.length) atlas.dynasty.reigns.at(-1).name = seatedNpc.name;
+            pol.throneChallenges.at(-1).challenger = seatedNpc.name;
+          } else {
+            const newSov = {
+              nid: (world._nid = Math.max(world._nid || 0, ...liveNpcs.map(x => (x?.nid ?? -1) + 1))) + 1,
+              name: challengerName,
+              surname: challengerName.split(/\s+/)[0],
+              sex: "male",
+              age: 48,
+              maxAge: 420,
+              alive: true,
+              realm: 8,
+              role: "court",
+              leader: true,
+              nobilityRank: 7,
+              title: "Imperial Sovereign",
+              imperialBlood: true,
+              home: throne.seat,
+              mandate: 70,
+              geno: { rootKey: "heavenly", imperialBlood: true },
+            };
+            world._nid = newSov.nid + 1;
+            liveNpcs.push(newSov);
+          }
+        }
+        const finalName = pol.throneChallenges.at(-1).challenger;
+        const newSurname = challengerFaction.surname || finalName.split(/\s+/)[0];
+        if (newSurname) world.imperialSurname = newSurname;
         throne.strength = clamp(Math.round((throne.strength + challengerFaction.strength) / 2), 45, 95);
         if (empire) empire.stability = clamp(stability + 15, 25, 80);
-        pushNote("throne_usurped", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.throne_usurped, { challenger: challengerName }), challengerFaction.key, throne.seat, "throne");
+        pushNote("throne_usurped", P.formatProse(P.LIVING_CHRONICLE_TEMPLATES.throne_usurped, { challenger: finalName }), challengerFaction.key, throne.seat, "throne");
       } else {
         if (empire) empire.stability = clamp(stability - 6, 0, 100);
         challengerFaction.strength = clamp(challengerFaction.strength - 8, 12, 100);
