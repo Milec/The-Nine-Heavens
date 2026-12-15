@@ -3,6 +3,7 @@
 import * as E from "./engine.js";
 import * as D from "./data.js";
 import * as W from "./world.js";
+import { figureFor } from "./history-sim.js";
 
 const styles = {
   noble: ["Great house", "Lesser house"],
@@ -48,8 +49,13 @@ export function estate(world, f) {
   const income = lands.reduce((sum,l) => sum + yieldOf(l),0);
   const score = Math.round(f.strength * 0.5 + home.prosperity * 0.35 - home.unrest * 0.25 +
     Math.min(25, income / 20) + (f.charter === "Founding ally" ? 8 : 0));
-  return { home: home.id, seat: seat.id, lands: lands.map(l => l.id), income, score,
+  const out = { home: home.id, seat: seat.id, lands: lands.map(l => l.id), income, score,
     condition: f.fell ? "In exile" : f.dispossessed ? "Dispossessed" : score < 40 ? "Declining" : score < 65 ? "Established" : "Flourishing" };
+  // Phase 4: the estate remembers the recorded lives of its house.
+  const founder = figureFor(world.atlas, f.key, { name: f.founder, founder: true });
+  if (founder) out.founderFigure = founder.id;
+  if (f.historicalFigures?.length) out.figures = f.historicalFigures.slice(0, 8);
+  return out;
 }
 
 // Only founding adults and incoming spouses draw an independent genome.
@@ -211,15 +217,28 @@ function residents(world,f,surname,bg,rng) {
   return line;
 }
 
-function recordLineage(f, line) {
-  f.lineage = line.ancestry.ledger.map(({ id, name, birthYear, fatherId, motherId, geno, crowned }) =>
-    ({ id, name, birthYear, fatherId, motherId, rootKey:geno.rootKey, crowned }));
+// Phase 4: an ancestral record names the recorded life it matches (the founder,
+// a crowned sovereign, or any ancestor whose name the chronicle preserves).
+function ancestorFigure(world, f, p, i) {
+  const fig = figureFor(world.atlas, f.key, { crowned: p.crowned ?? null, name: p.name, founder: i === 0 }) ||
+    (f.key === "throne" && i === 0 ? figureFor(world.atlas, "throne", { founder: true }) : null) ||
+    (f.key === "throne" && p.crowned != null ? figureFor(world.atlas, "throne", { crowned: p.crowned }) : null);
+  return fig ? fig.id : null;
+}
+
+function recordLineage(f, line, world = null) {
+  f.lineage = line.ancestry.ledger.map(({ id, name, birthYear, fatherId, motherId, geno, crowned }, i) => {
+    const row = { id, name, birthYear, fatherId, motherId, rootKey:geno.rootKey, crowned };
+    const figureId = world ? ancestorFigure(world, f, { name, crowned }, i) : null;
+    if (figureId) row.figureId = figureId;
+    return row;
+  });
 }
 
 export function npcHouse(world,f) {
   const imperial=f.key==="throne";
   const line = residents(world,f,houseSurname(world,f),imperial ? "imperial_heir" : "noble",stream(world,f.key,"household"));
-  recordLineage(f,line);
+  recordLineage(f,line,world);
   const members = [...line.parents,...line.siblings];
   for (const [i,n] of members.entries()) {
     if (imperial) {
@@ -273,7 +292,7 @@ export function prepare(c, opts, fate, named) {
   if (f) {
     // Save the ancestry needed to identify an NPC's grandparents even
     // when the chosen life belongs to another family.
-    recordLineage(f,line);
+    recordLineage(f,line,world);
   }
   const draw=fate.randint(0,0xffffffff);
   const genome=E.inheritGenome(father.geno,mother.geno,new E.RNG(draw));
@@ -335,8 +354,14 @@ export function settle(c, line) {
     else if (!court) h.rel+=Math.round((other.strength-50)/6);
   }
   const { ledger, pair }=ancestry;
+  const figureOf = p => f.lineage?.find(r => r.id === p.id)?.figureId || null;
   clan.ancestralTablets=[ledger[0],...ledger.slice(-4).filter(p=>p.sex==="male" && p!==ledger[0])]
-    .map((p,i)=>({name:p.name,title:i ? "House Ancestor" : court ? "God Emperor" : "House Founder",realm:p.realm,generation:i}));
+    .map((p,i)=>{
+      const tablet={name:p.name,title:i ? "House Ancestor" : court ? "God Emperor" : "House Founder",realm:p.realm,generation:i};
+      const figureId=figureOf(p);
+      if (figureId) tablet.figureId=figureId;
+      return tablet;
+    });
   const tree=E.ensureFamilyTree(c);
   tree.nodes=ledger.map((p,i)=>({
     id:p.id,name:p.name,sex:p.sex,kin:i===0 ? "Founder" : "Ancestor",role:"family",
@@ -344,6 +369,7 @@ export function settle(c, line) {
     birthYear:p.birthYear,realm:p.realm,alive:false,fatherId:p.fatherId,motherId:p.motherId,
     spouseIds:[ledger[i^1].id],childIds:i+2<ledger.length ? [ledger[i-i%2+2].id] : [],
     title:i===0 ? clan.ancestralTablets[0].title : p.crowned ? "Sovereign · Crowned "+p.crowned : null,imperialBlood:court,
+    ...(figureOf(p) ? { figureId:figureOf(p) } : {}),
   }));
   // A collateral branch shares the player's paternal grandparents. Its
   // children inherit from their own parents, never from the player's genome.

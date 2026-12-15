@@ -10,6 +10,7 @@ import * as W from "./world.js";
 import { birthHouses, estate, houseRevenue } from "./lineage.js";
 import { drawAtlas, geographyLines, locationOrigin } from "./atlas-ui.js";
 import * as F from "./factions.js";
+import * as H from "./history-sim.js";
 import * as Ev from "./events.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
@@ -3691,6 +3692,20 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
         ...(minor.length ? [["Guilds & outsiders", escapeHtml(minor.map(f => f.name + " (" + f.kind + ")").join(" · "))]] : []),
       ]));
     }
+    // Phase 4: recorded lives, monuments, tombs and provenance across the continent.
+    if (a.historyVersion) {
+      body.appendChild(infoRows([["Recorded lives", String(a.historicalFigures.length) + " · " + a.familyTrees.length + " family trees"],
+        ["Monuments & tombs", a.monuments.length + " monuments · " + a.tombs.length + " tombs"],
+        ["Traced treasures", a.artifactProvenance.length + " artifacts · " + a.manualProvenance.length + " manuals"],
+        ...(a.lostSects.length ? [["Lost sects", a.lostSects.map(x => x.name).join(" · ")]] : [])]));
+    }
+    const historySections = (parent, key) => {
+      for (const [title, rows] of H.factionHistorySections(a, key, c.world.imperialSurname || a.foundingSurname)) {
+        collapsibleSection(parent, title, "history.phase4." + title, inner => {
+          inner.append(infoRows(rows.map(([k, v]) => [String(k), String(v ?? "")])));
+        }, { count: rows.length, startCollapsed: true });
+      }
+    };
     const filter = crSelect("Follow a faction",[{v:"",t:"All records"},...names.map(f=>({v:f.key,t:f.name}))],focus || "",show);
     const results = el("div","atlas-records");
     body.append(filter,results);
@@ -3729,6 +3744,7 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
           }, { count: f.lineage.length / 2, startCollapsed: true });
         }
       }
+      historySections(results, f ? key : null);
       const events = a.events.filter(e=>!key || e.key===key || e.other===key).reverse();
       for (const event of events) {
         const loc = W.locById(c,event.site);
@@ -4101,6 +4117,9 @@ function openLocationCard(id, back = openWorldMap) {
           body.appendChild(recover);
         }
       }
+      // Phase 4: monuments, tombs, the lives behind a ruin and the provenance of what lies here.
+      const lore = H.locationHistoryRows(c.world.atlas, loc, c.world.imperialSurname || c.world.atlas.foundingSurname);
+      if (lore.length) body.appendChild(infoRows(lore));
     }
     const geo = geographyLines(c, loc);   // Phase 2: region, climate, vein line, routes, population
     if (geo.length) {
