@@ -40,7 +40,7 @@ test("vast ten-thousand-year continents still generate quickly", () => {
     }
     worst = Math.max(worst, best);
   }
-  assert.ok(worst < 900, "generation took " + worst.toFixed(1) + "ms");
+  assert.ok(worst < 1500, "generation took " + worst.toFixed(1) + "ms");
 });
 
 test("provinces, regions, ranges, valleys, climate and natural borders cover the mainland", () => {

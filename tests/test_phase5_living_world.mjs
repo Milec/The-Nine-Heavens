@@ -4,6 +4,7 @@ import fs from "node:fs";
 import * as E from "../web/engine.js";
 import * as W from "../web/world.js";
 import * as L from "../web/life.js";
+import * as F from "../web/factions.js";
 import * as LW from "../web/living-world.js";
 
 const makeChar = (bg = "noble", seed = 789, size = "small", years = 1000) =>
@@ -308,11 +309,73 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
   const entry = patron.vassals.find(v => v?.key === rep.successor);
   assert.deepEqual(entry, { key: rep.successor, name: atlas.factions[rep.successor].name, kind: atlas.factions[rep.successor].kind });
 
-  // Throne usurpation check: live sitting sovereign must match new dynasty reign
+  // Throne usurpation check: live sitting sovereign, empire.sitting, pastSovereigns and dynasty dossier agree
+  const priorSovereign = c.world.empire.sitting.name;
+  const priorSurname = c.world.atlas.foundingSurname || c.world.imperialSurname;
   c.world.empire.stability = 15;
   LW.tickPolitics(c, rng, { forceChallenge: true, forceUsurp: true });
   const latestReign = atlas.dynasty.reigns.at(-1);
   const sitting = E.getSittingSovereign(c);
   assert.ok(sitting && !sitting.isPlayer);
   assert.equal(sitting.person.name, latestReign.name, "getSittingSovereign agrees with usurping reign");
+  assert.equal(c.world.empire.sitting.name, latestReign.name, "empire.sitting updated atomically on usurpation");
+  assert.equal(c.world.empire.pastSovereigns.at(-1).name, priorSovereign);
+  assert.equal(c.world.empire.pastSovereigns.at(-1).fate, "usurpation", "usurpation recorded as usurpation, not abdication");
+  // Re-running ensureEmpire must NOT record a second abdication or alter sitting
+  const pastBefore = c.world.empire.pastSovereigns.length;
+  E.ensureEmpire(c);
+  assert.equal(c.world.empire.pastSovereigns.length, pastBefore);
+  assert.equal(c.world.empire.sitting.name, latestReign.name);
+  const dossier = F.factionDossier(c.world, atlas.factions.throne);
+  const reignsRow = dossier.find(([k]) => k === "Reigns")[1];
+  assert.ok(!reignsRow.includes(latestReign.surname + " " + latestReign.surname + " "), "no doubled surname in dynasty dossier");
+  assert.ok(reignsRow.includes(priorSurname + " " + atlas.factions.throne.founder), "founding emperor retains founding surname after usurpation");
+});
+
+test("holistic coherence: lineage chronology, stronghold capture reconciliation, and cultivate yearly progression", () => {
+  // 1. Seed 789 small 1000 RNG 210: no parent-child birthYear inversion in any house lineage
+  const heir = L.bornCharacter(new E.RNG(210), "Lin Yun", "male", {
+    backgroundKey: "imperial_heir", worldConfig: { size: "small", years: 1000, seed: 789 },
+  });
+  E.ensureEmpire(heir);
+  E.ensurePopulation(heir, new E.RNG(11));
+  for (const f of Object.values(heir.world.atlas.factions)) {
+    if (!f.lineage?.length) continue;
+    const byId = new Map(f.lineage.map(r => [r.id, r]));
+    for (const row of f.lineage) {
+      if (row.fatherId && byId.has(row.fatherId)) {
+        assert.ok(byId.get(row.fatherId).birthYear < row.birthYear, `${f.key} ${row.id} born before father`);
+      }
+      if (row.motherId && byId.has(row.motherId)) {
+        assert.ok(byId.get(row.motherId).birthYear < row.birthYear, `${f.key} ${row.id} born before mother`);
+      }
+    }
+  }
+  // Live sitting sovereign aligns with dynasty's current reigning entry
+  const sitting = E.getSittingSovereign(heir);
+  const lastReign = heir.world.atlas.dynasty.reigns.at(-1);
+  assert.equal(lastReign.endYear, null);
+  assert.equal(lastReign.name, sitting.person.name, "current reign matches live sitting sovereign");
+
+  // 2. Capturing a stronghold tile clears stale strongholdOf and reconciles lands
+  const stronghold = heir.world.locations.find(l => l.strongholdOf && !l.isCapital && !l.isIsland && !l.seatOf);
+  if (stronghold) {
+    const oldHolder = stronghold.strongholdOf;
+    for (const l of heir.world.locations) { l.unrest = 0; if (l.economy) l.economy.wealthDisparity = 20; }
+    stronghold.unrest = 95;
+    LW.tickPolitics(heir, new E.RNG(9), { forceRebellion: true });
+    assert.equal(stronghold.domain, "rebel0");
+    assert.equal(stronghold.strongholdOf, undefined, "captured stronghold clears stale strongholdOf");
+    assert.equal(stronghold.formerStrongholdOf, oldHolder);
+    assert.ok(!heir.world.atlas.factions[oldHolder].lands.includes(stronghold.id), "old holder lands updated");
+  }
+
+  // 3. Multi-year cultivate advances world.year in lockstep with c.age
+  Object.assign(heir, { awakened: true, alive: true, realm: 2, stage: 0, maxAge: 500 });
+  E.ensureCultivationMethods(heir);
+  const ageBefore = heir.age;
+  const yearBefore = heir.world.year || 0;
+  E.cultivate(heir, new E.RNG(15), 3);
+  assert.equal(heir.age, ageBefore + 3);
+  assert.equal(heir.world.year, yearBefore + 3, "cultivate advances world.year in lockstep with age");
 });

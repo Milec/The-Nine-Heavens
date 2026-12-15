@@ -561,8 +561,9 @@ export function factionDossier(world, f) {
   const method = k => D.CULTIVATION_METHOD_BY_KEY[k]?.name || D.TECHNIQUES[k]?.[0] || k;
   if (f.key === "throne" && a.dynasty) {
     const d = a.dynasty;
-    const sur = world.imperialSurname || a.foundingSurname || "";
-    rows.push(["Reigns", d.reigns.map(r => (sur + " " + r.name).trim() + " (" + r.eraName + ", " + r.startYear + "–" + (r.endYear ?? "present") + ")").join(" · ")]);
+    const baseSur = a.foundingSurname || world.imperialSurname || "";
+    const reignName = r => r.fullName || (String(r.name || "").includes(" ") ? r.name : ((r.surname || baseSur) + " " + r.name).trim());
+    rows.push(["Reigns", d.reigns.map(r => reignName(r) + " (" + r.eraName + ", " + r.startYear + "–" + (r.endYear ?? "present") + ")").join(" · ")]);
     if (d.disputes.length) rows.push(["Succession disputes", d.disputes.map(x => "Year " + x.year + ": " + x.claimants.join(" vs ") + " — " + x.outcome).join(" · ")]);
     if (d.cadetBranches.length) rows.push(["Cadet branches", d.cadetBranches.map(b => b.name + " (" + loc(b.seat) + ")").join(" · ")]);
     rows.push(["Governors", d.governors.map(g => g.title + ": " + g.name).join(" · ")]);

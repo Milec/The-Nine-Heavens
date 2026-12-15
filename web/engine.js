@@ -2892,6 +2892,33 @@ function syncDynastyChronicle(world, empire) {
     inheritedArts: d.inheritedArts.map(x => x.key),
   };
 }
+function syncSittingDynastyReign(world, ruler, empire) {
+  const a = world?.atlas;
+  const reigns = a?.dynasty?.reigns;
+  if (!ruler || !Array.isArray(reigns) || !reigns.length) return;
+  const baseSur = a.foundingSurname || world.imperialSurname || "";
+  for (const r of reigns) if (!r.surname && !String(r.name || "").includes(" ") && baseSur) r.surname = baseSur;
+  const last = reigns.at(-1);
+  const lastFull = last.fullName || (String(last.name || "").includes(" ") ? last.name : ((last.surname || baseSur) + " " + last.name).trim());
+  if (last.endYear == null && lastFull !== ruler.name) {
+    const year = (a.years || 0) + (world.year || 0);
+    last.endYear = year;
+    if (!last.fate || last.fate === "reigning") last.fate = "passed the throne";
+    const matchFig = (a.historicalFigures || []).find(p => p.imperial && p.reign && p.reign.to == null && p.reign.from === last.startYear);
+    if (matchFig) matchFig.reign.to = year;
+    reigns.push({
+      name: ruler.name,
+      surname: surnameOf(ruler),
+      fullName: ruler.name,
+      eraName: last.eraName || "Present",
+      startYear: year,
+      endYear: null,
+      fate: "reigning",
+      sitting: true,
+    });
+  }
+  syncDynastyChronicle(world, empire);
+}
 export function ensureEmpire(c, rng = new RNG(hashStr(`imperial-court|${c.name}`))) {
   return withNameGuard(c, () => ensureEmpireUnguarded(c, rng));
 }
@@ -2949,6 +2976,7 @@ function ensureEmpireUnguarded(c, rng = new RNG(hashStr(`imperial-court|${c.name
     recordHistory(c, "throne", empire.capitalLocId, ruler.name + (empire.sovereignCount === 1 ? " held the Dragon Throne at the opening of this life." : " took the Dragon Throne."));
     empire.sitting = { id: rulerId, name: ruler.name, surname: surnameOf(ruler), title: COURT_OFFICES.sovereign };
   }
+  if (ruler) syncSittingDynastyReign(world, ruler, empire);
   offices.sovereign = rulerId;
 
   // ---- the royal household ----
@@ -4495,7 +4523,16 @@ function advanceAge(c, rng, msgs) {
       note(c, "Died of old age.");
     }
   }
-  if (c.alive) msgs.push(...tickCelestialYear(c, rng));
+  if (c.alive) {
+    msgs.push(...tickCelestialYear(c, rng));
+    if (c.world?.locations?.length) {
+      if (Array.isArray(c.world.npcs)) simulateSociety(c, rng);
+      else {
+        c.world.year = (c.world.year || 0) + 1;
+        LivingWorld.tickLivingWorld(c, rng);
+      }
+    }
+  }
 }
 
 export const BREAKTHROUGH_LORE = [null,

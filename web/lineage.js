@@ -218,21 +218,49 @@ function residents(world,f,surname,bg,rng) {
 }
 
 // Phase 4: an ancestral record names the recorded life it matches (the founder,
-// a crowned sovereign, or any ancestor whose name the chronicle preserves).
+// a crowned sovereign, or an ancestor whose name & era the chronicle preserves).
 function ancestorFigure(world, f, p, i) {
-  return figureFor(world.atlas, f.key, { crowned: p.crowned ?? null, name: p.name, founder: i === 0 }) ||
-    (f.key === "throne" && i === 0 ? figureFor(world.atlas, "throne", { founder: true }) : null) ||
-    (f.key === "throne" && p.crowned != null ? figureFor(world.atlas, "throne", { crowned: p.crowned }) : null) ||
-    null;
+  if (i === 0) {
+    return figureFor(world.atlas, f.key, { founder: true }) ||
+      (f.key === "throne" ? figureFor(world.atlas, "throne", { founder: true }) : null) || null;
+  }
+  if (p.crowned != null) {
+    return figureFor(world.atlas, f.key, { crowned: p.crowned }) ||
+      (f.key === "throne" ? figureFor(world.atlas, "throne", { crowned: p.crowned }) : null) || null;
+  }
+  const byName = figureFor(world.atlas, f.key, { name: p.name });
+  if (byName && Math.abs(byName.born - p.birthYear) <= 120) return byName;
+  return null;
 }
 
 function recordLineage(f, line, world = null) {
-  f.lineage = line.ancestry.ledger.map((entry, i) => {
+  const ledger = line.ancestry.ledger;
+  const byId = new Map();
+  f.lineage = ledger.map((entry, i) => {
     const { id, name, fatherId, motherId, geno, crowned } = entry;
-    const fig = world ? ancestorFigure(world, f, { name, crowned }, i) : null;
-    if (fig?.born != null) entry.birthYear = fig.born;
+    const parentBorn = Math.max(
+      fatherId && byId.has(fatherId) ? byId.get(fatherId).birthYear : -Infinity,
+      motherId && byId.has(motherId) ? byId.get(motherId).birthYear : -Infinity
+    );
+    const nextGen = ledger[i - (i % 2) + 2];
+    const fig = world ? ancestorFigure(world, f, { name, crowned, birthYear: entry.birthYear }, i) : null;
+    let linked = null;
+    if (fig) {
+      const bornOk = fig.born == null || (
+        (parentBorn === -Infinity || fig.born >= parentBorn + 14) &&
+        (!nextGen || fig.born <= Math.max(nextGen.birthYear, entry.birthYear) + 60)
+      );
+      if (bornOk) {
+        linked = fig;
+        if (fig.born != null) entry.birthYear = fig.born;
+      }
+    }
+    if (parentBorn !== -Infinity && entry.birthYear < parentBorn + 14) {
+      entry.birthYear = parentBorn + 18;
+    }
     const row = { id, name, birthYear: entry.birthYear, fatherId, motherId, rootKey: geno.rootKey, crowned };
-    if (fig) row.figureId = fig.id;
+    if (linked) row.figureId = linked.id;
+    byId.set(id, row);
     return row;
   });
 }
