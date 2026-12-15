@@ -4,11 +4,13 @@
  */
 import * as D from "./data.js";
 import { continent, settleDryGround, shapeGeography, ensureGeoFields } from "./continent.js";
+import { SIZES, AGES } from "./continent.js";
 export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, isSettlement } from "./continent.js";
 import * as Meta from "./meta.js";
 import { enrichFactions } from "./factions.js";
 import { simulateHistory } from "./history-sim.js";
 import { ensureLivingWorldState } from "./living-world.js";
+import { applyReusableWorld } from "./world-codex.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
 // `hunt`/`delve` flag the wilds and ruins; `npc` is rough social density.
@@ -94,7 +96,123 @@ function uniqueName(rng, prefixes, suffixes, separator, used) {
   throw new Error("Location name pool exhausted");
 }
 
+/* ---------------- Phase 7: expanded world settings ----------------
+ * Every setting has a "standard" value that reproduces the Phase 1-6 world
+ * exactly (same random streams, same output). Any other value reshapes the
+ * world deterministically from the seed and the chosen settings. */
+export const WORLD_SETTINGS = {
+  population: ["sparse", "standard", "dense"],
+  factionCounts: ["few", "standard", "crowded"],
+  stability: ["turbulent", "standard", "stable"],
+  qiAbundance: ["scarce", "standard", "abundant"],
+  conflict: ["peaceful", "standard", "warring"],
+};
+export const SETTING_KEYS = Object.keys(WORLD_SETTINGS);
+const POPULATION_SCALE = { sparse: 0.55, dense: 1.7 };
+const VEIN_SHIFT = { scarce: -1, abundant: 1 };
+const STABILITY_SHIFT = { turbulent: { unrest: 16, prosperity: -7 }, stable: { unrest: -11, prosperity: 7 } };
+
+// Fill every world setting with a valid value. `era` may name the years before
+// birth (1000 | 5000 | 10000) or a starting era key from D.ERAS.
+export function normalizeWorldConfig(config = {}) {
+  const cfg = config && typeof config === "object" ? config : {};
+  const out = {};
+  out.size = Object.hasOwn(SIZES, cfg.size) ? cfg.size : "standard";
+  const yearsIn = Number(cfg.years ?? (typeof cfg.era === "number" || /^\d+$/.test(String(cfg.era ?? "")) ? cfg.era : NaN));
+  out.years = AGES.includes(yearsIn) ? yearsIn : 5000;
+  for (const key of SETTING_KEYS) out[key] = WORLD_SETTINGS[key].includes(cfg[key]) ? cfg[key] : "standard";
+  const eraKey = cfg.startingEra ?? (typeof cfg.era === "string" && !/^\d+$/.test(cfg.era) ? cfg.era : null);
+  out.startingEra = eraKey && Object.hasOwn(D.ERA_BY_KEY, eraKey) ? eraKey : null;
+  const seed = Number(cfg.seed);
+  out.seed = cfg.seed != null && cfg.seed !== "" && Number.isFinite(seed) ? seed >>> 0 : null;
+  return out;
+}
+// True when no setting departs from the Phase 1-6 defaults.
+export const isStandardSettings = cfg => SETTING_KEYS.every(k => !cfg[k] || cfg[k] === "standard") && !cfg.startingEra;
+export function worldSettingsOf(world) {
+  const s = world?.atlas?.settings || {};
+  return Object.fromEntries([...SETTING_KEYS.map(k => [k, s[k] || "standard"]), ["startingEra", s.startingEra || null]]);
+}
+
+function settingsStream(world, cfg) {
+  const a = world.atlas || {};
+  const text = ["settings", a.seed, a.size, a.years, ...SETTING_KEYS.map(k => cfg[k])].join("|");
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let s = h >>> 0;
+  return () => {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Reshape a generated world for non-standard population, stability, Qi and
+// conflict settings. (Faction counts are applied during the founding itself.)
+export function applyWorldSettings(world, cfg) {
+  if (!world?.atlas) return world;
+  const a = world.atlas, random = settingsStream(world, cfg);
+  a.settings = Object.fromEntries([...SETTING_KEYS.map(k => [k, cfg[k] || "standard"]), ["startingEra", cfg.startingEra || null]]);
+  const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const locs = world.locations;
+  const pop = POPULATION_SCALE[cfg.population];
+  if (pop) for (const l of locs) {
+    if (!l.population) continue;
+    const jitter = 0.9 + random() * 0.2;
+    l.population.mortal = Math.max(0, Math.round(l.population.mortal * pop * jitter));
+    l.population.cultivator = Math.max(0, Math.round(l.population.cultivator * pop * jitter));
+    if (l.demographics) { l.demographics.mortal = l.population.mortal; l.demographics.cultivator = l.population.cultivator; }
+  }
+  const vein = VEIN_SHIFT[cfg.qiAbundance];
+  if (vein) {
+    for (const l of locs) {
+      // Sect seats keep a workable spring even in a drought of Qi.
+      const floor = l.sectKey ? 2 : 1;
+      if (vein < 0 ? random() < 0.85 : random() < 0.7) l.vein = clampTo(Math.round(l.vein ?? 2) + vein, floor, 5);
+    }
+    for (const line of a.veinNetwork || []) line.grade = clampTo((line.grade || 2) + vein, 1, 5);
+    for (const b of a.blessedLands || []) b.grade = clampTo((b.grade || 3) + vein, 1, 5);
+  }
+  const shift = STABILITY_SHIFT[cfg.stability];
+  if (shift) for (const l of locs) {
+    l.unrest = clampTo(Math.round((l.unrest ?? 0) + shift.unrest * (0.6 + random() * 0.8)), 0, 100);
+    l.prosperity = clampTo(Math.round((l.prosperity ?? 50) + shift.prosperity * (0.6 + random() * 0.8)), 0, 100);
+  }
+  const lw = world.livingWorld;
+  if (cfg.conflict === "warring" || cfg.conflict === "peaceful") {
+    const warring = cfg.conflict === "warring";
+    const diplomacy = lw?.politics?.diplomacy;
+    if (diplomacy) {
+      if (warring) {
+        for (const [pair, stance] of Object.entries(diplomacy)) if (stance === "allied" && random() < 0.35) diplomacy[pair] = "rival";
+        const contenders = Object.values(a.factions).filter(f => !f.fell && f.key !== "throne" &&
+          ["Great house", "Lesser house", "Great sect", "Lesser sect", "Independent"].includes(f.kind)).sort((x, y) => (x.key < y.key ? -1 : 1));
+        for (let i = 0; i < contenders.length; i++) for (let j = i + 1; j < contenders.length; j++) {
+          const pair = [contenders[i].key, contenders[j].key].sort().join("|");
+          if (!diplomacy[pair] && random() < 0.06) diplomacy[pair] = "rival";
+        }
+      } else {
+        for (const [pair, stance] of Object.entries(diplomacy)) if (stance === "rival" && random() < 0.6) delete diplomacy[pair];
+      }
+    }
+    for (const l of locs) {
+      if (!l.economy) continue;
+      if (warring && (l.disputed || l.type === "ruin" || (l.unrest || 0) >= 30 || random() < 0.12))
+        l.economy.warDamage = clampTo((l.economy.warDamage || 0) + 8 + Math.round(random() * 22), 0, 90);
+      else if (!warring) l.economy.warDamage = Math.round((l.economy.warDamage || 0) * 0.3);
+    }
+  }
+  if (lw?.demographics) {
+    lw.demographics.totalMortal = locs.reduce((s, l) => s + (l.population?.mortal || 0), 0);
+    lw.demographics.totalCultivator = locs.reduce((s, l) => s + (l.population?.cultivator || 0), 0);
+  }
+  return world;
+}
+
 export function generateWorld(rng, config = {}) {
+  const cfg = normalizeWorldConfig(config);
+  config = { ...config, size: cfg.size, years: cfg.years, factionCounts: cfg.factionCounts };
   let id = 0;
   const names = new Set(), cnNames = new Set();
   const addPlace = ({ type, sectKey = null }, point, band) => {
@@ -114,7 +232,12 @@ export function generateWorld(rng, config = {}) {
   const world = continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES);
   // `history: false` stops before the Phase 4 simulation (used to compare a world with its own past).
   shapeGeography(world, { namer: placeNamer(world, names, cnNames), history: config.history !== false });
-  return ensureLivingWorld(world, config.history !== false);
+  if (!isStandardSettings(cfg)) applyWorldSettings(world, cfg);
+  ensureLivingWorld(world, config.history !== false);
+  // Phase 7: a world reused across lives regenerates from its seed, then takes
+  // back the history its earlier lives wrote into it.
+  if (config.reuse && config.history !== false) applyReusableWorld(world, config.reuse);
+  return world;
 }
 
 // Names for settlements raised on open ground after the founding map exists.

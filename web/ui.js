@@ -14,6 +14,8 @@ import * as H from "./history-sim.js";
 import * as LW from "./living-world.js";
 import * as Ev from "./events.js";
 import * as Hx from "./hexcrawl.js";
+import * as WC from "./world-codex.js";
+import { WORLD_SETTING_PRESETS } from "./world-prose.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
   listCodexCategories, parseCodexText, searchCodex,
@@ -3703,6 +3705,12 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
     }
     const lwRows = LW.livingWorldSummary(c.world);
     if (lwRows.length) body.appendChild(infoRows(lwRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
+    if (c.world.reuse) body.appendChild(infoRows([["Saved world", escapeHtml(c.world.reuse.name + " · " + c.world.reuse.lives + " former " + (c.world.reuse.lives === 1 ? "life" : "lives") + " · " + (a.elapsedYears || 0) + " years carried over")]]));
+    const worldCodex = el("button", "atlas-btn");
+    worldCodex.type = "button";
+    worldCodex.textContent = "Search the World Codex · 万象世界志  ›";
+    worldCodex.onclick = () => openWorldCodex(() => openAtlasHistory(focus, back));
+    body.appendChild(worldCodex);
     const historySections = (parent, key) => {
       for (const [title, rows] of H.factionHistorySections(a, key, c.world.imperialSurname || a.foundingSurname)) {
         collapsibleSection(parent, title, "history.phase4." + title, inner => {
@@ -5521,6 +5529,14 @@ function openCodex(id = null, backFn = null, opts = {}) {
           grid.append(item);
         }
         view.append(grid);
+        // Phase 7: the living world's own records, searchable by section and tag.
+        if (state.c?.world?.atlas) {
+          const world = button("World Codex · 万象世界志", () => openWorldCodex(() => openCodex(null, backFn, opts)), "codex-button codex-card");
+          const subtitle = el("small");
+          subtitle.textContent = "Timelines, people, family trees, territories, faction ties, regions, artifacts, battles & discoveries";
+          world.append(subtitle);
+          view.append(heading("The Living World"), world);
+        }
       }
     }
   });
@@ -5852,6 +5868,7 @@ function deathScreen() {
     const fresh = el("button", "mbtn full"); fresh.innerHTML = "Let the Soul Rest<small>roll a brand-new, unrelated soul</small>";
     fresh.onclick = () => { clearSave(); startScreen(); };
     body.appendChild(fresh);
+    if (c.world?.atlas) body.appendChild(preserveWorldButton(c));
   }, false);
 }
 function openHeirPicker(old, heirs) {
@@ -5985,6 +6002,173 @@ function beginLife(c) {
   closeOverlay(); $("log").innerHTML = ""; renderBirth(c); renderProfile();
 }
 
+/* ---------------- Phase 7: world settings, preview and saved worlds ---------------- */
+const WORLD_SETTING_LABELS = { population: "Population", factionCounts: "Faction count", stability: "Stability", qiAbundance: "Qi abundance", conflict: "Conflict" };
+const titleCase = v => String(v).charAt(0).toUpperCase() + String(v).slice(1);
+function worldSettingsPanel(parent, config, update) {
+  for (const key of W.SETTING_KEYS) config[key] ??= "standard";
+  const blurb = el("p", "note");
+  const describe = () => {
+    const lines = W.SETTING_KEYS.filter(k => config[k] !== "standard").map(k => WORLD_SETTING_PRESETS[k][config[k]]);
+    blurb.textContent = lines.length ? lines.join(" ") : "All settings standard: the classic Nine Heavens.";
+  };
+  for (const key of W.SETTING_KEYS) {
+    parent.append(crSelect(WORLD_SETTING_LABELS[key], W.WORLD_SETTINGS[key].map(v => ({ v, t: titleCase(v) })), config[key], v => { config[key] = v; describe(); update(); }));
+  }
+  parent.append(crSelect("Starting era", [{ v: "", t: "Fate decides" }, ...D.ERAS.map(e => ({ v: e[0], t: e[1] + " (" + e[2] + ")" }))], config.startingEra || "",
+    v => { config.startingEra = v || null; update(); }), blurb);
+  describe();
+  // Preview: generate the world this config describes and summarize it.
+  const previewBox = el("div", "world-preview");
+  const previewBtn = el("button", "atlas-btn", "Preview this world ›");
+  previewBtn.type = "button";
+  previewBtn.onclick = () => {
+    previewBox.replaceChildren(el("p", "note", "Divining the shape of the continent…"));
+    previewBtn.disabled = true;
+    setTimeout(() => {
+      try { renderWorldPreview(previewBox, WC.previewWorld(config)); }
+      catch (err) { previewBox.replaceChildren(el("p", "note", "The vision clouds over: " + escapeHtml(String(err?.message || err)))); }
+      previewBtn.disabled = false;
+    }, 20);
+  };
+  parent.append(previewBtn, previewBox);
+  // Saved worlds: be born into a continent an earlier life shaped.
+  const saved = meta.listReusableWorlds();
+  if (!saved.length) return;
+  parent.append(el("div", "section-h", "Saved worlds 轮回故土"));
+  const savedSlot = el("div", "");
+  const drawSaved = () => {
+    savedSlot.replaceChildren();
+    const list = meta.listReusableWorlds();
+    if (config.reuseWorld && !list.some(w => w.id === config.reuseWorld)) config.reuseWorld = null;
+    savedSlot.append(crSelect("Born into", [{ v: "", t: "A new world" }, ...list.map(w => ({ v: w.id,
+      t: w.name + " · " + w.lives + " " + (w.lives === 1 ? "life" : "lives") + " · " + w.elapsedYears + " yrs" }))], config.reuseWorld || "",
+      v => { config.reuseWorld = v || null; drawSaved(); update(); }));
+    if (config.reuseWorld) {
+      savedSlot.append(crSelect("Years that pass before birth", [0, 10, 50, 100, 300].map(v => ({ v, t: v ? v + " years" : "None" })), config.advanceYears || 0,
+        v => { config.advanceYears = Number(v) || 0; update(); }));
+      const pick = list.find(w => w.id === config.reuseWorld);
+      savedSlot.append(el("p", "note", escapeHtml(`Seed ${pick.config.seed} · ${pick.config.size} · last life: ${pick.lastLife || "—"}. The saved world's own settings and history replace the ones above.`)));
+      const del = el("button", "atlas-btn", "Forget this world");
+      del.type = "button";
+      del.onclick = () => { meta.deleteReusableWorld(config.reuseWorld); config.reuseWorld = null; drawSaved(); update(); };
+      savedSlot.append(del);
+    }
+  };
+  drawSaved();
+  parent.append(savedSlot);
+}
+function renderWorldPreview(box, p) {
+  const kinds = Object.entries(p.factions.byKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => n + " " + k).join(" · ");
+  box.replaceChildren(infoRows([
+    ["Seed", escapeHtml(p.seed + " · " + p.size + " · " + p.years.toLocaleString("en-US") + " years")],
+    ["Land", escapeHtml(p.tiles + " hexes · " + p.provinces.length + " provinces · " + p.regions + " regions")],
+    ["Provinces", escapeHtml(p.provinces.map(x => x.name).join(" · "))],
+    ["Factions", escapeHtml(p.factions.total + " — " + kinds)],
+    ["Spirit veins", escapeHtml("mean grade " + p.veins.meanGrade + " · " + p.veins.lines + " dragon-veins · " + p.veins.blessedLands + " blessed lands")],
+    ["Population", escapeHtml(p.population.mortal.toLocaleString("en-US") + " mortals · " + p.population.cultivator.toLocaleString("en-US") + " cultivators")],
+    ["Order", escapeHtml("unrest " + p.meanUnrest + " · prosperity " + p.meanProsperity + " · " + p.politics.rivalries + " rivalries")],
+    ...(p.era ? [["Starting era", escapeHtml(p.era.name + " (" + p.era.cn + ")")]] : []),
+  ]));
+  const list = el("ul", "world-preview-highlights");
+  for (const line of p.highlights) list.append(el("li", "", escapeHtml(line)));
+  box.append(list);
+}
+// Keep the world of this life for future lives (start screen · Saved worlds).
+function preserveWorldButton(c) {
+  const btn = el("button", "mbtn full");
+  btn.innerHTML = "Preserve this World<small>later lives may be born into this continent, its history continued</small>";
+  btn.onclick = () => {
+    const saved = L.saveWorldForReuse(c);
+    btn.disabled = !!saved;
+    btn.innerHTML = saved ? `World preserved<small>${escapeHtml(saved.name)} · ${saved.priorLives.length} recorded ${saved.priorLives.length === 1 ? "life" : "lives"}</small>`
+      : "The world could not be preserved<small>no atlas to record</small>";
+  };
+  return btn;
+}
+
+/* ---------------- Phase 7: searchable World Codex (万象世界志) ---------------- */
+function openWorldCodex(backFn = null, opts = {}) {
+  const c = state.c;
+  if (!c?.world?.atlas) return;
+  const codex = WC.buildWorldCodex(c);
+  let section = opts.section || "", query = opts.query || "";
+  const reopen = () => openWorldCodex(backFn, { section, query });
+  openOverlay("World Codex · 万象世界志", body => {
+    if (backFn) sheetBack(backFn);
+    const search = el("input", "txtfield codex-search");
+    search.type = "search";
+    search.placeholder = "Search people, places, wars, relics… (tag:tomb, #war)";
+    search.setAttribute("aria-label", "Search the World Codex");
+    search.value = query;
+    search.addEventListener("input", () => { query = search.value; render(); });
+    const chips = el("div", "codex-chips");
+    chips.setAttribute("role", "toolbar");
+    chips.setAttribute("aria-label", "World Codex sections");
+    const view = el("div", "codex-view");
+    body.append(el("p", "note", escapeHtml(`Live records of the continent as of Year ${codex.year}.`)), search, chips, view);
+    const tabs = [{ key: "", label: "All", entries: codex.entries }, ...codex.sections];
+    function drawChips() {
+      chips.replaceChildren();
+      for (const s of tabs) {
+        const b = el("button", "codex-button" + (s.key === section ? " on" : ""));
+        b.type = "button";
+        b.textContent = s.label + " (" + s.entries.length + ")";
+        b.setAttribute("aria-pressed", s.key === section ? "true" : "false");
+        if (s.key === section) { b.style.borderColor = "var(--gold2)"; b.style.color = "var(--gold)"; }
+        b.onclick = () => { section = s.key; drawChips(); render(); };
+        chips.append(b);
+      }
+    }
+    function fill(d, e) {
+      if (e.text) d.append(el("p", "", escapeHtml(e.text)));
+      if (e.facts.length) d.append(infoRows(e.facts.map(([k, v]) => [escapeHtml(k), escapeHtml(String(v ?? ""))])));
+      if (e.tags.length) {
+        const tags = el("div", "codex-chips");
+        for (const t of e.tags) {
+          const b = el("button", "codex-button");
+          b.type = "button";
+          b.textContent = "#" + t;
+          b.onclick = () => { query = "tag:" + String(t).replace(/\s+/g, "_"); search.value = query; render(); };
+          tags.append(b);
+        }
+        d.append(tags);
+      }
+      const loc = e.locId != null ? W.locById(c, e.locId) : null;
+      if (loc) {
+        const visit = el("button", "atlas-btn");
+        visit.type = "button";
+        visit.textContent = "View site · " + loc.name + "  ›";
+        visit.onclick = () => openLocationCard(loc.id, reopen);
+        d.append(visit);
+      }
+    }
+    function render() {
+      view.replaceChildren();
+      const sec = codex.sections.find(s => s.key === section);
+      if (sec) view.append(el("p", "note", escapeHtml(sec.cn + " · " + sec.blurb)));
+      const limit = 80;
+      const hits = WC.searchWorldCodex(c, query, { codex, section: section || null, limit });
+      const status = el("h3");
+      status.textContent = hits.length ? hits.length + (hits.length >= limit ? "+" : "") + " records" : "No records found";
+      status.setAttribute("aria-live", "polite");
+      view.append(status);
+      for (const e of hits) {
+        const d = el("details", "wcodex-entry");
+        const s = el("summary");
+        s.textContent = e.title;
+        if (e.subtitle) { const sub = el("small"); sub.textContent = " · " + e.subtitle; s.append(sub); }
+        d.append(s);
+        d.addEventListener("toggle", () => { if (d.open && !d.dataset.filled) { d.dataset.filled = "1"; fill(d, e); } });
+        view.append(d);
+      }
+    }
+    drawChips();
+    render();
+    body.scrollTop = 0;
+  });
+}
+
 async function startScreen() {
   const sv = await loadSave();
   state.deadHandled = false;
@@ -6017,7 +6201,10 @@ async function startScreen() {
     const settings = el("details", "atlas-settings");
     const summary = el("summary");
     const update = () => {
-      summary.textContent = "World · " + config.size + " · " + config.years.toLocaleString("en-US") + " years";
+      const saved = config.reuseWorld && meta.listReusableWorlds().find(w => w.id === config.reuseWorld);
+      const custom = W.SETTING_KEYS.filter(k => config[k] && config[k] !== "standard").length + (config.startingEra ? 1 : 0);
+      summary.textContent = saved ? "World · saved: " + saved.name + (config.advanceYears ? " · +" + config.advanceYears + " years" : "")
+        : "World · " + config.size + " · " + config.years.toLocaleString("en-US") + " years" + (custom ? " · " + custom + " custom setting" + (custom > 1 ? "s" : "") : "");
     };
     update();
     const seed = el("input","txtfield");
@@ -6032,7 +6219,8 @@ async function startScreen() {
     seedBar.append(seed,shuffle);
     settings.append(summary,crSelect("Continent",Object.keys(W.SIZES).map((v,i)=>({v,t:["Small","Standard","Vast"][i]})),config.size,v=>{ config.size=v;update(); }),
       crSelect("Years before birth",W.AGES.map(v=>({v,t:v.toLocaleString("en-US")})),config.years,v=>{ config.years=Number(v);update(); }),
-      el("div","cr-label","World seed"),seedBar,el("p","note","Reuse all three settings to revisit the same geography and ancient history. Your character and living residents roll separately."));
+      el("div","cr-label","World seed"),seedBar,el("p","note","Reuse the same settings and seed to revisit the same geography and ancient history. Your character and living residents roll separately."));
+    worldSettingsPanel(settings, config, update);
     card.appendChild(settings);
     const begin = el("button", "mbtn full primary");
     begin.innerHTML = `<span class="mb-line">${icon("dice", { size: 18 })}Roll a Soul &amp; Begin</span><small>turn the Wheel of Fate · destinies, natal star &amp; omen</small>`;
