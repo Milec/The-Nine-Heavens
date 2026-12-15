@@ -7,6 +7,7 @@ import { continent, settleDryGround, shapeGeography, ensureGeoFields } from "./c
 export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, isSettlement } from "./continent.js";
 import * as Meta from "./meta.js";
 import { enrichFactions } from "./factions.js";
+import { simulateHistory } from "./history-sim.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
 // `hunt`/`delve` flag the wilds and ruins; `npc` is rough social density.
@@ -110,7 +111,8 @@ export function generateWorld(rng, config = {}) {
     };
   };
   const world = continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES);
-  shapeGeography(world, { namer: placeNamer(world, names, cnNames) });
+  // `history: false` stops before the Phase 4 simulation (used to compare a world with its own past).
+  shapeGeography(world, { namer: placeNamer(world, names, cnNames), history: config.history !== false });
   return ensureLivingWorld(world);
 }
 
@@ -542,6 +544,9 @@ export function ensureWorld(c, rng, fresh = false) {
   if (c.world.atlas && !c.world.atlas.geography) shapeGeography(c.world, { legacy: true, namer: placeNamer(c.world) });
   // Phase 3 factions on an atlas saved before they existed (seats, roads and dossiers only).
   if (c.world.atlas && !c.world.atlas.factionsVersion) enrichFactions(c.world, { legacy: true });
+  // Phase 4 recorded lives, monuments, tombs and provenance on an atlas saved before them.
+  // Legacy backfill moves no site, changes no domain and writes no chronicle entry.
+  if (c.world.atlas && !c.world.atlas.historyVersion) simulateHistory(c.world, { legacy: true });
   // Backfill Living Geography fields on legacy worlds
   for (const l of locs) {
     const band = biomeIndex(l.biome);

@@ -3,6 +3,7 @@
 import * as D from "./data.js";
 import * as P from "./world-prose.js";
 import { enrichFactions } from "./factions.js";
+import { simulateHistory } from "./history-sim.js";
 
 export const SIZES = { small: 7, standard: 9, vast: 12 };
 export const AGES = [1000, 5000, 10000];
@@ -373,7 +374,7 @@ export function ensureGeoFields(world) {
 
 // `namer(type, rng)` returns a unique { name, cn } for a settlement converted
 // from open wilderness. A legacy atlas keeps every existing tile's type.
-export function shapeGeography(world, { legacy = false, namer = null } = {}) {
+export function shapeGeography(world, { legacy = false, namer = null, history = true } = {}) {
   const a = world?.atlas;
   if (!a || !Array.isArray(world.locations)) return ensureGeoFields(world || {});
   if (a.geography) return ensureGeoFields(world);
@@ -829,5 +830,8 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
   ensureGeoFields(world);
   // Phase 3 factions settle on the finished geography (own stream; idempotent).
   enrichFactions(world, { legacy });
+  // Phase 4 history runs last: generations of recorded lives and the events
+  // that set today's borders (own stream; idempotent via atlas.historyVersion).
+  if (history) simulateHistory(world, { legacy });
   return world;
 }

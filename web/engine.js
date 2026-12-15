@@ -5238,10 +5238,27 @@ export function recoverRelic(c) {
   if (!c.alive || !relic || relic.foundBy || !c.awakened || Math.max(c.realm, c.bodyRealm || 0) < 3)
     return ["The seal remains closed. You need Foundation Establishment or Body Realm 3."];
   relic.foundBy = c.name;
+  appendRelicOwner(c, site, relic);
   const text = c.name + " recovered the " + D.ARTIFACT_BY_KEY[relic.key][1] + " from " + site.name + ".";
   recordHistory(c, relic.owner, site.id, text);
   appendAnnal(c, { y: c.age, kind: "fortune", text, glyph: "scroll" });
   return [text, ...acquireArtifact(c, relic.key)];
+}
+// Phase 4: the finder becomes the newest holder in the relic's recorded chain of owners.
+function appendRelicOwner(c, site, relic) {
+  const atlas = c.world?.atlas;
+  const list = atlas?.artifactProvenance;
+  if (!Array.isArray(list)) return null;
+  const rec = list.find(p => p.id === relic.provenance) || list.find(p => p.kind === "relic" && p.site === site.id && p.key === relic.key);
+  if (!rec) return null;
+  rec.owners ||= [];
+  if (rec.owners.some(o => o.player && o.name === c.name)) return rec;
+  const year = (atlas.years || 0) + (c.world.year || 0);
+  const last = rec.owners.at(-1);
+  if (last && last.to == null) last.to = year;
+  rec.owners.push({ figure: null, name: c.name, from: year, to: null, how: "recovered", player: true });
+  rec.status = "recovered";
+  return rec;
 }
 // Travel deeds (rounded up) to reach a place, given your speed.
 export function travelDeeds(c, toId) { return Math.max(1, Math.ceil(World.travelHops(c, toId) / hopsPerDeed(c))); }
