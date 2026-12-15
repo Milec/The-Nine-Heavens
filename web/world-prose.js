@@ -326,3 +326,135 @@ export function formatProse(template, vars = {}) {
     vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ""
   );
 }
+
+/* =========================== PHASE 6: HEXCRAWL =========================== */
+
+export const ROUTE_ENCOUNTER_TEMPLATES = {
+  road: [
+    "Lantern-lit toll wagons creak along the stone road through {site}; a passing merchant trades road rumors for tea.",
+    "Bandit banners flutter beside a broken milestone near {site}, testing travelers who ride without escort.",
+    "An imperial post-rider gallops past {site}, scattering dust and urgent dispatches from the capital.",
+  ],
+  waterway: [
+    "River-mist curls across the barges near {site}; boatmen strike bronze gongs to ward off submerged spirit-carps.",
+    "A toll-skiff hails your vessel along the waterway by {site}, offering fresh herbs and current charts.",
+  ],
+  sea: [
+    "Salt spray lashes the hull across the strait toward {site} as distant sea-beasts crest the swell.",
+    "Pelagic lanterns drift across the dark tide near {site}; seasoned helmsmen read the stars to keep clear of reefs.",
+  ],
+  peaks: [
+    "Thin alpine wind whistles across the cliffside trail of {site}, revealing dew-soaked mountain herbs in the cracks.",
+    "Loose shale clatters down a high pass in {site}; sword-scars on the cliff face warn of territorial spirit-beasts.",
+  ],
+  forest: [
+    "Ancient canopies swallow the sun over {site}, thick with medicinal moss and silent eyes watching from the boughs.",
+    "Woodcutters' spirit-talismans hang along the mossy track through {site}, marking safe clearings.",
+  ],
+  wetlands: [
+    "Phosphorescent mist rises over the reeds of {site}; hidden boardwalks guide careful feet past sucking mire.",
+  ],
+  badlands: [
+    "Red dust scours dry ravines across {site}, exposing sun-bleached bones and glinting veins of raw spirit-iron.",
+  ],
+  forbidden: [
+    "Spatial ripples distort the horizon inside {site}; compass needles spin wildly as residual sword-intent hums in the air.",
+    "Unnatural stillness blankets {site}, where ancient wards still lash out at careless qi fluctuations.",
+  ],
+  flight: [
+    "Riding the upper winds above {site}, you skirt a swirling cloud-bank and spot hidden ridges far below.",
+    "A flock of spirit-cranes paces your sword-light high above {site}, parting the mist toward distant peaks.",
+  ],
+  teleport: [
+    "Spatial runes flare azure as the array folds a thousand li between platforms, depositing you swiftly at {site}.",
+  ],
+  caravan: [
+    "Traveling under the banners of the {caravan} caravan through {site}, guards share campfires and provincial price gossip.",
+    "A bandit probe stalls against the {caravan} caravan's ward-wagons near {site}; the caravan master rewards your help.",
+  ],
+  beast_migration: [
+    "The ground trembles as the {herd} migrates across {site}, kicking up luminous elemental dust in their wake.",
+  ],
+};
+
+export const HIDDEN_SITE_NAMES = {
+  cave: [
+    ["Stalactite Spirit Grotto", "钟乳灵洞"],
+    ["Whispering-Wind Cavern", "啸风岩穴"],
+    ["Sunken-Spring Den", "沉泉石窟"],
+    ["Jade-Vein Hollow", "玉脉幽洞"],
+  ],
+  tomb: [
+    ["Moss-Sealed Elder Crypt", "苔封古墓"],
+    ["Broken-Stele Barrow", "断碑荒冢"],
+    ["Cinnabar-Lamp Sepulcher", "丹灯地宫"],
+    ["Silent-Sword Cairn", "寂剑石陵"],
+  ],
+  hidden: [
+    ["Mist-Veiled Herb Terrace", "雾隐药台"],
+    ["Forgotten Formation Altar", "遗阵古坛"],
+    ["Mirror-Pool Hermitage", "镜池隐庐"],
+    ["Star-Touched Stone Pavilion", "星落石亭"],
+  ],
+};
+
+export const DISCOVERY_PROSE = {
+  cave: "Behind a curtain of mountain vines at {site}, you uncover {name} ({cn}), rich with undisturbed ambient qi.",
+  tomb: "Beneath collapsed masonry at {site}, you unearth {name} ({cn}), sealed since the age of {figure}.",
+  hidden: "Following subtle fluctuations in the local {element} vein at {site}, you find {name} ({cn}).",
+  gather: "You comb the {terrain} of {site} and harvest {yield} spirit-herbs steeped in {element} qi.",
+  hunt: "Tracking fresh spoor across {site}, you bring down a spirit-beast and claim {yield} spirit-stones' worth of materials.",
+  map_reveal: "Unrolling the provincial chart illuminates {count} previously uncharted hexes across {region}.",
+  rumor_reveal: "Teahouse whispers point you toward {site}, marking its location and current turmoil on your map.",
+};
+
+/* =================== PHASE 7: INTEGRATION & PRESENTATION =================== */
+
+export const FOLLOWUP_CONSEQUENCE_PROSE = {
+  spared_rival: "Word of your mercy toward {actor} of {faction} travels swiftly; their elders send a courteous token instead of assassins.",
+  slain_rival: "{faction} has not forgotten the blood spilled with {actor}; their envoys press a grievance against you at {site}.",
+  backed_house: "Because you stood with {faction} in earlier troubles, their retainers open their storehouses to you at {site}.",
+  defied_court: "Imperial censors at {site} remember your past defiance and scrutinize every seal you present.",
+  relic_fame: "Whispers of the ancient {item} you recovered draw curious scholars and covetous challengers alike at {site}.",
+};
+
+export const WORLD_SETTING_PRESETS = {
+  population: {
+    sparse: "Thinly settled marches with wide wilds and isolated market towns.",
+    standard: "Balanced mortal towns, noble estates, and cultivating strongholds.",
+    dense: "Crowded river plains, bustling prefectures, and fierce competition for veins.",
+  },
+  factionCounts: {
+    few: "Fewer lesser houses and sects, leaving broader frontiers unclaimed.",
+    standard: "Twelve Great Sects, five Great Houses, and a full web of regional powers.",
+    crowded: "Dense political web of rival cadet estates, splinter schools, and ambitious guilds.",
+  },
+  stability: {
+    turbulent: "Fragile imperial authority, frequent border clashes, and restive provinces.",
+    standard: "Steady imperial writ punctuated by periodic succession tests and feuds.",
+    stable: "Long reigns, prosperous trade routes, and tightly policed crownlands.",
+  },
+  qiAbundance: {
+    scarce: "Thin spirit veins where every Grade-4 spring sparks bitter wars.",
+    standard: "Varied dragon-veins anchoring great sects and hidden blessed lands.",
+    abundant: "Rich elemental veins, frequent blessed lands, and surging cultivation eras.",
+  },
+  conflict: {
+    peaceful: "Rare wars and gentle diplomatic rivalry across the provinces.",
+    standard: "Measured border wars, house feuds, and occasional sect campaigns.",
+    warring: "Relentless territorial wars, rebellions, beast tides, and shattered alliances.",
+  },
+};
+
+export const WORLD_CODEX_SECTIONS = [
+  { key: "timelines", label: "World Timeline", cn: "编年史", blurb: "Chronological annals from founding and unification through modern upheavals." },
+  { key: "people", label: "Historical Figures", cn: "列传", blurb: "Recorded emperors, founders, sect masters, prodigies, and ascended immortals." },
+  { key: "trees", label: "Family Trees", cn: "世系谱", blurb: "Generational bloodlines of the Imperial Dynasty and Great & Lesser Houses." },
+  { key: "territories", label: "Territories & Map", cn: "舆图志", blurb: "Provinces, regions, natural borders, spiritual veins, and domain control." },
+  { key: "factions", label: "Faction Ties", cn: "势力志", blurb: "Alliances, marriage pacts, feuds, vassals, schisms, and live diplomacy." },
+  { key: "regions", label: "Regional Histories", cn: "方志", blurb: "Per-province chronicles, monuments, tombs, and local economic conditions." },
+  { key: "artifacts", label: "Artifact & Manual Provenance", cn: "器典谱", blurb: "Creators, ownership chains, buried relics, heirlooms, and sect canons." },
+  { key: "battles", label: "Battle Records", cn: "战纪", blurb: "Major wars, sect routs, rebellions, throne challenges, and personal duels." },
+  { key: "discoveries", label: "Expedition Discoveries", cn: "堪舆录", blurb: "Caves, tombs, blessed lands, and hidden sites uncovered during your travels." },
+];
+
