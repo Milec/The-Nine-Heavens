@@ -5238,6 +5238,7 @@ export function recoverRelic(c) {
   if (!c.alive || !relic || relic.foundBy || !c.awakened || Math.max(c.realm, c.bodyRealm || 0) < 3)
     return ["The seal remains closed. You need Foundation Establishment or Body Realm 3."];
   relic.foundBy = c.name;
+  relic.foundYear = (c.world?.atlas?.years || 0) + (c.world?.year || 0);
   appendRelicOwner(c, site, relic);
   const text = c.name + " recovered the " + D.ARTIFACT_BY_KEY[relic.key][1] + " from " + site.name + ".";
   recordHistory(c, relic.owner, site.id, text);

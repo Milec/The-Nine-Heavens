@@ -220,17 +220,19 @@ function residents(world,f,surname,bg,rng) {
 // Phase 4: an ancestral record names the recorded life it matches (the founder,
 // a crowned sovereign, or any ancestor whose name the chronicle preserves).
 function ancestorFigure(world, f, p, i) {
-  const fig = figureFor(world.atlas, f.key, { crowned: p.crowned ?? null, name: p.name, founder: i === 0 }) ||
+  return figureFor(world.atlas, f.key, { crowned: p.crowned ?? null, name: p.name, founder: i === 0 }) ||
     (f.key === "throne" && i === 0 ? figureFor(world.atlas, "throne", { founder: true }) : null) ||
-    (f.key === "throne" && p.crowned != null ? figureFor(world.atlas, "throne", { crowned: p.crowned }) : null);
-  return fig ? fig.id : null;
+    (f.key === "throne" && p.crowned != null ? figureFor(world.atlas, "throne", { crowned: p.crowned }) : null) ||
+    null;
 }
 
 function recordLineage(f, line, world = null) {
-  f.lineage = line.ancestry.ledger.map(({ id, name, birthYear, fatherId, motherId, geno, crowned }, i) => {
-    const row = { id, name, birthYear, fatherId, motherId, rootKey:geno.rootKey, crowned };
-    const figureId = world ? ancestorFigure(world, f, { name, crowned }, i) : null;
-    if (figureId) row.figureId = figureId;
+  f.lineage = line.ancestry.ledger.map((entry, i) => {
+    const { id, name, fatherId, motherId, geno, crowned } = entry;
+    const fig = world ? ancestorFigure(world, f, { name, crowned }, i) : null;
+    if (fig?.born != null) entry.birthYear = fig.born;
+    const row = { id, name, birthYear: entry.birthYear, fatherId, motherId, rootKey: geno.rootKey, crowned };
+    if (fig) row.figureId = fig.id;
     return row;
   });
 }

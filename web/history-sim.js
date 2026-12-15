@@ -500,7 +500,8 @@ export function simulateHistory(world, { legacy = false } = {}) {
     }
     if (!pick) return false;
     const [t, w, loser] = pick;
-    const year = yearFor(Math.max(w.founded, loser.founded) + 10);
+    const lastBorderYear = t.borderHistory?.length ? t.borderHistory[t.borderHistory.length - 1].year : 0;
+    const year = yearFor(Math.max(w.founded + 10, loser.founded + 10, lastBorderYear + 1));
     if (year == null) return false;
     const general = actorOf(w.key, year, "General");
     const defender = actorOf(loser.key, year, "General");
@@ -875,7 +876,8 @@ export function simulateHistory(world, { legacy = false } = {}) {
   const artName = k => D.ARTIFACT_BY_KEY[k]?.[1] || k;
   const note = (creator, year, faction, site) => P.formatProse(rng.choice(P.ARTIFACT_PROVENANCE_NOTES),
     { creator: creator.name, year, faction: faction?.name || "a forgotten lineage", site: land[site]?.name || "the wilds" });
-  // Successive holders: each from the later of their adulthood and the previous holder's end.
+  // Successive holders: each from the later of their adulthood and the previous holder's end,
+  // skipping any candidate who had already died before the transfer year.
   function chain(holders, from, end, firstHow, nextHow) {
     const owners = [];
     let at = from;
@@ -883,8 +885,10 @@ export function simulateHistory(world, { legacy = false } = {}) {
       if (at > end) break;
       const start = Math.max(at, i ? p.born + 16 : at);
       if (start > end) break;
-      const stop = i === holders.length - 1 ? null : Math.min(end, Math.max(start, p.died ?? end));
-      owners.push(ownerOf(p, start, stop, i ? nextHow : firstHow));
+      if (p.died != null && start > p.died) continue;
+      const isLast = i === holders.length - 1;
+      const stop = isLast ? (p.died != null && p.died < end ? p.died : null) : Math.min(end, Math.max(start, p.died ?? end));
+      owners.push(ownerOf(p, start, stop, owners.length ? nextHow : firstHow));
       if (stop == null) break;
       at = stop;
     }
@@ -910,9 +914,15 @@ export function simulateHistory(world, { legacy = false } = {}) {
     const holders = [...line.filter(p => p !== keeper && p !== creator), keeper].filter(Boolean);
     const p = provenance("relic", l.relic.key, creator, created, order, l.id, holders, l.relic.buried, l.relic.foundBy ? "recovered" : "buried");
     const lastOwner = p.owners.at(-1);
-    if (lastOwner) lastOwner.to = l.relic.buried;
-    p.owners.push({ figure: null, name: "Sealed beneath " + l.name, from: l.relic.buried, to: null, how: "buried" });
-    if (l.relic.foundBy) p.owners.push({ figure: null, name: l.relic.foundBy, from: Y, to: null, how: "recovered", player: true });
+    if (lastOwner && lastOwner.to == null) lastOwner.to = l.relic.buried;
+    const buriedEntry = { figure: null, name: "Sealed beneath " + l.name, from: l.relic.buried, to: null, how: "buried" };
+    p.owners.push(buriedEntry);
+    if (l.relic.foundBy) {
+      const recEvent = a.events.find(e => e.site === l.id && typeof e.text === "string" && e.text.includes(" recovered "));
+      const recYear = Math.max(l.relic.buried, l.relic.foundYear ?? recEvent?.year ?? Y);
+      buriedEntry.to = recYear;
+      p.owners.push({ figure: null, name: l.relic.foundBy, from: recYear, to: null, how: "recovered", player: true });
+    }
     Object.assign(l.relic, { provenance: p.id, creator: creator.id, keeper: keeper?.id ?? null });
     if (mutate) record("creation", created, order.key, l.id, tpl("creation", { actor: creator.name, site: l.name, item: artName(l.relic.key) }), null, [creator.id]);
   }
@@ -940,8 +950,11 @@ export function simulateHistory(world, { legacy = false } = {}) {
     const maker = lost.mentorId ? fig(lost.mentorId) : lost.parentIds.length ? fig(lost.parentIds[0]) : lost;
     const created = clamp((maker.awakened ?? maker.born) + rng.randint(15, 150), maker.born + 16, (lost.died ?? Y) - 1);
     const holders = maker === lost ? [] : [lost];
-    const p = provenance("treasure", l.treasure.key, maker, created, F[lifeKey(maker) || lifeKey(lost)] || null, l.id, holders, lost.died ?? Y, "hidden");
-    p.owners.push({ figure: null, name: "Lost at " + l.name, from: lost.died ?? Y, to: null, how: "lost" });
+    const lostYear = lost.died ?? Y;
+    const p = provenance("treasure", l.treasure.key, maker, created, F[lifeKey(maker) || lifeKey(lost)] || null, l.id, holders, lostYear, "hidden");
+    const prevOwner = p.owners.at(-1);
+    if (prevOwner && prevOwner.to == null) prevOwner.to = Math.max(prevOwner.from, lostYear);
+    p.owners.push({ figure: null, name: "Lost at " + l.name, from: lostYear, to: null, how: "lost" });
     Object.assign(l.treasure, { provenance: p.id, creator: maker.id, lostBy: lost.id });
     linkRuin(l, lost);
   }

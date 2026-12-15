@@ -541,3 +541,66 @@ test("generation with history stays fast on a vast ten-thousand-year continent",
   }
   assert.ok(best < 900, "best of five took " + best.toFixed(0) + "ms");
 });
+
+test("border conquests apply chronologically and match each tile's final domain", () => {
+  for (const [size, years] of [["small", 10000], ["standard", 5000]]) for (const seed of [1, 2, 3, 4]) {
+    const { locations } = world(size, years, seed);
+    for (const l of locations) {
+      if (!l.borderHistory?.length) continue;
+      for (let i = 1; i < l.borderHistory.length; i++) {
+        assert.ok(l.borderHistory[i].year > l.borderHistory[i - 1].year, `${l.name} borderHistory out of order`);
+        assert.equal(l.borderHistory[i].from, l.borderHistory[i - 1].to, `${l.name} discontinuous conquest`);
+      }
+      assert.equal(l.domain, l.borderHistory.at(-1).to, `${l.name} final domain mismatches latest conquest`);
+    }
+  }
+});
+
+test("artifact and manual provenance never transfer to a figure after death and close prior holders", () => {
+  for (const [size, years] of [["small", 10000], ["standard", 5000]]) for (const seed of [1, 2, 4]) {
+    const { atlas } = world(size, years, seed);
+    const byId = figureMap(atlas);
+    for (const rec of [...atlas.artifactProvenance, ...atlas.manualProvenance]) {
+      for (let i = 0; i < rec.owners.length; i++) {
+        const o = rec.owners[i];
+        if (o.figure) {
+          const p = byId.get(o.figure);
+          assert.ok(p, `${rec.id} missing figure ${o.figure}`);
+          if (p.died != null) assert.ok(o.from <= p.died, `${rec.id} posthumous transfer to ${p.name}: ${o.from} > ${p.died}`);
+        }
+        if (i + 1 < rec.owners.length) {
+          assert.notEqual(o.to, null, `${rec.id} holder ${i} left open before next holder`);
+        }
+      }
+    }
+  }
+});
+
+test("legacy backfill closes buried relic entry at the recorded recovery year", () => {
+  const c = heir("imperial_heir", undefined, { size: "small", years: 1000, seed: 789 });
+  const site = c.world.locations.find(l => l.relic);
+  const recYear = c.world.atlas.years + 42;
+  site.relic.foundBy = c.name;
+  site.relic.foundYear = recYear;
+  delete c.world.atlas.historyVersion;
+  delete c.world.atlas.artifactProvenance;
+  delete c.world.atlas.historicalFigures;
+  H.simulateHistory(c.world, { legacy: true });
+  const rec = c.world.atlas.artifactProvenance.find(p => p.id === site.relic.provenance);
+  const buried = rec.owners.find(o => o.how === "buried");
+  const recovered = rec.owners.find(o => o.how === "recovered");
+  assert.equal(buried.to, recYear);
+  assert.equal(recovered.from, recYear);
+});
+
+test("linked lineage ancestors and family tree nodes match historical figure birth years", () => {
+  const royal = heir("imperial_heir", undefined, { size: "small", years: 5000, seed: 789 });
+  const throne = royal.world.atlas.factions.throne;
+  const byId = figureMap(royal.world.atlas);
+  for (const row of throne.lineage.filter(r => r.figureId)) {
+    const fig = byId.get(row.figureId);
+    assert.equal(row.birthYear, fig.born, `${row.id} (${row.figureId}) birthYear mismatch`);
+    const node = royal.familyTree.nodes.find(n => n.id === row.id);
+    if (node) assert.equal(node.birthYear, fig.born, `tree node ${node.id} birthYear mismatch`);
+  }
+});
