@@ -15,6 +15,7 @@ import * as D from "./data.js";
 import * as E from "./engine.js";
 import * as Meta from "./meta.js";
 import * as World from "./world.js";
+import * as WC from "./world-codex.js";
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
@@ -13546,6 +13547,8 @@ function eligible(c, e) {
   // Cooldown: don't refire until enough years have passed.
   const last = (c.eventCooldowns || {})[e.id];
   if (last != null && c.age - last < (e.cooldown != null ? e.cooldown : DEFAULT_COOLDOWN)) return false;
+  // Phase 7: a world-aware card also checks the player's place in the living world.
+  if (e.world && !WC.checkEventEligibility(c, e.world)) return false;
   if (e.cond && !e.cond(c)) return false;
   if (e.choices && !visibleChoices(c, e).length) return false;
   return true;
@@ -13723,7 +13726,32 @@ export function rollYearEvents(c, rng, A) {
   // No scripted card came due — let a small, mechanically real "quiet year" stand
   // in, so every single year carries a consequence rather than empty flavour.
   if (c.alive && !out.length) out.push({ id: "quiet_" + c.age, auto: true, text: [quietYearEvent(c, rng, A)] });
+  // 4) Phase 7: the living world answers back. A consequence that has come due
+  //    returns as a follow-up; otherwise, now and then, a world-aware encounter
+  //    (ranked rivals, house feuds, court levies, buried relics) checked against
+  //    your place, kin, alliances, history and the factions that survive.
+  //    Both draw from a side stream so the yearly random stream is unchanged.
+  if (c.alive) out.push(...rollWorldAwareEvents(c, rng, A));
   return out;
+}
+
+export const WORLD_AWARE_CHANCE = 0.2;
+export function rollWorldAwareEvents(c, rng, A) {
+  const out = [];
+  const side = WC.worldEventStream(c);
+  const follow = WC.pendingFollowUpEvents(c).length ? WC.triggerFollowUpEvent(c, side) : null;
+  if (follow) out.push(follow);
+  else if (c.world?.atlas && side.random() < WORLD_AWARE_CHANCE) {
+    const pool = WC.WORLD_EVENTS.filter(e => eligible(c, e));
+    if (pool.length) out.push(instantiate(c, rng, A, side.choices(pool, pool.map(e => e.weight || 1))));
+  }
+  return out;
+}
+// For tools and tests: the world-aware cards currently open to this character.
+export const eligibleWorldEvents = c => WC.WORLD_EVENTS.filter(e => eligible(c, e));
+export function instantiateWorldEvent(c, rng, A, id) {
+  const e = WC.WORLD_EVENTS.find(x => x.id === id);
+  return e && eligible(c, e) ? instantiate(c, rng, A, e) : null;
 }
 
 /* ---------------------- multi-year storyline arcs ------------------------ *

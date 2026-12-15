@@ -6,6 +6,8 @@ import * as E from "./engine.js";
 import * as D from "./data.js";
 import * as World from "./world.js";
 import { rollYearEvents } from "./events.js";
+import * as Meta from "./meta.js";
+import * as WC from "./world-codex.js";
 
 const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const cap = (c, k, v) => { c[k] = Math.min(160, c[k] + v); };
@@ -131,8 +133,27 @@ function makeNemesis(c, rng, grudge) {
   return n;
 }
 
-export function bornCharacter(rng, name, sex, opts) {
+// Phase 7: resolve a saved world to reuse and the expanded world settings
+// (a starting era from the world config seeds the birth era).
+function resolveWorldOpts(opts = {}) {
+  const out = { ...(opts || {}) };
+  // The start screen carries the choice inside its world config.
+  out.reuseWorld ??= out.worldConfig?.reuseWorld || null;
+  out.advanceYears ??= out.worldConfig?.advanceYears || 0;
+  const entry = typeof out.reuseWorld === "string" ? Meta.getReusableWorld(out.reuseWorld)
+    : out.reuseWorld && typeof out.reuseWorld === "object" ? out.reuseWorld : null;
+  if (entry?.config) out.worldConfig = { ...entry.config, reuse: entry };
+  if (out.worldConfig) {
+    const cfg = World.normalizeWorldConfig(out.worldConfig);
+    if (cfg.startingEra && !out.eraKey) out.eraKey = cfg.startingEra;
+  }
+  return { opts: out, entry };
+}
+
+export function bornCharacter(rng, name, sex, rawOpts) {
+  const { opts, entry } = resolveWorldOpts(rawOpts);
   const c = augment(E.generateCharacter(rng, name, { ...opts, newLife:true }), rng, sex);
+  WC.ensurePhase7State(c);
   World.seedWorldLegacy(c, rng);
   // Birth previews keep the realm population lazy until the court is read or saved.
   Object.defineProperty(c.world, "empire", {
@@ -146,13 +167,26 @@ export function bornCharacter(rng, name, sex, opts) {
       Object.defineProperty(c.world, "empire", { value: empire, configurable: true, enumerable: true, writable: true });
     },
   });
+  // A reused world may let decades pass before this birth (living-world ticks, then quiet years).
+  if (entry && opts.advanceYears > 0) advanceReusableWorld(c, opts.advanceYears);
   return c;
+}
+
+// Let years pass in a reused world before (or between) lives; see world-codex.js.
+export function advanceReusableWorld(c, years, rng = null) {
+  return WC.advanceReusableWorld(c, years, rng);
+}
+// Keep this life's world for future lives: its seed, settings and everything written into it.
+export function saveWorldForReuse(c, { name = null } = {}) {
+  const entry = WC.snapshotReusableWorld(c, { name });
+  return entry ? Meta.saveReusableWorld(entry) : null;
 }
 
 export function reincarnateLife(old, rng, name) {
   E.recordLifeEcho(old);
   const c = E.reincarnate(old, rng, name);
   augment(c, rng);
+  WC.ensurePhase7State(c);
   // The arts you passed to students and kin echo across the wheel of rebirth.
   const inherited = (old.relationships || []).reduce((a, n) => a + ((n.learned && n.learned.length) || 0), 0);
   if (inherited) {
@@ -828,7 +862,13 @@ function makeApi(c, rng) {
     qi: frac => { if (!E.canCultivateQi(c).ok) return; c.qi += E.qiToNext(c) * frac; advanceStages(c); },   // no breathing method, no qi
     note: t => note(c, t),
     power: () => E.power(c),
-    fight: (enemy, opponent) => E.fight(c, rng, enemy, opponent),
+    fight: (enemy, opponent) => {
+      const msgs = E.fight(c, rng, enemy, opponent);
+      // Every event battle is kept in the player's battle records (World Codex · 战纪).
+      const foe = enemy?.[0] || /A (.+?) bars your path/.exec(msgs[0] || "")?.[1] || "a foe";
+      WC.recordBattle(c, { opponent: foe, outcome: WC.battleOutcomeOf(msgs), kind: "encounter", realm: opponent?.realm ?? null, nid: opponent?.nid ?? null });
+      return msgs;
+    },
     giveArtifact: grade => E.acquireArtifact(c, E.randomArtifact(c, rng, grade)),
     learnTech: () => learnRandomTech(c, rng),
     meet: (role, opts) => meetPerson(c, rng, role, opts),
@@ -1038,6 +1078,7 @@ export function awakenChild(c, k, rng) {
 /* ------------------------------ age up ----------------------------------- */
 export function ageUp(c, rng) {
   if (!c.alive) return { events: [] };
+  WC.ensurePhase7State(c);
   const A = makeApi(c, rng);
   c.age += 1;
   const events = [];

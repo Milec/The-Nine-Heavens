@@ -1118,6 +1118,11 @@ export function migrateSave(c, rng = new RNG()) {
   World.ensureWorld(c, rng);
   // Phase 6: fog of war and expedition discoveries (legacy saves gain background knowledge once).
   Hexcrawl.ensureExploration(c);
+  // Phase 7: event consequences awaiting follow-up and the player's battle records (idempotent).
+  if (!Array.isArray(c.eventConsequences)) c.eventConsequences = [];
+  if (!Array.isArray(c.battleRecords)) c.battleRecords = [];
+  if (!c.factionRelations || typeof c.factionRelations !== "object" || Array.isArray(c.factionRelations)) c.factionRelations = {};
+  if (!Array.isArray(c.recoveredRelics)) c.recoveredRelics = [];
   // In older saves the population limit also marked an initialized society.
   if (c.world.npcPopulationCap != null) {
     c.world.npcHousesSeeded = true;

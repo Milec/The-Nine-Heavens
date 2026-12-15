@@ -7,6 +7,9 @@ import { simulateHistory } from "./history-sim.js";
 
 export const SIZES = { small: 7, standard: 9, vast: 12 };
 export const AGES = [1000, 5000, 10000];
+// Phase 7 world setting: how many lesser houses and lesser sects share the land.
+// "standard" (one of each per ring of the continent) keeps the founding stream intact.
+export const FACTION_COUNT_DELTA = { few: -3, standard: 0, crowded: 4 };
 const DIRECTIONS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 const distance = (q, r) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
 export const hexDistance = (a, b) => distance(a.q - b.q, a.r - b.r);
@@ -112,9 +115,10 @@ export function continent(rng, config, makePlace, seatBiomes, seatTypes, mandato
     const seat = estate(h.biome);
     add(h.key, "Great house", h.name, seat, 40 + Math.round(h.power/10), h.name.split(" ")[1]);
   }
-  const surnames = rng.sample(D.SURNAMES.filter(n => !D.RIVAL_CLANS.some(h => h.name.split(" ")[1] === n)), radius);
-  const words = rng.sample(placeWords, radius + 8);
-  for (let i = 0; i < radius; i++) {
+  const lesser = Math.max(2, radius + (FACTION_COUNT_DELTA[config.factionCounts] || 0));
+  const surnames = rng.sample(D.SURNAMES.filter(n => !D.RIVAL_CLANS.some(h => h.name.split(" ")[1] === n)), lesser);
+  const words = rng.sample(placeWords, lesser + 8);
+  for (let i = 0; i < lesser; i++) {
     const house = add("estate"+i, "Lesser house", "House "+surnames[i], estate(), rng.randint(18,41), surnames[i]);
     const school = add("school"+i, "Lesser sect", words[i]+" "+rng.choice(["Crane Hall","Bell Sect","Mist Society","Flower Abbey"]), estate(), rng.randint(20,45));
     for (const f of [house,school]) {
@@ -124,11 +128,11 @@ export function continent(rng, config, makePlace, seatBiomes, seatTypes, mandato
       f.patron = patrons.sort((a,b) => hexDistance(seat,locations[a.seat]) - hexDistance(seat,locations[b.seat]))[0].key;
     }
   }
-  for (let i = 0; i < 4; i++) add("free"+i, "Independent", words[radius+i]+" "+["Coast League","Mountain Court","Tide Brotherhood","Exiles"][i], estate(null,true), rng.randint(35,60));
+  for (let i = 0; i < 4; i++) add("free"+i, "Independent", words[lesser+i]+" "+["Coast League","Mountain Court","Tide Brotherhood","Exiles"][i], estate(null,true), rng.randint(35,60));
   const orders = [];
   for (let i = 0; i < 4; i++) {
     const seat = rng.choice(locations.filter(l => l.backcountry && !l.seatOf));
-    orders.push(add("ancient"+i, "Ancient order", words[radius+4+i]+" "+rng.choice(["Lantern Palace","Cloud Temple","Mirror Court"]), seat, rng.randint(22,49)));
+    orders.push(add("ancient"+i, "Ancient order", words[lesser+4+i]+" "+rng.choice(["Lantern Palace","Cloud Temple","Mirror Court"]), seat, rng.randint(22,49)));
   }
   simulateFounding(world, rng, orders);
   settleDryGround(world);
