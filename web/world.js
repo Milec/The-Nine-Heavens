@@ -8,6 +8,7 @@ export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, is
 import * as Meta from "./meta.js";
 import { enrichFactions } from "./factions.js";
 import { simulateHistory } from "./history-sim.js";
+import { ensureLivingWorldState } from "./living-world.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
 // `hunt`/`delve` flag the wilds and ruins; `npc` is rough social density.
@@ -113,7 +114,7 @@ export function generateWorld(rng, config = {}) {
   const world = continent(rng, config, addPlace, SECT_BIOME, SEAT_TYPES, PLACE_TYPES);
   // `history: false` stops before the Phase 4 simulation (used to compare a world with its own past).
   shapeGeography(world, { namer: placeNamer(world, names, cnNames), history: config.history !== false });
-  return ensureLivingWorld(world);
+  return ensureLivingWorld(world, config.history !== false);
 }
 
 // Names for settlements raised on open ground after the founding map exists.
@@ -273,7 +274,8 @@ const priceAt = (l, c = null) => {
   }
   const sentimentMult = 1 - Math.max(-100, Math.min(100, l.sentiment || 0)) * 0.0008;
   const investmentMult = 1 - Math.max(0, Math.min(100, l.invested || 0)) * 0.0004;
-  return +(base * unrestMult * prospMult * sectMult * sentimentMult * investmentMult).toFixed(3);
+  const marketMult = l.economy?.priceIndex ? Math.max(0.85, Math.min(1.3, l.economy.priceIndex)) : 1;
+  return +(base * unrestMult * prospMult * sectMult * sentimentMult * investmentMult * marketMult).toFixed(3);
 };
 export const locPriceMult = c => { const l = currentLoc(c); return l ? priceAt(l, c) : 1; };
 
@@ -469,12 +471,13 @@ export function assemblyAt(c, locId) {
   return assembly?.active && assembly.nextYear === c.age && assembly.locId === locId ? assembly : null;
 }
 
-function ensureLivingWorld(world) {
+function ensureLivingWorld(world, withLivingState = true) {
   world.calamities ??= [];
   world.rumors ??= [];
   world.marketDemand ??= {};
   world.eraMomentum ??= { era: null, score: 0 };
   world.eraHistory ??= [];
+  if (withLivingState) ensureLivingWorldState(world);
   return world;
 }
 
@@ -570,6 +573,7 @@ export function ensureWorld(c, rng, fresh = false) {
   }
   if (!hadControl || !locs.some(l => l.controlSect && !l.sectKey)) seedSpheresOfInfluence(locs);
   ensureGeoFields(c.world);
+  ensureLivingWorldState(c.world);
   // Migrate an old save's free-floating region onto a fitting map location.
   syncLocation(c);
   return c.world;

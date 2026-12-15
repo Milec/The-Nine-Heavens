@@ -11,6 +11,7 @@ import { birthHouses, estate, houseRevenue } from "./lineage.js";
 import { drawAtlas, geographyLines, locationOrigin } from "./atlas-ui.js";
 import * as F from "./factions.js";
 import * as H from "./history-sim.js";
+import * as LW from "./living-world.js";
 import * as Ev from "./events.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
@@ -3699,6 +3700,8 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
         ["Traced treasures", a.artifactProvenance.length + " artifacts · " + a.manualProvenance.length + " manuals"],
         ...(a.lostSects.length ? [["Lost sects", a.lostSects.map(x => x.name).join(" · ")]] : [])]));
     }
+    const lwRows = LW.livingWorldSummary(c.world);
+    if (lwRows.length) body.appendChild(infoRows(lwRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
     const historySections = (parent, key) => {
       for (const [title, rows] of H.factionHistorySections(a, key, c.world.imperialSurname || a.foundingSurname)) {
         collapsibleSection(parent, title, "history.phase4." + title, inner => {
@@ -4121,6 +4124,8 @@ function openLocationCard(id, back = openWorldMap) {
       const lore = H.locationHistoryRows(c.world.atlas, loc, c.world.imperialSurname || c.world.atlas.foundingSurname);
       if (lore.length) body.appendChild(infoRows(lore));
     }
+    const livingRows = LW.locationLivingRows(loc);
+    if (livingRows.length) body.appendChild(infoRows(livingRows.map(([k, v]) => [escapeHtml(k), escapeHtml(v)])));
     const geo = geographyLines(c, loc);   // Phase 2: region, climate, vein line, routes, population
     if (geo.length) {
       const card = el("div", "note loc-geography");

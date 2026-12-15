@@ -19,6 +19,7 @@
  * chronicle entries. `atlas.historyVersion` makes the pass idempotent. */
 import * as D from "./data.js";
 import * as P from "./world-prose.js";
+import { ensureLivingWorldState } from "./living-world.js";
 
 export const HISTORY_VERSION = 1;
 export const HISTORY_EVENT_KINDS = ["war", "coup", "rebellion", "sect_founding", "sect_destruction", "beast_tide", "disaster",
@@ -1030,6 +1031,7 @@ export function simulateHistory(world, { legacy = false } = {}) {
     a.events.push(...events);
     a.events.sort((x, y) => x.year - y.year);
   }
+  if (!legacy) ensureLivingWorldState(world);
   return world;
 }
 

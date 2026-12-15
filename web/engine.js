@@ -7,7 +7,9 @@ import * as Lineage from "./lineage.js";
 import * as Meta from "./meta.js";
 import * as World from "./world.js";
 import * as Factions from "./factions.js";
+import * as LivingWorld from "./living-world.js";
 import { SKILLS } from "./combat.js";
+export { ensureLivingWorldState, tickLivingWorld, tickDemographics, tickEconomy, tickPolitics, livingWorldSummary, locationLivingRows } from "./living-world.js";
 
 /* ----------------------------- RNG --------------------------------------- */
 // Small seedable PRNG (mulberry32) so a saga can be reproduced from a seed.
@@ -3940,6 +3942,7 @@ function simulateSocietyUnguarded(c, rng) {
   tickSectPolitics(c, rng, record);
   ensureNids(world);
   const needsHeir = tickWorldSociety(c, rng, record);
+  LivingWorld.tickLivingWorld(c, rng, { record });
   if (!pop.length) return fresh;
   const pool = [], byNid = new Map(), slots = new Map(), popIndices = [], homes = {}, incoming = new Map(), bonded = new Set();
   for (let index = 0; index < pop.length; index++) {
