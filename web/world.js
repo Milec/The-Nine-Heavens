@@ -6,6 +6,7 @@ import * as D from "./data.js";
 import { continent, settleDryGround, shapeGeography, ensureGeoFields } from "./continent.js";
 export { SIZES, AGES, hexDistance, CLIMATES, VEIN_ELEMENTS, SETTLEMENT_TYPES, isSettlement } from "./continent.js";
 import * as Meta from "./meta.js";
+import { enrichFactions } from "./factions.js";
 
 // Location types. `market` allows commerce; `settle` allows an abode/sect seat;
 // `hunt`/`delve` flag the wilds and ruins; `npc` is rough social density.
@@ -539,6 +540,8 @@ export function ensureWorld(c, rng, fresh = false) {
   // Phase 2 geography on an atlas saved before it existed: new isles are
   // appended, existing tiles keep their IDs, types, names and coordinates.
   if (c.world.atlas && !c.world.atlas.geography) shapeGeography(c.world, { legacy: true, namer: placeNamer(c.world) });
+  // Phase 3 factions on an atlas saved before they existed (seats, roads and dossiers only).
+  if (c.world.atlas && !c.world.atlas.factionsVersion) enrichFactions(c.world, { legacy: true });
   // Backfill Living Geography fields on legacy worlds
   for (const l of locs) {
     const band = biomeIndex(l.biome);

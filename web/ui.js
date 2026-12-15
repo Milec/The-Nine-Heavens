@@ -9,6 +9,7 @@ import * as meta from "./meta.js";
 import * as W from "./world.js";
 import { birthHouses, estate, houseRevenue } from "./lineage.js";
 import { drawAtlas, geographyLines, locationOrigin } from "./atlas-ui.js";
+import * as F from "./factions.js";
 import * as Ev from "./events.js";
 import {
   codexBacklinks, codexIdForGlossary, entriesInCategory, getCodexEntry,
@@ -3681,6 +3682,15 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
     body.appendChild(infoRows([["Dynasty", escapeHtml(dynasty)],["God Emperor",escapeHtml(a.foundingSurname + " " + a.factions.throne.founder)],
       ["Unification","Year "+a.unification],["Present","Year "+year],["World seed",a.seed+" · "+a.size+" · "+a.years+" years"]]));
     const names = Object.values(a.factions).sort((l,r) => l.name.localeCompare(r.name));
+    if (a.fallenHouses?.length || a.dynasty) {
+      const minor = names.filter(f => F.isRetainerFaction(f));
+      body.appendChild(infoRows([
+        ...(a.dynasty ? [["Reigns chronicled", a.dynasty.reigns.length + (a.dynasty.disputes.length ? " · " + a.dynasty.disputes.length + " disputed" : "")],
+          ["Imperial Banners", a.dynasty.armies.length + " · " + a.dynasty.governors.length + " governors"]] : []),
+        ...(a.fallenHouses?.length ? [["Fallen & dispossessed", escapeHtml(a.fallenHouses.map(h => h.name).join(" · "))]] : []),
+        ...(minor.length ? [["Guilds & outsiders", escapeHtml(minor.map(f => f.name + " (" + f.kind + ")").join(" · "))]] : []),
+      ]));
+    }
     const filter = crSelect("Follow a faction",[{v:"",t:"All records"},...names.map(f=>({v:f.key,t:f.name}))],focus || "",show);
     const results = el("div","atlas-records");
     body.append(filter,results);
@@ -3695,6 +3705,14 @@ function openAtlasHistory(focus = null, back = openWorldMap) {
           ["Founded","Year "+f.founded],...(f.tradition ? [["Tradition",f.tradition]] : []),
           ...(parent ? [["Patron",parent.name]] : []),...(f.charter ? [["At unification",f.charter]] : []),
           ...(f.fell ? [["Fell","Year "+f.fell]] : key === "throne" ? [] : [["Living members",living]])]));
+        // Phase 3 dossier: dynasty, house, sect, guild or minor-faction details.
+        const dossier = F.factionDossier(c.world, f);
+        if (dossier.length) {
+          const title = key === "throne" ? "Dynasty dossier" : F.isHouse(f) ? "House dossier" : F.isSect(f) ? "Sect dossier" : f.fell ? "Fallen order" : "Faction dossier";
+          collapsibleSection(results, title, "history.dossier", inner => {
+            inner.append(infoRows(dossier.map(([k, v]) => [escapeHtml(k), escapeHtml(String(v ?? ""))])));
+          }, { count: dossier.length, startCollapsed: false });
+        }
         const visit = el("button","atlas-btn");
         visit.textContent = "View seat · " + seat.name + "  ›";
         visit.onclick = () => openLocationCard(f.seat,()=>openAtlasHistory(key,back));

@@ -2,6 +2,7 @@
  * travel, settlement actions, residents, roads and sect campaigns share IDs. */
 import * as D from "./data.js";
 import * as P from "./world-prose.js";
+import { enrichFactions } from "./factions.js";
 
 export const SIZES = { small: 7, standard: 9, vast: 12 };
 export const AGES = [1000, 5000, 10000];
@@ -825,5 +826,8 @@ export function shapeGeography(world, { legacy = false, namer = null } = {}) {
     capitalDistricts: capital.districts.map(d => ({ key: d.key, name: d.name, cn: d.cn, site: capital.id })),
     routes: { roads, waterways, seaRoutes, tradeRoutes },
   });
-  return ensureGeoFields(world);
+  ensureGeoFields(world);
+  // Phase 3 factions settle on the finished geography (own stream; idempotent).
+  enrichFactions(world, { legacy });
+  return world;
 }

@@ -7,7 +7,7 @@ import * as W from "./world.js";
 const styles = {
   noble: ["Great house", "Lesser house"],
   imperial_heir: ["Imperial court"], royal: ["Imperial court"],
-  fallen: ["Ancient order"], martial: ["Independent"],
+  fallen: ["Ancient order", "Dispossessed house"], martial: ["Independent"],
   nomad: ["Independent"], corsair: ["Independent"],
 };
 export function birthHouses(world, background) {
@@ -49,7 +49,7 @@ export function estate(world, f) {
   const score = Math.round(f.strength * 0.5 + home.prosperity * 0.35 - home.unrest * 0.25 +
     Math.min(25, income / 20) + (f.charter === "Founding ally" ? 8 : 0));
   return { home: home.id, seat: seat.id, lands: lands.map(l => l.id), income, score,
-    condition: f.fell ? "In exile" : score < 40 ? "Declining" : score < 65 ? "Established" : "Flourishing" };
+    condition: f.fell ? "In exile" : f.dispossessed ? "Dispossessed" : score < 40 ? "Declining" : score < 65 ? "Established" : "Flourishing" };
 }
 
 // Only founding adults and incoming spouses draw an independent genome.
@@ -91,6 +91,18 @@ function profile(rng, person, realm, age, elite = false) {
   return person;
 }
 
+// Phase 3: a house founder carries the house's bloodline and physique, so the
+// line's descendants inherit them through the ordinary genome rules.
+function foundingBlood(geno, f) {
+  if (!f || f.key === "throne") return geno;
+  if (f.bloodline && D.BLOODLINES.some(b => b.key === f.bloodline)) {
+    geno.bloodlineKey = f.bloodline;
+    geno.bloodlinePurity = f.kind === "Great house" ? 70 : 45;
+  }
+  if (f.physique && D.PHYSIQUES.some(p => p[0] === f.physique)) geno.physiqueKey = f.physique;
+  return geno;
+}
+
 function ancestor(id, name, sex, geno, year, parents, realm) {
   return { id, name, sex, geno, birthYear: year, realm, alive:false,
     fatherId: parents?.[0].id || null, motherId: parents?.[1].id || null };
@@ -121,7 +133,7 @@ function forebears(world, f, surname, age, royal) {
     const id = f.key+"-"+i;
     const father = ancestor(id+"a", i ? surname+" "+E.givenName(rng) :
       court ? surname+" "+f.founder : f.founder, "male",
-      pair ? inheritor(rng,pair,elite ? 4 : 0) : partner(rng,court,elite),year,pair,0);
+      pair ? inheritor(rng,pair,elite ? 4 : 0) : foundingBlood(partner(rng,court,elite),f),year,pair,0);
     const coronation = crowns.get(i);
     if (coronation) {
       father.name = surname+" "+coronation.crowned;
@@ -242,7 +254,7 @@ export function prepare(c, opts, fate, named) {
     W.syncLocation(c);
     c.origin={ ...status,key:f.key, name:imperial ? "Imperial House of "+surname : f.name,
       kind:f.kind, founder:line.ancestry.ledger[0].name, founded:f.founded, patron:f.patron, fell:f.fell,
-      charter:f.charter, generation:line.ancestry.ledger.length/2+1 };
+      charter:f.charter, generation:line.ancestry.ledger.length/2+1, ...houseLegacy(f) };
   }
   const [father,mother]=line.parents;
   if (father.nid != null && bg!=="corsair") c.parentNids=[father.nid,mother.nid];
@@ -271,6 +283,17 @@ export function prepare(c, opts, fate, named) {
   return line;
 }
 
+// Phase 3 house legacy carried into a life born of that house.
+function houseLegacy(f) {
+  const out = {};
+  if (f.bloodline) out.bloodline = f.bloodline;
+  if (f.physique) out.physique = f.physique;
+  if (f.heirlooms?.length) out.heirlooms = f.heirlooms.slice();
+  else if (f.fell && f.heirloom) out.heirlooms = [f.heirloom];
+  if (f.dispossessed) Object.assign(out, { dispossessed: f.dispossessedYear, formerSeat: f.formerSeat, usurper: f.usurper, claim: f.claim });
+  return out;
+}
+
 // Seed the living estate once. Save loading and succession keep the treasury,
 // diplomacy and territories that the family subsequently earned or lost.
 export function settle(c, line) {
@@ -284,8 +307,8 @@ export function settle(c, line) {
   clan.houseKey=f.key;
   clan.name=court || f.surname ? o.name : line.surname+" Clan";
   clan.seatLoc=o.home;
-  if (f.fell) {
-    clan.wealth=5+Math.floor(credit/3);
+  if (f.fell || f.dispossessed) {
+    clan.wealth=(f.dispossessed ? 20 : 5)+Math.floor(credit/3);
     clan.standing=5+Math.floor(credit/4);
   } else {
     const base=heir ? 360 : court ? 90 : great ? 65 : independent ? 22 : 30;
@@ -294,13 +317,17 @@ export function settle(c, line) {
     clan.hallTier=heir ? 4 : court ? 2 : great ? (credit>=80 ? 3 : 2) : credit>=65 ? 2 : 1;
   }
   clan.territory=o.lands.slice();
+  // A lost heirloom is a claim, not a possession; a living house keeps its own in the hall.
+  if (o.heirlooms?.length) clan.heirlooms=o.heirlooms.slice();
+  if (f.dispossessed) clan.claim={ seat:f.formerSeat, usurper:f.usurper, since:f.dispossessedYear, text:f.claim };
   for (const house of D.RIVAL_CLANS) {
     const h=clan.rivalClans[house.key];
     const other=a.factions[house.key];
     if (house.key===f.key) { delete clan.rivalClans[house.key]; continue; }
     const conflict=a.events.some(e => (e.key===f.key && e.other===house.key || e.key===house.key && e.other===f.key) && e.year>a.unification);
     if (house.key===patron?.key) Object.assign(h,{status:"allied",rel:55});
-    else if (conflict) Object.assign(h,{status:"feud",rel:-40});
+    else if (conflict || f.feuds?.some(x=>x.house===house.key)) Object.assign(h,{status:"feud",rel:-40});
+    else if (f.marriageTies?.some(x=>x.house===house.key)) Object.assign(h,{status:"allied",rel:45});
     else if (other.charter==="Founding ally" && (court || f.charter==="Founding ally"))
       Object.assign(h,{status:"allied",rel:40});
     else if (!court) h.rel+=Math.round((other.strength-50)/6);
