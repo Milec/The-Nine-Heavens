@@ -341,11 +341,14 @@ test("faction replacement reconciles replacedBy/lands and throne usurpation upda
   assert.equal(atlas.dynasty.reigns.filter(r => r.endYear == null).length, 1, "exactly one open reigning entry");
   assert.ok(atlas.dynasty.reigns.every(r => !r.sitting), "no stale sitting flag left on reigns");
 
-  // Legacy path: ensureEmpire clears any pre-existing sitting flag when closing an outdated open reign
-  atlas.dynasty.reigns.at(-1).sitting = true;
-  atlas.dynasty.reigns.at(-1).fullName = "Legacy Prior Ruler";
+  // Legacy path: ensureEmpire removes sitting (whether true or false) and closes an outdated open reign
+  const legacyOpen = atlas.dynasty.reigns.at(-1);
+  atlas.dynasty.reigns[0].sitting = false;
+  legacyOpen.sitting = true;
+  legacyOpen.fullName = "Legacy Prior Ruler";
   E.ensureEmpire(c);
-  assert.ok(atlas.dynasty.reigns.every(r => !r.sitting), "ensureEmpire clears legacy sitting flag on closed reign");
+  assert.notEqual(legacyOpen.endYear, null, "outdated open reign closed on ensureEmpire");
+  assert.ok(atlas.dynasty.reigns.every(r => !Object.hasOwn(r, "sitting")), "ensureEmpire deletes legacy sitting property regardless of boolean value");
 });
 
 test("holistic coherence: lineage chronology, stronghold capture reconciliation, and cultivate yearly progression", () => {

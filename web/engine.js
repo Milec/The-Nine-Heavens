@@ -2899,7 +2899,7 @@ function syncSittingDynastyReign(world, ruler, empire) {
   const baseSur = a.foundingSurname || world.imperialSurname || "";
   for (const r of reigns) {
     if (!r.surname && !String(r.name || "").includes(" ") && baseSur) r.surname = baseSur;
-    if (r.sitting) delete r.sitting;
+    if (Object.hasOwn(r, "sitting")) delete r.sitting;
   }
   const last = reigns.at(-1);
   const lastFull = last.fullName || (String(last.name || "").includes(" ") ? last.name : ((last.surname || baseSur) + " " + last.name).trim());

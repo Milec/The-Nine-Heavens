@@ -1000,7 +1000,7 @@ export function tickPolitics(c, rng, opts = {}) {
         if (atlas.dynasty && Array.isArray(atlas.dynasty.reigns)) {
           for (const r of atlas.dynasty.reigns) {
             if (!r.surname && !String(r.name || "").includes(" ") && oldSurname) r.surname = oldSurname;
-            if (r.sitting) delete r.sitting;
+            if (Object.hasOwn(r, "sitting")) delete r.sitting;
           }
           const prev = atlas.dynasty.reigns.at(-1);
           if (prev && prev.endYear == null) { prev.endYear = year; prev.fate = "deposed in a throne challenge"; }
